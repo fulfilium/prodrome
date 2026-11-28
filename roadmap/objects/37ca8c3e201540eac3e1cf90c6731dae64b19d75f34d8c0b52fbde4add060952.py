@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-114', at=datetime(2026, 11, 28, 14, 41, 46), actor='github-mirror', text='The CLI can price a todo by another todo, in its own store or another', note=''))
