@@ -1,7 +1,7 @@
 //! A §2 literal as JSON.
 
-use prodrome::fpl;
-use prodrome::literal;
+use prodrome_data::literal;
+use prodrome_fpl::fpl;
 use serde_json::{json, Map, Value};
 
 /// A §2 literal as JSON, by the obvious mapping — the ONE reading of a

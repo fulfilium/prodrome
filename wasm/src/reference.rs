@@ -17,7 +17,7 @@ use prodrome_wasm_exports::wire::{
     json_candidates, json_entries, json_env, json_marker, json_next_change, json_reading,
     json_record, json_tended, json_terms, object, parse_closed, parse_env, parse_instant,
     parse_moment, parse_names, parse_observation, parse_specs, parse_stores, parse_term,
-    parse_untrusted, strings, History, Refusal, Select,
+    parse_untrusted, strings, History, Refusal, Rows, Select,
 };
 
 /// THE RECORD SHAPE THIS MODULE WAS BUILT WITH: `prodrome::reference::Todo`,
@@ -282,15 +282,8 @@ pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<Str
     let moment = read
         .moment(parse_moment("at", at).map_err(refused)?)
         .map_err(refused)?;
-    let rows =
-        prodrome::view::entries(read.nodes, moment, &policy).map_err(|e| refused(e.to_string()))?;
-    printed(&json_entries(
-        read.dag,
-        read.nodes,
-        moment,
-        &rows,
-        &Select::Every,
-    ))
+    let rows = Rows::of(read.dag, moment, &policy).map_err(|e| refused(e.to_string()))?;
+    printed(&json_entries(&rows, &Select::Every).map_err(|e| refused(e.to_string()))?)
 }
 
 // --- §3 and §4: SEALING, so a replica can append ------------------------------

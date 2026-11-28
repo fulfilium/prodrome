@@ -55,7 +55,7 @@ library or the law kit:
 | also writes the todo schema's events | the same two, and `prodrome-todo` |
 | evaluates a term | `prodrome-data`, `prodrome-term` and `prodrome-fpl` |
 | reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo` and `prodrome-reading`; it reads no store |
-| prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, with `prodrome-core`; it reads no store |
+| prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, which depends on `prodrome-data`, `prodrome-dag`, `prodrome-fpl`, `prodrome-reading` and `prodrome-todo`; it reads no store |
 | runs the law kit, or uses most of the library | `prodrome-core`, which re-exports every module of the other crates |
 
 The root documentation of `prodrome-core` gives the size of each crate's
@@ -156,9 +156,9 @@ A program can rely on these exit statuses, and on no other:
 |---|---|
 | 0 | The answer is on the standard output. |
 | 1 | `verify` or `fsck` found a problem in the store. |
-| 2 | The command refused, for example for a bad argument. Nothing is on the standard output. |
+| 2 | The command refused, for example for a bad argument. With `--json`, it also refuses a todo id that two prodromes of the store hold, because the answer cannot tell the two rows apart. Nothing is on the standard output. |
 | 3 | The store holds no todo with the id that the command names. |
-| 4 | The store does not verify, so a reading leaves objects out, and `--json` prints nothing. The standard error names the objects. Without `--json`, the text is printed with the same notes, and the status is 0. |
+| 4 | With `--json` only: the store does not verify, which means that `prodrome verify` reports a finding. Nothing is printed, and the standard error names the findings. Without `--json`, the text is printed, and the status is 0. |
 
 A stored type has one literal form: a call of a constructor with named
 fields. To give a Rust type that form, write

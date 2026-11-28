@@ -805,10 +805,100 @@ fn json_refuses_a_reading_that_leaves_an_object_out() {
     ] {
         let refusal = prodrome(&root, args).expect_err("an incomplete reading");
         assert!(
-            matches!(refusal, prodrome_cli::Error::Incomplete(_)),
+            matches!(refusal, prodrome_cli::Error::Unverified(_)),
             "{refusal:?}"
         );
     }
     assert!(prodrome(&root, &["list"]).is_ok());
     assert!(prodrome(&root, &["show", "ship-the-cli"]).is_ok());
+}
+
+/// Every verb lists its exit statuses in `--help`.
+#[test]
+fn every_verb_lists_its_exit_status() {
+    use clap::CommandFactory;
+    for verb in Cli::command().get_subcommands() {
+        let help = verb.clone().render_long_help().to_string();
+        assert!(help.contains("Exit status:"), "{}: {help}", verb.get_name());
+        assert!(help.contains("\n  0  "), "{}: {help}", verb.get_name());
+    }
+    let help = |name: &str| {
+        Cli::command()
+            .find_subcommand(name)
+            .expect("a verb")
+            .clone()
+            .render_long_help()
+            .to_string()
+    };
+    for verb in ["done", "cancel", "reopen", "revise", "show"] {
+        assert!(help(verb).contains("\n  3  "), "{verb}");
+    }
+    for verb in ["verify", "fsck"] {
+        assert!(help(verb).contains("\n  1  "), "{verb}");
+    }
+    assert!(help("list").contains("\n  4  "));
+}
+
+/// Two prodromes that each hold a todo `ship`: `list --json` and `show --json`
+/// refuse with `Ambiguous`, as the answer has no key that tells the two rows
+/// apart, and the text still lists both rows.
+#[test]
+fn json_refuses_a_todo_that_two_prodromes_hold() {
+    use prodrome::change::mk_change;
+    use prodrome::event::{mk_created, Envelope};
+    use prodrome::genesis::mk_genesis;
+    use prodrome::reference::Todo;
+    use prodrome::store::Sender;
+
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    said(
+        &root,
+        &[
+            "add",
+            "ship",
+            "--body",
+            "ship v1",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-09-01T09:00:00",
+        ],
+    );
+    let store = Store::new(&root, Untrusted::none());
+    let genesis: Envelope<prodrome::event::TodoEvent<Todo>> =
+        Envelope::Genesis(mk_genesis("other", &"0".repeat(32)).expect("a genesis"));
+    let name = seal_hash(&genesis);
+    let created = mk_created(
+        "ship",
+        Datetime::new(2026, 9, 2, 9, 0, 0, 0).expect("an instant"),
+        "ada",
+        "ship v2",
+        "",
+    )
+    .expect("an event");
+    let change = Envelope::Change(mk_change(name.clone(), vec![], created).expect("a change"));
+    for object in [&genesis, &change] {
+        let digest = seal_hash(object);
+        store
+            .adopt_objects(
+                &[(digest.clone(), canonical_envelope(object))].into(),
+                &digest,
+                Sender::Stranger,
+            )
+            .expect("writes");
+    }
+    let verified = prodrome(&root, &["verify"]).expect("verifies");
+    assert!(verified.ok, "{}", verified.text);
+
+    let text = said(&root, &["list", "--at", "2026-09-03T00:00:00"]);
+    assert_eq!(text.lines().count(), 3, "{text}");
+    for args in [&["list", "--json"][..], &["show", "ship", "--json"][..]] {
+        let refusal = prodrome(&root, args).expect_err("ambiguous");
+        assert!(
+            matches!(refusal, prodrome_cli::Error::Ambiguous(_)),
+            "{refusal:?}"
+        );
+        assert_eq!(prodrome_cli::exit::Exit::of(&Err(refusal)).code(), 2);
+    }
 }

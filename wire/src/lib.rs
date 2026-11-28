@@ -5,9 +5,10 @@
 //! crate. There is one printer, so a program that reads one of them reads the
 //! other.
 //!
-//! - [`json_entry`] prints one row (§6.7).
+//! - [`Rows`] holds the rows of a DAG at one instant.
 //! - [`json_entries`] prints the answer that holds rows, and [`Select`] says
 //!   which rows it holds.
+//! - [`json_entry`] prints one row (§6.7).
 //! - [`json_record`] prints one content record, and [`json_literal`] prints
 //!   one field of a record.
 //!
@@ -21,10 +22,10 @@ mod entries;
 mod entry;
 mod literal;
 mod record;
-mod value;
+mod rows;
 
-pub use entries::{json_entries, Select};
+pub use entries::{json_entries, Ambiguous, Select};
 pub use entry::json_entry;
 pub use literal::json_literal;
 pub use record::json_record;
-pub use value::{object, strings};
+pub use rows::Rows;

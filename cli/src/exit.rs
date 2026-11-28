@@ -13,14 +13,14 @@ pub enum Exit {
     /// 1: the verb judged the store and the verdict failed (`verify` or
     /// `fsck` with findings).
     Failed,
-    /// 2: the verb refused: a bad argument, or a store that cannot be read or
-    /// written.
+    /// 2: the verb refused: a bad argument, a store that cannot be read or
+    /// written, or (with `--json`) a todo id that two prodromes hold.
     Refused,
     /// 3: the id names no todo that the store holds.
     NoSuchTodo,
-    /// 4: the store does not verify, and `--json` prints nothing from a
-    /// reading that leaves objects out.
-    Incomplete,
+    /// 4: the store does not verify (`prodrome verify` reports a finding),
+    /// and `--json` prints nothing.
+    Unverified,
 }
 
 impl Exit {
@@ -29,9 +29,11 @@ impl Exit {
         match run {
             Ok(Outcome { ok: true, .. }) => Exit::Answered,
             Ok(Outcome { ok: false, .. }) => Exit::Failed,
-            Err(Error::Store(_) | Error::Fpl(_) | Error::Usage(_)) => Exit::Refused,
+            Err(Error::Store(_) | Error::Fpl(_) | Error::Usage(_) | Error::Ambiguous(_)) => {
+                Exit::Refused
+            }
             Err(Error::NoSuchTodo(_)) => Exit::NoSuchTodo,
-            Err(Error::Incomplete(_)) => Exit::Incomplete,
+            Err(Error::Unverified(_)) => Exit::Unverified,
         }
     }
 
@@ -41,7 +43,7 @@ impl Exit {
             Exit::Failed => 1,
             Exit::Refused => 2,
             Exit::NoSuchTodo => 3,
-            Exit::Incomplete => 4,
+            Exit::Unverified => 4,
         }
     }
 }

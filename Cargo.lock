@@ -672,7 +672,11 @@ dependencies = [
 name = "prodrome-wire"
 version = "0.10.1"
 dependencies = [
- "prodrome-core",
+ "prodrome-dag",
+ "prodrome-data",
+ "prodrome-fpl",
+ "prodrome-reading",
+ "prodrome-todo",
  "serde_json",
 ]
 

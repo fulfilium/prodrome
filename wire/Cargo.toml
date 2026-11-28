@@ -14,13 +14,21 @@ categories = ["encoding", "data-structures"]
 name = "prodrome_wire"
 path = "src/lib.rs"
 
-# Each dependency is here because a module of this crate needs it.
+# Each dependency is here because a module of this crate needs it. The crate
+# reads no store, so it does not depend on the store or on the facade.
 [dependencies]
-# The entry, the events and the literals that the JSON prints. Without the
-# reference payload: a program that wants it says so.
-prodrome-core = { path = "../core", version = "0.10.1", default-features = false }
+# Literals, and the instants and refusals that a reading carries.
+prodrome-data.workspace = true
+# The DAG that a row is read from, and the policy that the reading takes.
+prodrome-dag.workspace = true
+# The print of a function, and the ISO text of an instant.
+prodrome-fpl.workspace = true
+# The row of a list, and the order of the rows.
+prodrome-reading.workspace = true
+# The events and the payload that a row is read from.
+prodrome-todo.workspace = true
 serde_json = "1"
 
 [dev-dependencies]
 # The tests print the reference payload's rows.
-prodrome-core = { path = "../core", version = "0.10.1" }
+prodrome-todo = { workspace = true, features = ["reference"] }

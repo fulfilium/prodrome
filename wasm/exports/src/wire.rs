@@ -40,7 +40,7 @@ use prodrome::schema::Schema;
 use prodrome::sign::PublicKey;
 use prodrome::term::Term;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// One stored object as the browser holds it: the name it claims and the exact
 /// bytes that name is a hash of. `/api/chain`'s `hash` and `literal`.
@@ -544,9 +544,20 @@ pub fn json_marker<P: Payload>(name: &Hash, event: &TodoEvent<P>) -> Value {
     })
 }
 
-pub use prodrome_wire::{
-    json_entries, json_entry, json_literal, json_record, object, strings, Select,
-};
+pub use prodrome_wire::{json_entries, json_entry, json_literal, json_record, Rows, Select};
+
+pub fn object(pairs: Vec<(&str, Value)>) -> Value {
+    Value::Object(
+        pairs
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect::<Map<String, Value>>(),
+    )
+}
+
+pub fn strings(items: impl IntoIterator<Item = String>) -> Value {
+    Value::Array(items.into_iter().map(Value::String).collect())
+}
 
 #[cfg(test)]
 mod tests {

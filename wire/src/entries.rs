@@ -1,23 +1,22 @@
 //! The answer that lists rows (§6.7), as JSON.
 
-use std::collections::BTreeMap;
+use std::borrow::Borrow;
+use std::fmt;
 
-use prodrome::dag::Dag;
-use prodrome::event::{Authored, Created, Envelope, TodoEvent, TodoId};
-use prodrome::fpl::{self, instant_of};
-use prodrome::literal::Datetime;
-use prodrome::payload::Payload;
-use prodrome::registers::Node;
-use prodrome::view::{list_order, Entry};
+use prodrome_dag::dag::Dag;
+use prodrome_data::literal::Datetime;
+use prodrome_fpl::fpl::{self, instant_of};
+use prodrome_reading::view::{list_order, Entry};
+use prodrome_todo::event::{Authored, Created, Envelope, TodoEvent, TodoId};
+use prodrome_todo::payload::Payload;
 use serde_json::{json, Map, Value};
 
 use crate::entry::json_entry;
 use crate::record::json_record;
-use crate::value::{object, strings};
+use crate::rows::Rows;
 
-/// Which rows an answer holds. Every selection is a filter of the rows that
-/// [`prodrome::view::entries`] returns, and the answer has the same shape for
-/// each.
+/// Which rows an answer holds. Every selection is a filter of the rows of a
+/// [`Rows`], and the answer has the same shape for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Select {
     /// Every row: the todos that the store has ever mentioned, the future's
@@ -41,11 +40,30 @@ impl Select {
     }
 }
 
+/// Two selected rows have one todo id, because two prodromes of the DAG
+/// each hold a todo with that id. The answer names a row by its todo id and
+/// has no key for the genesis, so it cannot tell the two rows apart, and
+/// [`json_entries`] prints no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ambiguous(pub TodoId);
+
+impl fmt::Display for Ambiguous {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            out,
+            "the todo {:?} is in more than one prodrome of this store, and the JSON answer cannot tell the rows apart",
+            self.0.as_str()
+        )
+    }
+}
+
+impl std::error::Error for Ambiguous {}
+
 /// The answer, as a JSON object with five keys:
 ///
 /// - `at`: the instant of the reading, as ISO text.
 /// - `entries`: the selected rows, each in the shape of [`json_entry`], in
-///   the order of `rows`.
+///   the order of [`Rows::entries`].
 /// - `order`: the ids of those rows in the order of §6.7: most urgent first,
 ///   then each row with no number, by id. A program lists in this order and
 ///   does not sort for itself.
@@ -53,25 +71,30 @@ impl Select {
 ///   in the shape of [`json_record`].
 /// - `created`: for each selected todo that has a `Created` event, the
 ///   instant of its first one and the text of its last one. A reader uses
-///   this as the body of a todo that has no record. Every `Created` in the
-///   store counts, whether it is dated before `at` or after.
+///   this as the body of a todo that has no record. Every `Created` event of
+///   the todo counts, whether it is dated before the instant of the reading
+///   or after.
 ///
-/// `rows` are the rows of `nodes` at `at`, and `dag` holds the objects of
-/// `nodes`.
-pub fn json_entries<P: Payload>(
-    dag: &Dag<TodoEvent<P>>,
-    nodes: &[Node<TodoEvent<P>>],
-    at: Datetime,
-    rows: &[Entry<TodoEvent<P>>],
-    select: &Select,
-) -> Value {
+/// # Errors
+///
+/// Returns [`Ambiguous`] where two selected rows have one todo id.
+pub fn json_entries<D, P>(rows: &Rows<D, P>, select: &Select) -> Result<Value, Ambiguous>
+where
+    D: Borrow<Dag<TodoEvent<P>>>,
+    P: Payload,
+{
     let kept: Vec<&Entry<TodoEvent<P>>> = rows
+        .entries()
         .iter()
-        .filter(|entry| select.keeps(entry, at))
+        .filter(|entry| select.keeps(entry, rows.at()))
         .collect();
     let mut listed = kept.clone();
     listed.sort_by(|a, b| list_order(a, b));
+    if let Some(twice) = listed.windows(2).find(|pair| pair[0].key == pair[1].key) {
+        return Err(Ambiguous(twice[0].key.clone()));
+    }
 
+    let dag = rows.dag();
     let records: Map<String, Value> = kept
         .iter()
         .flat_map(|entry| entry.content())
@@ -80,38 +103,37 @@ pub fn json_entries<P: Payload>(
             Some((name.as_str().to_owned(), json_record(record)))
         })
         .collect();
-
-    let mut firsts: BTreeMap<&TodoId, (String, &str)> = BTreeMap::new();
-    for created in nodes.iter().filter_map(|node| created(node.event()?)) {
-        firsts
-            .entry(&created.todo)
-            .and_modify(|(_, text)| *text = &created.text)
-            .or_insert((fpl::iso(instant_of(created.at)), &created.text));
-    }
     let created: Map<String, Value> = kept
         .iter()
         .filter_map(|entry| {
-            let (first, text) = firsts.get(&entry.key)?;
+            let mut all = events(dag, entry).filter_map(created);
+            let first = all.next()?;
+            let last = all.last().unwrap_or(first);
             Some((
                 entry.key.as_str().to_owned(),
-                json!({ "at": first, "text": text }),
+                json!({ "at": fpl::iso(instant_of(first.at)), "text": last.text }),
             ))
         })
         .collect();
 
-    object(vec![
-        ("at", Value::String(fpl::iso(instant_of(at)))),
-        (
-            "entries",
-            Value::Array(kept.iter().map(|entry| json_entry(entry)).collect()),
-        ),
-        (
-            "order",
-            strings(listed.iter().map(|entry| entry.key.as_str().to_owned())),
-        ),
-        ("records", Value::Object(records)),
-        ("created", Value::Object(created)),
-    ])
+    Ok(json!({
+        "at": fpl::iso(instant_of(rows.at())),
+        "entries": kept.iter().map(|entry| json_entry(entry)).collect::<Vec<_>>(),
+        "order": listed.iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(),
+        "records": records,
+        "created": created,
+    }))
+}
+
+/// The events of a row's todo, in causal order.
+fn events<'a, P: Payload>(
+    dag: &'a Dag<TodoEvent<P>>,
+    entry: &'a Entry<TodoEvent<P>>,
+) -> impl Iterator<Item = &'a TodoEvent<P>> {
+    entry
+        .stream
+        .iter()
+        .filter_map(|name| dag.get(name).and_then(Envelope::event))
 }
 
 fn authored<P>(event: &TodoEvent<P>) -> Option<&Authored<P>> {
@@ -141,13 +163,15 @@ fn created<P>(event: &TodoEvent<P>) -> Option<&Created> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prodrome::dag::Dag;
-    use prodrome::event::{canonical_envelope, mk_completed, mk_created, mk_sealed, seal_hash};
-    use prodrome::policy::Untrusted;
-    use prodrome::reference::Todo;
-    use prodrome::store::Sender;
-    use prodrome::todo::TodoVocabulary;
-    use prodrome::view::entries;
+    use prodrome_dag::policy::Untrusted;
+    use prodrome_data::change::mk_change;
+    use prodrome_data::genesis::mk_genesis;
+    use prodrome_data::husk::Sender;
+    use prodrome_reading::todo::TodoVocabulary;
+    use prodrome_todo::event::{
+        canonical_envelope, mk_completed, mk_created, mk_sealed, seal_hash, Hash,
+    };
+    use prodrome_todo::reference::Todo;
 
     type Event = TodoEvent<Todo>;
 
@@ -155,32 +179,59 @@ mod tests {
         Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant")
     }
 
+    fn dag_of(objects: &[Envelope<Event>]) -> Dag<Event> {
+        let prints = objects
+            .iter()
+            .map(|object| {
+                (
+                    seal_hash(object),
+                    Ok(canonical_envelope(object).into_bytes()),
+                )
+            })
+            .collect::<Vec<_>>();
+        Dag::from_prints(&TodoVocabulary::default(), prints, Sender::Stranger)
+    }
+
     /// `alpha` is created on day 1 and completed on day 2, `beta` is created
     /// on day 3 and `gamma` on day 5.
-    fn a_store() -> (Dag<Event>, Vec<Node<Event>>) {
+    fn a_store() -> Dag<Event> {
         let events: Vec<Event> = vec![
             mk_created("alpha", at(1), "ada", "first", "").expect("an event"),
             mk_completed("alpha", at(2), "ada", "").expect("an event"),
             mk_created("beta", at(3), "ada", "second", "").expect("an event"),
             mk_created("gamma", at(5), "ada", "third", "").expect("an event"),
         ];
-        let mut prints = Vec::new();
-        let mut parent = None;
+        let mut objects = Vec::new();
+        let mut parent: Option<Hash> = None;
         for event in events {
             let object = mk_sealed(parent, event);
-            let name = seal_hash(&object);
-            prints.push((name.clone(), Ok(canonical_envelope(&object).into_bytes())));
-            parent = Some(name);
+            parent = Some(seal_hash(&object));
+            objects.push(object);
         }
-        let dag = Dag::from_prints(&TodoVocabulary::default(), prints, Sender::Stranger);
-        let nodes = dag.nodes().expect("nodes");
-        (dag, nodes)
+        dag_of(&objects)
+    }
+
+    /// Two prodromes, `one` and `two`. Each holds a todo `ship`, created with
+    /// its own text.
+    fn two_prodromes() -> Dag<Event> {
+        let mut objects = Vec::new();
+        for (label, text, day) in [("one", "ship v1", 1), ("two", "ship v2", 5)] {
+            let genesis: Envelope<Event> =
+                Envelope::Genesis(mk_genesis(label, &"0".repeat(32)).expect("a genesis"));
+            let name = seal_hash(&genesis);
+            let created = mk_created("ship", at(day), "ada", text, "").expect("an event");
+            objects.push(Envelope::Change(
+                mk_change(name, vec![], created).expect("a change"),
+            ));
+            objects.push(genesis);
+        }
+        dag_of(&objects)
     }
 
     fn answer(select: &Select, day: u32) -> Value {
-        let (dag, nodes) = a_store();
-        let rows = entries(&nodes, at(day), &Untrusted::none()).expect("rows");
-        json_entries(&dag, &nodes, at(day), &rows, select)
+        let dag = a_store();
+        let rows = Rows::of(&dag, at(day), &Untrusted::none()).expect("rows");
+        json_entries(&rows, select).expect("an answer")
     }
 
     fn ids(answer: &Value, key: &str) -> Vec<String> {
@@ -196,6 +247,10 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    fn todo(id: &str) -> TodoId {
+        TodoId::new(id).expect("valid")
     }
 
     /// The answer has five keys for every selection, and `Every` holds every
@@ -216,10 +271,6 @@ mod tests {
             ids(&answer(&Select::Every, 4), "order"),
             ["alpha", "beta", "gamma"]
         );
-    }
-
-    fn todo(id: &str) -> TodoId {
-        TodoId::new(id).expect("valid")
     }
 
     /// `Open` keeps the rows that exist at the instant and have no outcome
@@ -244,5 +295,28 @@ mod tests {
             ids(&answer(&Select::One(todo("nope")), 4), "entries"),
             Vec::<String>::new()
         );
+    }
+
+    /// Two prodromes that each hold a todo `ship`: no answer can tell the two
+    /// rows apart, and mixing the instant of one `Created` with the text of
+    /// the other would be false, so the answer is refused. A selection that
+    /// holds one of the rows is not ambiguous.
+    #[test]
+    fn a_todo_in_two_prodromes_is_refused_and_not_mixed() {
+        let dag = two_prodromes();
+        let rows = Rows::of(&dag, at(6), &Untrusted::none()).expect("rows");
+        assert_eq!(rows.entries().len(), 2);
+        for select in [Select::Every, Select::Open, Select::One(todo("ship"))] {
+            assert_eq!(
+                json_entries(&rows, &select),
+                Err(Ambiguous(todo("ship"))),
+                "{select:?}"
+            );
+        }
+        // On day 3 only the first prodrome's `ship` exists.
+        let rows = Rows::of(&dag, at(3), &Untrusted::none()).expect("rows");
+        let open = json_entries(&rows, &Select::Open).expect("one row is open");
+        assert_eq!(ids(&open, "entries"), ["ship"]);
+        assert_eq!(open["created"]["ship"]["text"], "ship v1");
     }
 }

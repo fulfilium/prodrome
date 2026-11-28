@@ -135,7 +135,8 @@ reading/      prodrome-reading, the readings of a schema's history: its
               schema, on the data, dag, term, fpl and todo crates. The core
               re-exports each module.
 wire/         prodrome-wire, the JSON of a todo's row and of the answer that
-              lists rows, on the core. The command line (`--json`) and the
+              lists rows, on the data, dag, fpl, reading and todo crates. The command
+              line (`--json`) and the
               WebAssembly module (`entries`) print through it. It is not a
               part of the core.
 core/         prodrome-core, the facade: it re-exports every crate above at
