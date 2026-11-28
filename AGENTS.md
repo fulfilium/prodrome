@@ -225,6 +225,14 @@ add a new concept to one of these files, put it in a new file instead.
 Do not add a check for a state that the types already exclude. If a check
 seems necessary, change the type instead.
 
+A function that is not public can rely on how its callers use it. Before you
+write a check, read the callers. If no caller produces the case, write no
+check, and do not make the function handle uses that the code does not
+have. A public item is different: a program outside this repository can
+call it with any value of its types, so its types must carry what it needs.
+In a review, a finding names the caller, the public entry point or the
+stored data that reaches the case. "A later caller could" is not a finding.
+
 **Exception.** `literal::print_float` calls `debug_assert!` to check that
 its `f64` is finite. A `Finite` argument would make the check unnecessary.
 
