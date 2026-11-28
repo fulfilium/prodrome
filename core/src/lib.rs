@@ -153,6 +153,13 @@
 #[cfg(feature = "laws")]
 pub mod laws;
 
+/// The Rust samples of `docs/guide-a-store-you-can-share-later.md`, which
+/// `cargo test` runs as documentation tests, so that the guide cannot drift
+/// from the API. The item exists only when rustdoc collects the tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../docs/guide-a-store-you-can-share-later.md")]
+pub struct GuideAStoreYouCanShareLater;
+
 // The readings of a schema's history and their instances for the todo
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.

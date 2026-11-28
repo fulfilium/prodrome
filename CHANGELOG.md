@@ -12,6 +12,15 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A guide: a store you can share later
+  (`docs/guide-a-store-you-can-share-later.md`).** The guide explains the
+  choices that cannot change after a store's first object: the genesis,
+  the actor names, one store for each audience, references between stores,
+  the schema, signatures, what must never go into a shared store, and how
+  to follow and merge stores today. The test `cli/tests/guide.rs` runs each
+  command of the guide and compares each output that the guide shows, and
+  `cargo test` runs each Rust sample of the guide as a documentation test
+  of `prodrome-core`. No stored byte and no API changes.
 - **The viewer's `read` can explain every todo in one reading.** `read`
   takes `explained`: `"focus"` explains the page's focus only, as the
   viewer's pages ask, and `"every"` explains every todo. A program that
