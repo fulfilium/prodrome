@@ -8,6 +8,41 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **`prodrome list --json` and `prodrome show --json`.** A program that
+  drives the command line reads one JSON object on one line, and does not
+  match the text. The object has the shape that the WebAssembly module's
+  `entries` prints (`at`, `entries`, `order`, `records`, `created`). The
+  flags `--at` and `--untrusted` give the same shape. The text output does
+  not change. No stored byte changes.
+- **The crate `prodrome-wire`.** It holds the functions that print a row
+  (`json_entry`), a content record, and the answer that lists rows
+  (`json_entries`). They moved from `prodrome-wasm-exports`, which now calls
+  them, so that the command line and the WebAssembly module print through one
+  function. The JSON that the module prints does not change.
+
+### Changed
+
+- **The command line has five exit statuses.** `done`, `cancel`, `reopen`,
+  `revise` and `show` exit with 3, and no longer with 2, when the store holds
+  no todo with the id. The message on the standard error does not change.
+  These verbs and `add` check that the store leaves no object out before they
+  check the id, and refuse with 2 where it does, because a damaged file may
+  hold the `Created` of the todo.
+  With `--json`, `list` and `show` exit with 4 and print nothing when the
+  store does not verify, which means that `prodrome verify` reports a finding.
+  They exit with 2 when two prodromes of the store hold a todo with one id,
+  because the JSON has no key that tells the two rows apart. Without
+  `--json`, a reading prints its text and exits with 0, as before. Each
+  verb's `--help` lists its statuses.
+- **The WebAssembly module's `entries` refuses a store in which two
+  prodromes hold a todo with one id.** It printed two rows with one id, and a
+  `created` entry that mixed the two todos. The answer for any other store
+  does not change.
+- **`prodrome_cli::Reading` holds its rows in one field, `rows`.** The fields
+  `at`, `entries`, `dag` and `nodes` are the methods of `prodrome_wire::Rows`.
+
 ## [0.10.1] - 2026-11-28
 
 ### Added

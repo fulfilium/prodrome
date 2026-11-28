@@ -37,6 +37,12 @@ pub struct Cli {
 pub enum Command {
     /// Create a store: `<dir>/objects/`, holding the prodrome's genesis. The
     /// objects are the whole store; its tips are derived from them.
+    ///
+    /// Exit status:
+    ///   0  the store is created
+    ///   2  the command refused: a bad argument, or a directory that is
+    ///      already a store
+    #[command(verbatim_doc_comment)]
     Init {
         #[arg(value_name = "DIR")]
         dir: PathBuf,
@@ -44,6 +50,12 @@ pub enum Command {
 
     /// Append a todo: a `Created`, the `SpecRevised` that prices it, and a
     /// content record when there is a `--detail` to record.
+    ///
+    /// Exit status:
+    ///   0  the name of each object written is on the standard output
+    ///   2  the command refused: a bad argument, a todo that the store
+    ///      already holds, or a store that cannot be read or written
+    #[command(verbatim_doc_comment)]
     Add {
         #[arg(value_name = "ID")]
         id: String,
@@ -62,6 +74,13 @@ pub enum Command {
     },
 
     /// Append a `Completed`.
+    ///
+    /// Exit status:
+    ///   0  the name of each object written is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
     Done {
         #[arg(value_name = "ID")]
         id: String,
@@ -70,6 +89,13 @@ pub enum Command {
     },
 
     /// Append a `Cancelled`.
+    ///
+    /// Exit status:
+    ///   0  the name of each object written is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
     Cancel {
         #[arg(value_name = "ID")]
         id: String,
@@ -78,6 +104,13 @@ pub enum Command {
     },
 
     /// Append a `Reopened`.
+    ///
+    /// Exit status:
+    ///   0  the name of each object written is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
     Reopen {
         #[arg(value_name = "ID")]
         id: String,
@@ -86,6 +119,13 @@ pub enum Command {
     },
 
     /// Append a `SpecRevised`: a new price, in force from its instant on.
+    ///
+    /// Exit status:
+    ///   0  the name of each object written is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
     Revise {
         #[arg(value_name = "ID")]
         id: String,
@@ -96,24 +136,69 @@ pub enum Command {
     },
 
     /// The open todos at an instant, most urgent first.
+    ///
+    /// With `--json`, print one JSON object on one line, in the shape that the
+    /// WebAssembly module's `entries` prints, with the open todos as its rows.
+    /// The key `order` lists their ids, most urgent first. A program reads
+    /// that object and not the text.
+    ///
+    /// Exit status:
+    ///   0  the answer is on the standard output
+    ///   2  the command refused: a bad argument, a store that cannot be
+    ///      read, or, with `--json`, a todo id that two prodromes of the store
+    ///      hold
+    ///   4  with `--json` only: the store does not verify (`prodrome verify`
+    ///      reports a finding), and nothing is printed. The standard error
+    ///      names the findings. Without `--json` the text is printed, and the
+    ///      status is 0.
+    #[command(verbatim_doc_comment)]
     List {
         /// The instant to fold at, ISO (`2026-09-09` or
         /// `2026-09-09T17:00:00`). Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        /// Print JSON for a program, and not text for a person.
+        #[arg(long)]
+        json: bool,
     },
 
     /// One todo, as the folds see it at an instant.
+    ///
+    /// With `--json`, print one JSON object on one line, in the shape that
+    /// `list --json` prints, with this todo as its only row.
+    ///
+    /// Exit status:
+    ///   0  the answer is on the standard output
+    ///   2  the command refused: a bad argument, a store that cannot be
+    ///      read, or, with `--json`, a todo id that two prodromes of the store
+    ///      hold
+    ///   3  the store holds no todo with this id
+    ///   4  with `--json` only: the store does not verify (`prodrome verify`
+    ///      reports a finding), and nothing is printed. The standard error
+    ///      names the findings. Without `--json` the text is printed, and the
+    ///      status is 0.
+    #[command(verbatim_doc_comment)]
     Show {
         #[arg(value_name = "ID")]
         id: String,
         /// The instant to fold at, ISO. Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        /// Print JSON for a program, and not text for a person.
+        #[arg(long)]
+        json: bool,
     },
 
     /// Check the store, changing nothing (§3): every object rehashes, every
     /// parent exists, no cycle, nothing in `objects/` that is not an object.
+    ///
+    /// Exit status:
+    ///   0  the store verifies
+    ///   1  the store does not verify: each finding is on the standard
+    ///      output. A store that cannot be listed gives one finding, and
+    ///      the status is 1.
+    ///   2  the command refused: a bad argument
+    #[command(verbatim_doc_comment)]
     Verify,
 
     /// `verify`, after moving every object file that fails its hash, and is
@@ -122,14 +207,35 @@ pub enum Command {
     /// reads answer throughout, leaving such a file out, but every write
     /// refuses while one is there. The report names each one until it is
     /// restored from a replica.
+    ///
+    /// Exit status:
+    ///   0  the store verifies, and no file was moved
+    ///   1  a finding remains, or a file was moved: each is on the standard
+    ///      output. A store that cannot be listed gives one finding, and
+    ///      the status is 1.
+    ///   2  the command refused: a bad argument
+    #[command(verbatim_doc_comment)]
     Fsck,
 
     /// Attest the store: a `Snapshot` of its tips, chained to the last one,
     /// whose name commits to everything written so far (§3).
+    ///
+    /// Exit status:
+    ///   0  the name of the snapshot is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    #[command(verbatim_doc_comment)]
     Snapshot,
 
     /// Join a legacy store's heads into one `Woven` carrying no event. A
     /// store of changes has nothing to weave.
+    ///
+    /// Exit status:
+    ///   0  the name of the new object, or a note that there is nothing to
+    ///      weave, is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    #[command(verbatim_doc_comment)]
     Weave,
 }
 

@@ -27,6 +27,8 @@ path = "src/main.rs"
 # host names both (§4, §5). A deployment with its own record shape or its own
 # standing rule builds its own binary over the same core.
 prodrome-core.workspace = true
+# The JSON of a row, which the wasm module prints too.
+prodrome-wire.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 # THE CLOCK LIVES HERE. The core has none — an event's `at` is data — so the
 # machine's clock is the host's, read in exactly two places: the instant a
@@ -36,3 +38,7 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 # — the same one the core uses, so a message crossing the boundary reads the
 # same on both sides.
 thiserror = "2"
+
+[dev-dependencies]
+# The tests parse what `--json` prints.
+serde_json = "1"

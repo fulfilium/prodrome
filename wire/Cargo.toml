@@ -1,0 +1,34 @@
+[package]
+name = "prodrome-wire"
+description = "The JSON of a todo's row and of the answer that lists rows, shared by the command line and the WebAssembly module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "../README.md"
+keywords = ["json", "event-sourcing", "todo", "roadmap"]
+categories = ["encoding", "data-structures"]
+
+[lib]
+name = "prodrome_wire"
+path = "src/lib.rs"
+
+# Each dependency is here because a module of this crate needs it. The crate
+# reads no store, so it does not depend on the store or on the facade.
+[dependencies]
+# Literals, and the instants and refusals that a reading carries.
+prodrome-data.workspace = true
+# The DAG that a row is read from, and the policy that the reading takes.
+prodrome-dag.workspace = true
+# The print of a function, and the ISO text of an instant.
+prodrome-fpl.workspace = true
+# The row of a list, and the order of the rows.
+prodrome-reading.workspace = true
+# The events and the payload that a row is read from.
+prodrome-todo.workspace = true
+serde_json = "1"
+
+[dev-dependencies]
+# The tests print the reference payload's rows.
+prodrome-todo = { workspace = true, features = ["reference"] }

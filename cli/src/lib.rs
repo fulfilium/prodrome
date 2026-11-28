@@ -15,13 +15,17 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod exit;
+pub mod findings;
+pub mod json;
 pub mod price;
 pub mod render;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use prodrome::dag::Finding;
+use prodrome::dag::{Dag, Finding};
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, TodoEvent, TodoId,
 };
@@ -31,9 +35,10 @@ use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
 use prodrome::store::EventStore;
-use prodrome::view::{entries, Entry};
+use prodrome_wire::{Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
+use findings::Findings;
 
 /// The store this binary reads and writes: the reference payload, under the
 /// reference policy.
@@ -49,6 +54,17 @@ pub enum Error {
     Fpl(#[from] FplError),
     #[error("{0}")]
     Usage(String),
+    /// A verb named a todo that the store has never mentioned.
+    #[error("no todo {:?} in this store", .0.as_str())]
+    NoSuchTodo(TodoId),
+    /// `--json` prints an answer only for a store that verifies. Each finding
+    /// is one that `prodrome verify` reports.
+    #[error("the store does not verify, so --json prints no answer: {0}")]
+    Unverified(Findings),
+    /// Two prodromes of the store hold a todo with one id, and the JSON
+    /// answer cannot tell the two rows apart.
+    #[error("{0}")]
+    Ambiguous(#[from] Ambiguous),
 }
 
 impl Error {
@@ -84,21 +100,19 @@ impl Outcome {
         }
     }
 
-    /// This answer, read from `store`, with what its reading left out.
-    fn reading(self, store: &Store) -> Result<Outcome, Error> {
-        Ok(Outcome {
-            left_out: left_out(store)?,
+    /// This answer, read from `dag`, with what its reading left out.
+    fn reading(self, dag: &Dag<TodoEvent<Todo>>) -> Outcome {
+        Outcome {
+            left_out: left_out(dag),
             ..self
-        })
+        }
     }
 }
 
-/// What a reading of `store` leaves out ([`prodrome::dag::Dag::excluded`]),
+/// What a reading of `dag` leaves out ([`prodrome::dag::Dag::excluded`]),
 /// one line each: the name, why, and how many objects rest on it.
-fn left_out(store: &Store) -> Result<Vec<String>, Error> {
-    Ok(store
-        .dag()?
-        .excluded()
+fn left_out(dag: &Dag<TodoEvent<Todo>>) -> Vec<String> {
+    dag.excluded()
         .into_iter()
         .map(|out| {
             let what = match out.why {
@@ -115,7 +129,29 @@ fn left_out(store: &Store) -> Result<Vec<String>, Error> {
                 if resting == 1 { "" } else { "s" }
             )
         })
-        .collect())
+        .collect()
+}
+
+/// Succeeds when the store verifies, and refuses with the findings of
+/// `prodrome verify` otherwise. The JSON of a reading has no place for what
+/// the reading leaves out, and a reading that omits a completion would print a
+/// todo as open without saying so. A completion that `prodrome fsck` set aside
+/// is such an omission, and `verify` reports it.
+///
+/// The store is checked after it is read, so that a store that is damaged
+/// after the check cannot give an answer. If the check finds nothing and the
+/// DAG of the reading has findings, another process changed the store between
+/// the two looks, and the reading is the one that the answer would print, so
+/// its findings are the ones to report.
+fn verified(store: &Store, reading: &Reading) -> Result<(), Error> {
+    let mut found = store.verify();
+    if found.is_empty() {
+        found = reading.rows.dag().verify(store.policy());
+    }
+    match Findings::of(found) {
+        None => Ok(()),
+        Some(found) => Err(Error::Unverified(found)),
+    }
 }
 
 /// Where the store is.
@@ -164,9 +200,8 @@ fn actor_of(stamp: &Stamp) -> Result<String, Error> {
 /// One store, folded at one instant, with the one thing a §6.7 row does not
 /// carry and a reader wants: what each todo says.
 pub struct Reading {
-    pub at: Datetime,
+    pub rows: Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>,
     pub untrusted: Vec<String>,
-    pub entries: Vec<Entry<TodoEvent<Todo>>>,
     bodies: BTreeMap<TodoId, String>,
     details: BTreeMap<TodoId, String>,
 }
@@ -191,7 +226,8 @@ impl Reading {
 /// quoted its own copy of the argument could say something the fold did not
 /// do.
 pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
-    let nodes = store.dag()?.nodes()?;
+    let rows = Rows::of(store.dag()?, at, store.policy())?;
+    let nodes = rows.nodes();
     let events: Vec<TodoEvent<Todo>> = nodes
         .iter()
         .filter_map(|node| node.event().cloned())
@@ -204,7 +240,7 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
         }
     }
     let mut details = BTreeMap::new();
-    let state = registers::fold(&nodes);
+    let state = registers::fold(nodes);
     for prodrome in state.prodromes().values() {
         for (todo, records) in prodrome::fold::content(prodrome, prodrome::fpl::instant_of(at)) {
             let joined = |field: fn(&Todo) -> &str| {
@@ -220,14 +256,13 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
     }
 
     Ok(Reading {
-        at,
         untrusted: store
             .policy()
             .actors()
             .iter()
             .map(|actor| actor.as_str().to_owned())
             .collect(),
-        entries: entries(&nodes, at, store.policy())?,
+        rows,
         bodies,
         details,
     })
@@ -235,7 +270,20 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
 
 /// The todos the chain has ever named — what an id is checked against before a
 /// write, so a typo appends nothing.
+///
+/// A store that leaves objects out cannot say what it holds: a file that no
+/// longer hashes may be the `Created` of this todo. So the check refuses such
+/// a store first, as `--json` does, and an unreadable store is never reported
+/// as a todo that does not exist.
 fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
+    let dag = store.dag()?;
+    let left = left_out(&dag);
+    if !left.is_empty() {
+        return Err(Error::Store(ProdromeError::Store(format!(
+            "a write refuses while the store leaves objects out: {}; `prodrome fsck` sets a damaged file aside, so that the store writes again",
+            left.join("; ")
+        ))));
+    }
     Ok(store
         .events()?
         .iter()
@@ -250,10 +298,7 @@ fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
     if known(store)?.contains(id) {
         Ok(())
     } else {
-        Err(Error::usage(format!(
-            "no todo {:?} in this store",
-            id.as_str()
-        )))
+        Err(Error::NoSuchTodo(id.clone()))
     }
 }
 
@@ -311,18 +356,27 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             Ok(Outcome::said(digest.as_str()))
         }
 
-        Command::List { at } => {
+        Command::List { at, json } => {
             let reading = read(&store, price::instant(at.as_deref())?)?;
-            Outcome::said(render::list(&reading)).reading(&store)
+            if *json {
+                verified(&store, &reading)?;
+                return Ok(Outcome::said(json::list(&reading)?));
+            }
+            Ok(Outcome::said(render::list(&reading)).reading(reading.rows.dag()))
         }
 
-        Command::Show { id, at } => {
+        Command::Show { id, at, json } => {
             let todo = TodoId::new(id)?;
             let reading = read(&store, price::instant(at.as_deref())?)?;
+            if *json {
+                verified(&store, &reading)?;
+                return json::show(&reading, &todo)?
+                    .map(Outcome::said)
+                    .ok_or(Error::NoSuchTodo(todo));
+            }
             render::show(&reading, &todo)
-                .map(Outcome::said)
-                .ok_or_else(|| Error::usage(format!("no todo {id:?} in this store")))?
-                .reading(&store)
+                .map(|text| Outcome::said(text).reading(reading.rows.dag()))
+                .ok_or(Error::NoSuchTodo(todo))
         }
 
         Command::Verify => report(&store, &store.verify()),
