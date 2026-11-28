@@ -1,12 +1,20 @@
 //! One row (§6.7) as JSON.
 
-use prodrome::event::TodoEvent;
-use prodrome::fpl;
-use prodrome::payload::Payload;
-use prodrome::view::Entry;
+use prodrome_fpl::fpl;
+use prodrome_reading::view::Entry;
+use prodrome_todo::event::{Hash, TodoEvent};
+use prodrome_todo::payload::Payload;
 use serde_json::{json, Value};
 
-use crate::value::strings;
+/// Object names as a JSON array of strings.
+fn hashes<'a>(names: impl IntoIterator<Item = &'a Hash>) -> Value {
+    Value::Array(
+        names
+            .into_iter()
+            .map(|name| Value::String(name.as_str().to_owned()))
+            .collect(),
+    )
+}
 
 /// One §6.7 entry as a JSON object with twelve keys. The browser and the
 /// command line's `--json` read the same object.
@@ -38,7 +46,7 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
                 .map(|(kind, writes)| {
                     (
                         kind.as_str().to_owned(),
-                        strings(writes.iter().map(|write| write.as_str().to_owned())),
+                        hashes(writes),
                     )
                 })
                 .collect(),
@@ -46,10 +54,10 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
         "content": match entry.content() {
             [] => Value::Null,
             [one] => json!(one.as_str()),
-            many => strings(many.iter().map(|name| name.as_str().to_owned())),
+            many => hashes(many),
         },
         "spec": fpl::print_term(entry.spec()),
-        "stream": strings(entry.stream.iter().map(|name| name.as_str().to_owned())),
+        "stream": hashes(&entry.stream),
         "begun": fpl::iso(fpl::instant_of(entry.begun)),
     })
 }
@@ -59,13 +67,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use prodrome::event::{Hash, TodoId};
-    use prodrome::fold::Kind;
-    use prodrome::fpl::{instant_of, mk_flat, Outcome};
-    use prodrome::literal::Datetime;
-    use prodrome::reference::Todo;
-    use prodrome::todo::Reading;
-    use prodrome::view::{Confidence, Price, Provisional};
+    use prodrome_data::literal::Datetime;
+    use prodrome_fpl::fpl::{instant_of, mk_flat, Outcome};
+    use prodrome_reading::fold::Kind;
+    use prodrome_reading::todo::Reading;
+    use prodrome_reading::view::{Confidence, Price, Provisional};
+    use prodrome_todo::event::{Hash, TodoId};
+    use prodrome_todo::reference::Todo;
 
     type Row = Entry<TodoEvent<Todo>>;
 

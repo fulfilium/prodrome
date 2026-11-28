@@ -1,8 +1,8 @@
 //! A content record as JSON.
 
-use prodrome::event::Authored;
-use prodrome::fpl;
-use prodrome::payload::Payload;
+use prodrome_fpl::fpl;
+use prodrome_todo::event::Authored;
+use prodrome_todo::payload::Payload;
 use serde_json::{Map, Value};
 
 use crate::literal::json_literal;

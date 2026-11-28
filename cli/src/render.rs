@@ -74,16 +74,17 @@ fn under(untrusted: &[String]) -> String {
 /// [`Entry::exists_at`]: prodrome::view::Entry::exists_at
 pub fn list(reading: &Reading) -> String {
     let mut rows: Vec<&Row> = reading
-        .entries
+        .rows
+        .entries()
         .iter()
-        .filter(|entry| entry.is_open() && entry.exists_at(reading.at))
+        .filter(|entry| entry.is_open() && entry.exists_at(reading.rows.at()))
         .collect();
     rows.sort_by(|a, b| list_order(a, b));
 
     let mut out = vec![format!(
         "{} open at {} — {}",
         rows.len(),
-        iso(reading.at),
+        iso(reading.rows.at()),
         under(&reading.untrusted)
     )];
     let width = rows
@@ -112,10 +113,14 @@ fn field(out: &mut Vec<String>, name: &str, value: impl AsRef<str>) {
 
 /// One todo in full, `None` when the DAG has never mentioned it.
 pub fn show(reading: &Reading, todo: &TodoId) -> Option<String> {
-    let entry = reading.entries.iter().find(|entry| &entry.key == todo)?;
+    let entry = reading
+        .rows
+        .entries()
+        .iter()
+        .find(|entry| &entry.key == todo)?;
     let mut out = Vec::new();
     field(&mut out, "todo", entry.key.as_str());
-    field(&mut out, "read at", iso(reading.at));
+    field(&mut out, "read at", iso(reading.rows.at()));
     field(&mut out, "state", entry.state());
     field(&mut out, "since", entry.at());
     field(&mut out, "claimed", entry.claimed());

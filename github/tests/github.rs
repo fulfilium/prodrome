@@ -639,7 +639,8 @@ proptest! {
         let open = |store: &Store, minute| {
             let reading = read(store, at(minute)).expect("a reading");
             reading
-                .entries
+                .rows
+                .entries()
                 .iter()
                 .find(|entry| entry.key.as_str() == "gh-1")
                 .map(|entry| entry.is_open())
@@ -679,7 +680,7 @@ proptest! {
             .flat_map(|pull| pull.completes.iter().map(|id| id.as_str().to_owned()))
             .collect();
         let reading = read(&store, at(8 * 24 * 60)).expect("a reading");
-        for entry in &reading.entries {
+        for entry in reading.rows.entries() {
             prop_assert_eq!(entry.is_open(), !named.contains(entry.key.as_str()), "{}", entry.key.as_str());
         }
     }

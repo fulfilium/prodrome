@@ -172,3 +172,44 @@ fn status_4_is_a_store_that_does_not_verify() {
         assert!(text(&out.stderr).contains("left out"), "{args:?}");
     }
 }
+
+/// 3 is also the status of every write verb that names a todo the store does
+/// not hold, and its message is the one these verbs always printed.
+#[test]
+fn status_3_is_also_a_write_on_no_such_todo() {
+    let root = a_store();
+    for args in [
+        &["done", "nope", "--actor", "ada"][..],
+        &["cancel", "nope", "--actor", "ada"][..],
+        &["reopen", "nope", "--actor", "ada"][..],
+        &["revise", "nope", "--priority", "10", "--actor", "ada"][..],
+    ] {
+        let out = prodrome(&root, args);
+        assert_eq!(out.status.code(), Some(3), "{args:?}");
+        assert_eq!(
+            text(&out.stderr),
+            "prodrome: no todo \"nope\" in this store\n",
+            "{args:?}"
+        );
+    }
+}
+
+/// 4 is what `prodrome verify` says, and not only what a reading leaves out:
+/// after `fsck` sets the damaged completion aside, the reading leaves nothing
+/// out and reads `ship` as open, and `verify` still reports the file.
+#[test]
+fn status_4_follows_verify_after_fsck_sets_an_object_aside() {
+    let root = a_store();
+    damage(&root);
+    assert_eq!(prodrome(&root, &["fsck"]).status.code(), Some(1));
+    let verify = prodrome(&root, &["verify"]);
+    assert_eq!(verify.status.code(), Some(1));
+    for args in [&["list", "--json"][..], &["show", "ship", "--json"][..]] {
+        let out = prodrome(&root, args);
+        assert_eq!(out.status.code(), Some(4), "{args:?}");
+        assert_eq!(text(&out.stdout), "", "{args:?}");
+    }
+    let listed = prodrome(&root, &["list"]);
+    assert_eq!(listed.status.code(), Some(0));
+    assert!(text(&listed.stdout).contains("ship"));
+}
