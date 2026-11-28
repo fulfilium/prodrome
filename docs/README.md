@@ -61,6 +61,11 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   such a todo when the other store is or is not given. The note finds that
   the design is not ready to build until the core can repair a loop of
   references.
+- [`design-kernel-definitions.md`](design-kernel-definitions.md): a design
+  for the hash of a term, for definitions that a store holds as objects
+  named by their hash, for calls to them, and for names kept as events. It
+  measures the places that match on the term type, reports a prototype of
+  constructs as their own types, and orders the work in stages.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
