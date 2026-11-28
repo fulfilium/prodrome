@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-115', at=datetime(2026, 11, 28, 14, 41, 47), actor='github-mirror', text='The CLI prints list and show as JSON for programs that drive it', note=''))
