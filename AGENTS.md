@@ -225,6 +225,25 @@ add a new concept to one of these files, put it in a new file instead.
 Do not add a check for a state that the types already exclude. If a check
 seems necessary, change the type instead.
 
+The crate is the context, and not the function. A reader holds one crate
+whole, so a function that its crate does not make public can rely on how the
+crate calls it. Before you write a check, read the callers in the crate. If
+none of them produces the case, write no check, and do not make the function
+handle uses that the crate does not have.
+
+A crate is a library. Make its public interface general, because a program
+outside this repository can call a public item with any value of its types.
+That interface is the boundary, and its types carry what a caller must
+respect.
+
+A function's signature is its contract: the types say what it takes and
+what it gives, and the name says its job. Where a piece must be modular,
+make it a function with a precise signature and a plain name, and trust the
+signature in place of a check.
+
+In a review, a finding names the caller, the public entry point or the
+stored data that reaches the case. "A later caller could" is not a finding.
+
 **Exception.** `literal::print_float` calls `debug_assert!` to check that
 its `f64` is finite. A `Finite` argument would make the check unnecessary.
 
