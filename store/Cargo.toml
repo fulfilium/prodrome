@@ -39,6 +39,8 @@ rustix = { version = "1", features = ["fs", "rand", "system"] }
 # reference payload of `prodrome-core`. Cargo allows this cycle for a
 # dev-dependency. The tests pass only values of the data crate and of
 # `prodrome-dag` between the two crates, because the store that the core
-# links is another build of this crate.
-prodrome-core.workspace = true
+# links is another build of this crate. The dependency names a path and no
+# version, so cargo leaves it out of the published manifest, and the store
+# can be published before the core that depends on it.
+prodrome-core = { path = "../core" }
 proptest = "1"
