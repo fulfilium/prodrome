@@ -134,6 +134,10 @@ reading/      prodrome-reading, the readings of a schema's history: its
               and its row in a list, and their instances for the todo
               schema, on the data, dag, term, fpl and todo crates. The core
               re-exports each module.
+wire/         prodrome-wire, the JSON of a todo's row and of the answer that
+              lists rows, on the core. The command line (`--json`) and the
+              WebAssembly module (`entries`) print through it. It is not a
+              part of the core.
 core/         prodrome-core, the facade: it re-exports every crate above at
               the paths that a program names, and holds the law kit behind
               the feature `laws`. The module list in core/src/lib.rs gives

@@ -1,0 +1,26 @@
+[package]
+name = "prodrome-wire"
+description = "The JSON of a todo's row and of the answer that lists rows, shared by the command line and the WebAssembly module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "../README.md"
+keywords = ["json", "event-sourcing", "todo", "roadmap"]
+categories = ["encoding", "data-structures"]
+
+[lib]
+name = "prodrome_wire"
+path = "src/lib.rs"
+
+# Each dependency is here because a module of this crate needs it.
+[dependencies]
+# The entry, the events and the literals that the JSON prints. Without the
+# reference payload: a program that wants it says so.
+prodrome-core = { path = "../core", version = "0.10.1", default-features = false }
+serde_json = "1"
+
+[dev-dependencies]
+# The tests print the reference payload's rows.
+prodrome-core = { path = "../core", version = "0.10.1" }

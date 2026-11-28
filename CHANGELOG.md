@@ -8,6 +8,30 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **`prodrome list --json` and `prodrome show --json`.** A program that
+  drives the command line reads one JSON object on one line, and does not
+  match the text. The object has the shape that the WebAssembly module's
+  `entries` prints (`at`, `entries`, `order`, `records`, `created`). The
+  flags `--at` and `--untrusted` give the same shape. The text output does
+  not change. No stored byte changes.
+- **The crate `prodrome-wire`.** It holds the functions that print a row
+  (`json_entry`), a content record, and the answer that lists rows
+  (`json_entries`). They moved from `prodrome-wasm-exports`, which now calls
+  them, so that the command line and the WebAssembly module print through one
+  function. The JSON that the module prints does not change.
+
+### Changed
+
+- **The command line has five exit statuses.** `show` and the verbs that
+  write exit with 3, and no longer with 2, when the store holds no todo with
+  the id. The message on the standard error does not change. With `--json`,
+  `list` and `show` exit with 4 and print nothing when the store does not
+  verify, because the reading leaves objects out and the JSON has no place
+  for them. Without `--json`, a reading prints its text and exits with 0, as
+  before. Each verb's `--help` lists its statuses.
+
 ## [0.10.1] - 2026-11-28
 
 ### Added

@@ -15,13 +15,16 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod exit;
+pub mod json;
 pub mod price;
 pub mod render;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use prodrome::dag::Finding;
+use prodrome::dag::{Dag, Finding};
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, TodoEvent, TodoId,
 };
@@ -29,7 +32,7 @@ use prodrome::fpl::FplError;
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
-use prodrome::registers;
+use prodrome::registers::{self, Node};
 use prodrome::store::EventStore;
 use prodrome::view::{entries, Entry};
 
@@ -49,6 +52,13 @@ pub enum Error {
     Fpl(#[from] FplError),
     #[error("{0}")]
     Usage(String),
+    /// A verb named a todo that the store has never mentioned.
+    #[error("no todo {0:?} in this store")]
+    NoSuchTodo(String),
+    /// `--json` has no place for what a reading leaves out, so it prints no
+    /// answer from an incomplete reading. Each line says what was left out.
+    #[error("the store does not verify, and --json prints no answer from an incomplete reading: {}", .0.join("; "))]
+    Incomplete(Vec<String>),
 }
 
 impl Error {
@@ -118,6 +128,19 @@ fn left_out(store: &Store) -> Result<Vec<String>, Error> {
         .collect())
 }
 
+/// Succeeds when a reading of `store` leaves nothing out, and refuses with
+/// what it leaves out otherwise. The JSON of a reading has no place for what
+/// the reading leaves out, and a reading that omits a completion would print a
+/// todo as open without saying so.
+fn whole(store: &Store) -> Result<(), Error> {
+    let left = left_out(store)?;
+    if left.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Incomplete(left))
+    }
+}
+
 /// Where the store is.
 ///
 /// `./roadmap` before `.`, because a repository that keeps its todos in a
@@ -167,6 +190,10 @@ pub struct Reading {
     pub at: Datetime,
     pub untrusted: Vec<String>,
     pub entries: Vec<Entry<TodoEvent<Todo>>>,
+    /// The objects that `entries` was folded from, for the JSON that names
+    /// records.
+    pub dag: Arc<Dag<TodoEvent<Todo>>>,
+    pub nodes: Vec<Node<TodoEvent<Todo>>>,
     bodies: BTreeMap<TodoId, String>,
     details: BTreeMap<TodoId, String>,
 }
@@ -191,7 +218,8 @@ impl Reading {
 /// quoted its own copy of the argument could say something the fold did not
 /// do.
 pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
-    let nodes = store.dag()?.nodes()?;
+    let dag = store.dag()?;
+    let nodes = dag.nodes()?;
     let events: Vec<TodoEvent<Todo>> = nodes
         .iter()
         .filter_map(|node| node.event().cloned())
@@ -228,6 +256,8 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
             .map(|actor| actor.as_str().to_owned())
             .collect(),
         entries: entries(&nodes, at, store.policy())?,
+        dag,
+        nodes,
         bodies,
         details,
     })
@@ -250,10 +280,7 @@ fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
     if known(store)?.contains(id) {
         Ok(())
     } else {
-        Err(Error::usage(format!(
-            "no todo {:?} in this store",
-            id.as_str()
-        )))
+        Err(Error::NoSuchTodo(id.as_str().to_owned()))
     }
 }
 
@@ -311,17 +338,27 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             Ok(Outcome::said(digest.as_str()))
         }
 
-        Command::List { at } => {
+        Command::List { at, json } => {
             let reading = read(&store, price::instant(at.as_deref())?)?;
+            if *json {
+                whole(&store)?;
+                return Ok(Outcome::said(json::list(&reading)));
+            }
             Outcome::said(render::list(&reading)).reading(&store)
         }
 
-        Command::Show { id, at } => {
+        Command::Show { id, at, json } => {
             let todo = TodoId::new(id)?;
             let reading = read(&store, price::instant(at.as_deref())?)?;
+            if *json {
+                whole(&store)?;
+                return json::show(&reading, &todo)
+                    .map(Outcome::said)
+                    .ok_or_else(|| Error::NoSuchTodo(id.clone()));
+            }
             render::show(&reading, &todo)
                 .map(Outcome::said)
-                .ok_or_else(|| Error::usage(format!("no todo {id:?} in this store")))?
+                .ok_or_else(|| Error::NoSuchTodo(id.clone()))?
                 .reading(&store)
         }
 

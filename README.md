@@ -55,6 +55,7 @@ library or the law kit:
 | also writes the todo schema's events | the same two, and `prodrome-todo` |
 | evaluates a term | `prodrome-data`, `prodrome-term` and `prodrome-fpl` |
 | reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo` and `prodrome-reading`; it reads no store |
+| prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, with `prodrome-core`; it reads no store |
 | runs the law kit, or uses most of the library | `prodrome-core`, which re-exports every module of the other crates |
 
 The root documentation of `prodrome-core` gives the size of each crate's
@@ -125,6 +126,39 @@ The value of the report falls as its deadline comes near, so the report
 moves to the top of the list. For the same example in Rust, see the
 [quick start](core/src/lib.rs) in the crate documentation. `cargo test` runs
 it.
+
+### Reading the store from a program
+
+A program that drives the command line reads JSON and not text. Give
+`prodrome list` or `prodrome show` the flag `--json`, and the command prints
+one JSON object on one line. The text output does not change. The names in
+`stream` below are the hashes of the two objects that `add` wrote.
+
+```console
+$ prodrome show write-the-report --at 2026-09-14 --json
+{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"entries":[{"at":"","begun":"2026-09-08T09:00:00","claimed":"","conflicts":{},"content":null,"spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["ce32f6e8ceedcb91eb3a4647ce3e7a72cf3be20756af1dd2edbda5b7e8358e1b","c9f924f5df7908cc94f614dde8aee8c7f314e8e6f5da0b76fb74e6fef8169060"],"todo":"write-the-report","unconfirmed":false,"unlinked":null,"value":0.3347222222222222}],"order":["write-the-report"],"records":{}}
+```
+
+The object has the shape that the WebAssembly module's `entries` prints, and
+one function in the crate `prodrome-wire` prints both. The key `entries`
+holds one row for each todo. The key `order` lists the ids of those rows,
+most urgent first. The key `records` holds the content records that the rows
+name, and the key `created` holds the text and the first instant of each
+todo's `Created` event. A row's `value` is a number, the string `"absent"`
+where the todo has no price, or `null` where the price does not link, and
+then `unlinked` says why. `list --json` holds the open todos, and
+`show --json` holds the one todo. The flags `--at` and `--untrusted` give
+the same shape.
+
+A program can rely on these exit statuses, and on no other:
+
+| Status | Meaning |
+|---|---|
+| 0 | The answer is on the standard output. |
+| 1 | `verify` or `fsck` found a problem in the store. |
+| 2 | The command refused, for example for a bad argument. Nothing is on the standard output. |
+| 3 | The store holds no todo with the id that the command names. |
+| 4 | The store does not verify, so a reading leaves objects out, and `--json` prints nothing. The standard error names the objects. Without `--json`, the text is printed with the same notes, and the status is 0. |
 
 A stored type has one literal form: a call of a constructor with named
 fields. To give a Rust type that form, write
