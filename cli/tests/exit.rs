@@ -213,3 +213,62 @@ fn status_4_follows_verify_after_fsck_sets_an_object_aside() {
     assert_eq!(listed.status.code(), Some(0));
     assert!(text(&listed.stdout).contains("ship"));
 }
+
+/// An unreadable store is reported before a missing todo, in every verb that
+/// checks the todo. The file that holds the `Created` of `ship` is damaged,
+/// so the store cannot say whether `ship` exists. A write refuses with 2, and
+/// `show --json` says that the store does not verify, with 4. Neither says 3.
+#[test]
+fn an_unreadable_store_is_reported_before_no_such_todo() {
+    let root = a_store();
+    let created = std::fs::read_dir(root.join("objects"))
+        .expect("lists")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains("Created(")))
+        .expect("the creation is a file");
+    let mut bytes = std::fs::read(&created).expect("reads");
+    bytes.push(b' ');
+    std::fs::write(&created, bytes).expect("damages");
+
+    for args in [
+        &["done", "ship", "--actor", "ada"][..],
+        &["done", "nope", "--actor", "ada"][..],
+        &["cancel", "ship", "--actor", "ada"][..],
+        &["reopen", "ship", "--actor", "ada"][..],
+        &["revise", "ship", "--priority", "10", "--actor", "ada"][..],
+        &["add", "ship", "--body", "again", "--actor", "ada"][..],
+    ] {
+        let out = prodrome(&root, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(text(&out.stdout), "", "{args:?}");
+        assert!(
+            text(&out.stderr).contains("a write refuses while the store leaves objects out"),
+            "{args:?}"
+        );
+    }
+    for args in [
+        &["show", "ship", "--json"][..],
+        &["show", "nope", "--json"][..],
+    ] {
+        assert_eq!(prodrome(&root, args).status.code(), Some(4), "{args:?}");
+    }
+}
+
+/// A store that cannot be listed gives `verify` and `fsck` one finding, and
+/// their status is 1, as their help says. `list` refuses with 2.
+#[test]
+fn verify_and_fsck_report_a_store_that_cannot_be_listed_with_1() {
+    let root = a_store();
+    let other = std::env::temp_dir().join(format!("prodrome-exit-file-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&other);
+    std::fs::create_dir_all(&other).expect("creates");
+    std::fs::write(other.join("objects"), "").expect("writes");
+    drop(root);
+    for verb in ["verify", "fsck"] {
+        let out = prodrome(&other, &[verb]);
+        assert_eq!(out.status.code(), Some(1), "{verb}");
+        assert!(text(&out.stdout).contains("Not a directory"), "{verb}");
+    }
+    assert_eq!(prodrome(&other, &["list"]).status.code(), Some(2));
+}
