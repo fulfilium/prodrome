@@ -5,13 +5,13 @@ This note was written before any of its code. It answers issue
 direction. It follows issue
 [#125](https://github.com/fulfilium/prodrome/issues/125), whose decision is
 fixed: a loop of references reads absent at the instants where the pieces in
-force form it, in version 0.11.0. A separate note,
-`docs/design-loops-heal.md` in pull request #128, designs that change. That
-pull request opened while this note was being written. This note follows it:
-`link` becomes total and returns a closed term with its **findings**, the
-loops and unknown todos in force at each instant, and the wire gains the key
-`"loop"`. Where the two notes differ about linking, the loops note is right.
-For what was implemented, see `SPEC.md` and `CHANGELOG.md`.
+force form it, in version 0.11.0. A separate note, design-loops-heal.md in
+pull request #128, designs that change. That pull request opened while this
+note was being written. This note follows it: `link` becomes total and
+returns a closed term with its **findings**, the loops and unknown todos in
+force at each instant, and the wire gains the key `"loop"`. Where the two
+notes differ about linking, the loops note is right. For what was
+implemented, see `SPEC.md` and `CHANGELOG.md`.
 
 ## Questions for the maintainer
 
@@ -448,10 +448,10 @@ constructors. Every other layer it rebuilds unchanged. It is total:
 - **The definitions form a DAG.** A body holds the hash of the print of each
   definition that it calls. A cycle `h₁ → h₂ → h₁` needs `h₁` to be the hash
   of bytes that hold `h₂`, and `h₂` the hash of bytes that hold `h₁`: a
-  fixed point of SHA-256, which nobody knows how to find. And the store refuses a
-  cycle anyway: a definition rests on the definitions that its body calls
-  (section 4), and the linearisation refuses a cycle (§3). So the recursion
-  of `expand` descends the DAG and stops.
+  fixed point of SHA-256, which nobody knows how to find. And the store
+  refuses a cycle anyway: a definition rests on the definitions that its
+  body calls (section 4), and the linearisation refuses a cycle (§3). So the
+  recursion of `expand` descends the DAG and stops.
 - **A call that cannot expand reads `∅`.** Where `definitions` holds no `h`,
   or the arguments do not fit (the wrong number, the wrong sort, or a value
   that a field's smart constructor refuses), or the expansion is larger than
@@ -580,10 +580,10 @@ design that changes, so it is kept as events.
   its writer saw.
 - **Where it lives.** One store has one schema (SPEC §8), so names are in a
   prodrome of their own, in a store beside the store of todos. The command
-  line keeps it in the directory `names/` in the store's root, which is a
-  store with its own `objects/`. The todo store reads nothing of it. I chose
-  this over a new kind of the todo schema, because §6.7 makes one row for
-  each entity of any event, so a name would be listed as a todo.
+  line keeps it in the directory `<store>/names/`, which is a store with its
+  own `objects/`. The todo store reads nothing of it. I chose this over a
+  new kind of the todo schema, because §6.7 makes one row for each entity of
+  any event, so a name would be listed as a todo.
 - **Two writers who give one name two hashes** write two `Named` events that
   do not see each other. The register holds both: a conflict, as any
   register holds one (laws 31 and 37). A reader shows both, and the next
@@ -870,22 +870,30 @@ generators (`core/examples/generate_absent_vectors.rs`,
 **The last constructors that were added.** `Least` was the last new variant
 of `TermF`, in commit `5646732` ("Add Least, the minimum over the members
 that have a value"). Its pull request, #10, touched 20 files, because it
-also added the objects `Genesis`, `Change` and `Snapshot`. The commit of
-`Least` alone touched 11 files: `core/src/breaks.rs`, `core/src/fpl.rs`,
-`core/src/term/functor.rs`, `core/src/term/normalize.rs`,
-`core/src/term/schema.rs`, `core/tests/common/terms.rs`,
-`core/tests/events.rs`, `core/tests/fpl_laws.rs`,
-`wasm/snapshots/dag-1.txt`, `wasm/src/json.rs` and `wasm/src/snapshot.rs`.
-`RefIn` was the last new stored constructor, in commit `7c00904`, as a
-second field of the variant `Ref`. It touched 12 files: `CHANGELOG.md`,
-`SPEC.md`, `core/src/fpl.rs`, `core/src/observe.rs`,
-`core/src/term/functor.rs`, `core/src/term/schema.rs`,
-`core/tests/all/events.rs`, `core/tests/all/fpl_laws.rs`,
-`core/tests/all/main.rs`, `core/tests/all/sets.rs`,
-`core/tests/common/terms.rs` and `wasm/exports/src/json.rs`. Neither touched
-`typst/lib.typ`. The code has since moved to the crates `term` and `fpl`, so
-a new constructor today touches the nine functions above, the generators,
-the Typst words and the SPEC.
+also added the objects `Genesis`, `Change` and `Snapshot`. `RefIn` was the
+last new stored constructor, in commit `7c00904`, as a second field of the
+variant `Ref`. The lists below give the paths as they were at each commit.
+Most of these files have since moved to the crates `term`, `fpl` and
+`wasm/exports`.
+
+```text
+5646732, Least (11 files)       7c00904, RefIn (12 files)
+core/src/breaks.rs              CHANGELOG.md
+core/src/fpl.rs                 SPEC.md
+core/src/term/functor.rs        core/src/fpl.rs
+core/src/term/normalize.rs      core/src/observe.rs
+core/src/term/schema.rs         core/src/term/functor.rs
+core/tests/common/terms.rs      core/src/term/schema.rs
+core/tests/events.rs            core/tests/all/events.rs
+core/tests/fpl_laws.rs          core/tests/all/fpl_laws.rs
+wasm/snapshots/dag-1.txt        core/tests/all/main.rs
+wasm/src/json.rs                core/tests/all/sets.rs
+wasm/src/snapshot.rs            core/tests/common/terms.rs
+                                wasm/exports/src/json.rs
+```
+
+Neither commit touched `typst/lib.typ`. So a new constructor today touches
+the nine functions above, the generators, the Typst words and the SPEC.
 
 ### The prototype: three constructs as their own types
 
@@ -1088,8 +1096,8 @@ with them.
 The names schema adds no law of its own: it is a declared schema, so law 40
 covers it, and its conflicts are laws 31 and 37.
 
-**Conformance vectors.** One new file, `conformance/define.py`, written by
-hand from the laws, as `conformance/link.py` is. It holds the three
+**Conformance vectors.** One new file in `conformance/`, define.py, written
+by hand from the laws, as `conformance/link.py` is. It holds the three
 definitions of section 6 with their exact prints and names; calls with their
 expanded prints and readings at a few instants; a call to a definition that
 the vector does not hold, reading `∅` with `Undefined`; a call with a wrong
@@ -1125,8 +1133,8 @@ comes after 0.11.0.
 |---|---|---|---|
 | 1. The hash | `Term::hash`, the layer fold of section 1, cached by object name through `memo`; law 99 | no change | 0.12.0 |
 | 2. The stages | `KernelF`, `TermF` as the kernel plus `Ref`, `Closed` as the kernel's fixed point; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.12.0 |
-| 3. Definitions and calls | the object `Definition`, the term `Call`, the body language, `mk_definition`, `mk_call`, `expand`, every reader through `expand`, the append's refusal, `Finding::Undefined`, the transfer of definitions; laws 100 to 103; `conformance/define.py`; SPEC §3, §7, §9 | new constructors only; no existing byte or reading changes | 0.13.0 |
-| 4. Names and words | the names schema, the store `names/`, the words `define`, `name` and `--call`, `show`'s names, the keys of `prodrome-wire` | new events in a new prodrome | 0.14.0 |
+| 3. Definitions and calls | the object `Definition`, the term `Call`, the body language, `mk_definition`, `mk_call`, `expand`, every reader through `expand`, the append's refusal, `Finding::Undefined`, the transfer of definitions; laws 100 to 103; the vector define.py in `conformance/`; SPEC §3, §7, §9 | new constructors only; no existing byte or reading changes | 0.13.0 |
+| 4. Names and words | the names schema, the store `<store>/names/`, the words `define`, `name` and `--call`, `show`'s names, the keys of `prodrome-wire` | new events in a new prodrome | 0.14.0 |
 | 5. The snapshot | the zero-argument call from a compiled function, its words, law 104 | new objects only | 0.14.0 or later |
 | 6. `Not`, optional (Q1) | a primitive complement, if the maintainer chooses the size rule | a new constructor | when chosen |
 
