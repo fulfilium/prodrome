@@ -1,0 +1,20 @@
+# Cursor Bugbot's settings for this repository, read from the base branch.
+# Its instructions are `.cursor/BUGBOT.md`.
+version: 1
+
+triggers:
+  drafts: true
+  frequency: everyPush
+
+review:
+  effort: high
+  incremental: true
+
+# `completes.yml` reads `Completes:` from a pull request's description, so no
+# program rewrites the description.
+prSummary:
+  mode: disabled
+
+# Only a pull request's author pushes to its branch.
+autofix:
+  mode: disabled
