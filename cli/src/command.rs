@@ -96,20 +96,51 @@ pub enum Command {
     },
 
     /// The open todos at an instant, most urgent first.
+    ///
+    /// With `--json`, print one JSON object on one line, in the shape that the
+    /// WebAssembly module's `entries` prints, with the open todos as its rows.
+    /// The key `order` lists their ids, most urgent first. A program reads
+    /// that object and not the text.
+    ///
+    /// Exit status:
+    ///   0  the answer is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be read
+    ///   4  with `--json` only: the store does not verify, so the reading
+    ///      leaves objects out and nothing is printed. The standard error
+    ///      names them. Without `--json` the text is printed, and the status
+    ///      is 0.
     List {
         /// The instant to fold at, ISO (`2026-09-09` or
         /// `2026-09-09T17:00:00`). Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        /// Print JSON for a program, and not text for a person.
+        #[arg(long)]
+        json: bool,
     },
 
     /// One todo, as the folds see it at an instant.
+    ///
+    /// With `--json`, print one JSON object on one line, in the shape that
+    /// `list --json` prints, with this todo as its only row.
+    ///
+    /// Exit status:
+    ///   0  the answer is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be read
+    ///   3  the store holds no todo with this id
+    ///   4  with `--json` only: the store does not verify, so the reading
+    ///      leaves objects out and nothing is printed. The standard error
+    ///      names them. Without `--json` the text is printed, and the status
+    ///      is 0.
     Show {
         #[arg(value_name = "ID")]
         id: String,
         /// The instant to fold at, ISO. Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        /// Print JSON for a program, and not text for a person.
+        #[arg(long)]
+        json: bool,
     },
 
     /// Check the store, changing nothing (§3): every object rehashes, every

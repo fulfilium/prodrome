@@ -14,10 +14,10 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 use prodrome_wasm_exports::wire::{
-    json_candidates, json_entry, json_env, json_marker, json_next_change, json_reading,
+    json_candidates, json_entries, json_env, json_marker, json_next_change, json_reading,
     json_record, json_tended, json_terms, object, parse_closed, parse_env, parse_instant,
     parse_moment, parse_names, parse_observation, parse_specs, parse_stores, parse_term,
-    parse_untrusted, strings, History, Refusal,
+    parse_untrusted, strings, History, Refusal, Select,
 };
 
 /// THE RECORD SHAPE THIS MODULE WAS BUILT WITH: `prodrome::reference::Todo`,
@@ -284,45 +284,13 @@ pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<Str
         .map_err(refused)?;
     let rows =
         prodrome::view::entries(read.nodes, moment, &policy).map_err(|e| refused(e.to_string()))?;
-    let mut listed: Vec<&prodrome::view::Entry<Event>> = rows.iter().collect();
-    listed.sort_by(|a, b| prodrome::view::list_order(a, b));
-    let records: serde_json::Map<String, Value> = rows
-        .iter()
-        .flat_map(prodrome::view::Entry::content)
-        .filter_map(|name| match read.dag.get(name).and_then(Envelope::event) {
-            Some(TodoEvent::Authored(record)) => {
-                Some((name.as_str().to_owned(), json_record(record)))
-            }
-            _ => None,
-        })
-        .collect();
-    let mut created: BTreeMap<String, (String, String)> = BTreeMap::new();
-    for event in read.events() {
-        if let TodoEvent::Created(event) = event {
-            let at = iso(instant_of(event.at));
-            created
-                .entry(event.todo.as_str().to_owned())
-                .and_modify(|(_, text)| text.clone_from(&event.text))
-                .or_insert((at, event.text.clone()));
-        }
-    }
-    let created: serde_json::Map<String, Value> = created
-        .into_iter()
-        .map(|(todo, (at, text))| (todo, json!({ "at": at, "text": text })))
-        .collect();
-    printed(&object(vec![
-        ("at", Value::String(iso(instant_of(moment)))),
-        (
-            "entries",
-            Value::Array(rows.iter().map(json_entry).collect()),
-        ),
-        (
-            "order",
-            strings(listed.iter().map(|row| row.key.as_str().to_owned())),
-        ),
-        ("records", Value::Object(records)),
-        ("created", Value::Object(created)),
-    ]))
+    printed(&json_entries(
+        read.dag,
+        read.nodes,
+        moment,
+        &rows,
+        &Select::Every,
+    ))
 }
 
 // --- §3 and §4: SEALING, so a replica can append ------------------------------

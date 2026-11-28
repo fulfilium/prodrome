@@ -32,7 +32,7 @@ so the script adds the paths that the derive's source names under
 
 The classes of users, in the order of the output:
 
-    cli, github, wasm, wasm exports, examples
+    cli, github, wasm, wasm exports, wire, examples
                  programs of this repository, which a reader may copy
     law kit      `core/src/laws`, which a host runs in its own tests
     <crate>      another crate of the library, by its name
@@ -61,7 +61,7 @@ CRATES = ["data", "memo", "dag", "declared", "store", "tags", "nest",
 LIBRARY = set(CRATES) - {"core"}
 KINDS = {"function", "struct", "enum", "trait", "type_alias", "constant",
          "assoc_const", "struct_field", "variant"}
-PROGRAMS = ["cli", "github", "wasm exports", "wasm", "examples"]
+PROGRAMS = ["cli", "github", "wasm exports", "wasm", "wire", "examples"]
 
 
 def run(command, cwd, env=None, check=True):
@@ -112,7 +112,7 @@ def label(path, crate):
         return "examples"
     if path.startswith("wasm/exports"):
         return "wasm exports"
-    if parts[0] in ("cli", "github", "wasm"):
+    if parts[0] in ("cli", "github", "wasm", "wire"):
         return parts[0]
     if parts[0] in LIBRARY or path.startswith("core/src"):
         return "prodrome-" + parts[0]
