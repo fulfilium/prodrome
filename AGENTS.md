@@ -45,7 +45,9 @@ in a pull request against `roadmap-data`.
 - Never edit or delete an object in a store. On the `roadmap-data` branch,
   add objects only through the `prodrome` CLI.
 - Never write private data in this repository. The repository is public.
-  Do not name a real person, account, deployment, place or private project.
+  Do not name a private person, an account, a deployment, a place or a
+  private project. You can name a public author for published work, as a
+  reference names the author of a paper.
   In examples and tests, use neutral names, such as the actor `ada`.
 - Never put two unrelated changes in one pull request.
 
