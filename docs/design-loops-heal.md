@@ -6,36 +6,25 @@ records the maintainer's decision. For what was implemented, see `SPEC.md`
 and `CHANGELOG.md`. This note is stage 0 of
 [`design-cli-references.md`](design-cli-references.md).
 
-## Questions for the maintainer
-
-The decision has a meaning for every constructor (section 1), but two
-points need the maintainer's answer. This note chooses an answer for each,
-and the rest of the note uses that answer.
-
-1. **`Periodic` over a reference cannot be gated exactly in one closed
-   term.** Under the exact meaning, the instants at which a loop through a
-   `Periodic` stands repeat with the period, without end. A counter-example
-   is in section 3, "A counter-example". The smallest change to the
-   decision: for the question "is this todo on a loop", a `Periodic` reads
-   its body at every instant of its one cycle `[anchor, anchor + period)`.
-   This rule is conservative: it reads absent on a whole cycle where the
-   exact rule reads absent on part of it. It follows the decision's
-   sentence "for 0.11 a loop that passes through a shift in time also reads
-   absent". The value of a todo that is on no loop does not change.
-2. **A reference to an unknown todo.** The decision speaks of loops. Its
-   second point, "only the pieces in force at the instant asked count",
-   also applies to a `Ref` to a todo that the prodrome does not hold
-   (`LinkError::Unknown`). This note chooses rule (a): such a reference
-   still makes the row "does not link", but only at the instants at which
-   a piece in force reads it. Rule (b) would read it as absent, as a
-   `RefIn` to a store that the reader does not hold reads today. Rule (b)
-   changes 4 more rows of the frozen vectors (section 6). Rule (a) changes
-   no reading that the decision does not ask to change.
-
 ## Status
 
 This note proposes no code. Its stages (section 9) end with release 0.11.0.
 After them, the stages of `design-cli-references.md` can be built.
+
+The review of pull request 128 settled two choices, and the rest of the
+note uses them:
+
+- **A reference beneath a constructor that moves time is a moved read.**
+  For the question "is this todo on a loop", a moved read counts every
+  piece of its target, as today's `link` counts every piece. A reference
+  that is read at the instant asked counts only the target's piece in force
+  at that instant. For the rule, see section 1.2, and for its reasons,
+  section 2. The value of a todo on no loop is exact.
+- **A reference to an unknown todo** (`LinkError::Unknown` today) makes the
+  row "does not link" only at the instants at which the walk of the row
+  meets it (rule (a)). The other rule that was weighed, rule (b), reads it
+  as absent, as a `RefIn` to a store that the reader does not hold reads
+  today. Rule (b) changes 4 more rows of the frozen vectors (section 6).
 
 ## 0. Words in this note
 
@@ -47,17 +36,23 @@ After them, the stages of `design-cli-references.md` can be built.
   checklist or state.
 - The **piece in force** at an instant `s` is the last piece whose instant
   is at or before `s`, or the head where there is none.
-- A term **reads** a reference at an instant when SPEC §7's rule for one of
-  the term's constructors uses the value of that reference at that
-  instant. Section 1.2 lists the rule for each constructor.
-- A **walk** is the sequence of references that an evaluation reads: from
-  a todo at one instant, to each todo that its piece in force reads, at the
-  instant at which it is read, and on from there.
-- A todo is **on a loop** at an instant when a walk from it, at that
-  instant, comes back to it (section 1.3).
-- A **finding** is a value that `link` returns beside the closed term: a
-  loop with its path, or an unknown todo, and the instants at which the
-  finding stands (section 3).
+- A **node** is a todo as the link names it: the pair of its prodrome's
+  genesis and its key. `Ref(p)` in the prodrome `G` and `RefIn(G, p)` in
+  another prodrome name one node. A prodrome with no genesis (a legacy
+  chain) names its nodes with no genesis.
+- A **same-instant read** is a reference in a piece that no `Shift`,
+  `Within`, `After`, `Recur` or `Periodic` encloses within that piece. The
+  evaluation reads it at the instant at which it reads the piece.
+- A **moved read** is a reference that one of those five constructors
+  encloses within its piece. The evaluation reads it at other instants, or
+  at an instant that depends on the environment.
+- The **reach** of a node is the set of nodes that the references of every
+  piece of its function name, and the reach of each of those, again through
+  every piece. Today's `link` walks exactly the reach.
+- A node is **on a loop** at an instant when its walk at that instant
+  comes back to it (section 1.3).
+- A **finding** is a loop, with its path, or an unknown node. A link
+  returns the findings beside the closed term (section 3).
 - **`∅`** is "no value", the value of `Absent` (SPEC §7). A reader prints
   it as `absent`.
 
@@ -75,7 +70,7 @@ A reading at `t` under a policy `P` holds these values, exactly as today:
   no other write to their register precedes (`fold::earliest`). The head
   extends to the start of the time axis.
 - Where a register holds two candidates, the piece is `Least` over the
-  WORLDS in force (`todo::worlds`). So a piece of a todo in conflict reads
+  WORLDS in force (`todo::worlds`). So a piece of a todo in conflict holds
   the references of every world.
 - `env` is the environment at `t` under `P`: the candidate bindings and
   the tendings that `After` and `Recur` read (SPEC §6, item 1).
@@ -87,95 +82,120 @@ another instant `s` reads the same functions. So "the piece in force at
 `s`" is the piece of `flatten(t, P)[x]` in force at `s`. A piece that a
 write dated after `t` would add is not in the reading.
 
-### 1.2 What a term reads at an instant
+### 1.2 The two kinds of read
 
-`reads(term, s)` is the set of pairs `(y, s')`: the term reads the
-reference `Ref(y)` at the instant `s'`. It is a fold over the term, one
-rule for each constructor of `TermF`. The rule follows SPEC §7's
-evaluation, and it does not look at any value. So the walk does not depend
-on the values that it would compute.
+`reads(F_x, s)` is the set of what the piece in force of `F_x` at `s`
+reads. It is a fold over the term, and it looks at no value and at no
+environment:
 
-| Constructor | What it reads at `s` |
+| Where the reference stands in the term | What it reads at `s` |
 |---|---|
-| `Ref(y)` | `(y, s)` |
-| `RefIn(store, y)` | `(store/y, s)` where the set holds the member and the entity; nothing otherwise |
-| `Flat`, `Decay`, `Curve`, `Absent` | nothing |
-| `Conj`, `Least` | what each member reads at `s` |
-| `Offset`, `Importance` | what the child reads at `s` |
-| `Gate` | what the gate and the body read at `s` |
-| `OffsetBy` | what the delta and the term read at `s` |
-| `Piecewise` | what the piece in force at `s` reads at `s` |
-| `Shift(δ, a)` | what `a` reads at `s + δ`, clamped to the time axis |
-| `Within(w, p, a)` | what `a` reads at each of the 65 sample instants in `[s, s + w]` |
-| `After(e, anchor, term, pending)` | for each candidate binding of `e` as of `s` (`fpl::bound`): unbound, what `pending` reads at `s`; `Completed(τ)`, what `term` reads at `s − (τ − anchor)`; `Cancelled`, nothing |
-| `Recur(x, anchor, term, pending)` | with no tending of `x` at or before `s`, what `pending` reads at `s`; else, with the last tending `τ`, what `term` reads at `s − (τ − anchor)` |
-| `Periodic(period, anchor, a)` | what `a` reads at every instant of `[anchor, anchor + period)` (question 1) |
+| beneath no `Shift`, `Within`, `After`, `Recur` or `Periodic` | the same-instant read `(y, s)`: the node `y` at `s` |
+| beneath one of them | the moved read `(y, *)`: the node `y` and its reach |
+| beneath a `Piecewise` | what the piece in force at `s` reads, by the two rows above |
+| a `RefIn(store, y)` to a member or an entity that the set does not hold | nothing: it reads `∅`, as today |
 
 The rule for `Piecewise` is the diagonal of a schedule of schedules,
 `Schedule::join`: at `s`, the inner schedule in force at `s`, read at `s`.
 So a spec that is itself a schedule reads only its own piece in force, and
 a knot of the spec outside the stretch of its outer piece is never read.
-This is the cut that `mk_piecewise` already makes.
+This is the cut that `mk_piecewise` already makes. Every other constructor
+(`Conj`, `Least`, `Offset`, `Importance`, `Gate`, `OffsetBy`) reads what its
+children read at `s`, all of them, whatever their values.
 
-The rule for `Cancelled` reads nothing, because SPEC §7 gives 1.0 "whatever
-`term` reads". The rule for `Periodic` is the only rule that reads more than
-the evaluator reads. Section 3 explains why.
+A moved read does not track the instant at which the evaluation reads its
+target. It counts every piece of the target, and every piece of each node
+in the target's reach. This is today's rule, kept only behind a moved read.
+Both branches of an `After` and of a `Recur` are moved reads, whatever the
+environment binds.
 
 ### 1.3 A loop at an instant
 
-The **walk relation** on pairs is: `(x, s) → (y, s')` when
-`(y, s') ∈ reads(F_x, s)`.
+`x` is **on a loop** at `s` when one of these holds:
 
-`x` is **on a loop** at `s` when there is a sequence
-`(x, s) = (y₀, s₀) → (y₁, s₁) → … → (yₖ, sₖ)` with `k ≥ 1`, `yₖ = x`, and
-`y₁, …, yₖ₋₁` distinct and different from `x`. The instant `sₖ` can be any
-instant: a return to the same todo is a loop, at whatever instant the walk
-returns (section 2).
+1. A chain of same-instant reads at `s` comes back to `x`:
+   `x → y₁ → … → yₖ = x`, where each `yᵢ₊₁` is a same-instant read of the
+   piece of `yᵢ` in force at `s`.
+2. A chain of same-instant reads at `s` leads from `x` to a node `y` (`y`
+   can be `x`) whose piece in force at `s` holds a moved read of a node `z`,
+   and `x` is `z` or is in the reach of `z`.
 
-Where no reference is read under a constructor that moves time, every
-`sᵢ` is `s`. Then `x` is on a loop at `s` exactly when `x` is on a cycle of
-the graph whose edges are the references of the pieces in force at `s`. That is the
-decision's "where the pieces in force at an instant form a loop".
+Where no reference is read beneath a constructor that moves time, only the
+first case applies. Then `x` is on a loop at `s` exactly when `x` is on a
+cycle of the graph whose edges are the references of the pieces in force at
+`s`. That is the decision's "where the pieces in force at an instant form a
+loop".
 
-The **loop finding** of `x` at `s` is the first such sequence that a
-depth-first walk finds when it takes the reads of each term in the order of
-the term's children (declaration order, as `TermF::traverse` gives it). It
-is reported as the path `y₀ → y₁ → … → yₖ`, which starts and ends at `x`.
-The order of the children is part of the stored term, so the path does not
-depend on the order in which a program iterates over a map.
+**The loop is a finite schedule.** Case 2 depends on `s` only through the
+pieces in force at `s` of `x` and of the nodes that same-instant reads reach
+from `x`. The reach of `z` holds every piece, so it does not depend on `s`.
+So the instants at which `x` is on a loop change only at the knots of the
+functions of `x` and of the nodes that its same-instant reads reach. A
+function has finitely many knots, so the loop of `x` is a schedule with
+finitely many knots. No knot is shifted, sampled or repeated with a period.
+
+**The path.** The **loop finding** of `x` at `s` is the path that a
+depth-first walk finds first when it takes the references of each term in
+the order of the term's children (declaration order, as `TermF::traverse`
+gives it), and the pieces of a function in the order of their instants.
+Each step of the path is marked **same-instant** or **moved**. Every step
+after the first moved step is marked moved too, because the walk then goes
+through every piece. The order of the children and of the pieces is a fact
+of the stored terms, so the path does not depend on the order in which a
+program iterates over a map.
 
 ### 1.4 The value
 
-`W(y, s)` is what a reference to `y` reads at `s`, and `V(x, s)` is the
-value of the row of `x` at `s`:
+`W(y, s)` is what a reference to the node `y` reads at `s`, and `V(x, s)`
+is the value of the row of `x` at `s`:
 
 ```
-W(y, s) = ∅                                where y is on a loop at s
-        = refusal Unknown(y)               where no event names y (rule (a))
-        = V(y, s)                          otherwise
+W(y, s) = ∅          where y is on a loop at s
+        = ∅          where no event names y; the finding Unknown(y) records it
+        = V(y, s)    otherwise
 
-V(x, s) = ∅                                where x is on a loop at s
-        = ⟦F_x⟧(s), with each Ref(y) read at s' as W(y, s')    otherwise
+V(x, s) = ∅          where x is on a loop at s
+        = ⟦F_x⟧(s), with each reference to y read at s' as W(y, s')    otherwise
 ```
 
-The evaluation reads each reference at the instant that SPEC §7 gives,
-which for a `Periodic` is `phase(s)`. The wider set of section 1.2 decides
-only which todos are on a loop. Every instant that the evaluation reads is
-in that set, so the argument below holds.
+The evaluation reads each reference at the instant that SPEC §7 gives: `s`
+for a same-instant read, and `s + δ`, each sample of a `Within`, the slid
+instant of an `After` or a `Recur`, or `phase(s)` for a moved read. So the
+VALUE of a todo on no loop is exact, as today: a moved read evaluates its
+target at the instants that the evaluator computes. Only the question "is
+this node on a loop" is conservative.
 
-Under rule (a), the row of `x` "does not link" at `s` when the evaluation of
-`V(x, s)` reads `W(u, s')` for an unknown `u`. The refusal names `u`. In the
-closed term of section 3, an unknown reference is `Absent`, and the finding
-`Unknown(u)` holds the instants at which it is read.
+**The findings of a row.** The findings of `x` at `s` are a SET, sorted:
 
-**The recursion ends.** Along any chain of recursive calls
-`V(x, s) → W(y₁, s₁) → W(y₂, s₂) → …`, let `yⱼ` be the first todo that
-repeats an earlier `yᵢ`. Then the segment from `yᵢ` to `yⱼ` is a return to
-`yᵢ` whose other todos are distinct, so `yᵢ` is on a loop at `sᵢ`, and
-`W(yᵢ, sᵢ)` is `∅` with no further call. So every chain of calls visits each
-todo at most once, and its depth is at most the number of todos `n`.
+- the loop finding of `x`, where `x` is on a loop at `s`;
+- the loop finding of each node on a loop at `s` that a same-instant read
+  of the walk reaches, rotated to start at its least node, so that one loop
+  is one finding;
+- for each moved read of the walk, every finding that its target holds at
+  any instant (a finite set, because the target's findings are a finite
+  schedule);
+- `Unknown(u)` for each node `u` that no event names and that the walk
+  reaches, through a same-instant read at `s` or through a moved read.
 
-**A todo that reaches a loop** reads each reference to a todo on the loop as
+**"Does not link" comes from the findings.** The row of `x` does not link
+at `s` exactly when its findings at `s` hold an `Unknown`. The refusal names
+every unknown node of the set, in the set's order. Otherwise the row reads
+`V(x, s)`: a number, or `∅`. Where `x` is on a loop and its walk also meets
+an unknown node, the row does not link, and its findings hold both. So a
+row has one value and one set, and the two cannot disagree: "does not link"
+is not a second channel.
+
+**The recursion ends.** Let `x` be on no loop at `s`. Take any chain of
+calls `V(x, s) → W(y₁, s₁) → W(y₂, s₂) → …`. Let `yⱼ` be the first node
+that repeats an earlier `yᵢ`. If every step from `yᵢ` to `yⱼ` is
+same-instant, then `sⱼ = sᵢ`, and `yᵢ` is on a loop at `sᵢ` by case 1. If a
+step is moved, take the first moved step from `yᵢ`, from `yₖ` to `yₖ₊₁`.
+Every later node of the chain is in the reach of `yₖ₊₁`, and so is `yᵢ`.
+Then `yᵢ` is on a loop at `sᵢ` by case 2. Either way `W(yᵢ, sᵢ)` is `∅`
+with no further call. So every chain of calls visits each node at most
+once, and its depth is at most the number of nodes `n`.
+
+**A todo that reaches a loop** reads each reference to a node on the loop as
 `∅`. Each constructor then reads what today's laws give for an absent
 child. No constructor needs to change:
 
@@ -196,12 +216,13 @@ The frozen vectors hold such rows (section 6).
 
 ### 1.5 Is the meaning compositional?
 
-Yes. `W(y, s)` depends only on `y`, `s`, the functions and the
-environment, and not on the place in a term where the reference stands or
-on the todo where the walk started. So every reference to `y` at `s` reads
-one value, and the value of a term at `s` is a function of the values that
-its children have at the instants that its rule reads. That is SPEC §7's
-compositional semantics with one more leaf rule, for `Ref`.
+Yes. `W(y, s)` depends only on the node `y`, the instant `s`, the functions
+and the environment. It does not depend on the place in a term where the
+reference stands, or on the node where the walk started. So every reference
+to `y` at `s` reads one value, and the value of a term at `s` is a function
+of the values that its children have at the instants that SPEC §7's rule
+reads. That is SPEC §7's compositional semantics with one more leaf rule,
+for `Ref`.
 
 A rule that reads only the reference that closes a cycle as `∅` (a "cut")
 is not compositional. With `x = Conj([Ref(y), Flat(0.5)], p = −1)` and
@@ -211,12 +232,13 @@ values, one inside `x` and one as its own row. The decision's rule reads
 both as `∅`.
 
 **Where the meaning is a least fixed point.** "On a loop" is reachability:
-the transitive closure of the walk relation, which is the least fixed point
-of one step of the walk. Only this part is a least fixed point.
+the transitive closure of the two kinds of read, which is the least fixed
+point of one step of the walk. The reach is a least fixed point too. Only
+these parts are least fixed points.
 
 **Where it is not.** The values are not a fixed point that is chosen among
-several. Once the todos on loops read `∅`, the remaining calls form a
-well-founded recursion (each chain visits each todo once), so the values
+several. Once the nodes on loops read `∅`, the remaining calls form a
+well-founded recursion (each chain visits each node once), so the values
 have one solution, by induction. The least fixed point of the price
 equations in the information order would be different: it gives `⊥` to a
 todo on a loop and to every todo that reaches one, because every
@@ -228,235 +250,259 @@ damage of a loop on the loop.
 ## 2. The constructors that move in time
 
 Five constructors read a child at an instant other than `s`: `Shift`,
-`Within`, `After`, `Recur` and `Periodic`. The other constructors, `Gate`,
-`Offset` and `OffsetBy` among them, read their children at `s`. For each of
-the five, "in force" at the other
-instant means: the piece of the referenced todo's function (from the
-reading at `t`) whose instant is the last at or before the other instant.
+`Within`, `After`, `Recur` and `Periodic`. A reference beneath any of them
+is a moved read (section 1.2). For the loop question, "in force" at the
+other instant means "in force at some instant": a moved read counts every
+piece of its target and of the target's reach. For the value, the
+evaluator reads the target's piece in force at the instant that SPEC §7
+computes:
 
-| Constructor | The instants at which a reference beneath it is read | Which pieces count |
-|---|---|---|
-| `Shift(δ, a)` | `s + δ` | the target's piece in force at `s + δ` |
-| `Within(w, p, a)` | the 65 samples of `[s, s + w]` | the target's pieces in force at those samples |
-| `After` | `s` for `pending`; `s − (τ − anchor)` for `term`, for each candidate `Completed(τ)` with `τ ≤ s` | the target's pieces in force at those instants; a cancelled binding reads none |
-| `Recur` | `s` for `pending`; `s − (τ − anchor)` for `term`, with `τ` the last tending at or before `s` | the same |
-| `Periodic` | every instant of `[anchor, anchor + period)` | every piece of the target that is in force at some instant of the cycle |
+| Constructor | The instants at which the value reads a reference beneath it |
+|---|---|
+| `Shift(δ, a)` | `s + δ`, clamped to the time axis |
+| `Within(w, p, a)` | the 65 samples of `[s, s + w]` |
+| `After(e, anchor, term, pending)` | `s` for `pending`; `s − (τ − anchor)` for `term`, for each candidate `Completed(τ)` with `τ ≤ s`; nothing for `Cancelled` |
+| `Recur(x, anchor, term, pending)` | `s` for `pending`; `s − (τ − anchor)` for `term`, with `τ` the last tending of `x` at or before `s` |
+| `Periodic(period, anchor, a)` | `phase(s)`, an instant of `[anchor, anchor + period)` |
 
-A walk can pass through several such constructors. The instants then
-compose: a `Shift` of one day beneath a `Within` of one week reads at the
-65 samples, each moved by one day.
+**The one rule for 0.11.** A loop that passes through one of the five
+constructors reads absent wherever the piece that holds the moved read is
+in force, whatever instants the evaluator would read. Reasons:
 
-**The one rule for 0.11: a return at any instant is a loop.** A loop that
-passes through a strict shift into the past has a meaning in principle. For
-example, `a(s) = b(s − 1 day)` and `b(s) = a(s)` define a recurrence that
-ends at the first instant at which a piece of `a` or `b` reads no
-reference. Release 0.11 does not evaluate such a recurrence. The walk of
-section 1.3 calls `a` on a loop as soon as it returns to `a`, at any
-instant. Reasons:
-
-- The rule is total and cheap. A walk never expands a todo twice on one
-  path, so its depth is at most `n`.
+- The rule is finite. The instants that a moved read reaches can be
+  shifted along a path, sampled 65 times, set by the environment, or
+  repeated with a period without end. A schedule of findings with finitely
+  many knots cannot hold such sets, and a `Periodic` loop would need a
+  closed term with infinitely many knots. Under the rule, the loop of a
+  node changes only at knots of functions (section 1.3).
+- The rule needs no environment. `link` does not take one, as today, and a
+  closed term reads its meaning under every environment. A series that
+  reads the history at each knot reads the same gates as a row.
 - The rule is the one that the decision states ("for 0.11 a loop that
-  passes through a shift in time also reads absent").
-- A recurrence has no finite closed term in general. `a(s) = b(s − 1 day)`
-  with `b = Ref(a)` under a piece that lasts a year needs one knot for each
-  day of the year in the linked term. The time axis has 524,000 years.
-- The rule can read `∅` where a recurrence would end at once. With
-  `a = After(e, term = Ref(b), pending = Flat(0.3))` and `b = Ref(a)`, once
-  `e` completes, the walk from `a` at `s` reads `b` at `s − slip`, and `b`
-  reads `a` there. The walk has returned to `a`, so `a` and `b` read `∅`,
-  although `a` at `s − slip` may read its `pending` branch and end the
-  recursion. This is the cost of the rule, and it is the case that a later
-  change would read differently.
+  passes through a shift in time also reads absent"), and it is today's
+  rule, kept only behind a moved read.
 
-**What allowing a recurrence later would cost.** A later rule could accept a
-cycle in which every return to a todo is at a strictly earlier instant
-(guarded recursion, as in functional reactive programming). Such a rule
-needs a constructor or a closed form for the recurrence, because the linked
-term must hold it in finitely many knots. It needs a law that every
-accepted cycle is guarded, and a test of that law. It changes readings
-again: each row that reads `∅` in 0.11 only because of a guarded return
-would read a number. So it is another release with changed vectors, but it
-changes only those rows. To let a host count them, a loop finding records,
-for each step of its path, how far the step moves in time (section 3). A
-host can then list the loops whose every return is strictly earlier.
+**What the rule costs.** A todo on a loop through a moved read reads `∅`
+where the exact walk would find no loop. Two kinds of case:
 
-**A bound on the work of one evaluation.** Let `n` be the number of todos
-that the walk can reach, and `r` the largest number of reads of one piece
-in force: the references that it holds, where a reference beneath a
-`Within` counts 65 times, and a reference beneath an `After` counts once
-for each candidate binding. A walk visits each todo at most once on each
-path, so one evaluation at one instant visits at most
-`1 + r + r² + … + rⁿ` pairs. A program can memoise a pair `(todo,
-instant)`, so the work is also at most `n` times the number of distinct
-instants that the walk computes. Where no reference is read beneath a
-constructor that moves time, every pair has the instant `s`, and one
-evaluation is a search for the strongly connected components of a graph:
-`O(n + e)`, with `e` the number of references in the pieces in force.
+- The moved read reaches an earlier piece. With `a = Shift(−1 day, Ref(b))`
+  and `b`'s head `Ref(a)` followed by `Flat(0.5)` from `d4`, `a` is on a
+  loop at `d10`, although `a` at `d10` reads `b` at `d9`, priced 0.5.
+- The recursion would end at once. With
+  `a = After(e, term = Ref(b), pending = Flat(0.3))` and `b = Ref(a)`, `a`
+  and `b` are on a loop wherever these pieces are in force, also before `e`
+  completes, when `a` reads only its `pending` branch.
+
+**How such a loop heals.** A todo that reads another through a moved read
+still reads the other's earlier pieces. So a `revise` of the TARGET does
+not heal it. A `revise` of the todo that HOLDS the moved read, which
+removes the read from its piece in force, heals it from the revise's
+instant on. A `revise` of a todo on a same-instant step heals the loop as
+before. The loop finding marks each step same-instant or moved, so a reader
+can name the todos whose revise heals the loop: every todo of the path up
+to and including the holder of the first moved step (section 3, "What a
+reader can show").
+
+**What allowing a recurrence later would cost.** A loop that passes through
+a strict shift into the past has a meaning in principle: `a(s) = b(s − 1
+day)` with `b(s) = a(s)` defines a recurrence. A later rule could track the
+instants of moved reads and accept a cycle in which every return to a node
+is at a strictly earlier instant (guarded recursion, as in functional
+reactive programming). It would need a constructor or a closed form for the
+recurrence, because a closed term must hold it in finitely many knots; a
+law that every accepted cycle is guarded, with its test; and finite
+representations of shifted, sampled and periodic sets of instants, which
+are the reason for the rule of 0.11. It changes readings again: each row
+that reads `∅` in 0.11 only because of a moved read would read a number. So
+it is another release with changed vectors, but it changes only those rows.
+A host can count them from 0.11's findings: they are the rows whose every
+loop finding holds a moved step.
+
+**A bound on the work of one evaluation.** Let `n` be the number of nodes
+and `e` the number of references in all the functions. The reach of every
+node comes from one search for the strongly connected components of the
+graph of all references, `O(n + e)`. At one instant, the loop question for
+every node is a search on the graph of same-instant reads of the pieces in
+force, with an edge from each moved read to its target's component:
+`O(n + e)`. The value then evaluates each reached node at most once per
+instant that the evaluator computes, as today's evaluator of a linked term
+does, because a chain of calls visits each node at most once.
 
 ## 3. What `link` returns
 
-### One closed term for each todo
+### One result for each node
 
-`link` can still return one closed term for each todo, with the rule of
-question 1 for `Periodic`. So every reader downstream of `link`, the
-evaluator, `explain`, the series and the compiler, reads a closed term as
-today.
+`link` returns one value of the type `Linked` for each node that it links.
+`Linked` has private fields: the closed term and its findings, a schedule
+with finitely many knots of sets of findings, over the instant at which the
+term is read. No function gives the closed term without its findings. The
+readers of a closed term that a reading uses, the evaluator, `explain`, the
+series and `next_change`, take a `Linked` and give, at each instant, the
+value and the set of findings together: "does not link" where the set holds
+an `Unknown`, and otherwise the number or `∅`.
 
-The closed term of a todo `y`, written `V_y`, is built in three steps.
+### The node of the walk
 
-1. **The syntactic graph.** Each todo has an edge to each todo that a
-   reference anywhere in its function names, in any piece. This is the graph
-   that `link` walks today. Its strongly connected components are found
-   once. A todo whose component is a single todo with no edge to itself
-   cannot be on a loop at any instant, so nothing changes for it.
-2. **The gate.** For each todo `y` in a larger component, `link` computes
-   the schedule `L_y` over `y`'s own instant: the instants at which `y` is
-   on a loop, with the loop finding. The knots of `L_y` are the knots of
-   the functions in the component, moved by the instants of section 2:
-   shifted by a `Shift`, by each of the 65 offsets of a `Within`, and by
-   the slip of each binding and tending that `After` and `Recur` read. The
-   `Periodic` rule of question 1 adds no knot. So `L_y` has finitely many
-   knots.
-3. **The substitution.** `V_y` is `mk_piecewise` over the knots of `L_y`:
-   `Absent` where `y` is on a loop, and elsewhere `F_y` with each `Ref(z)`
-   replaced by `V_z`. Where `z` is in `y`'s component, `V_z` is restricted
-   to an interval that holds the instants at which that reference is read.
-   The gate `L_z` is exact at every instant, so any such interval gives the
-   same values where the reference is read. The restriction is
-   `Schedule::join` with an outer schedule that holds `V_z` only on those
-   instants. It drops the knots that the reference never reads, exactly as
-   `mk_piecewise` drops the knots of a spliced schedule outside its
-   stretch. A reference to an unknown todo becomes `Absent`, with the
-   finding `Unknown`.
+A node is `(genesis, key)`. `link_in` learns the home prodrome's genesis
+from a new argument, `home: Option<&Hash>`: `view::entries` passes the
+genesis of the prodrome whose rows it links, and `None` for a legacy chain.
+Then `Ref(p)` in the prodrome `G` and `RefIn(G, p)` from a member of the
+set are one node, and a loop across members comes back to the node where it
+started. A member's functions are read from the set's member of that
+genesis, as today.
 
-The restriction makes the construction end. Without it, `a` (whose head
-reads `b`) and `b` (whose later piece reads `a`) would expand into each
-other for ever, although no instant has a loop. With it, `a`'s head reads
-only `b`'s pieces before the knot of `a`, and those do not read `a`. A
-construction that came back to `y` on an instant at which `y` is not on a
-loop would be a return to `y`, which section 1.3 calls a loop. So every
-chain of the construction visits each todo of a component once.
+An entry is linked from its function, by its key: `link_entity(key, home,
+specs, stores)` links the node `(home, key)` whose function is
+`specs[key]`. The function does not build a `Ref` term, so a schema whose
+keys are not `TodoId`s links too. `link(term, specs)` and `link_in(term,
+home, specs, stores)` link an anonymous term: a term that is no node's
+function. An anonymous term cannot be on a loop, so its value is its body
+with the loops' references read as `∅` (law 14, restated in section 5).
 
-Gates and restrictions arise only in a component that today's `link`
-refuses as a cycle. In every other part of a store, the construction is
-today's substitution, so its closed term is today's, byte for byte (law 98).
+### How the closed term is built
 
-**The environment.** The gate in step 2 depends on the bindings and the
-tendings, where an `After` or a `Recur` lies on a path inside a component.
-So `link` takes the environment of the reading. A closed term with such a
-gate reads the meaning of section 1 under that environment. A member of a
-set of prodromes is linked and compiled against its own environment today
-(SPEC §7.2), so a closed term of another member is already specific to an
-environment. A consumer that evaluates a closed term under another
-environment, such as a series that reads the history at each knot, reads
-the gate of the reading's environment. This differs from the open term
-only inside a component whose loop passes through an `After` or a `Recur`,
-at an instant at which the two environments bind it differently.
+The closed term of a node `y`, written `V_y`, is built in this order.
 
-### A counter-example
+1. **The components.** One search finds the strongly connected components
+   of the graph whose edges are all the references of all the pieces of all
+   the functions. This is the graph that `link` walks today. A node whose
+   component is one node with no edge to itself is on no loop at any
+   instant, and its closed term is today's.
+2. **The components in order.** The components are built from the bottom
+   up: each component after every component that its references reach.
+   A reference into a lower component reads that component's closed terms,
+   which are complete.
+3. **The gate of a component.** Inside a component `S`, the knots of the
+   members' functions cut the time axis into finitely many stretches. On
+   each stretch, every member's piece in force is fixed. A moved read from
+   a member to another member of `S` puts the reader on a loop on that
+   stretch, because each member of `S` is in the reach of each other member.
+   The search of section 1.3 on the same-instant reads gives the members on
+   a loop, with their paths. So each member `y` has its gate `L_y`: a
+   schedule over the stretches of where `y` is on a loop, with the loop
+   finding.
+4. **The terms of a component.** On each stretch, the members on no loop
+   form an acyclic graph of same-instant reads, because a cycle would be a
+   loop. They are built in a topological order of that graph. `V_y` is
+   `mk_piecewise` over `y`'s stretches: `Absent` where `y` is on a loop,
+   and elsewhere `y`'s piece with each reference replaced: a same-instant
+   reference to a member `z` of `S` by `V_z` restricted to the stretch, a
+   moved reference to a node of a lower component by that node's whole
+   closed term, and a reference to an unknown node by `Absent`, with the
+   finding `Unknown`. A moved reference to a member of `S` occurs only on a
+   stretch where its reader is on a loop, so it is never expanded. The
+   restriction is `Schedule::join` with an outer schedule that holds `V_z`
+   on the stretch, and it drops the knots that the stretch never reads, as
+   `mk_piecewise` drops the knots of a spliced schedule outside its stretch.
 
-This is why the rule of question 1 is needed. Let a week be `P` and let
-`A` be an instant. Let:
+The construction ends: the components are finite and built once each, the
+stretches of a component are finite, and on each stretch the members are
+built once in a topological order. Nothing in the construction reads the
+environment.
 
-- `y = Least([Periodic(P, A, Ref(z)), Ref(w)])`,
-- `z = Piecewise(head = Flat(0.2), pieces = [(A + 3 days, Ref(y))])`,
-- `w` a `Decay` with no reference.
-
-The `Periodic` reads `z` at `phase(s)`, an instant of `[A, A + P)`. Under
-the exact walk, `y` is on a loop at `s` exactly when `phase(s) ≥ A + 3 days`,
-on the intervals `[A + 3 days + kP, A + P + kP)` for every integer `k`. On
-those intervals `y` must read `∅`, and elsewhere `Least(z at phase(s),
-w(s))`. A `Piecewise` holds finitely many knots. A `Periodic` selects
-instants only for the term beneath it, and `w` is not periodic. `Least`
-and `Conj` read `∅` only where every member reads `∅`, and `Gate` and
-`OffsetBy` read `∅` only where one fixed child reads `∅`. So no constructor
-reads `∅` where "the cycle condition holds or the body is `∅`", and I know
-of no closed term that reads `y`'s exact value at every instant. Under the
-rule of question 1, the `Periodic` reads `z` at every instant of the cycle,
-and `z`'s piece at `A + 3 days` reads `y`. So `y` is on a loop wherever the
-piece of `y` that holds the `Periodic` is in force, and `V_y` is `Absent`
-there: one interval, with finitely many knots.
+Gates and restrictions arise only in a component with a cycle, which
+today's `link` refuses. Every node outside such a component gets today's
+closed term, byte for byte, with no finding (law 98).
 
 ### The order of iteration
 
-`L_y`, the loop findings and `V_y` are functions of the functions, the
-environment and the set of stores. The construction keys its memo by the
-variable and by the instants of its restriction, and not by the path that
-led to it. So a program that visits the todos in another order, or a
-`BTreeMap` that iterates in another order, builds the same terms and the
-same findings. This differs from today's `Topo` walk, whose refusal names
-the first cycle met from the term's root.
+The components, the stretches, the gates, the findings and the closed terms
+are functions of the functions and the set of stores. A topological order
+of an acyclic graph is not unique, but each `V_y` is the same term in every
+such order, because it depends only on the terms of the nodes that it reads.
+So a program that visits the nodes in another order, or a `BTreeMap` that
+iterates in another order, builds the same terms and the same findings.
+This differs from today's `Topo` walk, whose refusal names the first cycle
+met from the term's root.
 
-### What becomes of the two cycle errors
+### What becomes of the cycle errors
 
-- **`LinkError::Cycle` is removed.** A loop is the value `Finding::Loop`:
-  the path, which starts and ends at the same todo, and, for each step, how
-  far the step moves in time. A step moves by nothing, by a span (a
-  `Shift`, a sample of a `Within`, the slip of an `After` or a `Recur`), or
-  to the cycle of a `Periodic`. A span and not an instant is recorded, so
-  one finding holds on a whole interval of the root's instants. A variable of another member is named
-  `genesis/entity`, as today. `link` returns the closed term together with
-  `findings: Schedule<BTreeSet<Finding>>`, the findings in force at each
-  instant of the root's evaluation. `LinkError` keeps the one variant
-  `Unknown`, which a row reads at the instants at which an unknown todo is
-  read (rule (a)).
-- **`ChainError::Cycle` is removed.** `chain_order` draws its graph from
-  the `After` nodes of the functions: a loop of waits, not a loop of
-  prices. `compile` reads only the environment, so a loop of waits changes
-  no reading. Its refusal is permanent today for the same reason (it reads
-  the `After` nodes of every piece). It becomes a value of the same kind:
-  `chain_order` returns the order and the loops of waits as
-  `Schedule<BTreeSet<Finding>>`, built by the same walk with the `After`
-  nodes in force as its edges. `compile_chain` returns every compiled term
-  and those loops.
+- **`LinkError` is removed, with its variant `Cycle`.** A loop is the
+  value `Finding::Loop`: the path, which starts and ends at one node, with
+  each step marked same-instant or moved. A node of another member is named
+  `genesis/entity` in a reader's text, as today. An unknown node is the
+  value `Finding::Unknown`, which replaces `LinkError::Unknown`. "Does not
+  link" is the set of `Unknown` findings at an instant.
+- **`ChainError::Cycle` stays as it is in 0.11.** `chain_order` and
+  `compile_chain` order the WAITS of `After` nodes, the completions that a
+  term waits for, and not references to prices. A loop of waits changes no
+  reading, because `compile` reads only the environment. The decision is
+  about references, so this note leaves them alone.
 
 ### What a reader can show
 
 From the findings, a reader can show, for each row at `t`:
 
 - `absent: on a loop: p → x → p (since 2026-09-03)`. The finding gives the
-  path and the knot of `L_p` at which the loop began, and the knot at which
-  it ends, if the reading holds a later piece that ends it.
+  path, and the gate gives the knot at which the loop began, and the knot at
+  which it ends where the reading holds a later piece that ends it.
 - `absent: waits on a loop: x → y → x` for a row that reads `∅` because a
-  reference reads a todo on a loop.
+  reference reads a node on a loop.
 - `does not link: Ref("u") names no known todo`, under rule (a), only at
-  instants at which the reference to `u` is read.
-- The todos to revise: any one todo on the path, with a `revise` that
-  removes its reference from the piece in force. `show` can print each
-  step's reference and the piece that holds it.
+  instants at which the walk meets `u`.
+- **The todos to revise.** Each step of the path is marked. A `revise`
+  that removes the reference of a same-instant step from its todo's piece
+  in force heals the loop. For a moved step, only a `revise` of the todo
+  that holds the moved read heals it, and the steps after it go through
+  earlier pieces, which no `revise` changes. So `show` names the todos of
+  the path up to and including the holder of the first moved step.
 
 ### The public items that change
 
 - **`prodrome-term`**: none. `TermF`, `Term`, `Schedule` and the smart
   constructors do not change. The restriction uses `Schedule::join`.
 - **`prodrome-fpl`**:
-  - `fpl::link(term, specs)` becomes `link(term, specs, env) -> Linked`,
-    and `link_in(term, specs, stores)` becomes `link_in(term, specs, env,
-    stores) -> Linked`. Both are total.
-  - New: `fpl::Linked` (the closed term and its findings) and
-    `fpl::Finding` (`Loop` with its path, `Unknown` with its todo).
-  - `fpl::LinkError::Cycle` is removed.
-  - `chain::ChainError` is removed. `chain::chain_order` and
-    `chain::compile_chain` return their loops as values.
+  - `fpl::link(term, specs) -> Linked`, total.
+  - `fpl::link_in(term, specs, stores)` becomes `link_in(term, home, specs,
+    stores) -> Linked`, total.
+  - New: `fpl::link_entity(key, home, specs, stores) -> Linked`;
+    `fpl::Linked`, with private fields; `fpl::Finding` (`Loop`, `Unknown`),
+    ordered so that a set of findings is sorted; `fpl::Step` (same-instant
+    or moved).
+  - `fpl::fulfillment`, `fpl::explained` and `observe::next_change` gain
+    forms that take a `Linked` and give the value with the findings. The
+    forms over `Closed` stay for terms that hold no reference
+    (`Closed::of`) and for the compiler.
+  - `fpl::LinkError` is removed.
+  - `chain::ChainError` and `chain::chain_order` do not change.
 - **`prodrome-reading`**:
-  - `view::entries` links each row as the variable `Ref(key)`, so that a
-    todo on a loop reads `∅` (law 14, restated in section 5).
-  - `view::Price::linked` becomes `Linked`. `Entry::linked` returns
-    `&Closed`, because a link always gives one.
-  - `view::Price::value` keeps its type. Its `Err` holds only
-    `LinkError::Unknown`.
-  - New: `Entry::findings`, the findings in force at the row's instant.
-- **`prodrome-wire`**: `json_entry` gains one key, `"loop"`: the path of
-  the row's loop finding as text, or `null`. The key `"unlinked"` no longer
-  carries a loop. No other key changes.
-- **The wasm exports**: `link(term, specs)` becomes `link(term, specs,
-  env)` and returns `{term, findings}`; `link_in` gains `env` in the same
-  way. `entries` rows gain `"loop"`. `next_changes` links with the new
-  `link`. The viewer reads `"loop"` and shows the path beside `∅`.
+  - `view::entries` links each row with `link_entity`, with its genesis.
+  - `view::Price` holds the function and one `Linked`, with private
+    fields. `Price::value` and `Entry::value` give, at the row's instant,
+    the value with the findings. `Entry::linked` returns `&Linked`.
+    `Entry::unlinked` is the set of `Unknown` findings at the row's instant.
+- **`prodrome-wire`**: `json_entry` gains one key, `"findings"`: the loop
+  paths and unknown nodes at the row's instant, as text, sorted. The key
+  `"unlinked"` is derived from the same set and no longer carries a loop.
+  No other key changes.
+- **The wasm exports**: `link` and `link_in` return `{term, findings}`;
+  `link_in` gains `home`; a new `link_entity` links a node by its key.
+  `fulfillment`, `explain`, `series_knots` and `next_changes` take the
+  linked object, and refuse an open term as today. `entries` rows gain
+  `"findings"`.
 - **The CLI**: `list` prints `∅` for a row on a loop; `show` prints
   `absent: on a loop: …` or `absent: waits on a loop: …`. `--json` gains
-  `"loop"`. The text `does not link:` remains only for an unknown todo.
+  `"findings"`. The text `does not link:` remains only for an unknown todo.
+
+**The call sites that change.** Each one links the way an entry does, with
+`link_entity` and its genesis:
+
+- `reading/src/view.rs`, `entries` (today `fpl::link_in(&spec, &specs,
+  &set)`);
+- `wasm/exports/src/lib.rs`, `next_changes` (today `fpl::link(&spec,
+  &linkable)`), and the rows that it prints with `unlinked`;
+- `wasm/src/reference.rs`, the exports `link` and `link_in`, and its test of
+  a qualified reference;
+- `wasm/src/snapshot.rs`, the two calls of `crate::link`;
+- `wasm/exports/src/wire.rs`, the test that links with `fpl::link`;
+- `wire/src/entry.rs`, `json_entry`, which prints `value` and `unlinked`;
+- `viewer/src/view.ts`, the loop over `fold.functions` that calls
+  `core.link_in` on each todo's function and then `marksOf` and
+  `core.explain`: it calls `core.link_entity` with the todo's key, and its
+  marks and series read the linked object; `viewer/src/stores.ts` reads
+  `findings`;
+- `cli/src/render.rs`, which prints `does not link: …`;
+- `core/src/lib.rs`, the example in the crate's documentation.
 
 ## 4. The cases that showed the problem
 
@@ -551,10 +597,30 @@ then `Least([Flat(0.4), Ref(x)])`, which still reads `x`, so `p` and `x`
 stay on the loop until a write that has seen both settles the conflict (law
 37).
 
+**Case 7. A loop through a moved read.** `d1`: `add b --priority 50`,
+`add a --priority 20`. `d2`: `revise b --as a`. `d3`: a program writes
+`a`'s spec as `Shift(−1 day, Ref(b))`, so `a` reads `b` one day earlier.
+`d5`: `revise b --priority 50`. `d7`: `revise a --as b`.
+
+| `t` | Today | 0.11 |
+|---|---|---|
+| `d4` | `a`, `b` do not link | `a`, `b` absent, on a loop `a → b → a` (the first step moved) |
+| `d6` | `a`, `b` do not link | `b` 0.5; `a` absent, on a loop `a → b → a` (the first step moved) |
+| `d8` | `a`, `b` do not link | `a` 0.5, `b` 0.5 |
+
+At `d6`, `b`'s piece in force holds no reference, so `b` is on no loop.
+`a`'s piece in force holds a moved read of `b`, and `b`'s earlier piece
+reads `a`, so `a` stays on the loop. The exact walk would read `a` at `d6`
+as `b` at `d5`, 0.5: this is the cost of the rule of section 2. The
+`revise` of `b` at `d5` does not heal `a`; the `revise` of `a` at `d7`,
+which removes the moved read from `a`'s piece in force, heals it. `show a`
+at `d6` names `a` as the todo to revise, because `a` holds the first moved
+step.
+
 **What is left for a check at write time.** The check is a courtesy. It can
 refuse a write that puts the written todo on a loop at the write's own
 instant, under the writer's policy, in the stores that the command opens.
-It catches none of the six cases above, by their construction. Nothing
+It catches none of the seven cases above, by their construction. Nothing
 depends on it: a loop that it misses reads `∅` at its instants, and an
 ordinary `revise` heals it. So the check needs no lock and does not need to
 run inside the store's decision (`EventStore::decide`), because a race
@@ -564,114 +630,130 @@ between two writers is harmless.
 
 Each law below is a property that a test can run. The numbers continue
 SPEC §9, whose last law is 92. Law 93 is the law that
-`design-cli-references.md` proposes. This note restates it, and stage 3
+`design-cli-references.md` proposes. This note restates it, and stage 2
 (section 9) adds it with laws 94 to 98.
+
+### The type that the laws read
+
+A reading of a row at `t` is one value of one type: a number, `∅`, or
+"does not link", together with the SET of findings at `t`. "Does not link"
+holds exactly when the set holds an `Unknown`. The laws below state each
+property on this pair, so that no law can read the value and the findings
+apart.
 
 ### Laws that the change restates
 
 - **§7.2, "Refusals are values."** The sentence "A cycle is refused where
   it is REACHED" becomes: "A loop reads `∅` where and when it is reached:
-  a todo on a loop at `s` reads `∅` at `s`, and a loop that no piece in
-  force reaches changes no value."
+  a todo on a loop at `s` reads `∅` at `s`, and a loop that no read of a
+  row reaches changes nothing that the row reads."
 - **§7.2, "A qualified reference."** "A cycle is refused across members as
   within one" becomes: "A loop across members reads `∅` as a loop within
-  one member does."
-- **§7.1, "Cycles are a value."** A loop of waits is a finding with its
-  instants, and `compile_chain` compiles every todo.
-- **Law 14, "Linking is bind."** Linking is total: for every term, specs,
-  environment and set of stores, `link` returns a closed term and its
-  findings. A closed term links to itself with no finding. At an instant at
-  which `x` is on no loop, `fulfillment(link(Ref(x)), s)` equals
-  `fulfillment(link(specs[x]), s)`. At an instant at which `x` is on a loop,
-  `link(Ref(x))` reads `∅`, and `link(specs[x])` reads `x`'s piece with each
-  reference to a todo on a loop read as `∅`. So the first clause of law 14
-  holds only off the loops: an anonymous term is not a todo, and it cannot
-  be on a loop. The linked term is in `mk_piecewise`'s normal form. A loop
-  finding is a path that starts and ends at one todo, and each step of it is
-  a reference that the walk reads at an instant of the finding's span. On
-  `fpl_laws.rs`'s generators, `acyclic_specs()` as today and a new
-  `open_specs()` (below); and against `conformance/link.py`.
-- **Law 18 (c).** Against a store, the row of `x` reads the variable `x`
-  linked: `Absent` where `x` is known and has no function; `x`'s function,
-  with the gate of section 3, where it has one. A reference to a todo that no event names reads
-  `∅` in the closed term, and the finding `Unknown` holds the instants at
-  which it is read. A row's value at `t` is the refusal `Unknown` where such
-  a finding holds `t`, and the closed term read at `t` otherwise.
+  one member does. A node is its genesis and its key, so a loop that leaves
+  a member and comes back to it returns to the node where it started."
+- **Law 14, "Linking is bind."** Linking is total: for every term, specs
+  and set of stores, `link` returns a `Linked`, and never refuses. A closed
+  term links to itself with no finding. For a node `x` and an instant `s`
+  at which `x` is on no loop, `link_entity(x)` and the anonymous
+  `link(specs[x])` read the same value and the same findings at `s`. At an
+  instant at which `x` is on a loop, `link_entity(x)` reads `∅` and holds
+  `x`'s loop, and `link(specs[x])` reads `x`'s piece with each reference to
+  a node on a loop read as `∅`. So the first clause of today's law 14 holds
+  only off the loops: an anonymous term is no node, and it cannot be on a
+  loop. The linked term is in `mk_piecewise`'s normal form. A loop finding
+  is a path that starts and ends at one node; each same-instant step is a
+  reference of a piece in force at the finding's instant, and each moved
+  step is a reference of some piece of the reach. On `fpl_laws.rs`'s
+  generators, `acyclic_specs()` as today and `open_specs()` (below); and
+  against `conformance/link.py`.
+- **Law 18 (c).** Against a store, the row of `x` is `link_entity` of `x`:
+  `Absent` where `x` is known and has no function, and `x`'s function, with
+  its gate, where it has one. A reference to a node that no event names
+  reads `∅` in the closed term and adds `Unknown` to the findings at every
+  instant at which the walk meets it. The row at `t` does not link exactly
+  where its findings at `t` hold an `Unknown`; otherwise it reads its linked
+  term at `t`. Where both a loop and an unknown node are met at `t`, the
+  row does not link, and its findings hold both.
 - **Law 41.** The clause on qualified references holds with "a loop across
   members reads `∅` as within one" in place of the refusal.
 - **Law 2, the prefix law,** is about the folds, and it does not change.
-  Its consequence for prices becomes true: in a reading at `t`, a piece
-  whose instant is after `s` changes no value at `s`, except through a
-  reference read at a later instant (`Shift` forward, `Within`, an `After`
-  or `Recur` read later). Today such a piece, where it closes a loop, makes
-  the row "does not link" at `s` as well. Law 96 states this.
+  Its consequence for prices becomes true for same-instant reads: in a
+  reading at `t`, a piece whose instant is after `s`, of a node that only
+  same-instant reads reach, changes nothing at `s`. Today such a piece,
+  where it closes a loop, makes the row "does not link" at `s` as well. Law
+  96 states this.
 
 ### Law 93, restated
 
 93. **A todo priced as another reads it at every instant.** In any store,
-    at every instant `t`: (a) where the piece in force of `p`'s function at
-    `t` is `Ref(x)` and `p` is on no loop at `t`, `p`'s value at `t` is
-    `x`'s value at `t`: the same number, `absent` where `x` reads `absent`
-    or is on a loop, and the refusal where `x` reads the refusal; (b) where
-    that piece is a `Least` of references, `p`'s value is the least of the
-    members' values that are numbers, and `absent` where every member reads
-    `absent`; (c) `p` reads `absent` because of a loop exactly when `p` is
-    on a loop at `t`, and `p` does not link at `t` exactly when the walk of
-    `p` at `t` reads a `Ref` to a todo that the prodrome holding the `Ref`
-    does not hold. A piece that is not in force at an instant that the walk
-    reads decides nothing. The generator draws histories of `x` and `p` with
-    revisions, completions, cancellations, reopenings, conflicts, and
-    earlier pieces that loop or name an unknown todo. Tests:
+    at every instant `t` at which `p` is on no loop and its findings hold
+    no `Unknown`: (a) where the piece in force of `p`'s function at `t` is
+    `Ref(x)`, `p` reads at `t` what `x` reads: the same number, or `∅`
+    where `x` reads `∅` or is on a loop; (b) where that piece is a `Least`
+    of references, `p` reads the least of the members' values that are
+    numbers, and `∅` where no member reads a number. (c) `p` reads `∅`
+    because of its own loop exactly when its findings at `t` hold a loop
+    that starts at `p`, and `p` does not link at `t` exactly when its
+    findings at `t` hold an `Unknown`. A piece that no same-instant read
+    reaches at `t`, of a node that no moved read reaches, decides nothing.
+    The generator draws histories of `x` and `p` with revisions,
+    completions, cancellations, reopenings, conflicts, and earlier pieces
+    that loop or name an unknown todo. Tests:
     `fold_laws.rs::a_todo_priced_as_another_reads_its_row`,
     `fold_laws.rs::an_earlier_piece_decides_nothing`.
 
 ### New laws
 
 94. **A link reads what the walk reads.** For all specs, environments and
-    instants `s`, the closed term that `link` gives for `Ref(x)` reads, at
-    `s`, `V(x, s)` of section 1.4, to 1e-9, and its findings at `s` are the
-    loops and unknown todos that the walk from `(x, s)` meets. The test
-    holds a direct implementation of the walk of section 1, which evaluates
-    `V(x, s)` by recursion with no closed term, as the oracle. Generator:
-    `open_specs()`, specs over the generator's todos whose terms draw `Ref`
-    beneath every constructor, and `Piecewise` with knots on the grid, so
-    that loops stand at some instants and not at others; and `an_env()`.
-    Test: `fpl_laws.rs::a_link_reads_what_the_walk_reads`.
-95. **A loop heals.** After a write at `r` that gives a todo `x` a term with
-    no reference, and that descends from every spec write of `x` that the
-    store holds, no loop finding at any instant `s ≥ r + b` holds `x`. Here
-    `b` is the longest span by which a reference that the walk reads at
-    `s` lies before `s`; `b` is 0 where no reference is read beneath a
-    constructor that moves time. Every other todo then reads by its own
-    function. Generator: `a_log_with_loops()`, which is `a_log_with_absence`
-    with references drawn more often and beneath `Shift`, `Within`,
-    `After` and `Periodic`, followed by `a_repair()`, a `revise` of one todo
-    on a loop dated after every event. Also on `two_writers()` with loops
-    drawn on both sides, synced, then repaired. Test:
-    `fold_laws.rs::a_revise_that_removes_the_reference_heals_the_loop`.
-    This law is over sequences, so it runs once at 20,000 cases before its
-    stage is ready.
-96. **A reading is local in time.** Replace a piece of a todo's function by
-    any term, where the piece is in force at no instant that the walk from
-    any row at `t` reads: every row's value at `t` and every finding at `t`
-    stay the same. In particular, in a reading at `t`, a piece whose instant
-    is after `s` changes no value at `s` where no reference is read at a
-    later instant. Generator:
-    `open_specs()` and a splice that replaces the piece of one todo on an
-    interval that holds no instant that the walk reads; and, for stores,
+    instants `s`, `link_entity(x)` reads, at `s`, the value `V(x, s)` of
+    section 1.4, to 1e-9, and the findings of section 1.4. The test holds a
+    direct implementation of section 1 as its oracle: it decides the loop
+    question by a search over the pieces in force at `s` and the reach of
+    each moved read, and it evaluates `V(x, s)` by recursion, with no closed
+    term. Generator: `open_specs()`, specs over the generator's todos whose
+    terms draw `Ref` beneath every constructor, `Piecewise` with knots on
+    the grid, and references to an unknown todo, so that loops stand at some
+    instants and not at others; and `an_env()`. Test:
+    `fpl_laws.rs::a_link_reads_what_the_walk_reads`.
+95. **A loop heals by a revise.** Take a loop finding of a todo at an
+    instant `s₀`, and a todo `y` of its path up to and including the holder
+    of its first moved step (every todo of the path where no step is moved).
+    After a write at `r` that gives `y` a term with no reference, and that
+    descends from every spec write of `y` that the store holds, that finding
+    is held by no row at any instant `s ≥ r`. In particular, `y` is on no
+    loop at any `s ≥ r`. A `revise` of a todo after the first moved step
+    need not heal the loop, because the moved read still reaches the todo's
+    earlier pieces. Generator: `a_log_with_loops()`, which is
+    `a_log_with_absence` with references drawn more often, and drawn beneath
+    `Shift`, `Within`, `After`, `Recur` and `Periodic`; then `a_repair()`,
+    which picks a finding at the last instant of the log and a todo `y` of
+    its healing part, and appends a `revise` of `y` dated after every event.
+    Also on `two_writers()` with loops drawn on both sides, synced, then
+    repaired. Test:
+    `fold_laws.rs::a_revise_of_a_todo_on_the_path_heals_the_loop`. This law
+    is over sequences, so it runs once at 20,000 cases before its stage is
+    ready.
+96. **A reading is local in time.** Replace a piece of a node `y`'s
+    function by any term, where no same-instant read of the walk from a row
+    at `t` reaches that piece, and no moved read of that walk reaches `y`:
+    the row's value and findings at `t` stay the same. Generator:
+    `open_specs()` and a splice that replaces one piece of one node on an
+    interval that the walk does not reach; and, for stores,
     `a_log_with_loops()` with a pair of revisions appended inside such an
-    interval. Test: `fpl_laws.rs::a_piece_that_no_walk_reads_decides_nothing`.
+    interval. Test:
+    `fpl_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`.
 97. **Readers agree.** Two readers who hold the same objects read, under
     the same policy and at the same instant, the same rows, the same closed
     terms and the same findings, whatever the order in which the objects
     arrived. Generator: `two_writers()` and `clones()` with
     `a_log_with_loops()`'s specs, united in both orders, and any linear
     extension of the DAG (law 25). Test:
-    `fold_laws.rs::readers_of_one_object_set_read_one_loop`. This law is over
-    sequences, so it runs once at 20,000 cases before its stage is ready.
+    `fold_laws.rs::readers_of_one_object_set_read_one_loop`. This law is
+    over sequences, so it runs once at 20,000 cases before its stage is
+    ready.
 98. **A store with no loop reads as before.** Where the `link` of release
     0.10 links a term (no loop and no unknown todo in any piece of any
-    function that it reaches), the `link` of 0.11 returns the same closed
+    function that it reaches), the `link` of 0.11 gives the same closed
     term, byte for byte, with no finding, and every row reads as in 0.10.
     The test keeps the substitution of 0.10, about ten lines over
     `Term::try_cata`, as its oracle. Generator: `acyclic_specs()`,
@@ -686,17 +768,23 @@ ready. A failing seed goes into the regressions file.
 
 **How I measured.** A test in a scratch copy of the tree, not in this pull
 request, replayed each case of the view vectors with today's code and
-checked that the tree reads the frozen value of each row. Then, at each
-asked instant `s`, it cut each function down to its piece in force at `s`
-(nested schedules too), built the graph of references of those pieces,
-called a todo on a loop when it reaches itself, and replaced each reference
-to a todo on a loop, or to an unknown todo, by `Absent`. It linked the cut
-functions with today's `link`, which then cannot meet a cycle, and read
-them at `s`. A row on a loop reads `absent`. Under rule (a), a row whose
-walk reaches an unknown todo reads "does not link". The test also counted
-the rows whose pieces in force hold a reference beneath a constructor that
-moves time, where this cut is not exact: there are none. So the result is
-the meaning of section 1 for these rows.
+checked that the tree reads the frozen value of each row (to 1e-9). Then,
+at each asked instant `s`, it cut each function down to its piece in force
+at `s` (nested schedules too), built the graph of references of those
+pieces, called a todo on a loop when it reaches itself, and replaced each
+reference to a todo on a loop, or to an unknown todo, by `Absent`. It
+linked the cut functions with today's `link`, which then cannot meet a
+cycle, and read them at `s`. A row on a loop reads `absent`. Under rule (a),
+a row whose walk reaches an unknown todo reads "does not link".
+
+The test also counted the pieces in force, of every todo of every asked
+instant, that hold a reference beneath `Shift`, `Within`, `After`, `Recur`
+or `Periodic`, that is, a moved read. There are none. So at every asked
+instant, the walk of every row has only same-instant reads, the rule of
+section 1.2 and the earlier rule that tracked exact instants give the same
+loops, and the measurement is the meaning of this note for these rows. I
+ran the test again for this revision of the note, and it gives the same
+rows.
 
 **`conformance/absent/view.py`** (304 rows). Under rule (a), 12 rows in 6
 seeds change. All 12 read `value=None` today.
@@ -709,6 +797,9 @@ seeds change. All 12 read `value=None` today.
 | 16 | 2026-10-22 12:01:34, 2029-12-14 | `alpha` | `None` | `1.0` | completed; the piece in force is `Flat(1.0)`; the head names `alpha` |
 | 20 | 2026-10-25 09:36:53, 2029-12-14 | `gamma` | `None` | `'absent'` | the piece in force is `OffsetBy(delta=Conj((Absent(), Ref(gamma), Absent())), …)`: a loop of one |
 | 23 | 2026-10-24 10:52:24, 2029-12-14 | `alpha` | `None` | `'absent'` | the piece in force is `OffsetBy(delta=Ref(alpha), …)`: a loop of one |
+
+The heads of `alpha` in seeds 5, 16 and 23 hold a `Recur`, but no `Ref`
+beneath it, so the `Recur` is no moved read.
 
 Seed 13 at `2029-12-14` is the row that `design-cli-references.md` names.
 Its change needs both parts of the rule: the earlier piece with `Ref(alpha)`
@@ -733,13 +824,13 @@ the piece in force reads `Ref(delta)`.
 - `Ref(todo='x')`: `x` and `y` read each other at every instant. Today:
   `refused=Refused(kind='cycle', todos=('x', 'y', 'x'))`. In 0.11: `linked`
   is `Absent()`, every sample reads `∅`, and the findings hold the loop
-  `x → y → x` at every instant.
-- `Ref(todo='z')`: `z` is unknown. The row still does not link, under rule
-  (a). The form of the case changes: `linked` is `Absent()`, and the
-  findings hold `Unknown('z')` at every instant.
+  `x → y → x`, both steps same-instant, at every instant.
+- `Ref(todo='z')`: `z` is unknown. The case still does not link, under rule
+  (a). Its form changes: `linked` is `Absent()`, and the findings hold
+  `Unknown('z')` at every instant.
 
 The form of the case grammar changes (`refused` becomes `findings`), so
-stage 3 rewrites the file by hand, from the laws, as it was written.
+stage 2 rewrites the file by hand, from the laws, as it was written.
 
 **Unchanged:** both files of `conformance/view/` (600 rows; the same
 measurement, no row changes, and no event holds a `Ref`),
@@ -750,16 +841,18 @@ and `conformance/absent/series.py` (closed terms), and
 `wasm/conformance/term-json.json` (no `ref` kind). The other vectors hold no
 term that a reading links.
 
-Stage 3 regenerates `conformance/absent/view.py` with
+Stage 2 regenerates `conformance/absent/view.py` with
 `core/examples/generate_absent_vectors.rs`, by hand. The generator draws the
 same logs from the same seeds, so the diff must show exactly the 12 values
-above and nothing else. A new file, `conformance/loop.py`, written by hand,
-holds the six cases of section 4.
+above and nothing else. The rows of the view vectors keep their ten fields,
+so no other row of any file changes form. A new file, `conformance/loop.py`,
+written by hand, holds the seven cases of section 4 with their findings.
 
 ## 7. Cost
 
-Let `n` be the number of todos that a link reaches, `e` the number of
-references in their functions, and `K` the number of knots.
+Let `n` be the number of nodes that a link reaches, `e` the number of
+references in their functions, and `K_S` the number of knots of the
+functions of a component `S`.
 
 - **Today.** `link` walks each function that it reaches once, with a memo
   for each variable (`Topo::settle`): `O(n + e)` steps, plus the size of
@@ -767,16 +860,16 @@ references in their functions, and `K` the number of knots.
 - **0.11, outside a component with a cycle.** The same walk, plus one
   search for strongly connected components, `O(n + e)`. The output is the
   same term.
-- **0.11, inside a component `S`.** For each elementary interval of the
-  component's knots (`K_S` of them), one search on the graph of the pieces
-  in force: `O(K_S · (|S| + e_S))`. Each constructor that moves time
-  multiplies the knots: a `Shift`, an `After` or a `Recur` moves them, which
-  can double them, and a `Within` multiplies them by up to 65. The
-  restricted substitution copies, for each member, only the knots of the
-  intervals that its references read, so the output is at most `K_S` times
-  the size of the component's functions. In the worst case, through nested
-  `Within`, the work grows with `65^d` for a depth `d` of nesting, as the
-  evaluation of today's linked term already does at each instant.
+- **0.11, inside a component `S`.** The knots of `S` cut the axis into at
+  most `K_S + 1` stretches. On each stretch, one search on the graph of the
+  members' same-instant reads, with an edge for each moved read:
+  `O(|S| + e_S)`. So the gates cost `O(K_S · (|S| + e_S))`. A constructor
+  that moves time adds no knot and no stretch, because a moved read does
+  not track instants. The closed term of a member holds, for each stretch,
+  its piece with the restricted terms of the members that it reads, so the
+  output is at most `K_S + 1` times the size of the component's functions.
+- **The evaluation of a closed term** costs what it costs today for the
+  same term: the gates are `Piecewise` nodes, read in `O(log K)` each.
 
 A component with a cycle is rare: today such a store does not link at all.
 So the cost of 0.11 for a store that links today is one more search of the
@@ -784,14 +877,14 @@ graph.
 
 **A memo keyed by the hash of a term, later.** The hash of a term is a fold
 over the layer functor (`Layer<Hash> → Hash`), computed and never stored
-(issue 125). A memo of `V_y` would sit where the link memoises a variable
-today, in `fpl`'s `resolved`, keyed by the hash of `y`'s function, the
-hashes of the functions of `y`'s component, the instants of the
-restriction, and the part of the environment that the component's `After`
-and `Recur` nodes read. Under SPEC §6's cache, the function name covers the
-code of `link`, and the argument name is the hash of that tuple. A reading
-at a later instant that adds no event to the component then reuses `V_y`.
-Nothing in this design blocks that memo.
+(issue 125). A memo of a component's closed terms would sit where the link
+memoises a variable today, in `fpl`'s `resolved`, keyed by the hashes of
+the functions of the component and of the closed terms of the lower
+components that it reads. The link reads no environment, so the key holds
+none. Under SPEC §6's cache, the function name covers the code of `link`,
+and the argument name is the hash of that tuple. A reading at a later
+instant that adds no event to the component then reuses its terms. Nothing
+in this design blocks that memo.
 
 ## 8. What a host does
 
@@ -811,12 +904,12 @@ For each store, it opens the store with each release
 (`store::EventStore::new(dir, policy)`, `dag()`, `nodes()`), with the
 host's own policy and payload. For each instant to check, it calls
 `view::entries` with each release, and prints each row whose value differs
-by more than 1e-9, or whose "does not link" differs, with the row's loop
-finding from 0.11. The instants to check are the instants that the host
+by more than 1e-9, or whose "does not link" differs, with the row's
+findings from 0.11. The instants to check are the instants that the host
 reads: the present, and the instants that its screens or reports ask for.
 Where the host wants every instant, the knots suffice for the set of loops
-and refusals: the instants at which an event of the store is dated, moved
-by the spans of section 2.
+and refusals: the instants at which an event of the store is dated, and
+the knots of the specs that the events hold.
 
 Every row that differs is a row that 0.10 reads as "does not link". So a
 host that holds no such row at any instant that it reads sees no
@@ -831,26 +924,23 @@ run `show --json <id> --at T` with each release.
 
 Each stage is one pull request, and each leaves the tree releasable.
 
-1. **The walk.** A function in `prodrome-fpl`, private to the crate, that
-   gives the reads of a term at an instant (section 1.2) as a fold over
-   `TermF`, and the loop schedule of a set of functions (section 1.3). It is
-   used by no reading yet. Its tests check that the reads are what the
-   evaluator reads: over acyclic specs, linked with today's `link`, replace
-   every reference that the walk does not read at `s` by any closed term,
-   and the value at `s` does not change. The test
-   oracle of law 94 goes into `core/tests/common/`. No reading changes.
-2. **Loops of waits as values.** `chain_order` and `compile_chain` return
-   their loops as findings, through the walk of stage 1, and `ChainError`
-   is removed. SPEC §7.1, "Cycles are a value", is restated, and the tests
-   of `chain.rs` check the findings. `CHANGELOG.md` lists the change under
-   "Unreleased", as a change of the API. No reading changes.
-3. **A loop heals.** `link` and `link_in` become total (section 3), and
-   `LinkError::Cycle` is removed. `view::entries` links each row as its
-   variable. `prodrome-wire`, the wasm exports and the CLI carry the key
-   `"loop"`. SPEC §7.2 and laws 14, 18 (c) and 41 are restated, and laws 93
-   to 98 are added with their tests, the two laws over sequences run once
-   at 20,000 cases. The tests that pin the old refusal are restated with
-   their laws: `fpl_laws.rs::a_cycle_is_refused_and_named`,
+1. **The walk.** Functions in `prodrome-fpl`, private to the crate: the two
+   kinds of read of a term at an instant (section 1.2), as a fold over
+   `TermF`; the components and the reach of a set of functions; and the
+   gates of a component (section 1.3). No reading uses them yet. Their
+   tests check that the reads are what the evaluator reads: over acyclic
+   specs, linked with today's `link`, replace every reference that the walk
+   from `s` does not reach by any closed term, and the value at `s` does not
+   change. The oracle of law 94 goes into `core/tests/common/`. No reading
+   changes.
+2. **A loop heals.** `link`, `link_in` and the new `link_entity` return a
+   `Linked` (section 3), and `LinkError` is removed. Every call site of
+   section 3 links as an entry does. `prodrome-wire`, the wasm exports and
+   the CLI carry the key `"findings"`. SPEC §7.2 and laws 14, 18 (c) and 41
+   are restated, and laws 93 to 98 are added with their tests; the two laws
+   over sequences run once at 20,000 cases. The tests that pin the old
+   refusal are restated with their laws:
+   `fpl_laws.rs::a_cycle_is_refused_and_named`,
    `fpl_laws.rs::a_todo_that_references_itself_is_a_cycle_of_one`,
    `sets.rs::a_loop_across_prodromes_is_a_cycle` and `link_vectors.rs`.
    `conformance/absent/view.py` is regenerated by hand, and the diff holds
@@ -858,30 +948,31 @@ Each stage is one pull request, and each leaves the tree releasable.
    by hand, and `conformance/loop.py` is added. `CHANGELOG.md` lists, under
    "Unreleased", each reading that changes and the vectors that were
    regenerated.
-4. **The readers show the loop.** `show` prints `absent: on a loop: …` and
-   `absent: waits on a loop: …`; the viewer shows the path beside `∅`. The
-   stage adds to the help text of `show` and `list` a sentence on what `∅`
-   means on a loop.
-5. **Release 0.11.0.** The workspace version becomes 0.11.0. The
-   `CHANGELOG.md` section `[0.11.0]` holds the entries of stages 2 to 4,
+3. **The readers show the loop.** `show` prints `absent: on a loop: …`,
+   `absent: waits on a loop: …` and the todos to revise; the viewer shows
+   the path beside `∅`. The stage adds to the help text of `show` and
+   `list` a sentence on what `∅` means on a loop.
+4. **Release 0.11.0.** The workspace version becomes 0.11.0. The
+   `CHANGELOG.md` section `[0.11.0]` holds the entries of stages 2 and 3,
    with the readings that change, the regenerated vectors, and the check of
    section 8 for a host. `docs/guide.md` gains the check as a section.
 
 **What the stages of `design-cli-references.md` become.**
 
-- Its stage 0 is this note and its stages 1 to 5.
+- Its stage 0 is this note and its stages 1 to 4.
 - Its section 1, "A loop is permanent", and the repair by cancelling are
   replaced by a pointer to this note. The message `(through an earlier
   piece; a revise cannot repair it)` is not printed. Its table row "any
   piece … reaches a loop" becomes "the piece in force reaches a loop at
   `t`: `absent`, on a loop".
-- Its stage 1 no longer adds law 93, which stage 3 of this note adds. The
+- Its stage 1 no longer adds law 93, which stage 2 of this note adds. The
   loop check of its section 3 is a courtesy that refuses a loop at the
   write's own instant, and it runs outside the store's decision.
 - Its stage 4 corrects the reading of two `--with` directories of one
   genesis, which are read last-wins today and not as one member, as the
   review of pull request 124 found (issue 125).
-- Its `waits on` lines name a loop from the findings.
+- Its `waits on` lines name a loop and the todos to revise from the
+  findings.
 
 ## 10. What this design does not do
 
@@ -902,3 +993,7 @@ Each item was weighed on issue 125 and is not chosen:
   hash of a term is a fold computed and never stored. Both come later and
   nothing here blocks them: `link` treats a reference by hash as a closed
   term. For the place of the memo, see section 7 (issue 125).
+- **A loop of waits.** `chain_order` and `ChainError::Cycle` order the
+  completions that `After` nodes wait for, not references to prices, and
+  they change no reading. They stay as they are in 0.11 (issue 125's
+  decision is about references).
