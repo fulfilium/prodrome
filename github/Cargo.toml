@@ -25,7 +25,7 @@ path = "src/main.rs"
 
 [dependencies]
 prodrome-core.workspace = true
-prodrome-cli = { path = "../cli", version = "0.10.0" }
+prodrome-cli = { path = "../cli", version = "0.10.1" }
 clap = { version = "4", features = ["derive"] }
 # A webhook payload is JSON.
 serde_json = "1"
