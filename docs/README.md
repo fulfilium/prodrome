@@ -58,7 +58,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-cli-references.md`](design-cli-references.md): a design for
   the words with which the command line prices a todo by another todo, in
   its own store or in another store, and for how `list` and `show` read
-  such a todo when the other store is or is not given.
+  such a todo when the other store is or is not given. The note finds that
+  the design is not ready to build until the core can repair a loop of
+  references.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
