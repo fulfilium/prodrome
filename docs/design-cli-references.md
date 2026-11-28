@@ -18,6 +18,10 @@ repairable. That is stage 0 (section 8), and it needs its own design note.
 The rest of this note records the words, the reading flag and the changes
 to the wire, for use after stage 0.
 
+Stage 0 has its design note:
+[`design-loops-heal.md`](design-loops-heal.md). For what the stages of
+this note become after stage 0, see section 9 of that note.
+
 ## The result
 
 Linking walks every piece of a todo's function, and `flatten` keeps the
