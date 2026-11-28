@@ -7,6 +7,9 @@ specification.
 
 - [`guide.md`](guide.md) explains the model, how to price work, the Rust
   API, the files on disk, and WebAssembly.
+- [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
+  explains the choices that cannot change after a store's first object,
+  for a program that keeps a store alone today and may share it later.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
   and which changes affect the stored format.

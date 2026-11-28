@@ -50,7 +50,10 @@
         # workspace to build any part of it. `conformance/` is in the
         # workspace check because the tests read those vectors: a check that
         # cannot reach its evidence is a check that passes for the wrong
-        # reason. The roadmap is not in any of them: it lives on the
+        # reason. For the same reason the workspace check holds
+        # `docs/guide-a-store-you-can-share-later.md`: `cli/tests/guide.rs`
+        # runs its commands, and `prodrome-core`'s documentation tests run
+        # its Rust samples. The roadmap is not in any of them: it lives on the
         # `roadmap-data` branch, DATA the binary reads and not source the
         # binary is built from, so a todo appended to it rebuilds nothing,
         # and CI runs `prodrome verify` against that branch's checkout.
@@ -444,7 +447,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./github ./wasm ./conformance ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''
