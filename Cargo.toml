@@ -6,7 +6,7 @@ members = ["cli", "core", "dag", "data", "declared", "derive", "digest", "fpl", 
 exclude = ["typst-wasm"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 # The Rust default, so that using this crate is a decision about the code and
 # not about a licence: MIT for the permissive reading, Apache-2.0 for the
@@ -51,23 +51,23 @@ strip = true
 # would resolve to), and the two live here beside `workspace.package.version`
 # so that a release bumps one file.
 [workspace.dependencies]
-prodrome-core = { path = "core", version = "0.10.0" }
+prodrome-core = { path = "core", version = "0.10.1" }
 # Exact: the core calls items of the data crate that are `#[doc(hidden)]`
 # and carry no promise between versions, so the two crates release together.
-prodrome-data = { path = "data", version = "=0.10.0" }
-prodrome-derive = { path = "derive", version = "0.10.0" }
+prodrome-data = { path = "data", version = "=0.10.1" }
+prodrome-derive = { path = "derive", version = "0.10.1" }
 # Exact, as the data crate is, because the crates of the library release
 # together.
-prodrome-memo = { path = "memo", version = "=0.10.0" }
-prodrome-dag = { path = "dag", version = "=0.10.0" }
-prodrome-declared = { path = "declared", version = "=0.10.0" }
-prodrome-digest = { path = "digest", version = "=0.10.0" }
-prodrome-nest = { path = "nest", version = "=0.10.0" }
-prodrome-store = { path = "store", version = "=0.10.0" }
-prodrome-tags = { path = "tags", version = "=0.10.0" }
-prodrome-term = { path = "term", version = "=0.10.0" }
-prodrome-fpl = { path = "fpl", version = "=0.10.0" }
-prodrome-reading = { path = "reading", version = "=0.10.0" }
+prodrome-memo = { path = "memo", version = "=0.10.1" }
+prodrome-dag = { path = "dag", version = "=0.10.1" }
+prodrome-declared = { path = "declared", version = "=0.10.1" }
+prodrome-digest = { path = "digest", version = "=0.10.1" }
+prodrome-nest = { path = "nest", version = "=0.10.1" }
+prodrome-store = { path = "store", version = "=0.10.1" }
+prodrome-tags = { path = "tags", version = "=0.10.1" }
+prodrome-term = { path = "term", version = "=0.10.1" }
+prodrome-fpl = { path = "fpl", version = "=0.10.1" }
+prodrome-reading = { path = "reading", version = "=0.10.1" }
 # Without the default feature `reference`, which `prodrome-core` turns on
 # with its own.
-prodrome-todo = { path = "todo", version = "=0.10.0", default-features = false }
+prodrome-todo = { path = "todo", version = "=0.10.1", default-features = false }

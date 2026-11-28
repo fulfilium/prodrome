@@ -8,7 +8,7 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
-## [0.10.0] - 2026-11-28
+## [0.10.1] - 2026-11-28
 
 ### Added
 
@@ -21,6 +21,26 @@ constructor's fields never change, in any release.
   command of the guide and compares each output that the guide shows, and
   `cargo test` runs each Rust sample of the guide as a documentation test
   of `prodrome-core`. No stored byte and no API changes.
+- **A workflow publishes a tagged version to crates.io
+  (`.github/workflows/publish.yml`).** On a pull request that changes a
+  manifest, the workflow packages every publishable crate and builds each
+  crate from its package. A person starts an upload by hand and names the
+  version, and the workflow uploads the tree of that version's tag.
+
+### Fixed
+
+- **`prodrome-store` can be published.** The store's tests depend on
+  `prodrome-core`, and the core depends on the store. That test dependency
+  named a version, so cargo looked for the core on the registry when it
+  packaged the store, and neither crate could be published first. The
+  dependency names a path and no version, and cargo leaves it out of the
+  published manifest. Version 0.10.0 cannot be published for this reason.
+  No API and no stored byte changes.
+
+## [0.10.0] - 2026-11-28
+
+### Added
+
 - **The viewer's `read` can explain every todo in one reading.** `read`
   takes `explained`: `"focus"` explains the page's focus only, as the
   viewer's pages ask, and `"every"` explains every todo. A program that
