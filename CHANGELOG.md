@@ -8,6 +8,8 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-28
+
 ### Added
 
 - **The viewer's `read` can explain every todo in one reading.** `read`
