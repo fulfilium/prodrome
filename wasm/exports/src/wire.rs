@@ -30,9 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
 use prodrome::dag::Dag;
-use prodrome::event::{Authored, Hash, TodoEvent, TodoId};
+use prodrome::event::{Hash, TodoEvent, TodoId};
 use prodrome::fpl::{self, Candidates, Closed, Env, Instant, Outcome};
-use prodrome::literal;
 use prodrome::observe::{NextChange, Observation, Rounding};
 use prodrome::payload::Payload;
 use prodrome::policy::{Policy, Proven, Standing, Untrusted};
@@ -40,7 +39,6 @@ use prodrome::schedule::Schedule;
 use prodrome::schema::Schema;
 use prodrome::sign::PublicKey;
 use prodrome::term::Term;
-use prodrome::view::Entry;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -535,126 +533,6 @@ pub fn json_terms(terms: &BTreeMap<TodoId, Term>) -> Value {
     )
 }
 
-/// A §2 literal as JSON, by the obvious mapping — the ONE reading of a
-/// payload's fields this boundary has.
-///
-/// `None` is `null`, a bool is a bool, a string is a string; an integer is a
-/// number where one fits and its print where it does not (§2's integers are
-/// unbounded and JSON's are not); a float is a number; a datetime is
-/// [`fpl::iso`], the one instant shape this whole file speaks; a timedelta is
-/// its three components, which is what it IS; a tuple is an array; and a
-/// constructor call is an object of its fields with its name under `"kind"`.
-///
-/// A nested call whose own field is named `kind` keeps the FIELD and loses the
-/// tag, because a reader is after the value; the core kinds and the reference
-/// payload have no such field, and a host that adds one should expect it.
-///
-/// A TERM ARRIVES AS ITS LITERAL SHAPE HERE, not as [`crate::json::to_json`]'s — this
-/// mapping is a payload's, and a payload's fields are opaque to this crate. A
-/// caller that wants a term as `to_json` reads `fold`'s `specs`/`flatten`, or
-/// hands the print to `term_json`.
-pub fn json_literal(value: &literal::Value) -> Value {
-    match value {
-        literal::Value::None => Value::Null,
-        literal::Value::Bool(flag) => Value::Bool(*flag),
-        literal::Value::Int(int) => int
-            .as_i64()
-            .map_or_else(|| Value::String(literal::print_literal(value)), Value::from),
-        literal::Value::Float(float) => Value::from(float.get()),
-        literal::Value::Str(text) => Value::String(text.clone()),
-        literal::Value::Datetime(at) => Value::String(fpl::iso(fpl::instant_of(*at))),
-        literal::Value::Timedelta(delta) => json!({
-            "days": delta.days(),
-            "seconds": delta.seconds(),
-            "microseconds": delta.microseconds(),
-        }),
-        literal::Value::Tuple(items) => Value::Array(items.iter().map(json_literal).collect()),
-        literal::Value::Call(call) => {
-            let mut out = Map::new();
-            out.insert("kind".to_owned(), Value::String(call.name.clone()));
-            for (name, field) in &call.fields {
-                out.insert(name.clone(), json_literal(field));
-            }
-            Value::Object(out)
-        }
-    }
-}
-
-/// One content record: the three fields §4 gives every event, then the
-/// PAYLOAD's own, keyed by the names it stores them under.
-///
-/// No rendering of a body, and there could not be one: markup is a compiler
-/// this core does not carry (nor should — a browser that rendered its own
-/// markup would be a second answer to "may this string become nodes"), and a
-/// field's meaning is the host's anyway. A caller that renders adds its own
-/// keys beside these.
-pub fn json_record<P: Payload>(record: &Authored<P>) -> Value {
-    let mut out = Map::new();
-    out.insert(
-        "todo".to_owned(),
-        Value::String(record.todo.as_str().to_owned()),
-    );
-    out.insert(
-        "at".to_owned(),
-        Value::String(fpl::iso(fpl::instant_of(record.at))),
-    );
-    out.insert(
-        "actor".to_owned(),
-        Value::String(record.actor.as_str().to_owned()),
-    );
-    for (name, value) in record.payload.fields() {
-        out.insert(name.to_owned(), json_literal(&value));
-    }
-    Value::Object(out)
-}
-
-/// One §6.7 entry, in the shape the reference's row carried and the
-/// wire still carries — one row, one reading, on every host.
-///
-/// `value` is a number, `"absent"` where the function reads `∅`, or `null`
-/// where it does not link, and `unlinked` then says why.
-///
-/// `spec` is the todo's §6.4 function as its canonical PRINT and not as
-/// `to_json`, which is the exception to this file's "terms travel as JSON"
-/// rule and is deliberate: it is the value's IDENTITY (§3), it is what the
-/// vector compares, and no page reads it. A caller that wants the JSON shape
-/// has `term_json`, the §2 → §7 door.
-pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
-    json!({
-        "todo": entry.key.as_str(),
-        "state": entry.state(),
-        "at": entry.at(),
-        "claimed": entry.claimed(),
-        "value": match entry.value() {
-            Ok(Some(value)) => json!(value),
-            Ok(None) => json!("absent"),
-            Err(_) => Value::Null,
-        },
-        "unlinked": entry.unlinked().map(ToString::to_string),
-        "unconfirmed": entry.confidence.is_provisional(),
-        "conflicts": Value::Object(
-            entry
-                .conflicts
-                .iter()
-                .map(|(kind, writes)| {
-                    (
-                        kind.as_str().to_owned(),
-                        strings(writes.iter().map(|write| write.as_str().to_owned())),
-                    )
-                })
-                .collect(),
-        ),
-        "content": match entry.content() {
-            [] => Value::Null,
-            [one] => json!(one.as_str()),
-            many => strings(many.iter().map(|name| name.as_str().to_owned())),
-        },
-        "spec": fpl::print_term(entry.spec()),
-        "stream": strings(entry.stream.iter().map(|name| name.as_str().to_owned())),
-        "begun": fpl::iso(fpl::instant_of(entry.begun)),
-    })
-}
-
 /// One event's identity on a todo's timeline — `json_series`'s marker,
 /// and what a locally folded entry's `stream` is a list of.
 pub fn json_marker<P: Payload>(name: &Hash, event: &TodoEvent<P>) -> Value {
@@ -665,6 +543,8 @@ pub fn json_marker<P: Payload>(name: &Hash, event: &TodoEvent<P>) -> Value {
         "hash": name.as_str(),
     })
 }
+
+pub use prodrome_wire::{json_entries, json_entry, json_literal, json_record, Rows, Select};
 
 pub fn object(pairs: Vec<(&str, Value)>) -> Value {
     Value::Object(
@@ -683,12 +563,11 @@ pub fn strings(items: impl IntoIterator<Item = String>) -> Value {
 mod tests {
     use super::*;
     use prodrome::event::Hash;
-    use prodrome::fold::Kind;
-    use prodrome::fpl::{instant_of, mk_flat};
+    use prodrome::fpl::instant_of;
     use prodrome::literal::Datetime;
     use prodrome::reference::Todo;
     use prodrome::todo::Reading;
-    use prodrome::view::{Confidence, Price, Provisional};
+    use prodrome::view::{Confidence, Entry, Price};
 
     type Row = Entry<TodoEvent<Todo>>;
 
@@ -698,99 +577,6 @@ mod tests {
 
     fn name(byte: char) -> Hash {
         Hash::new(byte.to_string().repeat(64)).expect("64 hex")
-    }
-
-    /// THE ENTRY'S WIRE SHAPE (§6.7), pinned here rather than inferred from
-    /// the struct: `conformance/view/*.py` freezes ten of these fields' VALUES
-    /// in the core, and this freezes the JSON keys and forms the browser reads
-    /// them under — the lowercased state, `isoformat(" ")`, `""` for an absent
-    /// claim, `"absent"` for an absent value, a term as its §2 PRINT and
-    /// never as `to_json`'s shape, and `begun` as an ISO instant, which the
-    /// page compares with the answer's `at` (law 87).
-    #[test]
-    fn an_entry_crosses_as_the_twelve_keys_the_page_reads() {
-        let entry: Row = Entry {
-            genesis: None,
-            key: TodoId::new("alpha").expect("valid"),
-            reading: Reading {
-                outcome: [Some(Outcome::Completed(instant_of(at(3))))].into(),
-                content: vec![name('a')],
-            },
-            claim: None,
-            confidence: Confidence::Provisional(Provisional::Content),
-            price: Price {
-                spec: mk_flat(0.25).expect("valid"),
-                value: Ok(Some(0.25)),
-                linked: Ok(fpl::Closed::of(mk_flat(0.25).expect("valid")).expect("closed")),
-            },
-            conflicts: [(Kind::State, vec![name('b'), name('c')])]
-                .into_iter()
-                .collect(),
-            stream: vec![name('a'), name('b')],
-            begun: at(1),
-        };
-        assert_eq!(
-            json_entry(&entry),
-            json!({
-                "todo": "alpha",
-                "state": "completed",
-                "at": "2026-09-03 12:00:00",
-                "claimed": "",
-                "value": 0.25,
-                "unlinked": Value::Null,
-                "unconfirmed": true,
-                "conflicts": {"state": ["b".repeat(64), "c".repeat(64)]},
-                "content": "a".repeat(64),
-                "spec": "Flat(value=0.25)",
-                "stream": ["a".repeat(64), "b".repeat(64)],
-                "begun": "2026-09-01T12:00:00",
-            })
-        );
-    }
-
-    /// The absences, which are the half a shape test usually misses: an OPEN
-    /// todo with no record and no price is `"open"`, `""`, `"absent"`,
-    /// `Absent()` and `null` — never a zero and never a missing key.
-    #[test]
-    fn an_open_unpriced_todo_crosses_as_absences_and_not_as_zeroes() {
-        let entry: Row = Entry {
-            genesis: None,
-            key: TodoId::new("beta").expect("valid"),
-            reading: Reading {
-                outcome: [None].into(),
-                content: vec![],
-            },
-            claim: Some(Reading {
-                outcome: [Some(Outcome::Cancelled(instant_of(at(5))))].into(),
-                content: vec![],
-            }),
-            confidence: Confidence::Provisional(Provisional::Claimed),
-            price: Price {
-                spec: fpl::mk_absent(),
-                value: Ok(None),
-                linked: Ok(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
-            },
-            conflicts: BTreeMap::new(),
-            stream: vec![],
-            begun: at(1),
-        };
-        assert_eq!(
-            json_entry(&entry),
-            json!({
-                "todo": "beta",
-                "state": "open",
-                "at": "",
-                "claimed": "cancelled",
-                "value": "absent",
-                "unlinked": Value::Null,
-                "unconfirmed": true,
-                "conflicts": {},
-                "content": Value::Null,
-                "spec": "Absent()",
-                "stream": [],
-                "begun": "2026-09-01T12:00:00",
-            })
-        );
     }
 
     /// `link`'s two arguments and its answer, as the browser holds them: the
@@ -947,32 +733,5 @@ mod tests {
             "term: holds a ref; link it first"
         );
         assert!(parse_specs(r#"{"a": {"kind": "ref", "todo": "Not An Id"}}"#).is_err());
-    }
-
-    /// A function that does not link crosses with no value and the reason.
-    #[test]
-    fn an_unlinked_entry_crosses_with_its_reason() {
-        let entry: Row = Entry {
-            genesis: None,
-            key: TodoId::new("alpha").expect("valid"),
-            reading: Reading {
-                outcome: [None].into(),
-                content: vec![],
-            },
-            claim: None,
-            confidence: Confidence::Confirmed,
-            price: Price {
-                spec: fpl::mk_ref("ghost".to_owned()).expect("valid"),
-                value: Err(fpl::LinkError::Unknown("ghost".to_owned())),
-                linked: Err(fpl::LinkError::Unknown("ghost".to_owned())),
-            },
-            conflicts: BTreeMap::new(),
-            stream: vec![],
-            begun: at(1),
-        };
-        let json = json_entry(&entry);
-        assert_eq!(json["value"], Value::Null);
-        assert_eq!(json["unlinked"], "Ref(\"ghost\") names no known todo");
-        assert_eq!(json["spec"], "Ref(todo='ghost')");
     }
 }

@@ -519,3 +519,386 @@ fn a_reading_says_what_it_left_out() {
         .to_string();
     assert!(refusal.contains(&name), "{refusal}");
 }
+
+// --- `--json` ----------------------------------------------------------------
+
+/// The seeded store and a third todo with no price, so that a reading has a
+/// number, an absent value and a completed row.
+fn seeded_with_a_note() -> PathBuf {
+    let root = seeded();
+    said(
+        &root,
+        &[
+            "add",
+            "a-note",
+            "--body",
+            "write it down",
+            "--actor",
+            "bassel",
+            "--at",
+            "2026-09-09T10:00:00",
+        ],
+    );
+    root
+}
+
+/// `args`, with `--json`, parsed. The test fails where the output is not one
+/// JSON document on one line.
+fn json(root: &Path, args: &[&str]) -> serde_json::Value {
+    let mut argv = args.to_vec();
+    argv.push("--json");
+    let text = said(root, &argv);
+    assert_eq!(text.lines().count(), 1, "one line: {text}");
+    serde_json::from_str(&text).expect("the output is JSON")
+}
+
+/// The rows of `list`'s text: each row's price column and id.
+fn text_rows(list: &str) -> Vec<(String, String)> {
+    list.lines()
+        .skip(1)
+        .map(|line| {
+            let id = line[7..].split_whitespace().next().expect("an id");
+            (line[..5].trim().to_owned(), id.to_owned())
+        })
+        .collect()
+}
+
+/// A row's `value` as the text prints it: three decimals, `∅` for `absent`,
+/// `—` where the function does not link.
+fn value_as_text(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Number(number) => {
+            format!("{:.3}", number.as_f64().expect("a float"))
+        }
+        serde_json::Value::String(text) if text == "absent" => "∅".to_owned(),
+        serde_json::Value::Null => "—".to_owned(),
+        other => panic!("not a value: {other}"),
+    }
+}
+
+/// The text of one field of `show`'s output.
+fn field(show: &str, name: &str) -> String {
+    show.lines()
+        .find_map(|line| line.strip_prefix(&format!("{name:<11}")))
+        .unwrap_or_else(|| panic!("no {name} line in {show}"))
+        .to_owned()
+}
+
+/// `list --json` holds the rows that `list` prints, in the order it prints
+/// them, with the prices it prints and the instant it names.
+#[test]
+fn list_json_is_the_reading_the_text_shows() {
+    let root = seeded_with_a_note();
+    let at = "2026-09-10T12:00:00";
+    let text = said(&root, &["list", "--at", at]);
+    let answer = json(&root, &["list", "--at", at]);
+
+    assert_eq!(answer["at"], at);
+    let rows = text_rows(&text);
+    assert_eq!(rows.len(), 2, "{text}");
+    let order: Vec<&str> = answer["order"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|id| id.as_str().expect("an id"))
+        .collect();
+    assert_eq!(
+        order,
+        rows.iter().map(|(_, id)| id.as_str()).collect::<Vec<_>>()
+    );
+    let entries = answer["entries"].as_array().expect("an array");
+    assert_eq!(entries.len(), rows.len());
+    for (price, id) in &rows {
+        let row = entries
+            .iter()
+            .find(|row| row["todo"] == id.as_str())
+            .expect("a row for the id");
+        assert_eq!(&value_as_text(&row["value"]), price, "{id}");
+        assert_eq!(row["state"], "open", "{id}");
+    }
+    // The completed todo is not in a list of what is open.
+    assert!(entries.iter().all(|row| row["todo"] != "ship-the-cli"));
+    // The body of a todo with no record is the text of its `Created`.
+    assert_eq!(answer["created"]["a-note"]["text"], "write it down");
+    assert_eq!(answer["created"]["a-note"]["at"], "2026-09-09T10:00:00");
+}
+
+/// A row has the twelve keys that the wasm module prints, whatever the todo.
+#[test]
+fn a_json_row_has_the_keys_of_the_wasm_row() {
+    let root = seeded_with_a_note();
+    let answer = json(&root, &["list", "--at", "2026-09-10T12:00:00"]);
+    let keys: Vec<&str> = answer["entries"][0]
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut keys = keys;
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "at",
+            "begun",
+            "claimed",
+            "conflicts",
+            "content",
+            "spec",
+            "state",
+            "stream",
+            "todo",
+            "unconfirmed",
+            "unlinked",
+            "value",
+        ]
+    );
+    let answer_keys: Vec<&str> = answer
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        answer_keys,
+        ["at", "created", "entries", "order", "records"]
+    );
+}
+
+/// `show --json` holds the one row that `show` prints, and says the same of
+/// each field the text names.
+#[test]
+fn show_json_is_the_reading_the_text_shows() {
+    let root = seeded_with_a_note();
+    let at = "2026-09-10T12:00:00";
+    let text = said(&root, &["show", "ship-the-cli", "--at", at]);
+    let answer = json(&root, &["show", "ship-the-cli", "--at", at]);
+
+    assert_eq!(answer["order"], serde_json::json!(["ship-the-cli"]));
+    let entries = answer["entries"].as_array().expect("an array");
+    assert_eq!(entries.len(), 1);
+    let row = &entries[0];
+    assert_eq!(row["todo"], field(&text, "todo").as_str());
+    assert_eq!(answer["at"], field(&text, "read at").as_str());
+    assert_eq!(row["state"], field(&text, "state").as_str());
+    assert_eq!(row["at"], field(&text, "since").as_str());
+    assert_eq!(value_as_text(&row["value"]), field(&text, "price"));
+    assert_eq!(row["spec"], field(&text, "spec").as_str());
+    assert_eq!(row["begun"], field(&text, "created").as_str());
+    assert_eq!(row["unconfirmed"], false);
+    assert_eq!(field(&text, "confidence"), "confirmed");
+    assert_eq!(
+        answer["created"]["ship-the-cli"]["text"],
+        field(&text, "body").as_str()
+    );
+    let content = row["content"].as_str().expect("one record");
+    assert_eq!(field(&text, "content"), content);
+    assert_eq!(
+        answer["records"][content]["detail"],
+        field(&text, "detail").as_str()
+    );
+    let stream: Vec<&str> = row["stream"]
+        .as_array()
+        .expect("an array")
+        .iter()
+        .map(|name| name.as_str().expect("a name"))
+        .collect();
+    let printed: Vec<String> = text
+        .lines()
+        .skip_while(|line| !line.starts_with("stream"))
+        .map(|line| line[11..].to_owned())
+        .collect();
+    assert_eq!(stream, printed);
+    // Only the todo asked for: no other todo's row, record or `Created`.
+    assert_eq!(answer["records"].as_object().expect("an object").len(), 1);
+    assert_eq!(answer["created"].as_object().expect("an object").len(), 1);
+}
+
+/// A past reading has the shape of a present one: `list --json --at` holds
+/// what `list --at` prints, and `show --json --at` reads a todo that is not
+/// yet created as the text does.
+#[test]
+fn json_composes_with_at() {
+    let root = seeded_with_a_note();
+    let at = "2026-09-08T12:00:00";
+    let text = said(&root, &["list", "--at", at]);
+    let answer = json(&root, &["list", "--at", at]);
+    assert_eq!(answer["at"], at);
+    assert_eq!(text_rows(&text).len(), 1, "{text}");
+    assert_eq!(answer["order"], serde_json::json!(["publish"]));
+
+    let shown = said(&root, &["show", "ship-the-cli", "--at", at]);
+    let row = &json(&root, &["show", "ship-the-cli", "--at", at])["entries"][0];
+    assert_eq!(row["state"], field(&shown, "state").as_str());
+    assert_eq!(row["begun"], field(&shown, "created").as_str());
+    assert_eq!(row["state"], "open");
+}
+
+/// A policy has the shape of no policy: the same keys, and the row says what
+/// the text says: the completion only claims, the confirmed reading is open,
+/// and the row is unconfirmed.
+#[test]
+fn json_composes_with_untrusted() {
+    let root = seeded_with_a_note();
+    let at = "2026-09-10T12:00:00";
+    let text = said(&root, &["list", "--at", at, "--untrusted", "bassel"]);
+    let trusting = json(&root, &["show", "ship-the-cli", "--at", at]);
+    let answer = json(
+        &root,
+        &["show", "ship-the-cli", "--at", at, "--untrusted", "bassel"],
+    );
+    let row = &answer["entries"][0];
+    assert_eq!(row["state"], "open");
+    assert_eq!(row["claimed"], "completed");
+    assert_eq!(row["unconfirmed"], true);
+    assert!(
+        text.contains("[claimed completed, content unconfirmed]"),
+        "{text}"
+    );
+    let keys = |value: &serde_json::Value| -> Vec<String> {
+        value
+            .as_object()
+            .expect("an object")
+            .keys()
+            .cloned()
+            .collect()
+    };
+    assert_eq!(keys(row), keys(&trusting["entries"][0]));
+    assert_eq!(keys(&answer), keys(&trusting));
+    assert_eq!(trusting["entries"][0]["state"], "completed");
+}
+
+/// A todo the store never mentioned is `NoSuchTodo`, and its message is the
+/// one the text mode gave before `--json` existed.
+#[test]
+fn show_json_refuses_an_id_the_store_does_not_hold() {
+    let root = seeded();
+    for args in [&["show", "nope"][..], &["show", "nope", "--json"][..]] {
+        let refusal = prodrome(&root, args).expect_err("no such todo");
+        assert!(
+            matches!(refusal, prodrome_cli::Error::NoSuchTodo(_)),
+            "{refusal:?}"
+        );
+        assert_eq!(refusal.to_string(), "no todo \"nope\" in this store");
+    }
+}
+
+/// `--json` has no place for what a reading leaves out, so it prints no
+/// answer from one, and the text mode still answers.
+#[test]
+fn json_refuses_a_reading_that_leaves_an_object_out() {
+    let root = seeded();
+    let completed = std::fs::read_dir(root.join("objects"))
+        .expect("lists")
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .find(|path| std::fs::read_to_string(path).is_ok_and(|text| text.contains("Completed(")))
+        .expect("the completion is a file");
+    let mut bytes = std::fs::read(&completed).expect("reads");
+    bytes.push(b' ');
+    std::fs::write(&completed, bytes).expect("damages");
+
+    for args in [
+        &["list", "--json"][..],
+        &["show", "ship-the-cli", "--json"][..],
+        &["show", "nope", "--json"][..],
+    ] {
+        let refusal = prodrome(&root, args).expect_err("an incomplete reading");
+        assert!(
+            matches!(refusal, prodrome_cli::Error::Unverified(_)),
+            "{refusal:?}"
+        );
+    }
+    assert!(prodrome(&root, &["list"]).is_ok());
+    assert!(prodrome(&root, &["show", "ship-the-cli"]).is_ok());
+}
+
+/// Every verb lists its exit statuses in `--help`.
+#[test]
+fn every_verb_lists_its_exit_status() {
+    use clap::CommandFactory;
+    for verb in Cli::command().get_subcommands() {
+        let help = verb.clone().render_long_help().to_string();
+        assert!(help.contains("Exit status:"), "{}: {help}", verb.get_name());
+        assert!(help.contains("\n  0  "), "{}: {help}", verb.get_name());
+    }
+    let help = |name: &str| {
+        Cli::command()
+            .find_subcommand(name)
+            .expect("a verb")
+            .clone()
+            .render_long_help()
+            .to_string()
+    };
+    for verb in ["done", "cancel", "reopen", "revise", "show"] {
+        assert!(help(verb).contains("\n  3  "), "{verb}");
+    }
+    for verb in ["verify", "fsck"] {
+        assert!(help(verb).contains("\n  1  "), "{verb}");
+    }
+    assert!(help("list").contains("\n  4  "));
+}
+
+/// Two prodromes that each hold a todo `ship`: `list --json` and `show --json`
+/// refuse with `Ambiguous`, as the answer has no key that tells the two rows
+/// apart, and the text still lists both rows.
+#[test]
+fn json_refuses_a_todo_that_two_prodromes_hold() {
+    use prodrome::change::mk_change;
+    use prodrome::event::{mk_created, Envelope};
+    use prodrome::genesis::mk_genesis;
+    use prodrome::reference::Todo;
+    use prodrome::store::Sender;
+
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    said(
+        &root,
+        &[
+            "add",
+            "ship",
+            "--body",
+            "ship v1",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-09-01T09:00:00",
+        ],
+    );
+    let store = Store::new(&root, Untrusted::none());
+    let genesis: Envelope<prodrome::event::TodoEvent<Todo>> =
+        Envelope::Genesis(mk_genesis("other", &"0".repeat(32)).expect("a genesis"));
+    let name = seal_hash(&genesis);
+    let created = mk_created(
+        "ship",
+        Datetime::new(2026, 9, 2, 9, 0, 0, 0).expect("an instant"),
+        "ada",
+        "ship v2",
+        "",
+    )
+    .expect("an event");
+    let change = Envelope::Change(mk_change(name.clone(), vec![], created).expect("a change"));
+    for object in [&genesis, &change] {
+        let digest = seal_hash(object);
+        store
+            .adopt_objects(
+                &[(digest.clone(), canonical_envelope(object))].into(),
+                &digest,
+                Sender::Stranger,
+            )
+            .expect("writes");
+    }
+    let verified = prodrome(&root, &["verify"]).expect("verifies");
+    assert!(verified.ok, "{}", verified.text);
+
+    let text = said(&root, &["list", "--at", "2026-09-03T00:00:00"]);
+    assert_eq!(text.lines().count(), 3, "{text}");
+    for args in [&["list", "--json"][..], &["show", "ship", "--json"][..]] {
+        let refusal = prodrome(&root, args).expect_err("ambiguous");
+        assert!(
+            matches!(refusal, prodrome_cli::Error::Ambiguous(_)),
+            "{refusal:?}"
+        );
+        assert_eq!(prodrome_cli::exit::Exit::of(&Err(refusal)).code(), 2);
+    }
+}

@@ -24,6 +24,8 @@ path = "src/lib.rs"
 [dependencies]
 # Without the reference payload: a module that wants it says so.
 prodrome-core = { path = "../../core", default-features = false }
+# The JSON of a row, which the command line prints too.
+prodrome-wire.workspace = true
 # Pinned to the EXACT patch the flake's `wasm-bindgen-cli_0_2_127` is: the
 # generator and the runtime negotiate over a schema version baked into both,
 # and a mismatch is a link error at bindgen time rather than a bug later. A

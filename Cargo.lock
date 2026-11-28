@@ -480,6 +480,8 @@ dependencies = [
  "chrono",
  "clap",
  "prodrome-core",
+ "prodrome-wire",
+ "serde_json",
  "thiserror",
 ]
 
@@ -658,11 +660,24 @@ name = "prodrome-wasm-exports"
 version = "0.10.1"
 dependencies = [
  "prodrome-core",
+ "prodrome-wire",
  "proptest",
  "serde",
  "serde_json",
  "sha2",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "prodrome-wire"
+version = "0.10.1"
+dependencies = [
+ "prodrome-dag",
+ "prodrome-data",
+ "prodrome-fpl",
+ "prodrome-reading",
+ "prodrome-todo",
+ "serde_json",
 ]
 
 [[package]]
