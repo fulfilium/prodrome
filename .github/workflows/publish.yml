@@ -9,7 +9,11 @@
 # - `upload`: only when a person starts the workflow, names a version and
 #   types `publish`. Both jobs then read the tree of the tag `v<version>`,
 #   whatever branch the workflow was started from, and the upload goes in
-#   dependency order with the token of the environment `crates-io`.
+#   dependency order with the token of the environment `crates-io`. The
+#   upload leaves out each crate that crates.io already holds at that
+#   version, so a run that stopped part-way is started again as it is.
+#   crates.io admits five crates it has never seen and then one every ten
+#   minutes; the upload waits and goes on.
 #
 # `prodrome-wasm` and `prodrome-wasm-exports` say `publish = false` and are
 # left out.
@@ -78,4 +82,31 @@ jobs:
       - name: Upload to crates.io
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: nix develop --command cargo publish --workspace --locked
+          VERSION: ${{ inputs.version }}
+        # Named, so that the shell runs with `pipefail`: the status of the
+        # upload is cargo's, through `tee`.
+        shell: bash
+        run: |
+          crates=$(nix develop --command cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.publish != []) | .name')
+          while :; do
+            held=()
+            left=0
+            for crate in $crates; do
+              status=$(curl -s -o /dev/null -w '%{http_code}' -A 'prodrome-publish-workflow' \
+                "https://crates.io/api/v1/crates/$crate/$VERSION")
+              case "$status" in
+                200) held+=(--exclude "$crate") ;;
+                404) left=$((left + 1)) ;;
+                *) echo "::error::crates.io answered $status for $crate"; exit 1 ;;
+              esac
+              sleep 1
+            done
+            if [ "$left" = 0 ]; then break; fi
+            echo "$left crate(s) are not on crates.io yet"
+            nix develop --command cargo publish --workspace --locked "${held[@]}" 2>&1 \
+              | tee upload.log && continue
+            grep -q '429 Too Many Requests' upload.log || exit 1
+            echo "crates.io limits new crates; the next try is in ten minutes"
+            sleep 600
+          done
