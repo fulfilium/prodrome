@@ -27,6 +27,9 @@ constructor's fields never change, in any release.
 - **The command line has five exit statuses.** `done`, `cancel`, `reopen`,
   `revise` and `show` exit with 3, and no longer with 2, when the store holds
   no todo with the id. The message on the standard error does not change.
+  These verbs and `add` check that the store leaves no object out before they
+  check the id, and refuse with 2 where it does, because a damaged file may
+  hold the `Created` of the todo.
   With `--json`, `list` and `show` exit with 4 and print nothing when the
   store does not verify, which means that `prodrome verify` reports a finding.
   They exit with 2 when two prodromes of the store hold a todo with one id,

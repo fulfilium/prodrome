@@ -194,9 +194,10 @@ pub enum Command {
     ///
     /// Exit status:
     ///   0  the store verifies
-    ///   1  the store does not verify: each finding is on the standard output
-    ///   2  the command refused: a bad argument, or a store that cannot be
-    ///      read
+    ///   1  the store does not verify: each finding is on the standard
+    ///      output. A store that cannot be listed gives one finding, and
+    ///      the status is 1.
+    ///   2  the command refused: a bad argument
     #[command(verbatim_doc_comment)]
     Verify,
 
@@ -210,9 +211,9 @@ pub enum Command {
     /// Exit status:
     ///   0  the store verifies, and no file was moved
     ///   1  a finding remains, or a file was moved: each is on the standard
-    ///      output
-    ///   2  the command refused: a bad argument, or a store that cannot be
-    ///      read or written
+    ///      output. A store that cannot be listed gives one finding, and
+    ///      the status is 1.
+    ///   2  the command refused: a bad argument
     #[command(verbatim_doc_comment)]
     Fsck,
 

@@ -1,6 +1,7 @@
 //! The answer that lists rows (§6.7), as JSON.
 
 use std::borrow::Borrow;
+use std::collections::BTreeSet;
 use std::fmt;
 
 use prodrome_dag::dag::Dag;
@@ -90,8 +91,11 @@ where
         .collect();
     let mut listed = kept.clone();
     listed.sort_by(|a, b| list_order(a, b));
-    if let Some(twice) = listed.windows(2).find(|pair| pair[0].key == pair[1].key) {
-        return Err(Ambiguous(twice[0].key.clone()));
+    // `listed` is ordered by price, so two rows with one id need not be
+    // neighbours.
+    let mut seen = BTreeSet::new();
+    if let Some(twice) = listed.iter().find(|entry| !seen.insert(&entry.key)) {
+        return Err(Ambiguous(twice.key.clone()));
     }
 
     let dag = rows.dag();
@@ -167,9 +171,10 @@ mod tests {
     use prodrome_data::change::mk_change;
     use prodrome_data::genesis::mk_genesis;
     use prodrome_data::husk::Sender;
+    use prodrome_fpl::fpl::mk_flat;
     use prodrome_reading::todo::TodoVocabulary;
     use prodrome_todo::event::{
-        canonical_envelope, mk_completed, mk_created, mk_sealed, seal_hash, Hash,
+        canonical_envelope, mk_completed, mk_created, mk_sealed, mk_spec_revised, seal_hash, Hash,
     };
     use prodrome_todo::reference::Todo;
 
@@ -223,6 +228,34 @@ mod tests {
             objects.push(Envelope::Change(
                 mk_change(name, vec![], created).expect("a change"),
             ));
+            objects.push(genesis);
+        }
+        dag_of(&objects)
+    }
+
+    /// Two prodromes with `ship` priced 0.2 in the first and 0.8 in the
+    /// second, and `mid` priced 0.5 in the first. §6.7's order puts `mid`
+    /// between the two rows of `ship`.
+    fn ship_around_mid() -> Dag<Event> {
+        let mut objects = Vec::new();
+        for (label, todos) in [
+            ("one", vec![("ship", 0.2), ("mid", 0.5)]),
+            ("two", vec![("ship", 0.8)]),
+        ] {
+            let genesis: Envelope<Event> =
+                Envelope::Genesis(mk_genesis(label, &"0".repeat(32)).expect("a genesis"));
+            let name = seal_hash(&genesis);
+            for (todo, value) in todos {
+                for event in [
+                    mk_created(todo, at(1), "ada", todo, "").expect("an event"),
+                    mk_spec_revised(todo, at(1), "ada", mk_flat(value).expect("a price"), "")
+                        .expect("an event"),
+                ] {
+                    objects.push(Envelope::Change(
+                        mk_change(name.clone(), vec![], event).expect("a change"),
+                    ));
+                }
+            }
             objects.push(genesis);
         }
         dag_of(&objects)
@@ -318,5 +351,23 @@ mod tests {
         let open = json_entries(&rows, &Select::Open).expect("one row is open");
         assert_eq!(ids(&open, "entries"), ["ship"]);
         assert_eq!(open["created"]["ship"]["text"], "ship v1");
+    }
+
+    /// The two rows of `ship` are not neighbours in the order of the answer,
+    /// and the answer is refused all the same.
+    #[test]
+    fn a_repeated_id_is_refused_where_the_rows_are_not_neighbours() {
+        let dag = ship_around_mid();
+        let rows = Rows::of(&dag, at(2), &Untrusted::none()).expect("rows");
+        let order: Vec<&str> = {
+            let mut listed: Vec<_> = rows.entries().iter().collect();
+            listed.sort_by(|a, b| list_order(a, b));
+            listed.iter().map(|entry| entry.key.as_str()).collect()
+        };
+        assert_eq!(order, ["ship", "mid", "ship"]);
+        assert_eq!(
+            json_entries(&rows, &Select::Open),
+            Err(Ambiguous(todo("ship")))
+        );
     }
 }

@@ -270,7 +270,20 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
 
 /// The todos the chain has ever named — what an id is checked against before a
 /// write, so a typo appends nothing.
+///
+/// A store that leaves objects out cannot say what it holds: a file that no
+/// longer hashes may be the `Created` of this todo. So the check refuses such
+/// a store first, as `--json` does, and an unreadable store is never reported
+/// as a todo that does not exist.
 fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
+    let dag = store.dag()?;
+    let left = left_out(&dag);
+    if !left.is_empty() {
+        return Err(Error::Store(ProdromeError::Store(format!(
+            "a write refuses while the store leaves objects out: {}; `prodrome fsck` sets a damaged file aside, so that the store writes again",
+            left.join("; ")
+        ))));
+    }
     Ok(store
         .events()?
         .iter()
