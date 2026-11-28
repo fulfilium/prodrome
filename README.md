@@ -138,6 +138,11 @@ documentation lists the forms and the options.
 
 - [The guide](docs/guide.md) explains the model first. Then it explains the
   Rust API, the files on disk, and WebAssembly.
+- [A store you can share later](docs/guide-a-store-you-can-share-later.md)
+  explains the choices that cannot change after a store's first object: the
+  genesis, the actor names, one store for each audience, the schema and the
+  signatures. Read it before you keep the items of your own assistant in a
+  store that you may share with another person's program.
 - [`SPEC.md`](SPEC.md) is the specification. Section 9 lists the laws that
   every implementation must pass.
 - [`CHANGELOG.md`](CHANGELOG.md) lists the changes in each release, and
