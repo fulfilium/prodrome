@@ -25,17 +25,23 @@ With a reference, the core reads the source price at every instant, and no
 
 - A **prodrome** is the set of objects that rest on one `Genesis` object
   (SPEC §3). A **genesis** is the first object of a store. Its name, 64
-  lowercase hex characters, names the prodrome for good.
+  lowercase hex characters, names the prodrome for good. A **legacy chain**
+  is a store of `Sealed` objects with no genesis.
 - A **store** is a directory with `objects/` in it. A store usually holds
   one prodrome. A store can hold several, for example after a person copies
   the objects of two stores into one directory.
 - A todo's **function** is its price as a function of time, built from its
-  whole history (SPEC §6, item 4, `flatten`). The function has a piece at
-  each instant at which a write changed its spec or its state. While the
-  todo is completed or cancelled, the piece is `Flat(1.0)`.
+  whole history (SPEC §6, item 4, `flatten`). The function is a schedule:
+  a head, and a **piece** at each instant at which a write changed the
+  todo's spec or state. The **piece in force** at `t` is the last piece
+  whose instant is at or before `t`, or the head when there is none. While
+  the todo is completed or cancelled, the piece is `Flat(1.0)`. A todo that
+  never had a spec or a checklist has **no function**.
 - **Linking** replaces each reference in a term with the function of the
-  todo that it names (SPEC §7.2, `link` and `link_in`). A term with no
-  reference is **closed**, and only a closed term has a value.
+  todo that it names (SPEC §7.2, `link` and `link_in`). Linking walks the
+  whole term: every piece of every function that it reaches, and not only
+  the pieces in force. A term with no reference is **closed**, and only a
+  closed term has a value.
 - **`∅`** is "no value". The command line prints it as `absent` in `show`,
   as `∅` in `list`, and as `"absent"` in JSON. `∅` is not a number, and
   `Least` and `Conj` pass over it (law 18, law 26).
@@ -56,48 +62,133 @@ G = 5e0c9b1d07a4f2c86e3b9d10a5c7e2f4b8d6013c9e7a5f2d4b1c8e6a3f0d9b72
 ## 1. The meaning
 
 Let the todo `p` have the spec `Ref(x)`. At every instant `t`, `p`'s value
-at `t` is `x`'s value at `t`. Both values are read from the same objects,
-under the same policy, with `x`'s function as of `t`. In symbols:
-`⟦p⟧(t) = ⟦f_x⟧(t)`, where `f_x` is `x`'s whole function, and not one spec
-of `x`. Law 14 states this: `link(Ref(x), specs)` reads as
-`link(specs[x], specs)` at every instant. Law 18 (c) states that `specs[x]`
-is `x`'s function from `flatten`.
+at `t` is `x`'s value at `t`, when `p`'s function links. Both values are
+read from the same objects, under the same policy, with `x`'s function as
+of `t`. In symbols: `⟦p⟧(t) = ⟦f_x⟧(t)`, where `f_x` is `x`'s whole
+function, and not one spec of `x`. Law 14 states this: `link(Ref(x),
+specs)` reads as `link(specs[x], specs)` at every instant. Law 18 (c)
+states that `specs[x]` is `x`'s function from `flatten`, and `Absent` for a
+known todo with no function.
 
 So `p` follows `x` through `x`'s whole history, and nobody writes to `p`.
-The table gives each case. The column "`p` reads" holds only while `p`
-itself is open and its spec in force is `Ref(x)`. When `p` is completed or
-cancelled, `p` reads `1.0`, as every resolved todo does.
+The table gives each case. The column "`p` reads" holds while `p` itself is
+open and its piece in force is `Ref(x)`.
 
 | The case at `t` | `p` reads | The rule |
 |---|---|---|
 | `x` is open, priced 0.3 | 0.3 | law 14 |
 | `x` was revised to 0.6 at `s ≤ t` | 0.6 from `s` on, with no write to `p` | §6 item 4, law 14 |
-| `x` was completed at `s ≤ t` | 1.0 from `s` on | §6 item 4: a flat 1.0 while resolved |
-| `x` was cancelled at `s ≤ t` | 1.0 from `s` on | the same rule |
+| `x` was completed or cancelled at `s ≤ t`, and `x` has a function | 1.0 from `s` on | §6 item 4: a flat 1.0 while resolved |
+| `x` was completed or cancelled, and `x` never had a spec or a checklist | `∅` | §6 item 4: no function; law 18 (c) |
 | `x` was reopened after a completion | `x`'s spec in force again | §6 item 4 |
 | `x`'s spec or state is in conflict | the least of `x`'s worlds | law 24, law 34 |
 | `x` is known and has no price | `∅` | law 18 (c) |
 | every write to `x` is dated after `t` | `∅`: at `t`, `x` has no function | §6 item 4 |
 | the prodrome holds no event of `x` | does not link: `Ref("x") names no known todo` | §7.2, `LinkError::Unknown` |
-| the references loop, `x → … → p` | does not link: `the references loop: p → x → p` | §7.2, `LinkError::Cycle` |
+| any piece of `p`'s or `x`'s function, of any instant, reaches a loop | does not link: `the references loop: p → x → p` | §7.2, `LinkError::Cycle` |
+| any piece of `p`'s or `x`'s function, of any instant, reaches an unknown todo | does not link | §7.2, `LinkError::Unknown` |
 
-A completion and a cancellation of `x` give `p` the same value, 1.0. The
-price of `p` cannot tell the two apart. `show x` tells them apart. The
-compiler's `moot` note (§7.1) is for `After`, and not for a `Ref`.
+`p` itself follows the same rules. When `p` is completed or cancelled, `p`
+reads 1.0 if its function links. It reads "does not link" if any piece of
+its function does not link. The frozen vector
+`conformance/absent/view.py`, case `seed=13`, holds such a row: at the
+instant `2029-12-14`, the todo `alpha` is completed and its piece in force
+is `Flat(value=1.0)`, but an earlier piece is `Ref(todo='alpha')`, and the
+row reads `value=None`.
 
-A todo that is completed stays in its prodrome for good: no object is ever
-removed (law 87). So in a store that holds all of its objects, a `Ref` to a
-known todo always links. A replica that holds only part of a store can hold
-`p`'s spec and not `x`'s `Created`, because a change's deps never leave
-its own todo (law 21). That replica prints "does not link" for `p` until a
-sync brings `x`.
+A completion and a cancellation of `x` give `p` the same value. The price
+of `p` cannot tell the two apart. `show x` tells them apart. The compiler's
+`moot` note (§7.1) is for `After`, and not for a `Ref`.
 
-**A reference to another prodrome.** Let `p` have the spec
-`RefIn(G, x)`. If the reading holds the prodrome `G`, and `G` holds `x`,
-`p` reads `x`'s value in `G`, at every instant, under the environment of
-`G` (law 41: "a qualified reference reads, through the set, what it reads
-through its member alone"). Each case of the table above holds, read in
-`G`. Two cases differ from `Ref`:
+A todo stays in its prodrome for good: no object is ever removed (law 87).
+So in a store that holds all of its objects, a `Ref` to a known todo never
+becomes unknown. A replica that holds only part of a store can hold `p`'s
+spec and not `x`'s `Created`, because a change's deps never leave its own
+todo (law 21). That replica prints "does not link" for `p` until a sync
+brings `x`.
+
+### A loop is permanent
+
+Linking walks every piece of a function, and `flatten` keeps every earlier
+spec as a piece. So a reference that a todo held at any earlier instant
+still decides whether the todo links today. Two consequences follow, with
+the code as it is:
+
+1. **A loop once written cannot be repaired by a `revise`.** Replica 1
+   writes `revise p --as x`, and replica 2 writes `revise x --as p`, at
+   `t1`. After a sync, `p`'s function is `Ref(x)` from `t1`, and `x`'s is
+   `Ref(p)`. A later `revise p --priority 40` adds the piece `Flat(0.4)`,
+   but the piece `Ref(x)` stays, and the link of `p` still reaches `x`,
+   whose piece `Ref(p)` reaches `p`. Both todos do not link, at every later
+   instant. So does every todo whose function, in any piece, refers to one
+   of them.
+2. **An earlier reference blocks a later one.** At `t0`, `add b --as a`.
+   At `t1`, `revise b --priority 40`. At `t2`, `revise a --as b` makes a
+   loop, although `b` follows `a` only before `t1`.
+
+There are two ways to answer this.
+
+- **(a) The core is right, and the command line must not write a
+  reference that makes a loop.** `Ref(x)` means `x`'s whole function, a
+  function over all of time, and a loop in any part of it leaves the
+  function undefined.
+- **(b) Linking reads only the pieces that a reading at the instant
+  uses.** A reading at `t` links the pieces in force at `t`, so a `revise`
+  repairs a loop from its instant on. This is a change of the core, with
+  its own SPEC law.
+
+**This design takes (a).** The reason is a fixed vector: (b) changes the
+row that `conformance/absent/view.py`, case `seed=13`, pins. Under (b),
+`alpha` at `2029-12-14` links its piece in force, `Flat(value=1.0)`, and
+reads `1.0` and not `None`. The vectors in `conformance/` are fixed, and
+this note does not propose to change one. Every other variant of (b) that
+this note found also changes a reading that linked or failed before:
+cutting each function at `t` changes what `After` and `Recur` read when
+they slide a referenced function into the past.
+
+**What (a) costs.**
+
+- The command line checks every write of a reference against the whole
+  history of the stores that it reads, and it refuses the write if the
+  write makes any todo not link (section 3). So `revise a --as b` stays
+  refused after `b` stops following `a`.
+- No check prevents a loop that two writers make on two replicas, each
+  write valid alone. A loop needs no coordination to form, and stopping it
+  would need coordination before every write. After a sync, the todos on
+  the loop do not link, for good.
+- A `RefIn` written with the genesis form (section 3) is not checked. A
+  loop across two stores forms if the other store refers back. Each reader
+  that holds both stores reads the loop.
+
+**How a store that holds a loop is repaired.** No write of the existing
+kinds removes a piece from a function. The repair available with the
+existing kinds is to replace the todos:
+
+1. `prodrome show p` names the loop: `does not link: the references loop:
+   p → x → p`.
+2. Cancel each todo on the loop, and each todo whose function refers to one
+   of them, in any piece. A cancelled todo leaves `list`.
+3. Add each of them again under a new id, with `--as` pointing at the new
+   ids, in an order that makes no loop.
+
+`show` of a todo that does not link through a piece that is not in force
+says so, and points to this repair:
+`does not link: the references loop: p → x → p (through an earlier piece;
+a revise cannot repair it; see docs/guide.md)`.
+
+A repair by a `revise` needs a new kind of event, for example one that
+starts a todo's function again from its instant. A new kind changes no
+reading of a store that does not hold it (SPEC §1), so no vector moves. It
+needs its own design note and its own SPEC law. This note does not propose
+it, and the command line in this design does not depend on it.
+
+### A reference to another prodrome
+
+Let `p` have the spec `RefIn(G, x)`. If the reading holds the prodrome `G`,
+and `G` holds `x`, `p` reads `x`'s value in `G`, at every instant, under the
+environment of `G` (law 41: "a qualified reference reads, through the set,
+what it reads through its member alone"). Each case of the table above
+holds, read in `G`. Two cases differ from `Ref`:
 
 | The case | `p` reads | The rule |
 |---|---|---|
@@ -130,10 +221,13 @@ or from where the objects came:
   `x` in `G`, and `x` refers back to `p`. A reader that holds both stores
   refuses both terms as a loop (§7.2: "a cycle is refused across members as
   within one"). A reader that holds one store reads `∅` for the reference,
-  and finds no loop.
+  and finds no loop. Under (a), the loop is permanent for each reader that
+  holds both.
 
-**The most urgent of several.** Let `p` have the spec
-`Least([r₁, …, rₙ])`, where each `rᵢ` is a `Ref` or a `RefIn`. Then:
+### The most urgent of several
+
+Let `p` have the spec `Least([r₁, …, rₙ])`, where each `rᵢ` is a `Ref` or
+a `RefIn`. Then:
 
 - `p` reads the least of the members that have a value (law 26).
 - A member that reads `∅`, for example a reference to a store that the
@@ -210,7 +304,7 @@ can add it, if a user needs it.
 it reads correctly when repeated: "as a, as b". `--like` and `--ref` were
 weighed. `--ref` names the mechanism, and not what the user means.
 
-## 3. Naming a store
+## 3. Naming a store, and the checks at write time
 
 A `RefIn` stores a genesis, 64 lowercase hex characters. The stored term
 must hold the whole genesis. A reader in this repository declares no other
@@ -219,41 +313,79 @@ of stores by genesis only. So a stored label, or a stored prefix, reads `∅`
 in every such reader, for good. The command line writes the whole genesis,
 always.
 
-**What a person types for `<store>`.** There are two forms:
+**The parse rule for `<store>`.** There is one rule:
 
-1. **A genesis, all 64 lowercase hex characters.** The command line always
-   reads such a text as a genesis. To name a directory with such a name,
-   type `./` before it.
-2. **Any other text is the path of a store directory.** The command line
-   opens the store and reads its geneses.
+- If the text is exactly 64 lowercase hex characters, it is a genesis.
+- Any other text is the path of a store directory. This includes a hex
+  text of 1 to 63 characters, such as `cafe` or `5e0c9b1d`.
 
-Two other forms were weighed and are refused:
+To name a directory whose name is 64 hex characters, type `./` before it.
+A prefix of a genesis is not a form. If a text of 1 to 63 hex characters
+names no store directory, the command line refuses it as a path, and its
+message adds: `to name a store by its genesis, type all 64 characters`.
+The message is a help, and not a second rule.
+
+Two other forms were weighed and are not offered:
 
 - **A prefix of a genesis.** The command line could resolve a prefix only
-  against the stores that it reads. A prefix of 8 characters can also be
-  found by a hostile writer with little work (see
+  against the stores that it reads. A hostile writer can also make a genesis
+  with a chosen prefix of 8 characters with little work (see
   [`design-viewer-stores.md`](design-viewer-stores.md), section 1, "A pin").
-  The command line refuses a prefix and says that it needs all 64
-  characters or a directory.
 - **A label.** A genesis holds a label, but two stores can have one label,
   because the genesis also holds a random nonce (the sharing guide, section
   2). A label is not a name.
 
-**The checks at write time.** The command line checks what it can read. It
-refuses what it can prove wrong. It writes, and says so on the standard
-error, what it cannot check.
+**What each form checks.**
 
 | The form | What the command line does |
 |---|---|
-| `--as x` | It refuses `x` if the prodrome that the write goes to holds no event of `x`. A reader would print "does not link" (section 1). |
+| `--as x` | It refuses `x` if the prodrome that the write goes to holds no event of `x`. |
 | `--as <dir>/x` | It opens `<dir>`. It refuses a directory that has no `objects/`, and a store that leaves objects out (as a write refuses today). It refuses a legacy chain, because a chain with no genesis cannot be named (the sharing guide, section 2). Of the store's prodromes, exactly one must hold an event of `x`. With none, it refuses `x`. With two, it refuses, names both geneses, and asks for the genesis form. |
-| `--as G/x` | It writes `RefIn(G, x)` without a check. It writes one line on the standard error: `not checked: no store with the genesis 5e0c9b1d… was read; a reader that does not hold it reads absent`. The exit status is 0. |
+| `--as G/x` | It writes `RefIn(G, x)` without a check of `x`. It writes one line on the standard error: `not checked: no store with the genesis 5e0c9b1d… was read; a reader that does not hold it reads absent, and a loop through that store cannot be found`. The exit status is 0. |
 | any form whose store is this store | It refuses, and says `this is the store you write to; write --as x`. Within one store, a `Ref` is the one way to say it. |
-| any form | It links the new spec against this store and every store that the words opened. It refuses a loop, and names the path. |
+
+**The loop check.** Under (a), a write that makes a loop breaks the todos
+on it for good, so the check is exact for the stores that the command line
+reads:
+
+1. **The candidate.** The command line builds the event that it would
+   write: the `SpecRevised` of `revise`, or the `Created` and the
+   `SpecRevised` of `add`. Each has its `at`: the `--at` of the command, or
+   else the one read of the clock in `cli/src/price.rs` that stamps the
+   event. The check reads no other clock.
+2. **The objects.** It puts the candidate into an `Overlay` over the store
+   of `--store`, so that the check folds the store as it would be after the
+   write, and nothing is written yet. It adds the objects of each store that
+   the words opened with the directory form.
+3. **The instant.** It folds at `T`, the latest of the candidate's `at` and
+   of the `at` of every event in those objects. A function as of a later
+   instant holds every piece that a function as of an earlier instant holds,
+   because `flatten` keeps each earlier piece. So the references that a
+   link reaches only grow with the instant, and a loop at any instant at or
+   after the candidate's `at` is a loop at `T`. Before the candidate's `at`,
+   the fold does not admit the candidate, and the write changes no reading.
+   The claim that the references only grow is read from `flatten`'s code,
+   and it is not a SPEC law yet. Stage 1 checks it with a property test
+   (`fold_laws.rs::the_references_of_a_function_grow_with_its_instant`)
+   before the loop check relies on it.
+4. **The policy.** It folds under the policy that binds every write
+   (`Everything`), and not under `--untrusted`. Under (a), a loop is
+   permanent for each reader that binds the writes on it, and a reader that
+   trusts every writer binds them all. The cost: a claim of an untrusted
+   writer can block a write. The refusal then names the object of that
+   claim and its actor, so that the person can see why.
+5. **The link.** It links the referring todo's whole function with
+   `link_in` against that fold, through the set of the stores read. It
+   refuses a `LinkError`: a loop, with its path, or an unknown todo that an
+   earlier piece reaches. A new loop must pass through the new reference,
+   so it holds the referring todo, and this link finds it. The link also
+   finds a loop or an unknown todo that the referred todo already reaches.
+   A write that refers to such a todo is refused, because the referring
+   todo would not link either.
 
 Each refusal has the exit status 2, "a bad argument". The status 3 keeps
 its meaning: the store holds no todo with the id that the verb itself
-names.
+names. A refusal writes nothing.
 
 **The writer who does not hold the store yet.** A person can learn a
 genesis from another person, or from a viewer link with a pin. That person
@@ -262,14 +394,9 @@ arrives. Until a reader holds `G`, `p` reads `∅`. When a sync brings `G`,
 `p` reads `x` (law 41). No object changes. A typo in a genesis cannot be
 found at write time, and a reader that holds the right store still reads
 `∅`. `show` names the genesis that it did not find (section 4), and that is
-how a person finds the typo. A `revise` corrects it.
-
-**The checks are a help, and not a guarantee.** Two writers on two
-replicas can each write a reference that is valid alone and that loops with
-the other's. A sync then gives a store with a loop, and each todo on the
-loop does not link. The fix is a `revise` of one of the todos. A reference
-never stops finding its todo, because no object is ever removed. Only a
-store can be missing from a reading.
+how a person finds the typo. A `revise` corrects the price from its instant
+on. The wrong genesis stays in an earlier piece, and it reads `∅` there, so
+it breaks no link.
 
 **A path is never stored.** The directory is a local fact about one
 machine. The command line reads it once, at the edge, and writes the
@@ -277,48 +404,138 @@ genesis. A reader on another machine gives its own directory (section 4).
 
 ## 4. Reading
 
-**The flag.** `list` and `show` gain a repeatable option `--with <dir>`.
-Each directory is a store that the reading holds beside the store of
-`--store`. The command line reads the union of the objects of `--store` and
-of every `--with` store, and folds it once. The core prices each `RefIn`
-through the set of prodromes of the union (`view::entries`, law 41). The
-command line selects the rows whose genesis the store of `--store` holds.
-So `list` lists the store of `--store`, and the other stores only give
-prices.
+### The flag
 
-- A `--with` directory that has no `objects/` is refused with the exit
-  status 2. Without the check, a typo in the path reads as a store not
-  given, and every reference to it reads `∅` with no warning.
-- A `--with` store that holds the same genesis as another store of the
-  reading joins it. The reading holds the union, as the viewer does with
-  "one store at two addresses".
-- `--untrusted` applies to every store of the reading. A policy belongs to
-  the reader, and one reading is taken under one policy.
-- A `--with` store that leaves objects out is named on the standard error,
-  as `--store` is today, with its directory. With `--json`, each store of
-  the reading must verify, or the exit status is 4 and the findings name
-  the directory.
-- By law 41, a todo whose term holds no `RefIn` reads the same with and
-  without `--with`. A `--with` store changes only the rows that refer to it.
+`list` and `show` gain a repeatable option `--with <dir>`. Each directory
+is a store whose prodromes give prices to the references of the store of
+`--store`. `list` and `show` still list and show only the store of
+`--store`.
 
-**The alternative.** `list --with` could list the rows of every store, as
-the viewer's list of several stores does. That changes what `list` means
-with the options that are given: one option would list another store's
-todos. It also needs a key for a row that holds the genesis, because two
-stores can hold one todo id. A person who wants the other store's list
-types `list --store ../claims`. This alternative loses.
+**What is refused.** The command line refuses, with the exit status 2:
 
-**The text.** `show` gains two lines:
+- a `--with` directory that has no `objects/`. Without this check, a typo
+  in the path reads as a store not given, and every reference to it reads
+  `∅` with no warning;
+- a `--with` store that holds a legacy chain. A `RefIn` cannot name a
+  legacy chain: `fold::stores` gives no member for a prodrome with no
+  genesis. If `--store` is also a legacy chain, a union would merge the two
+  chains into one prodrome, and the rows of `--store` would change;
+- a `--with` store that holds a genesis that `--store` holds. Two copies of
+  one prodrome are one prodrome, and their union changes the rows of
+  `--store` itself. Law 41's "whatever the other members hold" holds only
+  across distinct geneses. To read two copies of a store together, merge
+  them first (the sharing guide, section 7).
 
-- `stated`: the words that state the spec in force, as `add` and `revise`
-  take them. The line is omitted when the spec register holds two
-  candidates (the `conflict:spec` line names them), and when the spec is a
-  term that the words cannot state.
-- `waits on`: one line for each reference in the spec in force, with what
-  it reads at the instant: a number, `absent`, or `does not link`. For an
-  absent reference, the line says why: `x has no price`, `no store with
-  the genesis 5e0c9b1d… was read (--with)`, or `the store 5e0c9b1d… holds
-  no todo x`.
+Two `--with` stores that hold one genesis are two copies of one other
+store. The command line reads them as one member, from the union of their
+objects, as the viewer does with "one store at two addresses". No row of
+`--store` reads a member except through a `RefIn`, so this changes only the
+prices of the references to that store.
+
+`--untrusted` applies to every store of the reading. A policy belongs to
+the reader, and one reading is taken under one policy. A `--with` store
+that leaves objects out is named on the standard error with its directory,
+as `--store` is today. With `--json`, each store of the reading must
+verify, or the exit status is 4, and the findings name the directory.
+
+### What the library must gain
+
+The command line must not fold the union of `--store` and the `--with`
+stores into one `Rows`. The rows, the content records and the `Created`
+texts of `prodrome-wire` and of `cli::Reading` are keyed by todo id and not
+by genesis. A union of two stores that each hold a todo `ship` gives
+`Ambiguous("ship")`, or gives one store's text to the other's row. A union
+also puts the other stores' todos into `Select::Open`.
+
+So the rows stay the rows of the store of `--store`, and only their prices
+read the other stores. Two public functions are added, and nothing is
+changed:
+
+- In `prodrome-reading`: `view::entries_with(nodes, t, policy, others:
+  &fpl::Stores)`. It is `view::entries`, with the set of stores that the
+  prices read made of the nodes' own prodromes and the members of `others`.
+  A member of `others` whose genesis the nodes' prodromes hold is not used:
+  the nodes' own reading of that prodrome is. `view::entries(nodes, t,
+  policy)` is `entries_with(nodes, t, policy, &Stores::new())`, so the two
+  functions are one fold.
+- In `prodrome-wire`: `Rows::with_stores(dag, at, policy, others:
+  &fpl::Stores)`, which folds with `entries_with`. `Rows::of` is
+  `with_stores` with no others.
+
+The command line builds `others` with `fold::stores` over each `--with`
+store's objects, at the reading's instant and under the reading's policy.
+`json_entries`, `Select`, `Ambiguous` and `cli::Reading` do not change,
+because every row, record and text is of one store. Both additions are new
+public items, and no existing item changes, so the change is a new minor
+version of each crate (`CHANGELOG.md`).
+
+The alternative is to add the genesis to every key of the wire: to `Select`,
+to the maps of records and `Created` texts, and to `order`. That changes
+the shape of `list --json` for every reader, and it changes the published
+API of `prodrome-wire`. Nothing in this design needs a row of another store
+in the answer, so this alternative loses.
+
+**The alternative for `list`.** `list --with` could list the rows of every
+store, as the viewer's list of several stores does. That changes what
+`list` means: one option would list another store's todos. A person who
+wants the other store's list types `list --store ../claims`. This
+alternative loses.
+
+### The text
+
+The lines below read the **references in force** of a todo at the reading's
+instant `t`: the references in the piece in force of the todo's function
+at `t`. When the todo's spec register is in conflict, that piece is the
+`Least` of the worlds, so it holds the references of every candidate. When
+the todo is completed or cancelled, that piece is `Flat(1.0)`, and it holds
+no reference. A reference that a `revise` replaced is in an earlier piece,
+and it is not in force.
+
+`show p` gains two lines:
+
+- `stated`: the words that state the one candidate of `p`'s spec register,
+  as `add` and `revise` take them. It is the spec that a `reopen` restores,
+  so it is printed for a completed todo too. The line is omitted when the
+  register holds two candidates (the `conflict:spec` line names them), and
+  when the spec is a term that the words cannot state.
+- `waits on`: one line for each reference in force, sorted as `Least`'s
+  members are sorted. A reference to this store is named `x`, and a
+  reference to another store `5e0c9b1d…/x`, with the first 8 characters of
+  the genesis. Each line gives what the target reads at `t`:
+  - a number;
+  - `absent: x has no price`;
+  - `absent: no store with the genesis 5e0c9b1d… was read (--with)`;
+  - `absent: the store 5e0c9b1d… holds no todo x`;
+  - `absent: waits on a store not read: 5e0c9b1d…/y`, for a target that
+    reads `∅` because a reference in force of the target, at any depth,
+    names a store that the reading does not hold. The line names the first
+    such reference that a walk finds, in the sorted order, depth first;
+  - `does not link: <why>`.
+
+  Under a conflict, each line ends with `(from one of 2 specs in conflict)`
+  when the reference is in the term of only some candidates. A completed or
+  cancelled todo has no `waits on` line.
+
+`show x` gains one line:
+
+- `waited on by`: each todo of the reading, in the store of `--store` or in
+  a `--with` store, that holds a reference to `x` among its references in
+  force at `t`. A todo of this store is named `q`, and a todo of another
+  store `5e0c9b1d…/q`. A completed or cancelled todo is not named. A todo
+  whose reference to `x` was revised away is not named. The line ends with
+  `(of the stores read)`, because a todo in a store that the reading does
+  not hold cannot be named.
+
+`list` gains one mark after the body, in the form of the mark for a claim:
+`[waits on a store not read]`. A row has the mark when a walk from its
+references in force, through the references in force of each target that
+the reading holds, reaches a `RefIn` to a genesis that the reading does
+not hold. The mark does not depend on the row's value. A row whose value
+is a number can have it, for example a `Least` with another member that has
+a value. A completed todo and a reference revised away give no mark. The
+mark matters most for a row that reads `∅`. Such a row sorts after every
+number, and without the mark a person cannot tell it from a todo that has
+no price.
 
 ```
 todo       predict-3
@@ -332,66 +549,62 @@ waits on   predict-1  0.300
 ```
 
 In this example, the line `spec` and the line `stated` print the genesis
-in full. The note shortens it to fit the page. The line `waits on` prints
-the first 8 characters of a genesis, followed by `…`.
+in full. The note shortens it to fit the page.
 
-`list` gains a mark after the body, in the form of the mark for a claim: a
-row that has a reference to a store that the reading does not hold ends
-with `[waits on a store not read]`. The mark matters most for a row that
-reads `∅`. Such a row sorts after every number, and without the mark a
-person cannot tell it from a todo that has no price.
+### The JSON
 
-**The JSON.** The shape of `list --json` and `show --json` does not change.
-A referring row has the keys of every row. Its `value` is a number,
-`"absent"`, or `null` with `unlinked`. Its `spec` is the print of its
-function, which holds each reference and its genesis. A program that passed
-the `--with` directories knows which stores it gave.
+The shape of `list --json` and `show --json` does not change. A referring
+row has the keys of every row. Its `value` is a number, `"absent"`, or
+`null` with `unlinked`. Its `spec` is the print of its function, which holds
+each reference and its genesis. JSON carries none of the lines `stated`,
+`waits on` and `waited on by`, and no mark.
 
 This is the shape of the viewer. For each store, the viewer reads one
 answer of this shape, and it takes each row's `value` and `unlinked` from
 the core's reading of the union of the loaded stores
 ([`design-viewer-stores.md`](design-viewer-stores.md), section 4). The
-command line computes the same thing: one store's rows, priced through the
-union. So `list --json --store P --with C` gives, for each row of `P`, the
-`value` and the `unlinked` that the viewer gives when it loads `P` and `C`.
-The viewer's key `<label>/<id>` belongs to the page and is not in the
-answer. A later change can add the key `genesis` to each row, as the
-generic export `entries` of `prodrome-wasm-exports` has it. That change
-would be for the viewer and the command line together, and this design
-does not need it.
+command line computes the same prices with `entries_with`: one store's
+rows, priced through the other stores. Law 41 makes the two agree: a
+member reads in a set as it reads alone. So `list --json --store P --with
+C` gives, for each row of `P`, the `value` and the `unlinked` that the
+viewer gives when it loads `P` and `C`. The viewer's key `<label>/<id>`
+belongs to the page and is not in the answer.
 
 ## 5. `revise`
 
 **Repricing a referring todo.** `revise p --as x` writes one `SpecRevised`
 whose spec is `Ref(x)`. From the event's `at` on, `p` reads `x`. Before
 it, `p` reads its earlier spec. `revise p --priority 40` writes a constant
-again, and from its `at` on, `p` no longer follows `x`. The reference stays
-in `p`'s function, in the earlier piece. So a reading of `p` at an earlier
-instant still reads `x`, and still needs `--with` if `x` is in another
-store.
+again, and from its `at` on, `p` reads 0.4. The reference stays in `p`'s
+function, in the earlier piece. Two things follow from that piece:
+
+- A reading of `p` at an earlier instant still reads `x`, and still needs
+  `--with` if `x` is in another store.
+- Under (a), `p` still links only while `x` links. If `x` later reaches a
+  loop or an unknown todo, `p` does not link either, at every instant. The
+  loop check of section 3 refuses each later write of this store that would
+  do this.
 
 Two writers that reprice `p` on two replicas, one with `--as x` and one with
 `--priority 40`, make a conflict in `p`'s spec. `p` reads
 `Least([Ref(x), Flat(0.4)])` until a write that has seen both settles it
-(law 24, law 37). The command line has no words for that term, and only
-a conflict makes it.
+(law 24, law 37). The command line has no words for that term, and only a
+conflict makes it.
 
 **The other direction.** A `revise`, `done`, `cancel` or `reopen` of `x`
 writes to `x` only. Each todo that refers to `x` moves at the event's
 instant, and nobody writes to it. Nothing is stored at `x` about the todos
 that refer to it. The reference is in the referring todo's spec, in the
 referring todo's store. The writer of `x` can complete, cancel or reprice
-`x`, and no command refuses or warns because of a todo that refers to it.
+`x`. The one write of `x` that the command line refuses because of a todo
+that refers to it is a `revise x --as …` that makes a loop (section 3).
 
 The writer of `x` cannot learn of a todo that refers to `x` from a store
 that the writer does not hold. This is intended: the sharing guide tells a
 person to let references point from a private store to a shared one, so
 that the shared store holds no trace of the private one (the sharing guide,
-section 3). A reader can compute who refers to `x` among the stores that
-it reads. `show x` gains the line `waited on by`, which names each todo of
-the reading whose spec in force refers to `x`. The line says that it counts
-only the stores that the reading holds. JSON does not carry it, because the
-viewer computes the same list itself from each row's function.
+section 3). A reader can compute who refers to `x` among the stores that it
+reads, and `show x` prints it as `waited on by` (section 4).
 
 ## 6. What this design does not do
 
@@ -406,6 +619,8 @@ Both are open questions in the sharing guide
 section 7, "What does not exist yet"). This note proposes no design for
 them.
 
+- **It does not change linking.** Section 1 explains why. A repair of a
+  loop by a write needs a new kind of event and its own design note.
 - **It stores no path and no file of local names.** A file beside the
   store that maps names to directories, as `.heads` is local, would save a
   person from typing `--with`. Nothing in this design needs it, and this
@@ -416,24 +631,32 @@ them.
 **A new law in SPEC §9.**
 
 93. **A todo priced as another reads it at every instant.** In any store,
-    at every instant at which a todo `p` is open and has no checklist
-    items, and the one candidate of its spec register is `Ref(x)`, `p`'s
-    row has the value of `x`'s row: the same number, `absent` where `x`'s
-    row is absent, and "does not link" where `x`'s row does not link or
-    where the prodrome holds no event of `x`. Where the spec is
-    `Least` of references, the value is the least of the members' values
-    that are numbers, `absent` where every member is absent, and "does not
-    link" where any member does not link. The generator draws histories of
-    `x` with revisions, completions, cancellations, reopenings and
-    conflicts. Test: `fold_laws.rs::a_todo_priced_as_another_reads_its_row`.
+    at every instant `t` at which a todo `p`'s function links:
+    (a) where the piece in force of `p`'s function at `t` is `Ref(x)`,
+    `p`'s value at `t` is `x`'s value at `t`: the same number, or `absent`
+    where `x` reads `absent`; and (b) where that piece is `Least` of
+    references, `p`'s value is the least of the members' values that are
+    numbers, and `absent` where every member reads `absent`. (c) `p`'s
+    function does not link at `t` exactly when some piece of it, of any
+    instant up to `t`, reaches through references a loop or a todo that
+    the prodrome does not hold. The generator draws histories of `x` and
+    `p` with revisions, completions, cancellations, reopenings, conflicts,
+    and earlier pieces that loop or name an unknown todo. Tests:
+    `fold_laws.rs::a_todo_priced_as_another_reads_its_row`,
+    `fold_laws.rs::an_earlier_piece_that_does_not_link_breaks_the_link`.
 
-Law 93 follows from laws 14, 18 and 26. It is stated separately because it
-is the law that a user of `--as` relies on, and because the existing tests
-check `link` against specs and not the rows of a store's history.
+Parts (a) and (b) follow from laws 14, 18 and 26: when `p`'s function links,
+the link of `x`'s function is a part of it, so `x`'s function links too.
+Part (c) states, as a law, the cost of section 1: it is the law that the
+loop check of section 3 relies on. Law 93 is stated separately because the
+existing tests check `link` against given specs, and not the rows of a
+store's history.
 
-Across stores, law 41 already states what the command line reads. The
-command line adds no new semantics, so it adds no SPEC law for `RefIn`. Its
-tests cite law 41.
+**A new clause in law 41,** in the stage that adds `entries_with`: for
+prodromes of distinct geneses, `entries_with(nodes, t, policy, others)`
+gives each row of `nodes` the value and the refusal that `entries` gives
+it over the union of `nodes` and the objects of `others`. Test:
+`sets.rs::entries_with_reads_each_row_as_the_union_does`.
 
 **Tests of the command line,** in `cli/src/price.rs` and `cli/tests/verbs.rs`:
 
@@ -448,24 +671,43 @@ tests cite law 41.
   one (`verbs.rs::show_states_words_that_write_the_same_spec`).
 - **The order.** `--as a --as b` and `--as b --as a` write the same object
   (`verbs.rs::the_order_of_as_changes_no_byte`).
-- **The refusals.** An unknown todo, a loop, a duplicate, this store named
-  as a directory or a genesis, a legacy chain, a store whose two prodromes
-  hold the todo, and a prefix of a genesis are each refused with the status
-  2, and nothing is written
+- **The refusals.** An unknown todo, a duplicate, this store named as a
+  directory or a genesis, a legacy chain, a store whose two prodromes hold
+  the todo, and a short hex text that names no directory are each refused
+  with the status 2, and nothing is written
   (`verbs.rs::as_refuses_what_it_can_prove_wrong_and_writes_nothing`).
+- **The loop check.** Each of these is refused, and nothing is written:
+  `revise p --as x` where `x` refers to `p`; `revise p --as p`; `revise a
+  --as b` where an earlier piece of `b` refers to `a`; `revise a --as b
+  --at` an instant before a later-dated write that makes `b` refer to `a`;
+  a reference through a `--as <dir>/c` whose todo refers back; and a loop
+  through a claim of an untrusted writer, whose refusal names the claim
+  (`verbs.rs::as_refuses_a_write_that_makes_a_loop_at_any_later_instant`).
+  The check reads no clock: the same command with the same `--at` gives the
+  same answer at any time.
 - **The reading across two stores.** Law 41: for stores `P` and `C`,
   `list --store P --with C` gives each row of `P` the value that
   `view::entries` gives it over the union of `P` and `C`; a row of `P` with
-  no `RefIn` reads as without `--with`; and without `--with C`, each
-  reference to `C` reads `absent` and the row has the mark
+  no `RefIn` reads as without `--with`; a todo id that both stores hold
+  gives one row, of `P`; and without `--with C`, each reference to `C`
+  reads `absent` and the row has the mark
   (`verbs.rs::a_reading_with_another_store_is_the_reading_of_the_union`,
   `verbs.rs::a_store_not_given_reads_absent_and_the_row_says_so`).
+- **The refusals of `--with`.** A directory with no `objects/`, a legacy
+  chain, and a copy of the genesis of `--store` are refused with the status
+  2 (`verbs.rs::with_refuses_a_store_that_would_change_the_rows_of_store`).
 - **A store that arrives later.** A reference written with the genesis form
   before `C` is given reads `absent`. After `C` is given with `--with`, it
   reads `C`'s todo, and no object of `P` changed
   (`verbs.rs::a_reference_to_a_store_given_later_reads_it_then`).
+- **The lines and the mark.** A transitive wait on a store not read gives
+  the mark and the reason `waits on a store not read`; a completed todo, and
+  a reference revised away, give no `waits on` line, no mark, and no
+  `waited on by` entry; a conflict of two specs lists the references of
+  both; a todo of a `--with` store is named with its genesis in `waited on
+  by` (`verbs.rs::the_waits_are_the_references_in_force`).
 - **The other direction.** `revise x` moves `p`'s value at its instant, and
-  writes no object of `p`. `show x` names `p` in `waited on by`
+  writes no object of `p`
   (`verbs.rs::a_revision_of_the_source_moves_the_todo_that_refers_to_it`).
 
 ## 8. Stages
@@ -474,18 +716,25 @@ Each stage is one pull request. Each changes `CHANGELOG.md`, and the help
 text of each verb that it changes.
 
 1. **One reference in one store.** `--as <todo>`, one only, writes
-   `Ref(todo)`. The checks of section 3 for this form: an unknown todo and
-   a loop. `show` gains `stated`, `waits on` and `waited on by` for this
-   store. Law 93 goes into SPEC §9 with its test. The round trip covers
-   `--priority`, `--deadline` and `--as`.
+   `Ref(todo)`. The checks of section 3 for this form, with the loop check
+   over the store of `--store`. `show` gains `stated`, `waits on` and
+   `waited on by` for this store, and the explanation of a loop through an
+   earlier piece. Law 93 goes into SPEC §9 with its tests. The round trip
+   covers `--priority`, `--deadline` and `--as`. `docs/guide.md` gains the
+   repair of a loop.
 2. **The most urgent of several.** A repeated `--as` writes `Least`, with
-   its members sorted and a duplicate refused. Law 93's test draws `Least`
+   its members sorted and a duplicate refused. Law 93's tests draw `Least`
    of references.
-3. **Another store, and the reading flag.** `--as <store>/<todo>` with the
-   directory form and the genesis form writes `RefIn`. `list` and `show`
-   gain `--with <dir>`. `list` gains the mark, and `show`'s lines `waits on`
-   and `waited on by` cover the stores of the reading. The sharing guide,
-   section 3, replaces its Rust example's sentence "The command-line tool
-   cannot write a `Ref` or a `RefIn` yet" with the commands.
+3. **The library reads one store's rows through other stores.**
+   `view::entries_with` in `prodrome-reading` and `Rows::with_stores` in
+   `prodrome-wire`, with the clause of law 41 and its test. No change to
+   the command line.
+4. **Another store, and the reading flag.** `--as <store>/<todo>` with the
+   directory form and the genesis form writes `RefIn`, and the loop check
+   reads the stores that the words opened. `list` and `show` gain `--with
+   <dir>` and its refusals. `list` gains the mark, and `show`'s lines cover
+   the stores of the reading. The sharing guide, section 3, replaces its
+   sentence "The command-line tool cannot write a `Ref` or a `RefIn` yet"
+   with the commands.
 
-Stage 3 completes the roadmap item `gh-114`.
+Stage 4 completes the roadmap item `gh-114`.
