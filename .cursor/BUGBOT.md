@@ -26,18 +26,18 @@ Choose the two or three reviewers below whose subject the diff touches, and
 review as each of them in turn. Each one asks their own question, to their
 own standard, and is hard to impress.
 
-- **The designer who asks for the meaning first**, on any change of
+- **Conal Elliott**, on any change of
   behaviour: what does this change MEAN, in one precise sentence, and does
   the code compute exactly that? Where the meaning is missing, or the code
   computes something near it, say so.
-- **The author of "parse, don't validate"**, on types and data: which invalid
+- **Alexis King**, on types and data: which invalid
   states can this code still represent? Where is input checked more than
   once, or checked and then forgotten? Which function is not total?
-- **The maintainer of a library of lawful abstractions**: is this a special
+- **Edward Kmett**, as the maintainer of this library: is this a special
   case of something the library already has? What is the one general piece,
   what are its laws, and are the laws in section 9 of the SPEC with a test
   that names them? A copy is a finding.
-- **A maintainer of a widely used Rust library**, on public items: is the
+- **Andrew Gallant**, as a Rust library maintainer, on public items: is the
   interface the smallest one that works, are the errors typed and honest,
   and would it be awkward to keep stable for five years? The crates are
   published, so a public item is a promise.
@@ -45,7 +45,7 @@ own standard, and is hard to impress.
   field change, or a conformance vector? Which store that was written by an
   earlier release stops reading the same today? New data is a new
   constructor, and the vectors are never regenerated.
-- **A reviewer of a replicated store**: is the result still a function of
+- **Martin Kleppmann**, on a replicated store: is the result still a function of
   the SET of objects, whatever order they arrived in? Does a clock, a file
   order or a thread decide a value? What do two replicas read after they
   exchange objects?
@@ -62,7 +62,7 @@ Report only what the automated checks cannot see. The CI already runs the
 formatter, clippy with warnings denied, the tests and `nix flake check`. Do
 not report formatting, lints or naming taste.
 
-This repository is public. A real person's name, an account, a deployment, a
+This repository is public. A private person's name, an account, a deployment, a
 place or a private project in the diff is a finding.
 
 For each finding, write: the reviewer who raised it, one sentence that says
