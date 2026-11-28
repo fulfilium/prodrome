@@ -62,6 +62,14 @@ Report only what the automated checks cannot see. The CI already runs the
 formatter, clippy with warnings denied, the tests and `nix flake check`. Do
 not report formatting, lints or naming taste.
 
+The crate is the context, and not the function: a function that its crate
+does not make public can rely on how the crate calls it (AGENTS.md,
+rule 10). A finding must name the path that reaches it: a caller that exists
+in this code, a public entry point with a value of its types, or stored
+data. Do not report a case that no caller produces, and do not ask for a
+function to be robust to uses that the code does not have. "A later caller
+could" is not a finding.
+
 This repository is public. A private person's name, an account, a deployment, a
 place or a private project in the diff is a finding.
 
