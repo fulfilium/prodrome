@@ -212,7 +212,8 @@ this section's list, as data:
 
 - the vocabulary: constructors with typed fields in printed order, the
   types a closed set (text, integer, real, instant, a reference to an
-  object, a closed enum, a list of those);
+  object or to an event of one constructor, a closed enum, a list of
+  those);
 - the key, a text field every event has, and the stamp (`at`, `actor`)
   every event has because every event says when and who;
 - the registers, each a name, an order from a closed vocabulary (discrete,

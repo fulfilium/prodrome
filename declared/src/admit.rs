@@ -30,10 +30,10 @@ pub enum Law {
     Key,
     /// Every event has `at`, an instant, and `actor`, a text.
     Stamp,
-    /// Every register is written by fields that exist, all of the type that
-    /// its order reads: an integer or a real for a total order, a list for
-    /// inclusion,
-    /// an enum naming every state of a machine.
+    /// Every `Reference(to=…)` names an event of the schema, and every
+    /// register is written by fields that exist, all of the type that its
+    /// order reads: an integer or a real for a total order, a list for
+    /// inclusion, an enum naming every state of a machine.
     Typed,
     /// A machine's covering relation is acyclic, so its transitive closure
     /// is a partial order. The other orders are partial orders by
@@ -138,11 +138,18 @@ fn reserved(name: &str) -> bool {
         || name == "timedelta"
 }
 
-fn alternatives(ty: &Type) -> Vec<&[String]> {
+/// The type of the items of `ty`, through every list: `ty` itself where it
+/// is no list.
+fn leaf(ty: &Type) -> &Type {
     match ty {
-        Type::Enum(alternatives) => vec![alternatives],
-        Type::List(item) => alternatives(item),
-        Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Reference => vec![],
+        Type::List(item) => leaf(item),
+        Type::Text
+        | Type::Integer
+        | Type::Real
+        | Type::Instant
+        | Type::Reference
+        | Type::ReferenceTo(_)
+        | Type::Enum(_) => ty,
     }
 }
 
@@ -230,7 +237,10 @@ fn unique(form: &Form) -> Result<(), Refusal> {
                 format!("the field {name} of {} is declared twice", event.name),
             );
         }
-        for alternatives in event.fields.iter().flat_map(|f| alternatives(&f.ty)) {
+        for field in &event.fields {
+            let Type::Enum(alternatives) = leaf(&field.ty) else {
+                continue;
+            };
             if let Some(name) = repeated(alternatives.iter().map(String::as_str)) {
                 return refuse(
                     Law::Unique,
@@ -307,6 +317,26 @@ fn stamped(form: &Form) -> Result<(), Refusal> {
 
 /// The typing law: each register's one type, which its order reads.
 fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
+    for event in &form.events {
+        for field in &event.fields {
+            let Type::ReferenceTo(to) = leaf(&field.ty) else {
+                continue;
+            };
+            if form.events.iter().all(|other| other.name != *to) {
+                let names: Vec<&str> = form.events.iter().map(|e| e.name.as_str()).collect();
+                return refuse(
+                    Law::Typed,
+                    format!(
+                        "the field {} of {} refers to {to}, which is no event of this schema: \
+                         name one of {}",
+                        field.name,
+                        event.name,
+                        names.join(", ")
+                    ),
+                );
+            }
+        }
+    }
     let mut types = Vec::with_capacity(form.registers.len());
     for register in &form.registers {
         let mut written: Option<&Type> = None;

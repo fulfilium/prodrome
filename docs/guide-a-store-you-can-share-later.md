@@ -316,8 +316,14 @@ Each field of an event has one of these types:
 | `Real()` | a finite 64-bit float, never `-0.0` | `0.8` |
 | `Instant()` | a `datetime` of SPEC §2 | `datetime(2026, 9, 8, 9, 0, 0)` |
 | `Reference()` | the name of an object: 64 lowercase hex digits | `'5f88…'` |
+| `Reference(to='Shelved')` | the name of a `Shelved` event | `'5f88…'` |
 | `Enum(alternatives=(…))` | one of the alternatives | `'reading'` |
 | `List(item=…)` | a tuple of values of the item type | `('a', 'b')` |
+
+A reference may name an object of another store. So an append takes a
+name that the store does not hold, and `verify` reports it until the
+object arrives. An append refuses a `Reference(to='Shelved')` that names
+an object that the store holds and that is not a `Shelved` event.
 
 Write a real as a float, so write `1.0` and not `1`. The parse refuses an
 integer literal in a real field, and it refuses `-0.0`, because the zero

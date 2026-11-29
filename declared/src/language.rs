@@ -16,7 +16,7 @@ const SIGNATURES: &[(&str, &[&str])] = &[
     ("Integer", &[]),
     ("Real", &[]),
     ("Instant", &[]),
-    ("Reference", &[]),
+    ("Reference", &["to"]),
     ("Enum", &["alternatives"]),
     ("List", &["item"]),
     ("Register", &["name", "order", "inflationary", "writes"]),
@@ -62,8 +62,16 @@ pub enum Type {
     Real,
     /// A `datetime` of SPEC §2.
     Instant,
-    /// An object's name (SPEC §3): 64 lowercase hex digits.
+    /// `Reference()`: an object's name (SPEC §3), 64 lowercase hex digits.
+    /// The object may be of any kind, and of another store.
     Reference,
+    /// `Reference(to=…)`: the name of an event of the constructor `to`, which
+    /// is an event of this schema. An append refuses a name that the store
+    /// holds as an object of any other kind. The append takes a name that
+    /// the store does not hold, because a reference may name an object of
+    /// another store on purpose and the store cannot tell what that object
+    /// is; `verify` reports each such name.
+    ReferenceTo(String),
     /// A string that is one of the alternatives.
     Enum(Vec<String>),
     /// A tuple of values of one type.
@@ -306,7 +314,10 @@ impl Type {
             "Integer" => Type::Integer,
             "Real" => Type::Real,
             "Instant" => Type::Instant,
-            "Reference" => Type::Reference,
+            "Reference" => match ty.field("to") {
+                None => Type::Reference,
+                Some(to) => Type::ReferenceTo(text(to)?),
+            },
             "Enum" => Type::Enum(each(ty, "alternatives", text)?),
             _ => Type::List(Box::new(Type::from_value(
                 required(ty, "item").map_err(|e| grammar(e.to_string()))?,
@@ -318,7 +329,12 @@ impl Type {
         match self {
             Type::Enum(alternatives) => alternatives.sort(),
             Type::List(item) => item.normalize(),
-            Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Reference => {}
+            Type::Text
+            | Type::Integer
+            | Type::Real
+            | Type::Instant
+            | Type::Reference
+            | Type::ReferenceTo(_) => {}
         }
     }
 
@@ -329,6 +345,9 @@ impl Type {
             Type::Real => Value::call("Real", vec![]),
             Type::Instant => Value::call("Instant", vec![]),
             Type::Reference => Value::call("Reference", vec![]),
+            Type::ReferenceTo(to) => {
+                Value::call("Reference", vec![("to".to_owned(), Value::str(to))])
+            }
             Type::Enum(alternatives) => Value::call(
                 "Enum",
                 vec![(
