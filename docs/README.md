@@ -62,10 +62,10 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   the design is not ready to build until the core can repair a loop of
   references.
 - [`design-kernel-definitions.md`](design-kernel-definitions.md): a design
-  for the hash of a term, for definitions that a store holds as objects
-  named by their hash, for calls to them, and for names kept as events. It
-  measures the places that match on the term type, reports a prototype of
-  constructs as their own types, and orders the work in stages.
+  for the hash of a term, for definitions that events give a name and a
+  body, and for calls that hold the hash of a body. It measures the places
+  that match on the term type, reports a prototype of constructs as their
+  own types, and orders the work in stages.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
