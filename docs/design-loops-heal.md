@@ -51,8 +51,10 @@ them:
 - A **set of stores** is the one input of a link: each prodrome of the
   reading, with the function of each of its keys and its environment. The
   home prodrome of a row is a member of the set like every other.
-- A **moved read** is a reference that `Shift`, `Within`, `After`, `Recur`
-  or `Periodic` encloses. A **same-instant read** is any other reference.
+- A **moved read** is a reference beneath `Shift`, `Within`, `Periodic`,
+  or the `term` branch of `After` or `Recur`, where the evaluation reads at
+  another instant. A **same-instant read** is any other reference, the
+  `pending` branch of `After` and `Recur` included.
 - A **standing** is what a todo reads at one instant: `OnLoop`, `Unknown`
   with a set of nodes, or a value (a number or `∅`).
 - **`∅`** is "no value", the value of `Absent` (SPEC §7). A reader prints
@@ -87,50 +89,65 @@ after `t` would add is not in the reading.
 
 ### 1.2 The definition
 
-The definition is three functions over one instant `s`. None of them
-holds an interval.
+The definition is four functions over one instant `s`. None of them holds
+an interval. The walk has two modes: **at `s`**, and **every piece**.
 
 ```
--- The nodes that a term reaches at s, for the two questions below.
-walk(term, s, seen):
+-- The steps that a term takes, read in a mode.
+walk(term, mode, s, seen, stop):
   for each child c of term, in declaration order:
-    if term is Piecewise:        only the branch in force at s
-    if term is Shift, Within, After, Recur or Periodic:
-                                 every reference beneath term is a moved read
-    Ref(y), RefIn(g, y) as a same-instant read:
-      step to y; then walk(F(y), s, seen)        -- y's piece in force at s
-    Ref(y), RefIn(g, y) as a moved read:
-      step to y; then walk_all(F(y), seen)       -- every piece of y
-  seen holds (node, mode) pairs, the mode being "at s" or "every piece";
-  a pair already in seen is a step, and the walk does not enter it again
-  a node that the set does not hold has no function: the walk steps to it
-  and stops there
+    Piecewise in mode at s:          only the branch in force at s
+    Piecewise in mode every piece:   every branch
+    Shift, Within, Periodic, and the term branch of After and Recur:
+                                     the children in mode every piece
+    the pending branch of After and Recur, and every other child:
+                                     the children in the same mode
+    Ref(y), or RefIn(g, y) where the set holds g and y:
+      step to y in this mode;
+      if y is in stop at s (mode at s only): do not enter y
+      else enter F(y) in this mode
+    RefIn(g, y) where the set does not hold g or y:
+      no step                                       -- it reads ∅ (law 41)
+  seen holds (node, mode) pairs; a pair already in seen is a step, and the
+  walk does not enter it again. A node that the set does not hold has no
+  function: the walk steps to it and stops there.
 
-walk_all(term, seen):
-  every reference anywhere in term, in every piece and every branch:
-    step to y; then walk_all(F(y), seen)
+-- Is x on a loop at s: does the walk come back to x?
+returns(x, s) = walk(F(x), at s, s, {}, stop = {}) steps to x
 
 -- The standing of the node x at s.
 standing(x, s):
   if x's prodrome or key is not in the set:    Unknown({x})
-  if walk(F(x), s) steps to x:                 OnLoop
-  if walk(F(x), s) steps to nodes that the set does not hold:
+  if returns(x, s):                            OnLoop
+  let met = the steps of walk(F(x), at s, s, {}, stop = R), where R is the
+            set of nodes y with returns(y, s)
+  if met holds nodes that the set does not hold:
                                                Unknown(those nodes)
   otherwise:                                   Value(eval(F(x), s, env(x)))
 
 -- The evaluation of SPEC §7, with one leaf rule.
 eval(term, s, env):
-  as fpl::eval, with each reference to y read at the instant s' that
-  SPEC §7 gives (s, s + δ, a sample of a Within, the slid instant of an
-  After or a Recur, phase(s) for a Periodic) as:
-    ∅                          where standing(y, s') is OnLoop
+  as fpl::eval, with each Ref(y), or RefIn(g, y) where the set holds g and
+  y, read at the instant s' that SPEC §7 gives (s, s + δ, a sample of a
+  Within, the slid instant of an After or a Recur, phase(s) for a Periodic)
+  as:
+    ∅                          where returns(y, s')
     eval(F(y), s', env(y))     otherwise
+  and each RefIn(g, y) where the set does not hold g or y as ∅
 ```
 
-A `RefIn(g, y)` to a prodrome or an entity that the set does not hold is
-no step: it reads `∅`, as today (law 41). An unqualified `Ref(y)` to a key
-that its prodrome does not hold is a step to a node that the set does not
-hold. A node of another prodrome is evaluated in its own environment
+The mode **every piece** starts at the constructor, not at a reference.
+Beneath `Shift`, `Within`, `Periodic`, and the `term` branch of `After` and
+of `Recur`, every branch of every nested `Piecewise` counts and every
+reference is a moved read, whether or not the walk has met a reference yet.
+The `pending` branch of `After` and of `Recur` is read at `s`, so it stays
+in the mode of its parent. A **same-instant read** is a step in mode at
+`s`, and a **moved read** is a step in mode every piece.
+
+An unqualified `Ref(y)` to a key that its prodrome does not hold is a step
+to a node that the set does not hold. A `RefIn(g, y)` to a prodrome or an
+entity that the set does not hold is no step and reads `∅`, as today (law
+41). A node of another prodrome is evaluated in its own environment
 `env(y)`, as `link_in` does today when it compiles a member's term against
 the member's environment (SPEC §7.2).
 
@@ -138,59 +155,90 @@ the member's environment (SPEC §7.2).
 `OnLoop` is a value, `∅`, that a constructor consumes: `Least` passes over
 it, and the other constructors read it as SPEC §7 reads an absent child.
 `Unknown` makes the row "does not link", as today. A todo on a loop whose
-walk also meets an unknown node reads `OnLoop`. A todo that reads such a
-todo meets the unknown node through it, and does not link.
+walk also meets an unknown node reads `OnLoop`.
+
+**What a todo on a loop reads is not its reader's business.** In the walk
+of `standing`, a same-instant read of a node `y` that is on a loop at `s`
+is a step to `y`, and the walk does not enter `y`. So a todo that reads `y`
+at `s` reads `∅` for it, whatever `y`'s own piece names. With
+`y₁ = Conj([Ref(y₁), Ref(u)])`, `u` unknown, and `y₂ = Ref(y₂)`, the todos
+`z₁ = Ref(y₁)` and `z₂ = Ref(y₂)` both read `∅`. A moved read stays
+conservative here, as it is for unknown nodes: in mode every piece the walk
+enters every node, a node on a loop too, so a moved read of `y₁` meets `u`,
+and its reader does not link.
 
 **The walk and the evaluation agree.** The walk of `standing(x, s)` steps
-to every node that `eval` of `x` at `s` can read, through every branch that
-`eval` can take. So where `standing(x, s)` is a value, `eval` never reads a
-node that the set does not hold, and never reads a node `y` at `s'` whose
-own walk meets one: the walk of `x` reached `y` and everything that `y`
-reaches. So inside `eval`, every reference reads `OnLoop` (as `∅`) or a
-value.
+to every node that `eval` of `x` at `s` can read: at `s`, through the
+branch that `eval` takes, `pending` included; beneath a constructor that
+moves time, through every branch. It enters every such node except the
+nodes on a loop at `s`, which `eval` reads as `∅` and does not evaluate. So
+where `standing(x, s)` is a value, `eval` never reads a node that the set
+does not hold, and never evaluates a node `y` at `s'` whose own walk meets
+one: the walk of `x` entered `y`, in the mode that covers `s'`, and
+everything that `y` reaches from there. So inside `eval`, every reference
+reads `∅` (for a node on a loop) or a value.
 
-**Why the moved read is conservative for unknown nodes too.** The walk is
-one walk for both questions. A moved read reaches every piece of its
-target, so it meets an unknown node in an earlier piece, and the row does
-not link wherever the piece that holds the moved read is in force. The
-exact rule would make the row "does not link" on a set of instants that a
-`Periodic` repeats without end, and section 3's schedule has finitely many
-knots. The rule is today's rule, kept only behind a moved read.
+**Why the moved read is conservative for unknown nodes too.** A moved read
+reaches every piece of its target, so it meets an unknown node in an
+earlier piece, and the row does not link wherever the piece that holds the
+moved read is in force. The exact rule would make the row "does not link"
+on a set of instants that a `Periodic` repeats without end, and section
+3's schedule has finitely many knots. The rule is today's rule, kept only
+behind a moved read.
 
 ### 1.3 The definition ends
 
-`walk` and `walk_all` keep the set of nodes that they have entered, and
-they enter a node at most once in each of the two modes (at `s`, and every
-piece). So each walk takes at most `2n` entries, where `n` is the number of
-nodes.
+The walk keeps the pairs `(node, mode)` that it has entered, and it enters
+each pair at most once. So each walk takes at most `2n` entries, where `n`
+is the number of nodes. `returns` and `standing` each run a fixed number of
+walks for each node.
 
 `eval` can call itself through references. Take a chain of calls
 `eval(F(x), s) → eval(F(y₁), s₁) → eval(F(y₂), s₂) → …`, and let `yⱼ` be
 the first node of the chain that repeats an earlier `yᵢ` (`y₀ = x`). The
-call for `yᵢ` at `sᵢ` was made because `standing(yᵢ, sᵢ)` is not `OnLoop`.
-If every step from `yᵢ` to `yⱼ` is a same-instant read, the walk of `yᵢ` at
-`sᵢ` steps through the same pieces to `yⱼ = yᵢ`. Otherwise, at the first
-moved step, the walk of `yᵢ` enters `walk_all`, which reaches every node
-that a later call of the chain reads, `yⱼ` too. Either way the walk of `yᵢ`
-at `sᵢ` steps to `yᵢ`, so `standing(yᵢ, sᵢ)` is `OnLoop`: a contradiction.
-So a chain of calls visits each node at most once, and its depth is at most
-`n`. Each call evaluates one term, which reads finitely many instants (at
-most 65 for a `Within`). So `standing` is total.
+call for `yᵢ` at `sᵢ` was made because `returns(yᵢ, sᵢ)` is false. Each
+call of the chain after `yᵢ` reads a reference that `eval` reads: either in
+the branch in force at the instant of the call, with no constructor that
+moves time above it, which the walk of `yᵢ` at `sᵢ` takes in mode at `sᵢ`,
+or beneath such a constructor, where the walk is in mode every piece and
+takes every branch. Once the walk is in mode every piece, it stays there and
+takes every reference of every piece. So the walk of `yᵢ` at `sᵢ` steps to
+every node of the chain after `yᵢ`, and to `yⱼ = yᵢ`. Then `returns(yᵢ, sᵢ)`
+is true: a contradiction. So a chain of calls visits each node at most
+once, and its depth is at most `n`. Each call evaluates one term, which
+reads finitely many instants (at most 65 for a `Within`). So `standing` is
+total.
+
+The two inputs of the third review's first finding check this proof:
+
+- `F(a) = Shift(+1 day, Piecewise(Flat(0.5), [(d5, Shift(−1 day, Ref(a)))]))`
+  at `s = d4.5`. The walk enters the `Shift` in mode every piece, takes both
+  branches of the `Piecewise`, and steps to `a`. So `a` is `OnLoop` at
+  `d4.5`, and `eval` is never called.
+- `F(a) = Shift(+1 day, Piecewise(Flat(0.5), [(d5, Ref(u))]))`, `u` unknown,
+  at `s = d4.5`. The walk takes both branches in mode every piece and steps
+  to `u`. So `a` is `Unknown({u})` at `d4.5`, and `eval` is never called.
 
 ### 1.4 The path of a loop
 
-The path that a person sees is computed on demand, and no result holds it.
-`loop_path(x, s)` is the walk of `standing(x, s)`, stopped at its first
-step back to `x`: the sequence of nodes from `x` to `x`, in the order in
-which the walk took them (declaration order of the children, and the
-pieces of a function in the order of their instants). Each step is marked
-**same-instant** or **moved**, and every step after the first moved step is
-marked moved, because the walk then goes through every piece. The order of
-the children and of the pieces is a fact of the stored terms, so the path
-does not depend on the order in which a program iterates over a map.
+The path that a person sees is computed on demand, and `Linked` does not
+hold it. `loop_path(x, s)` is the walk of `returns(x, s)`, depth first in
+declaration order of the children and in the order of the instants of a
+function's pieces, stopped at its first step back to `x`. The path is the
+ACTIVE chain of that walk at that moment: the nodes that the walk has
+entered and not yet left, from `x`, and the step back to `x`. A branch that
+the walk entered and left before it returned is not in the path. Each step
+carries its own kind: **same-instant** for a step in mode at `s`, and
+**moved** for a step in mode every piece. With `F(a) = Conj([Shift(−1 day,
+Ref(c)), Ref(b)])`, `F(c) = Flat(0.5)` and `F(b) = Ref(a)`, the walk enters
+`c` and leaves it, and the path is `a → b → a`, both steps same-instant.
 
-`loop_path(x, s)` starts at `x`. Two todos on one loop show the loop from
-their own starts.
+The order of the children and of the pieces is a fact of the stored terms,
+so the path does not depend on the order in which a program iterates over
+a map. `loop_path(x, s)` starts at `x`, so two todos on one loop show the
+loop from their own starts. The path names one loop. A store can hold
+several loops through one todo, and a `revise` that removes one of them can
+leave another.
 
 ### 1.5 A todo that reaches a loop
 
@@ -246,7 +294,8 @@ everything. That choice keeps the damage of a loop on the loop.
 ## 2. The constructors that move in time
 
 Five constructors read a child at an instant other than `s`: `Shift`,
-`Within`, `After`, `Recur` and `Periodic`. A reference beneath any of them
+`Within`, `After`, `Recur` and `Periodic`. A reference beneath any of them,
+except in the `pending` branch of `After` and `Recur`, which is read at `s`,
 is a moved read. For the walk, a moved read reaches every piece of its
 target and of everything the target reaches. For the value, `eval` reads
 the target's piece in force at the instant that SPEC §7 computes:
@@ -287,12 +336,13 @@ where the exact walk would find no loop. Two kinds of case:
 
 **How such a loop heals.** A todo that reads another through a moved read
 still reaches the other's earlier pieces. So a `revise` of the TARGET does
-not heal it. A `revise` of the todo that HOLDS the moved read, which
-removes the read from its piece in force, heals it from the revise's
-instant on. A `revise` of a todo on a same-instant step heals the loop as
-before. `loop_path` marks each step, so a reader can name the todos whose
-revise heals the loop: the todos of the path up to and including the
-holder of the first moved step.
+not remove that loop. A `revise` of the todo that HOLDS the moved read,
+which removes the read from its piece in force, removes it from the
+revise's instant on. A `revise` of a todo on a same-instant step removes
+the loop through that step. `loop_path` marks each step with its kind, so
+a reader can see which writes remove the loop that the path shows. The path
+shows one loop, and another loop through the same todo can remain (law 95
+gives what is true after a revise).
 
 **What allowing a recurrence later would cost.** A loop that passes through
 a strict shift into the past has a meaning in principle: `a(s) = b(s − 1
@@ -336,8 +386,13 @@ Standing = Term(Closed) | OnLoop | Unknown(BTreeSet<Node>)
 `Linked` has private fields. A consumer reads it by matching the sum at an
 instant, or over each stretch of the schedule. So no consumer takes a closed
 term without the case that the term belongs to, and the knots at which the
-standing changes are knots of the schedule. `Linked` holds no path: a
-reader that shows a loop calls `loop_path` (section 1.4).
+standing changes are knots of the schedule. `Linked` holds no path.
+
+A row of a reading is at ONE instant. So an `Entry` holds the standing of
+its todo at the reading's instant, and, where that standing is `OnLoop`,
+the path of `loop_path` at that instant, computed when the reading is made,
+where the set of stores and the instant are at hand. `json_entry`, `Rows`
+and the command line read the path from the `Entry`, and need no stores.
 
 `link` takes ONE input beside the node: the set of stores, in which the
 node's own prodrome is a member. A caller with one store passes a set of
@@ -401,8 +456,13 @@ another node's stretch; a loop across two stores that returns to its home
 node; a checklist or a conflict whose nested `Piecewise` holds the moved
 read in a branch that is not in force; a `Periodic` over a todo whose
 earlier piece names an unknown todo; a node whose only reference to an
-unknown todo is in an earlier piece; and a reference from another store to a
-home node that holds an `After`.
+unknown todo is in an earlier piece; a reference from another store to a
+home node that holds an `After`; a `Piecewise` beneath a `Shift` whose
+branch not in force holds a reference back to the todo, or to an unknown
+todo; a same-instant read of a todo on a loop whose own piece names an
+unknown todo; `x = Conj([Ref(y), Shift(−1 day, Ref(y))])` with `y =
+Ref(x)`, revised at `y`; and a walk that enters and leaves a branch under a
+moved read before it returns.
 
 ### What becomes of the cycle errors
 
@@ -420,19 +480,17 @@ home node that holds an `After`.
 
 For a row at `t`, a reader matches the standing at `t`:
 
-- `OnLoop`: `absent: on a loop: p → x → p`, the path from `loop_path(p, t)`.
-  The schedule gives the knot at which the loop began, and the knot at which
-  it ends where the reading holds a later piece that ends it.
+- `OnLoop`: `absent: on a loop: p → x → p`, the path that the `Entry`
+  holds, each step with its kind.
 - `Unknown`: `does not link: Ref("u") names no known todo`, one line for each
   node of the set, only at instants at which the walk meets `u`.
-- A value that is `∅` because a reference reads a todo on a loop:
-  `absent: waits on a loop: x → y → x`, from `loop_path` of that todo.
-- **The todos to revise.** A `revise` that removes the reference of a
-  same-instant step from its todo's piece in force heals the loop. For a
-  moved step, only a `revise` of the todo that holds the moved read heals
-  it, and the steps after it go through earlier pieces, which no `revise`
-  changes. So `show` names the todos of the path up to and including the
-  holder of the first moved step.
+
+`show` gives one loop's path and promises nothing more. A `revise` of a todo
+of the path can remove that loop and leave another: with `x = Conj([Ref(y),
+Shift(−1 day, Ref(y))])` and `y = Ref(x)`, the path from `x` is `x → y → x`,
+both steps same-instant, and a `revise` of `y` leaves `x` on the loop
+through the moved read, which still reaches `y`'s earlier piece. Then the
+next reading shows that loop's path. This input is a named case of law 94.
 
 ### The public items that change
 
@@ -453,13 +511,14 @@ For a row at `t`, a reader matches the standing at `t`:
 - **`prodrome-reading`**:
   - `view::entries` links each row with `link(node, stores)`, where
     `stores` is `fold::stores` of the reading with the legacy prodrome as a
-    member.
-  - `view::Price` holds the function and one `Linked`, with private
-    fields. `Entry::value` and `Entry::unlinked` match the standing at the
-    row's instant, and `Entry::linked` returns `&Linked`.
+    member, and computes `loop_path` for each row that is `OnLoop`.
+  - `view::Price` holds the function, one `Linked`, and the standing at the
+    row's instant with its path where it is `OnLoop`, with private fields.
+    `Entry::value` and `Entry::unlinked` read that standing, and
+    `Entry::linked` returns `&Linked`.
   - `fold::stores` gives the legacy prodrome as a member.
-- **`prodrome-wire`**: `json_entry` gains one key, `"loop"`: the path of
-  `loop_path` at the row's instant where the row is `OnLoop`, else `null`.
+- **`prodrome-wire`**: `json_entry` gains one key, `"loop"`: the path that
+  the `Entry` holds where the row is `OnLoop`, else `null`.
   `"unlinked"` comes from the standing `Unknown`. No other key changes.
 
 **Every function that takes `&Closed` today**, and what it takes after.
@@ -620,9 +679,8 @@ reads `a`, so `a` stays on the loop. The exact walk would read `a` at `d6`
 as `b` at `d5`, 0.5: this is the cost of the rule of section 2. The
 `revise` of `b` at `d5` does not heal `a`; the `revise` of `a` at `d7`,
 which removes the moved read from `a`'s piece in force, heals it. `show a`
-at `d6` names `a` as the todo to revise, because `a` holds the first moved
-step. At `d4`, `show b` names `b` and `a`: `b`'s step is same-instant, and
-`a` holds the first moved step, so a `revise` of either heals `b`.
+at `d6` gives the path `a → b → a`, whose first step is moved and starts at
+`a`.
 
 **What is left for a check at write time.** The check is a courtesy. It can
 refuse a write that puts the written todo on a loop at the write's own
@@ -692,9 +750,10 @@ law can read a value and a refusal that disagree.
     `OnLoop`; (b) where `p`'s standing at `t` is a value and that piece is a
     `Least` of references, `p` reads the least of the members' values that
     are numbers, and `∅` where no member reads a number; (c) `p`'s standing
-    at `t` is `OnLoop` exactly when the walk of `p` at `t` returns to `p`;
-    it is `Unknown` exactly when the walk does not return to `p` and meets a
-    node that the set does not hold; and it is a value otherwise. A piece
+    at `t` is `OnLoop` exactly when `returns(p, t)`; it is `Unknown` exactly
+    when `returns(p, t)` is false and the walk of `standing`, which does not
+    enter a node on a loop at `t` by a same-instant read, meets a node that
+    the set does not hold; and it is a value otherwise. A piece
     that the walk of `p` at `t` does not reach decides nothing. The
     generator draws histories of `x` and `p` with revisions, completions,
     cancellations, reopenings, conflicts, and earlier pieces that loop or
@@ -721,28 +780,24 @@ law can read a value and a refusal that disagree.
     `fpl_laws.rs::a_link_reads_the_standing_at_every_instant`. The
     generator draws whole histories, so the law runs at 20,000 cases before
     its stage is ready.
-95. **A loop heals by a revise.** Let a write at `r` give a todo `y` a term
-    with no reference, and descend from every spec write of `y` that the
-    store holds. Then at every instant `s ≥ r`: (a) `y` reads its new term
-    as a value; (b) every todo `x` whose every return to `x`, in the walk of
-    `x` at `s` before the write, steps through `y` at `s` (by same-instant
-    reads from `x`, or as the todo that holds the moved read) is not
-    `OnLoop` after the write: it reads a value, or does not link where its
-    walk meets an unknown node. In particular, where every step of a loop
-    is same-instant, a revise of any one of its todos makes each of them
-    read a value again. A revise of a todo that the walk reaches only behind
-    a moved read need not heal the loop, because the moved read still
-    reaches that todo's earlier pieces. Generator: `a_log_with_loops()`,
-    which is `a_log_with_absence` with references drawn more often, and
-    drawn beneath `Shift`, `Within`, `After`, `Recur` and `Periodic`; then
-    `a_repair()`, which picks a todo on a loop at the last instant of the
-    log, a todo `y` on its `loop_path` up to and including the holder of the
-    first moved step, and appends a `revise` of `y` dated after every event.
-    Also on `two_writers()` with loops drawn on both sides, synced, then
-    repaired. Test:
-    `fold_laws.rs::a_revise_of_a_todo_on_the_path_heals_the_loop`. This law
-    is over sequences, so it runs once at 20,000 cases before its stage is
-    ready.
+95. **A loop heals by a revise.** Two statements, each true whatever else
+    the store holds. (i) Let a write at `r` give a todo `y` a spec that
+    holds no reference, and descend from every spec write of `y` that the
+    store holds. Then `y` is not `OnLoop` at any instant `s ≥ r` before the
+    next write that changes `y`'s spec: its piece in force at `s` holds no
+    reference, so its walk takes no step. (ii) A todo that is not `OnLoop`
+    at `s` reads the evaluation of its piece in force at `s`, by section 1:
+    with a checklist, a completion or a conflict, it reads what those give,
+    and not the number of its new spec; and it does not link where its walk
+    meets an unknown node. Generator: `a_log_with_loops()`, which is
+    `a_log_with_absence` with references drawn more often, and drawn beneath
+    `Shift`, `Within`, `After`, `Recur` and `Periodic`, with checklists,
+    completions and conflicts; then `a_repair()`, which appends a `revise`
+    of one todo to a spec with no reference, dated after every event. Also
+    on `two_writers()` with loops drawn on both sides, synced, then
+    repaired. Test: `fold_laws.rs::a_revise_with_no_reference_leaves_no_loop`.
+    This law is over sequences, so it runs once at 20,000 cases before its
+    stage is ready.
 96. **A reading is local in time.** Replace a piece of a node `y`'s
     function by any term, where the walk of a row at `t` does not reach
     that piece (neither at `t` by same-instant reads nor behind a moved
@@ -963,9 +1018,9 @@ Each stage is one pull request, and each leaves the tree releasable.
    by hand, and the vector file of section 4's cases is added.
    `CHANGELOG.md` lists, under "Unreleased", each reading that changes and
    the vectors that were regenerated.
-3. **The readers show the loop.** `show` prints `absent: on a loop: …`,
-   `absent: waits on a loop: …` and the todos to revise; the viewer shows
-   the path beside `∅`. The stage adds to the help text of `show` and
+3. **The readers show the loop.** `show` prints `absent: on a loop: …`
+   with the path and the kind of each step; the viewer shows the path beside
+   `∅`. The stage adds to the help text of `show` and
    `list` a sentence on what `∅` means on a loop.
 4. **Release 0.11.0.** The workspace version becomes 0.11.0. The
    `CHANGELOG.md` section `[0.11.0]` holds the entries of stages 2 and 3,
@@ -986,8 +1041,43 @@ Each stage is one pull request, and each leaves the tree releasable.
 - Its stage 4 corrects the reading of two `--with` directories of one
   genesis, which are read last-wins today and not as one member, as the
   review of pull request 124 found (issue 125).
-- Its `waits on` lines name a loop and the todos to revise from
-  `loop_path`.
+- Its `waits on` lines show the row's own loop from the path that the
+  `Entry` holds.
+
+## Known gaps for the implementation stages
+
+The reviews of pull request 128 left these points for the code. The first
+implementation pull request (stage 2) settles each with a test.
+
+- **The wasm `link_in` and the home member.** `link_in(term, specs,
+  stores)` must name which member of `stores` is the home prodrome, and
+  `specs` must not hold a second copy of that member's functions. Today
+  `parse_stores` (`wasm/exports/src/wire.rs`) skips a member whose genesis
+  is `null`, so a legacy chain cannot be a member. The stage gives the
+  export one argument that names the home member, and lets `parse_stores`
+  read a legacy chain.
+- **The return types of the wasm `fulfillment` and `compile`.**
+  `fulfillment` returns a number or nothing, and cannot tell `OnLoop`,
+  `Unknown` and `∅` apart. `compile` returns one print and its links, and
+  cannot hold a schedule with `OnLoop` and `Unknown` stretches. In Rust,
+  mapping `chain::compile` over the `Term` stretches of a `Linked` must keep
+  each stretch's `Compiled::links`, so that a moot link is still reported
+  (SPEC §7.1). The stage defines the answer of each for a `Linked`.
+- **The table of functions that take `&Closed`.** It omits
+  `observe::observed` (`fpl/src/observe.rs`) and `chain::compile_chain`
+  (`fpl/src/chain.rs`). `next_change` over a `Linked` must report only a
+  change that the observation can see, by law 38: a knot of the schedule at
+  which the standing changes but the observed value does not is not a
+  change. `series_knots` over a `Linked` must give a right-edge knot before
+  each jump to `∅` at a knot of the schedule, so that a line is drawn up to
+  it, and `breaks::Series` must gain a way to mark a span that does not link.
+- **The environment of a home node that another store reads.** Step 5 of
+  section 3 compiles a node of another member against that member's
+  environment and leaves a home node uncompiled. A home node that a node of
+  another store reads, such as `q = After(e, …)` read through `c =
+  RefIn(GP, q)`, must still read `env_P` and not `env_C`: the sketch must
+  compile each node's terms against its own member's environment before
+  another member substitutes them. Law 94 names this input.
 
 ## 10. What this design does not do
 
