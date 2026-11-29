@@ -71,6 +71,7 @@ mod standing_cases;
 mod standing_laws;
 mod store_laws;
 mod tags;
+mod term_hash;
 mod tips;
 mod total;
 mod verify_findings;

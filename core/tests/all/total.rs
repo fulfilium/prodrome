@@ -254,6 +254,23 @@ proptest! {
 proptest! {
     #![proptest_config(crate::common::cases::cases(512))]
 
+    /// Law 99, totality: every term that the constructors build, its normal
+    /// form, which can hold an instant that no print holds, and the parse of
+    /// its print have a hash, and the parse's hash is the term's.
+    #[test]
+    fn the_hash_is_total_over_every_constructible_term(term in a_wide_term()) {
+        let hash = term.hash();
+        let parsed = parse_term(&print_term(&term)).expect("a stored term parses");
+        prop_assert_eq!(parsed.hash(), hash);
+        let closed = Closed::of(term.clone()).expect("the generator builds no reference");
+        let _ = closed.normalize().term().hash();
+        let _ = prodrome::term::normalize(&term).hash();
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(512))]
+
     /// Law 92, the meaning: `Shift(δ, a)` read at `t` is `a` read at `t + δ`
     /// where the sum is on the axis, and at the end of the axis that the sum
     /// passes where it is not.

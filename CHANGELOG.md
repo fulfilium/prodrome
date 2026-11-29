@@ -10,6 +10,21 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The hash of a term.** `Term::hash` computes a name of 32 bytes that
+  identifies a term's syntax, as SPEC §7.4 defines it: a fold with one step
+  for each layer, which hashes the layer's own fields and its children's
+  hashes with `memo::name`. The hash is total, also for an instant that the
+  print refuses, and law 99 states what it keeps apart.
+  `conformance/hash.py` holds the exact bytes and hashes of fourteen terms.
+  `term::Hashed` holds the hash at each node, so that `memo::fold` memoises
+  a fold over terms by their hashes, and `term::hash::stored` caches the
+  hash of a stored term by its object's name in any `memo::Holder`. No
+  reader uses the hash yet; the calls of the kernel note's stage 3 will
+  store it (`docs/design-kernel-definitions.md`). No stored byte and no
+  reading changes.
+- **`memo::Namer`.** It builds the name of `memo::name` one child at a
+  time, with no allocation. `memo::name` gives the same names as before.
+- `prodrome-term` depends on `prodrome-memo`.
 - **A `Real()` field type in a declared schema.** A field of this type holds
   a finite 64-bit float, the new type `prodrome-declared::Real`, and the
   value `Datum::Real`. The event prints the number as SPEC §2 prints a
