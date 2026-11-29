@@ -8,9 +8,9 @@
 //!   frontier and reading, at every moment, are the same writes. Appended
 //!   through a store, each event is written, refused or answered as a twin
 //!   alike, and a sync carries the declared store's objects as any.
-//! - Law 1, FREE, and the route's agreement, over the declared schema, by
+//! - Law 33, FREE, and the route's agreement, over the declared schema, by
 //!   the functions `schema_laws.rs` states them with.
-//! - Law 2, ORDER: each declared order is reflexive, antisymmetric and
+//! - Law 30, ORDER: each declared order is reflexive, antisymmetric and
 //!   transitive over generated values, and the declared machine is the Rust
 //!   one, pair by pair.
 //! - ADMISSION: a generated lawful schema is admitted, in its canonical
@@ -261,7 +261,7 @@ fn same(a: &Datum, b: &Datum) -> bool {
     }
 }
 
-/// Law 2 over one register's values.
+/// Law 30 over one register's values.
 fn partial_order(
     schema: &Declaration,
     register: &str,
@@ -626,7 +626,7 @@ proptest! {
         prop_assert_eq!(Form::parse(&text).expect("parses").print(), text.clone());
         let digest: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
         prop_assert_eq!(admitted.name().as_str(), digest.as_str());
-        // Law 2 over every generated machine, exhaustively over its states.
+        // Law 30 over every generated machine, exhaustively over its states.
         for register in &form.registers {
             if let Poset::Machine(_) = register.order {
                 let write = &register.writes[0];
@@ -699,7 +699,7 @@ fn a_declared_store_parses_only_its_own_events() {
     assert_eq!(canonical(&event), moved);
 }
 
-/// Law 4 at a declared store: a write that would take an inflationary
+/// Law 32 at a declared store: a write that would take an inflationary
 /// register below, or beside, the reading it supersedes is refused, by the
 /// append, before any object exists; one that climbs is written.
 #[test]

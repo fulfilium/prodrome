@@ -12,7 +12,7 @@ pub use crate::link::{link, link_term, Linked, Standing};
 pub use crate::node::{Node, Prodrome};
 pub use crate::stores::{Member, Stores};
 pub use crate::unknown::Unknown;
-pub use crate::walk::{loop_path, returns, Path, Read, Step};
+pub use crate::walk::{loop_path, returns, steps, Path, Read, Step};
 pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::schema::{self, Fields, Slot};

@@ -6,7 +6,7 @@
 //! that puts parents first is `fold` of the union, so the state a store holds
 //! is a function of its objects and not of the order they reached it.
 //!
-//! Then the store: law 7's pieces where the memory meets them. An adoption
+//! Then the store: law 35's pieces where the memory meets them. An adoption
 //! through a handle that has read is idempotent and order-free, an
 //! interrupted one completes on the next, and what it reads after is the
 //! reading of the union of the two directories. A handle that lives through

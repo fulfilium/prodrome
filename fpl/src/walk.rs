@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{Expanded, ExpandedF, KernelF};
+use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded};
 
 use crate::fpl::Instant;
 use crate::node::{Node, Prodrome};
@@ -172,36 +172,61 @@ impl<'w> Walk<'w> {
     }
 }
 
+/// What a walk meets in a term: a step, or the leaf of a call that did not
+/// expand. The walk stops at a leaf, as at a node that the set does not
+/// hold.
+enum Met<'a> {
+    Step(Step),
+    Call(&'a Unexpanded),
+}
+
+/// Each step that a walk in mode `read` at `at` takes in `term`, a function
+/// of `home` expanded, and each leaf of a call that did not expand that it
+/// reaches, given to `visit` in declaration order of the children and in the
+/// order of the instants of a schedule's pieces. A step is a reference that
+/// names a node of `stores`. The walk does not enter the node: `visit`
+/// decides what a step does. The traversal stops where `visit` breaks.
+fn each_step<'a, B>(
+    stores: &Stores,
+    term: &'a Expanded,
+    home: &Prodrome,
+    read: Read,
+    at: Instant,
+    visit: &mut impl FnMut(Met<'a>) -> ControlFlow<B>,
+) -> ControlFlow<B> {
+    match term.out() {
+        ExpandedF::Kernel(layer) => match read.modes(layer) {
+            Modes::Pieces(schedule) => read
+                .branches(schedule, at)
+                .into_iter()
+                .try_for_each(|piece| each_step(stores, piece, home, read, at, visit)),
+            Modes::Children(layer) => layer
+                .children()
+                .into_iter()
+                .try_for_each(|(child, read)| each_step(stores, child, home, *read, at, visit)),
+        },
+        ExpandedF::Ref { store, entity } => match stores.target(home, store.as_deref(), entity) {
+            Some(to) => visit(Met::Step(Step { to, read })),
+            None => ControlFlow::Continue(()),
+        },
+        ExpandedF::Unexpanded(finding) => visit(Met::Call(finding)),
+    }
+}
+
 impl Walk<'_> {
     /// The steps of `term`, a term of a function of `home`, read in `read`,
     /// with each child in declaration order. The walk breaks with the steps
     /// of the path where its goal is found.
     fn term(&mut self, term: &Expanded, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
-        match term.out() {
-            ExpandedF::Kernel(layer) => match read.modes(layer) {
-                Modes::Pieces(schedule) => read
-                    .branches(schedule, self.at)
-                    .into_iter()
-                    .try_for_each(|piece| self.term(piece, home, read)),
-                Modes::Children(layer) => layer
-                    .children()
-                    .into_iter()
-                    .try_for_each(|(child, read)| self.term(child, home, *read)),
-            },
-            ExpandedF::Ref { store, entity } => {
-                match self.stores.target(home, store.as_deref(), entity) {
-                    Some(to) => self.step(Step { to, read }),
-                    None => ControlFlow::Continue(()),
-                }
-            }
-            // The walk steps to a call that did not expand and stops there,
-            // as at a node that the set does not hold.
-            ExpandedF::Unexpanded(_finding) => {
+        let (stores, at) = (self.stores, self.at);
+        each_step(stores, term, home, read, at, &mut |met| match met {
+            Met::Step(step) => self.step(step),
+            Met::Call(_finding) => {
                 #[cfg(feature = "oracle")]
                 self.unknown.calls.insert(_finding.clone());
                 ControlFlow::Continue(())
             }
-        }
+        })
     }
 
     /// A step to a node. A pair that the walk has entered is a step, and the
@@ -258,6 +283,31 @@ pub fn loop_path(stores: &Stores, from: &Node, at: Instant) -> Option<Path> {
         }),
         ControlFlow::Continue(()) => None,
     }
+}
+
+/// The first steps of the walk of `term`, a term of a function of `home`, at
+/// `at` (`docs/design-loops-heal.md`, section 1.2): one for each reference
+/// in the piece in force at `at`, and one for each reference beneath a
+/// constructor that moves time, in every piece of a schedule there. Each
+/// step names the node that the reference names, and the kind of its read.
+/// The steps are in declaration order, and a node that two references name
+/// has two steps. A `RefIn` to a store or a key that `stores` does not hold
+/// is no step, because it reads `∅` (law 41). The walk reads `term`
+/// expanded with the bodies of `home`, so a reference that a call writes is
+/// a step, and a call that does not expand is none. A reader names with
+/// these steps the todos that a todo reads at `at`.
+#[must_use]
+pub fn steps(stores: &Stores, term: &Term, home: &Prodrome, at: Instant) -> Vec<Step> {
+    let expanded = expand(term, stores.bodies(home), stores.limit());
+    let mut steps = Vec::new();
+    let ControlFlow::Continue(()) =
+        each_step(stores, &expanded, home, Read::SameInstant, at, &mut |met| {
+            if let Met::Step(step) = met {
+                steps.push(step);
+            }
+            ControlFlow::<std::convert::Infallible>::Continue(())
+        });
+    steps
 }
 
 /// Whether `node` is on a loop at `at`: whether the walk of its function at
@@ -528,5 +578,65 @@ mod tests {
         assert_eq!(read(SameInstant, 5), vec![3]);
         assert_eq!(read(Moved, 1), vec![1, 2, 3]);
         assert_eq!(read(Moved, 5), vec![1, 2, 3]);
+    }
+
+    /// The first steps of a walk: the references of the piece in force, and
+    /// beneath a `Shift` every piece of a nested schedule, in declaration
+    /// order and with the kind of each read. A node named twice has two
+    /// steps, and a `RefIn` to a store that the set does not hold is none.
+    #[test]
+    fn the_first_steps_are_the_references_that_the_walk_reads_first() {
+        use super::{steps, Step};
+        use crate::node::{Node, Prodrome};
+        use crate::stores::Stores;
+
+        let at = |hours| {
+            NaiveDate::from_ymd_opt(2026, 9, 1)
+                .and_then(|day| day.and_hms_opt(hours, 0, 0))
+                .expect("an instant")
+        };
+        let reference = |key: &str| {
+            Term::new(TermF::Ref {
+                store: None,
+                entity: key.to_owned(),
+            })
+        };
+        let elsewhere = Term::new(TermF::Ref {
+            store: Some("a".repeat(64)),
+            entity: "x".to_owned(),
+        });
+        let moved = Term::layer(KernelF::Shift {
+            delta: chrono::Duration::hours(1),
+            term: Term::layer(KernelF::Piecewise(Schedule::of(
+                reference("c"),
+                [(at(5), reference("d"))].into(),
+            ))),
+        });
+        let piece = Term::layer(KernelF::Least {
+            terms: vec![reference("b"), elsewhere, moved, reference("b")],
+        });
+        let function = Term::layer(KernelF::Piecewise(Schedule::of(
+            reference("a"),
+            [(at(2), piece)].into(),
+        )));
+        let home = Prodrome::Legacy;
+        let step = |key: &str, read| Step {
+            to: Node::new(Prodrome::Legacy, key),
+            read,
+        };
+        let stores = Stores::new();
+        assert_eq!(
+            steps(&stores, &function, &home, at(1)),
+            vec![step("a", SameInstant)]
+        );
+        assert_eq!(
+            steps(&stores, &function, &home, at(3)),
+            vec![
+                step("b", SameInstant),
+                step("c", Moved),
+                step("d", Moved),
+                step("b", SameInstant)
+            ]
+        );
     }
 }

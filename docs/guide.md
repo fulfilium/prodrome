@@ -207,7 +207,7 @@ Four functions read a closed term:
 A price is a fulfillment. It answers the question "how well do things go if
 this stays as it is?". It does not answer "how important is this?". A low
 price means that the todo is urgent. The command-line tool gives a todo a
-price in one of two ways:
+price in one of three ways:
 
 - `--priority N` sets a constant value from 0 to 100. Use 10 for a critical
   problem, 35 to 45 for a real consequence within weeks, 70 to 85 for a
@@ -215,13 +215,21 @@ price in one of two ways:
 - `--deadline YYYY-MM-DD` sets a `Decay`. The value falls from `--start`
   (default 55) to `--end` (default 5). The fall starts `--lead-up-days`
   (default 3) before 17:00 on the deadline day.
+- `--as TODO` sets a `Ref` to another todo of the same store. At every
+  time, the todo reads the price of `TODO`. A repeated `--as` sets a
+  `Least` of the references, so the todo reads the most urgent of those
+  todos. The tool refuses a todo that the store does not hold, the todo
+  itself, a todo named twice, and a price that puts the todo on a loop of
+  references at the time of the write. `show` prints the words of the price
+  (`stated`), the todos that the todo reads (`waits on`) and the todos that
+  read it (`waited on by`).
 
 Some guidelines:
 
 - For a deadline, use a decay toward the date, not a constant low value.
   Then the todo becomes urgent at the right time, and not before.
-- If a todo waits on another todo, make its spec a `Ref` to that todo. Then
-  it is exactly as urgent as the todo that it waits on.
+- If a todo waits on another todo, make its spec a `Ref` to that todo
+  (`--as`). Then it is exactly as urgent as the todo that it waits on.
 - For a group of todos, use a `Conj` of `Ref`s. The weakest member of the
   group has the most effect on the group's value.
 - For a recurring chore, use a `Recur`. Its term restarts at each `Tended`

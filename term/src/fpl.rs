@@ -12,9 +12,9 @@ mod printed;
 
 pub use axis::{advance, retreat, FIRST, LAST};
 pub use body::{parse_body, print_body, BodyError};
-pub(crate) use construct::{admit, admit_instant, term_of};
 #[cfg(test)]
 pub(crate) use construct::made;
+pub(crate) use construct::{admit, admit_instant, term_of};
 pub use construct::{
     checklist, least_of, mk_absent, mk_after, mk_conj, mk_curve, mk_decay, mk_flat, mk_gate,
     mk_importance, mk_least, mk_offset, mk_offset_by, mk_periodic, mk_piecewise, mk_recur, mk_ref,
