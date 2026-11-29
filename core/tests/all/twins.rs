@@ -21,10 +21,7 @@ use prodrome::policy::Untrusted;
 use prodrome::store::{EventStore, Sender};
 use proptest::prelude::*;
 
-#[path = "../schemas/inbox.rs"]
-mod inbox;
-
-use inbox::{prints_made, Id, Inbox, Says};
+use crate::sets::inbox::{prints_made, Id, Inbox, Says};
 
 type Store = EventStore<Inbox, Untrusted>;
 
