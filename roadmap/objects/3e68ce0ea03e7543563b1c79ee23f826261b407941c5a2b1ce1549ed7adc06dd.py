@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-137', at=datetime(2026, 11, 29, 3, 32, 57), actor='github-mirror', text="declared: an event that rests on another entity's event", note=''))
