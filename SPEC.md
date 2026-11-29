@@ -560,7 +560,14 @@ since this grammar has tuples and no mapping.
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
-  laws 32 and 70). There is no unreachable object and no stale
+  laws 32 and 70). It reports a field of an event that must name an event
+  of its own schema (a `Reference(to)` of §6, "A schema may be declared")
+  and names an object the store does not hold, or a held object that is no
+  event of the constructor the field requires, which an append would have
+  refused (`Unmet`, law 107). A finding is no refusal: the store holds the
+  event, and the named event may arrive later. A field that may name any
+  object, also of another store (a `Reference()`), is never a finding.
+  There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
   another.
 - **`fsck`** is `verify` after QUARANTINE: every file of `objects/` whose
@@ -852,9 +859,13 @@ no object carries it. Beside a schema written as code, one may arrive as
 TEXT, in the §2 grammar under the schema language's own closed vocabulary:
 `Schema(key, events, registers)`, each `Event(name, fields)` a constructor
 whose `Field(name, type)`s are in printed order, a type one of `Text()`,
-`Integer()`, `Instant()`, `Reference()` (a §3 name), `Enum(alternatives)`
-and `List(item)`, and each `Register(name, order, inflationary, writes)`
-ordered by one of `Discrete()`, `Total()` (over an integer),
+`Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
+`Reference(to)` (the name of an event of the constructor `to`),
+`Enum(alternatives)` and `List(item)`, and each `Register(name, order,
+inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
+integer or a real), `Total(least)` (the same order, over the numbers at or
+above `least`, an integer over an integer field and a real over a real
+field),
 `Machine(covers)` (the reflexive and transitive closure of its `(lower,
 upper)` pairs over an enum's alternatives) and `Inclusion()` (a list read as
 a set), written by `Write(event, field)`s. It is ADMITTED only when, in this
@@ -862,7 +873,8 @@ order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
 an envelope's or the grammar's own; every event has the key field, a text;
-every event has `at`, an instant, and `actor`, a text; every register is
+every event has `at`, an instant, and `actor`, a text; every
+`Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
 machine's covers are acyclic; and every inflationary register's order has a
 bottom. A refusal names the first law that fails. An admitted schema's
@@ -871,6 +883,36 @@ registers are read as every register is (the maximal values of the
 frontier under the declared order), but an inflationary one is read as the
 maximal values of all its writes, and is held to §3's refusal. A declared
 schema carries no price.
+
+A `Real()` field holds a finite 64-bit float. Its literal is a float of §2,
+the print that a term's numbers have, so the grammar gains no spelling of
+a number. A real is never `-0.0`: a program that gives `-0.0` gets `0.0`,
+and the parse of an event refuses the literal `-0.0`, an integer literal
+such as `1`, and a literal that is not finite. So each real has exactly one
+print, and `Total()` over reals is the order of the numbers, in which no
+two distinct stored values compare equal (law 105).
+
+`Total(least=b)` gives the order a least value. The parse of an event
+refuses a value below `b` in a field that writes such a register, whether
+the register is inflationary or not. So an inflationary register under it
+reads `b` before any write: no write is below `b`, and the first write is
+asked against `b`. `Total()` keeps its text, its meaning and its name, and
+an inflationary register under it is still refused under the bottom law,
+by a refusal that names `least` (law 106).
+
+A `Reference()` field, in a list or not, names any object, also of
+another store, and neither an append nor `verify` checks it: its text, its
+meaning, its name and what `verify` reports of it do not change. A
+`Reference(to=E)` field names an event of the constructor `E`, which is an
+event of the schema, and so of the store's own history. An append refuses
+an event with a `Reference(to=E)` that names an object of the history that
+is no `E` event. It takes an event whose `Reference(to=E)` names an object
+that the store does not hold, because the event may arrive later, and
+`verify` reports it until it does (§3), as it reports a held object that
+is no `E` event, which only a receipt brings. To name an object of another
+store, a schema declares `Reference()`. Law 21 does not change: a
+reference is a field and not a dep, so it adds no edge to the DAG (law
+107).
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -2749,6 +2791,58 @@ after which a part other than the new line differs.
     `total.rs::a_series_over_any_window_is_in_the_unit_interval`,
     `total.rs::a_log_holding_any_such_spec_flattens`,
     `total.rs::a_shift_reads_its_body_at_the_sum_stopped_at_the_ends`.
+
+Laws 105 to 107 are the forms that the declared schema language (§6)
+gained after law 40. A schema that uses none of them keeps its text and
+its name.
+
+105. **A real is its print.** For every finite float, the real of that
+    float prints as a term's number prints (§2), and the parse of the print
+    gives the same bits; `-0.0` is the real `0.0`, which prints `0.0`. The
+    parse of a real field refuses an integer literal, `-0.0` and a literal
+    that is not finite. `Total()` over reals is the order of the numbers,
+    and two reals are equal under it exactly when their prints are equal.
+    A schema that declares none of the forms of laws 105 to 107 keeps its
+    name.
+    `declared_real.rs::a_real_prints_and_parses_back_to_its_bits`,
+    `declared_real.rs::a_literal_that_is_no_real_is_refused`,
+    `declared_real.rs::total_over_reals_is_the_order_of_the_numbers`,
+    `declared.rs::a_schema_without_the_new_forms_keeps_its_name`.
+
+106. **A least value is a bottom.** `Total(least=b)` admits an
+    inflationary register over an integer or a real, in a canonical text
+    that holds `b` in its canonical print; `Total()` refuses one under the
+    bottom law, by a refusal that names `least`; a least value of the other
+    kind than the field is refused under the typing law. Over every script
+    of writes and receipts by two replicas, an inflationary register under
+    `Total(least=b)` reads `b` before any write and never reads lower after
+    one: a write below `b` does not parse, the append refuses a write below
+    the replica's reading and takes every other, and once the replicas have
+    synced both read the greatest value written. Two writers who write `x`
+    and `y` read `max(x, y)`. A register that is not inflationary also
+    refuses a write below `b`.
+    `declared_least.rs::an_inflationary_total_needs_a_least_value`,
+    `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
+    `declared_least.rs::two_writers_read_the_greater`,
+    `declared_least.rs::a_write_below_the_least_value_is_refused`.
+
+107. **A reference is checked against what the store holds.** Over every
+    script of writes and receipts by two replicas at a declared schema with
+    a `Reference(to=E)` field in a list and a `Reference()` field: an append
+    refuses an event whose `Reference(to=E)` names a held object that is no
+    `E` event, and takes every other event, also one whose reference names
+    an object the store does not hold. After every step, `verify` at each
+    replica reports exactly each `Reference(to=E)` to an object it does not
+    hold and each `Reference(to=E)` to a held object that is no `E` event,
+    which only a receipt brings, and no `Reference()`. Once the replicas
+    have synced, neither reports a reference to an object that either
+    wrote. A store whose schema declares only `Reference()` fields reports
+    nothing, whatever they name: an object held, one not held, or one of
+    any kind. A `Reference(to=E)` whose `E` is no event of the schema is
+    refused under the typing law.
+    `declared_reference.rs::verify_reports_each_reference_that_a_store_does_not_meet`,
+    `declared_reference.rs::a_plain_reference_is_never_a_finding`,
+    `declared_reference.rs::a_citation_names_a_measurement`.
 
 ## 10. Non-goals
 

@@ -2,6 +2,7 @@
 //! (SPEC §4, `docs/design-register-types.md` §5).
 
 pub mod headed;
+pub mod reference;
 
 use std::fmt::Debug;
 
@@ -11,6 +12,7 @@ use crate::fold::Product;
 use crate::husk::Husking;
 use crate::husk::{HuskObject, Other};
 use crate::literal::{Datetime, ProdromeError, Value, Vocabulary};
+use reference::Reference;
 
 /// A store's event type: its stored shape, its key, and the registers each
 /// event writes (SPEC §8).
@@ -54,6 +56,14 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The registers whose writes this event supersedes, each once; a
     /// register that only accumulates is not among them (SPEC §6).
     fn writes(&self) -> impl Iterator<Item = Self::Register>;
+
+    /// The fields of this event that name an event of this schema, each with
+    /// the constructor that the named event must have (SPEC §3, "`verify`").
+    /// A field that may name any object, also of another store, is not
+    /// among them. The default names none.
+    fn references(&self) -> Vec<Reference<'_>> {
+        Vec::new()
+    }
 
     /// Whether this event is about standing (SPEC §5).
     fn asks(&self) -> bool {

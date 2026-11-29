@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use prodrome_data::event::{Hash, ENVELOPE_SIGNATURES};
+use prodrome_data::literal::print_literal;
 
-use super::language::{Event, Form, Poset, Type};
+use super::language::{Event, Form, Least, Poset, Type};
 use super::order::{Closure, Interpreted};
+use super::Datum;
 use super::Slot;
 
 /// A law of admission. The variants are in the order that admission checks
@@ -28,9 +30,10 @@ pub enum Law {
     Key,
     /// Every event has `at`, an instant, and `actor`, a text.
     Stamp,
-    /// Every register is written by fields that exist, all of the type that
-    /// its order reads: an integer for a total order, a list for inclusion,
-    /// an enum naming every state of a machine.
+    /// Every `Reference(to=…)` names an event of the schema, and every
+    /// register is written by fields that exist, all of the type that its
+    /// order reads: an integer or a real for a total order, a list for
+    /// inclusion, an enum naming every state of a machine.
     Typed,
     /// A machine's covering relation is acyclic, so its transitive closure
     /// is a partial order. The other orders are partial orders by
@@ -135,11 +138,18 @@ fn reserved(name: &str) -> bool {
         || name == "timedelta"
 }
 
-fn alternatives(ty: &Type) -> Vec<&[String]> {
+/// The type of the items of `ty`, through every list: `ty` itself where it
+/// is no list.
+fn leaf(ty: &Type) -> &Type {
     match ty {
-        Type::Enum(alternatives) => vec![alternatives],
-        Type::List(item) => alternatives(item),
-        Type::Text | Type::Integer | Type::Instant | Type::Reference => vec![],
+        Type::List(item) => leaf(item),
+        Type::Text
+        | Type::Integer
+        | Type::Real
+        | Type::Instant
+        | Type::Reference
+        | Type::ReferenceTo(_)
+        | Type::Enum(_) => ty,
     }
 }
 
@@ -227,7 +237,10 @@ fn unique(form: &Form) -> Result<(), Refusal> {
                 format!("the field {name} of {} is declared twice", event.name),
             );
         }
-        for alternatives in event.fields.iter().flat_map(|f| alternatives(&f.ty)) {
+        for field in &event.fields {
+            let Type::Enum(alternatives) = leaf(&field.ty) else {
+                continue;
+            };
             if let Some(name) = repeated(alternatives.iter().map(String::as_str)) {
                 return refuse(
                     Law::Unique,
@@ -304,6 +317,26 @@ fn stamped(form: &Form) -> Result<(), Refusal> {
 
 /// The typing law: each register's one type, which its order reads.
 fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
+    for event in &form.events {
+        for field in &event.fields {
+            let Type::ReferenceTo(to) = leaf(&field.ty) else {
+                continue;
+            };
+            if form.events.iter().all(|other| other.name != *to) {
+                let names: Vec<&str> = form.events.iter().map(|e| e.name.as_str()).collect();
+                return refuse(
+                    Law::Typed,
+                    format!(
+                        "the field {} of {} refers to {to}, which is no event of this schema: \
+                         name one of {}",
+                        field.name,
+                        event.name,
+                        names.join(", ")
+                    ),
+                );
+            }
+        }
+    }
     let mut types = Vec::with_capacity(form.registers.len());
     for register in &form.registers {
         let mut written: Option<&Type> = None;
@@ -348,7 +381,9 @@ fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
         };
         let fits = match (&register.order, ty) {
             (Poset::Discrete, _)
-            | (Poset::Total, Type::Integer)
+            | (Poset::Total, Type::Integer | Type::Real)
+            | (Poset::TotalFrom(Least::Integer(_)), Type::Integer)
+            | (Poset::TotalFrom(Least::Real(_)), Type::Real)
             | (Poset::Inclusion, Type::List(_)) => true,
             (Poset::Machine(covers), Type::Enum(states)) => covers
                 .iter()
@@ -359,14 +394,46 @@ fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
             return refuse(
                 Law::Typed,
                 format!(
-                    "the register {} holds values its order does not read",
-                    register.name
+                    "the register {} holds values of the type {}, which its order does not \
+                     read; {}",
+                    register.name,
+                    print_literal(&ty.to_value()),
+                    reads(&register.order)
                 ),
             );
         }
         types.push(ty.clone());
     }
     Ok(types)
+}
+
+/// What `order` reads, for the refusal of the typing law.
+fn reads(order: &Poset) -> &'static str {
+    match order {
+        Poset::Discrete => "Discrete() reads a field of any type",
+        Poset::Total => "Total() reads an Integer() or a Real() field",
+        Poset::TotalFrom(_) => {
+            "Total(least=…) reads an Integer() field when its least value is an integer, \
+             such as 0, and a Real() field when its least value is a real, such as 0.0"
+        }
+        Poset::Machine(_) => "Machine() reads an Enum() field that has every state of its covers",
+        Poset::Inclusion => "Inclusion() reads a List() field",
+    }
+}
+
+/// The refusal of the bottom law for the inflationary register `name`,
+/// whose order has no least value.
+fn no_bottom(name: &str, order: &Poset) -> String {
+    match order {
+        Poset::Total => format!(
+            "the register {name} is inflationary, and Total() has no least value for the \
+             register to read before any write: declare one with least, as in \
+             Total(least=0) or Total(least=0.0)"
+        ),
+        Poset::Discrete | Poset::TotalFrom(_) | Poset::Machine(_) | Poset::Inclusion => {
+            format!("the register {name} is inflationary and its order has no bottom")
+        }
+    }
 }
 
 /// The partial-order law, then the bottom law.
@@ -388,6 +455,10 @@ fn ordered(form: &Form, types: &[Type]) -> Result<Vec<Reg>, Refusal> {
             (Poset::Machine(_), _) => unreachable!("the typing law"),
             (Poset::Discrete, _) => Interpreted::Discrete,
             (Poset::Total, _) => Interpreted::Total,
+            (Poset::TotalFrom(least), _) => Interpreted::TotalFrom(match *least {
+                Least::Integer(int) => Datum::Integer(int),
+                Least::Real(real) => Datum::Real(real),
+            }),
             (Poset::Inclusion, _) => Interpreted::Inclusion,
         };
         registers.push((register, ty, order));
@@ -396,19 +467,13 @@ fn ordered(form: &Form, types: &[Type]) -> Result<Vec<Reg>, Refusal> {
         .into_iter()
         .map(|(register, ty, order)| {
             let bottom = match (&order, ty) {
-                (Interpreted::Inclusion, _) => true,
+                (Interpreted::Inclusion | Interpreted::TotalFrom(_), _) => true,
                 (Interpreted::Machine(closure), _) => closure.has_bottom(),
                 (Interpreted::Discrete, Type::Enum(states)) => states.len() == 1,
                 (Interpreted::Discrete | Interpreted::Total, _) => false,
             };
             if register.inflationary && !bottom {
-                return refuse(
-                    Law::Bottom,
-                    format!(
-                        "the register {} is inflationary and its order has no bottom",
-                        register.name
-                    ),
-                );
+                return refuse(Law::Bottom, no_bottom(&register.name, &register.order));
             }
             Ok(Reg {
                 name: register.name.clone(),
