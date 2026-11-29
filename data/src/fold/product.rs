@@ -22,9 +22,12 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
         Self::default()
     }
 
-    /// The product of the entity whose writes are `stream`: [`Product::of`]
-    /// its key, and [`Default::default`] for no write.
-    fn of_stream(stream: &[Stamp<Self::Schema>]) -> Self {
+    /// The product of the entity whose writes are `stream`, in the order of
+    /// their places, before any write joins it: [`Product::of`] its key, and
+    /// [`Default::default`] for no write. A fold joins the product with
+    /// writes of `stream` alone. A composed schema's product keeps the
+    /// stream, to name the writes of its readings.
+    fn of_stream(stream: &'a [Stamp<Self::Schema>]) -> Self {
         stream
             .first()
             .map_or_else(Self::default, |stamp| Self::of(stamp.event.key()))

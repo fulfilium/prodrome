@@ -2,8 +2,6 @@
 //! entity's own schema, over the writes of that schema that the composed
 //! writes lend it.
 
-use std::collections::BTreeMap;
-
 use crate::event::Hash;
 use crate::fold::{Frontier, Product, Register as _};
 use crate::literal::ProdromeError;
@@ -15,6 +13,9 @@ use crate::stamp::Stamp;
 /// A register of `Both<A, B>`: a register of `A` or of `B`.
 type Named<A, B> = Side<<A as Schema>::Register, <B as Schema>::Register>;
 
+/// A register of `Both<A, B>`, and its frontier of composed writes.
+type Held<'a, A, B> = (Named<A, B>, Frontier<'a, Both<A, B>>);
+
 /// The registers of an entity of `Both<A, B>`: the product of the entity's
 /// own schema, `A`'s for a key of `A` and `B`'s for a key of `B`.
 ///
@@ -23,8 +24,9 @@ type Named<A, B> = Side<<A as Schema>::Register, <B as Schema>::Register>;
 /// keeps it, so a write is copied once and not for each question. The side's
 /// product joins the copies and answers every question about a register, as
 /// it answers in a store of its schema alone. Beside it, this product keeps
-/// each register's [`Frontier`] of the composed writes, and the composed
-/// writes that the side's readings can name.
+/// each register's [`Frontier`] of the composed writes, and the entity's
+/// stream, in which it finds the composed write of each lent write that a
+/// reading names.
 #[derive(Debug, Clone)]
 pub struct Registers<'a, A, B>
 where
@@ -32,16 +34,30 @@ where
     B: Schema<Vocabulary: Listed>,
 {
     side: Sided<'a, A, B>,
-    /// The composed writes that a reading of the side's product can name:
-    /// the writes of each reading and of each frontier, and those joined
-    /// since [`Registers::name`] last let go of the others.
-    named: Vec<&'a Stamp<Both<A, B>>>,
-    /// How many writes `named` held after it last let go of the others.
-    kept: usize,
+    /// Where the product finds the composed write that a lent write of a
+    /// reading was copied from.
+    writes: Writes<'a, A, B>,
     /// The frontier of each register that a write joined.
-    frontiers: BTreeMap<Named<A, B>, Frontier<'a, Both<A, B>>>,
+    /// A schema has few registers, so a list costs less than a map.
+    frontiers: Vec<Held<'a, A, B>>,
     /// The frontier of every other register.
     unwritten: Frontier<'a, Both<A, B>>,
+}
+
+/// Where a product finds the composed writes that its readings name.
+#[derive(Debug, Clone)]
+enum Writes<'a, A, B>
+where
+    A: Schema<Vocabulary: Listed>,
+    B: Schema<Vocabulary: Listed>,
+{
+    /// The entity's stream ([`Product::of_stream`]), in the order of the
+    /// writes' places. A lent write keeps the place of its composed write,
+    /// so a binary search by place finds it.
+    Stream(&'a [Stamp<Both<A, B>>]),
+    /// Every write that the product joined, for a product that a program
+    /// made without a stream.
+    Joined(Vec<&'a Stamp<Both<A, B>>>),
 }
 
 /// Which registers a write joins.
@@ -74,7 +90,7 @@ where
     B: Schema<Vocabulary: Listed>,
 {
     fn default() -> Self {
-        Registers::sided(Sided::Unkeyed)
+        Registers::sided(Sided::Unkeyed, Writes::Joined(Vec::new()))
     }
 }
 
@@ -110,10 +126,16 @@ where
 
     /// The empty product of the schema that `key` is a key of.
     fn of(key: &Side<A::Key, B::Key>) -> Self {
-        Registers::sided(match key {
-            Side::Left(key) => Sided::Left(A::Registers::of(key)),
-            Side::Right(key) => Sided::Right(B::Registers::of(key)),
-        })
+        Registers::sided(Registers::side_of(key), Writes::Joined(Vec::new()))
+    }
+
+    /// The empty product of the schema of the stream's key, which finds the
+    /// writes of its readings in `stream`.
+    fn of_stream(stream: &'a [Stamp<Both<A, B>>]) -> Self {
+        let side = stream.first().map_or(Sided::Unkeyed, |stamp| {
+            Registers::side_of(stamp.event.key())
+        });
+        Registers::sided(side, Writes::Stream(stream))
     }
 
     /// The registers of the side's product.
@@ -128,43 +150,43 @@ where
     fn join(&mut self, stamp: &'a Stamp<Both<A, B>>) {
         if self.joins(stamp, Into::Every) {
             for register in stamp.event.writes() {
-                self.frontiers.entry(register).or_default().join(stamp);
+                self.frontier_of(register).join(stamp);
             }
-            self.name(stamp);
         }
     }
 
     fn frontier(&self, register: Named<A, B>) -> &Frontier<'a, Both<A, B>> {
-        self.frontiers.get(&register).unwrap_or(&self.unwritten)
+        self.frontiers
+            .iter()
+            .find(|(held, _)| *held == register)
+            .map_or(&self.unwritten, |(_, frontier)| frontier)
     }
 
     /// Joins `stamp` into the register of its side. A register of the
     /// other side joins nothing, because no write of the entity writes it.
     fn join_to(&mut self, register: Named<A, B>, stamp: &'a Stamp<Both<A, B>>) {
         if self.joins(stamp, Into::One(register)) {
-            self.frontiers.entry(register).or_default().join(stamp);
-            self.name(stamp);
+            self.frontier_of(register).join(stamp);
         }
     }
 
     fn reading(&self, register: Named<A, B>) -> Vec<&'a Stamp<Both<A, B>>> {
-        let names: Vec<&Hash> = match (&self.side, register) {
+        let lent: Vec<(&Hash, usize)> = match (&self.side, register) {
             (Sided::Left(left), Side::Left(register)) => left
                 .reading(register)
                 .into_iter()
-                .map(|stamp| &stamp.name)
+                .map(|stamp| (&stamp.name, stamp.position()))
                 .collect(),
             (Sided::Right(right), Side::Right(register)) => right
                 .reading(register)
                 .into_iter()
-                .map(|stamp| &stamp.name)
+                .map(|stamp| (&stamp.name, stamp.position()))
                 .collect(),
             (Sided::Unkeyed | Sided::Right(_), Side::Left(_))
             | (Sided::Unkeyed | Sided::Left(_), Side::Right(_)) => Vec::new(),
         };
-        names
-            .into_iter()
-            .filter_map(|name| self.named.iter().find(|held| held.name == *name).copied())
+        lent.into_iter()
+            .filter_map(|(name, position)| self.writes.find(name, position))
             .collect()
     }
 
@@ -211,13 +233,36 @@ where
     A: Schema<Vocabulary: Listed>,
     B: Schema<Vocabulary: Listed>,
 {
-    fn sided(side: Sided<'a, A, B>) -> Self {
+    fn sided(side: Sided<'a, A, B>, writes: Writes<'a, A, B>) -> Self {
         Registers {
             side,
-            named: Vec::new(),
-            kept: 0,
-            frontiers: BTreeMap::new(),
+            writes,
+            frontiers: Vec::new(),
             unwritten: Frontier::default(),
+        }
+    }
+
+    /// The frontier of `register`, which a write joins.
+    fn frontier_of(&mut self, register: Named<A, B>) -> &mut Frontier<'a, Both<A, B>> {
+        let at = match self
+            .frontiers
+            .iter()
+            .position(|(held, _)| *held == register)
+        {
+            Some(at) => at,
+            None => {
+                self.frontiers.push((register, Frontier::default()));
+                self.frontiers.len() - 1
+            }
+        };
+        &mut self.frontiers[at].1
+    }
+
+    /// The empty product of the schema that `key` is a key of.
+    fn side_of(key: &Side<A::Key, B::Key>) -> Sided<'a, A, B> {
+        match key {
+            Side::Left(key) => Sided::Left(A::Registers::of(key)),
+            Side::Right(key) => Sided::Right(B::Registers::of(key)),
         }
     }
 
@@ -228,11 +273,20 @@ where
     /// write is of another entity, and no register of the other side.
     fn joins(&mut self, stamp: &'a Stamp<Both<A, B>>, into: Into<Named<A, B>>) -> bool {
         if let Sided::Unkeyed = self.side {
-            self.side = match stamp.event.side() {
-                Side::Left(event) => Sided::Left(A::Registers::of(event.key())),
-                Side::Right(event) => Sided::Right(B::Registers::of(event.key())),
-            };
+            self.side = Registers::side_of(stamp.event.key());
         }
+        let joined = self.join_side(stamp, into);
+        if joined {
+            match &mut self.writes {
+                Writes::Stream(_) => {}
+                Writes::Joined(writes) => writes.push(stamp),
+            }
+        }
+        joined
+    }
+
+    /// [`Registers::joins`] into the side's product alone.
+    fn join_side(&mut self, stamp: &'a Stamp<Both<A, B>>, into: Into<Named<A, B>>) -> bool {
         match (&mut self.side, stamp.event.side()) {
             (Sided::Left(product), Side::Left(event)) => {
                 match (stamp.lend(|| event.clone()), into) {
@@ -258,47 +312,22 @@ where
             | (Sided::Unkeyed | Sided::Right(_), Side::Left(_)) => false,
         }
     }
+}
 
-    /// Keeps `stamp` among the writes that a reading can name. Once the
-    /// writes kept have doubled, it lets go of each write that no reading and
-    /// no frontier holds any more, so each join costs a constant share of
-    /// that work. A write that leaves every reading never comes back to one,
-    /// because the reading of more writes is among the reading of fewer and
-    /// the new write. So the product holds at most about twice what the
-    /// side's product holds, and not every write that it joined.
-    fn name(&mut self, stamp: &'a Stamp<Both<A, B>>) {
-        self.named.push(stamp);
-        if self.named.len() <= 2 * self.kept + 2 {
-            return;
+impl<'a, A, B> Writes<'a, A, B>
+where
+    A: Schema<Vocabulary: Listed>,
+    B: Schema<Vocabulary: Listed>,
+{
+    /// The composed write named `name` at `position`.
+    fn find(&self, name: &Hash, position: usize) -> Option<&'a Stamp<Both<A, B>>> {
+        match self {
+            Writes::Stream(stream) => stream
+                .binary_search_by_key(&position, Stamp::position)
+                .ok()
+                .map(|at| &stream[at])
+                .filter(|stamp| stamp.name == *name),
+            Writes::Joined(writes) => writes.iter().find(|stamp| stamp.name == *name).copied(),
         }
-        let mut kept: Vec<&Hash> = match &self.side {
-            Sided::Unkeyed => Vec::new(),
-            Sided::Left(left) => left
-                .registers()
-                .into_iter()
-                .flat_map(|register| left.reading(register))
-                .map(|stamp| &stamp.name)
-                .collect(),
-            Sided::Right(right) => right
-                .registers()
-                .into_iter()
-                .flat_map(|register| right.reading(register))
-                .map(|stamp| &stamp.name)
-                .collect(),
-        };
-        kept.extend(
-            self.frontiers
-                .values()
-                .flat_map(|frontier| frontier.writes().iter().copied())
-                .map(|stamp| &stamp.name),
-        );
-        kept.sort_unstable();
-        kept.dedup();
-        self.named
-            .sort_unstable_by(|one, other| one.name.cmp(&other.name));
-        self.named.dedup_by(|one, other| one.name == other.name);
-        self.named
-            .retain(|held| kept.binary_search(&&held.name).is_ok());
-        self.kept = self.named.len();
     }
 }
