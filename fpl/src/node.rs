@@ -31,6 +31,20 @@ impl Node {
     }
 }
 
+impl Node {
+    /// The node as a reader in `home` names it: by its key where it is a node
+    /// of `home`, and as `genesis/key` where it is a node of another
+    /// prodrome.
+    #[must_use]
+    pub fn shown_from(&self, home: &Prodrome) -> String {
+        if self.prodrome == *home {
+            self.key.clone()
+        } else {
+            self.to_string()
+        }
+    }
+}
+
 /// A node as a path shows it: `key` in the legacy chain, `genesis/key` in a
 /// prodrome with a genesis.
 impl fmt::Display for Node {

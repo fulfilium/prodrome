@@ -25,7 +25,7 @@ mod record;
 mod rows;
 
 pub use entries::{json_entries, Ambiguous, Select};
-pub use entry::json_entry;
+pub use entry::{json_entry, json_path};
 pub use literal::json_literal;
 pub use record::json_record;
 pub use rows::Rows;

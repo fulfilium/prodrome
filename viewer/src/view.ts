@@ -25,7 +25,7 @@ export interface Core {
   Todos: new (objects: string) => Replica;
   entries(objects: string, at: string | null | undefined, untrusted: string): string;
   fold(objects: string, at: string | null | undefined, untrusted: string): string;
-  link_in(term: string, specs: string, stores: string): string;
+  link_node(genesis: string | null, key: string, stores: string): string;
   fulfillment(term: string, now: string, env: string): number | undefined;
   explain(term: string, now: string, env: string): string;
   series_knots(term: string, from: string, to: string, history: string): string;
@@ -37,6 +37,17 @@ export interface ObjectIn {
   text: string;
 }
 
+/**
+ * The path of a loop of references (SPEC §7.2): from the todo, each step to
+ * the todo that a reference names, the last step back to the todo. A step
+ * is `same-instant`, or `moved` where a constructor that moves time holds
+ * the reference.
+ */
+export interface LoopPath {
+  from: string;
+  steps: { to: string; read: "same-instant" | "moved" }[];
+}
+
 /** An §6.7 row, as prodrome-wasm's `entries` puts it on the wire. */
 export interface Entry {
   todo: string;
@@ -46,6 +57,8 @@ export interface Entry {
   /** A number, `"absent"` where the function reads ∅, `null` where it does not link. */
   value: number | "absent" | null;
   unlinked: string | null;
+  /** The path of the loop through the todo where it is on one and reads `"absent"`, else `null`. */
+  loop: LoopPath | null;
   unconfirmed: boolean;
   conflicts: Record<string, string[]>;
   content: string | null;
@@ -150,7 +163,14 @@ function between(knots: [Naive, Reading][], at: Naive): Reading {
  * week ago.
  */
 function marksOf(core: Core, closed: string, now: Naive, env: string, history: string): Marks {
-  const at = (when: Naive): Reading => core.fulfillment(closed, iso(when), env) ?? null;
+  // `fulfillment` throws at an instant at which the link does not link: no value there.
+  const at = (when: Naive): Reading => {
+    try {
+      return core.fulfillment(closed, iso(when), env) ?? null;
+    } catch {
+      return null;
+    }
+  };
   const from = plus(now, -BACK_DAYS * DAY);
   const past = JSON.parse(core.series_knots(closed, iso(from), iso(now), history)) as Knots;
   const knots = past.knots.map(([when, v]) => [naive(when), v] as [Naive, Reading]);
@@ -199,11 +219,12 @@ export type Explained = "focus" | "every";
  * page is about (the item page), or is `null` for the list. `explained`
  * says whose explanation the view holds: the focus's only, or every todo's.
  *
- * `stores` is the set of prodromes a qualified reference reads (SPEC §7.2):
- * the `prices` answer of every loaded store's objects, `[{genesis, env,
- * functions}]`. A todo that waits on an entity of another loaded store
- * reads that entity's price, as the core's `entries` over all the stores
- * prices it (law 41); `"[]"` reads every such reference as `∅`.
+ * `stores` is the set of prodromes that a link reads (SPEC §7.2): the
+ * `prices` answer of every loaded store's objects, `[{genesis, env,
+ * functions}]`, this store's own member included, and `genesis` names this
+ * store's member (`null` for a legacy chain). A todo that waits on an entity
+ * of another loaded store reads that entity's price, as the core's `entries`
+ * over all the stores prices it (law 41).
  *
  * Throws what the core throws: objects that do not hash to their names, or do
  * not form a DAG, have no honest reading (see prodrome-wasm's `Read`). The
@@ -216,6 +237,7 @@ export function read(
   focus: string | null,
   explained: Explained,
   stores: string,
+  genesis: string | null,
 ): Folded {
   const sent = JSON.stringify(objects);
   const at = iso(now);
@@ -227,7 +249,6 @@ export function read(
     created: View["created"];
   };
   const fold = JSON.parse(core.fold(sent, at, "[]")) as Fold;
-  const specs = JSON.stringify(fold.functions);
   const env = JSON.stringify(fold.env);
   const history = JSON.stringify(fold.history);
 
@@ -236,11 +257,12 @@ export function read(
   const refers: Folded["targets"] = {};
   for (const [todo, term] of Object.entries(fold.functions)) {
     refers[todo] = targets(term);
-    // `link_in` refuses an unknown todo or a loop; that todo then has no
-    // marks, and its row already says why it has no value (`unlinked`).
+    // The link of the todo: a closed term, or the schedule of its standings,
+    // which `fulfillment`, `series_knots` and `explain` read. A store that
+    // the set lacks has no link here; its row says why it has no value.
     let closed: string;
     try {
-      closed = core.link_in(JSON.stringify(term), specs, stores);
+      closed = core.link_node(genesis, todo, stores);
     } catch {
       continue;
     }
