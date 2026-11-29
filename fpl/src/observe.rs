@@ -172,8 +172,9 @@ pub fn observed(
 
 /// What a view observes of a link at one instant: the observed step of its
 /// value, `∅` where the node is on a loop, or the unknown nodes and calls
-/// where it does not link. A loop reads `∅` (SPEC §7.2), so a view cannot tell a loop from
-/// a term that reads `∅`, and a knot between the two is no change (law 38).
+/// where it does not link. A loop reads `∅` (SPEC §7.2), so a view cannot
+/// tell a loop from a term that reads `∅`, and a knot between the two is no
+/// change (law 38).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seen {
     Value(Option<u32>),
