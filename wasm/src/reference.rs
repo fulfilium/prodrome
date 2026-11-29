@@ -13,9 +13,8 @@ use prodrome_wasm_exports::{self as exports, json, name_of, Read, Replica, Sende
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
-use prodrome_wasm_exports::linked::{
-    linked_json, nodes_json, one_term, standing_json, standings_json,
-};
+use prodrome_wasm_exports::findings::{unknown_keys, unknown_text};
+use prodrome_wasm_exports::linked::{linked_json, one_term, standing_json, standings_json};
 use prodrome_wasm_exports::wire::{
     json_candidates, json_entries, json_env, json_marker, json_next_change, json_reading,
     json_record, json_tended, json_terms, object, parse_env, parse_instant, parse_linked,
@@ -424,9 +423,10 @@ pub fn fulfillment(term: &str, now: &str, env: &str) -> Result<Option<f64>, JsEr
     match linked.fulfillment(now, &env) {
         prodrome::fpl::Standing::Term(value) => Ok(value),
         prodrome::fpl::Standing::OnLoop => Ok(None),
-        prodrome::fpl::Standing::Unknown(nodes) => {
-            Err(refused(format!("does not link: {}", nodes_json(&nodes))))
-        }
+        prodrome::fpl::Standing::Unknown(unknown) => Err(refused(format!(
+            "does not link: {}",
+            unknown_text(&unknown)
+        ))),
     }
 }
 
@@ -639,11 +639,11 @@ pub fn series_knots(term: &str, from: &str, to: &str, history: &str) -> Result<S
                     .unlinked
                     .iter()
                     .map(|span| {
-                        object(vec![
-                            ("from", Value::String(iso(span.from))),
-                            ("to", Value::String(iso(span.to))),
-                            ("nodes", nodes_json(&span.nodes)),
-                        ])
+                        let mut out = serde_json::Map::new();
+                        out.insert("from".into(), Value::String(iso(span.from)));
+                        out.insert("to".into(), Value::String(iso(span.to)));
+                        out.extend(unknown_keys(&span.nodes));
+                        Value::Object(out)
                     })
                     .collect(),
             ),

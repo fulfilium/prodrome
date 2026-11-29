@@ -449,16 +449,16 @@ fn a_reference_to_a_todo_the_specs_do_not_hold_is_unknown() {
     let zeta = Node::new(Prodrome::Legacy, "zeta");
     assert_eq!(
         link(&term, &specs),
-        Linked::new(Schedule::constant(Standing::Unknown(BTreeSet::from([
+        Linked::new(Schedule::constant(Standing::Unknown(fpl::Unknown::node(
             zeta.clone()
-        ]))))
+        ))))
     );
     // A node that the set does not hold is `Unknown` with itself.
     assert_eq!(
         fpl::link(&zeta, &home(&specs)),
-        Linked::new(Schedule::constant(Standing::Unknown(BTreeSet::from([
+        Linked::new(Schedule::constant(Standing::Unknown(fpl::Unknown::node(
             zeta
-        ]))))
+        ))))
     );
 }
 
