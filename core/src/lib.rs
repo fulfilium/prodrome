@@ -48,13 +48,16 @@
 //! # Quick start
 //!
 //! ```
-//! use prodrome::event::{mk_created, mk_spec_revised, TodoEvent, TodoId};
+//! use prodrome::composed::{self, Composed};
+//! use prodrome::event::{mk_created, mk_spec_revised, TodoId};
 //! use prodrome::fold::{env, prodrome_of, stores};
 //! use prodrome::fpl::{delta_from_hours, instant_of, link, mk_decay, Node, Standing};
 //! use prodrome::literal::Datetime;
 //! use prodrome::policy::Untrusted;
 //! use prodrome::reference::Todo;
 //! use prodrome::registers::fold;
+//! use prodrome::schema::{both::Both, side::Side};
+//! use prodrome::sides::Sided;
 //! use prodrome::store::EventStore;
 //! use prodrome::view::entries;
 //!
@@ -62,14 +65,18 @@
 //! # let dir = std::env::temp_dir().join("prodrome-quick-start");
 //! # let _ = std::fs::remove_dir_all(&dir);
 //! // A store is a directory. Its type parameter is its SCHEMA: the events it
-//! // holds and what each writes (`schema::Schema`). `TodoEvent<P>` is the
-//! // todo schema, whose record kind carries the HOST's fields as a
-//! // `payload::Payload`; `reference::Todo` is the payload this repository's
-//! // vectors were taken with. The argument is the deployment's STANDING
-//! // policy (§5) — which events bind and which only claim. `Untrusted` is
-//! // the reference policy: a roster of actor names whose lifecycle events are
-//! // claims.
-//! let store = EventStore::<TodoEvent<Todo>>::new(&dir, Untrusted::none());
+//! // holds and what each writes (`schema::Schema`). `Composed<P>` is the
+//! // todo schema composed with the schema of definitions, which a host opens
+//! // every store of todos at, whatever the directory holds (§4). The todo
+//! // schema's record kind carries the HOST's fields as a `payload::Payload`;
+//! // `reference::Todo` is the payload this repository's vectors were taken
+//! // with. The second argument is the deployment's STANDING policy (§5) —
+//! // which events bind and which only claim. `Untrusted` is the reference
+//! // policy: a roster of actor names whose lifecycle events are claims.
+//! let vocabulary = composed::vocabulary::<Todo>().expect("the schemas compose");
+//! let store = EventStore::<Composed<Todo>, _>::at(&dir, Untrusted::none(), vocabulary);
+//! // An event of the todo schema is on the left side of the composed schema.
+//! let todo = |event| Both::of(Side::Left(event));
 //!
 //! // A prodrome begins with a genesis, and every write names it.
 //! store.init("quick start")?;
@@ -77,12 +84,12 @@
 //! // An event carries the instant its writer stamped on it. The store has no
 //! // clock: `at` is data, and nothing here reads the machine's.
 //! let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
-//! store.append(mk_created("todo-1", at, "ada", "publish the crate", "")?)?;
+//! store.append(todo(mk_created("todo-1", at, "ada", "publish the crate", "")?))?;
 //!
 //! // A spec is an FPL term — what this todo is worth as a function of time.
 //! let deadline = instant_of(Datetime::new(2026, 9, 15, 17, 0, 0, 0)?);
 //! let spec = mk_decay(0.55, 0.05, deadline, delta_from_hours(72.0), None)?;
-//! store.append(mk_spec_revised("todo-1", at, "ada", spec, "")?)?;
+//! store.append(todo(mk_spec_revised("todo-1", at, "ada", spec, "")?))?;
 //!
 //! // Read the DAG back: every object rehashed on the way in, once; the store
 //! // holds what it has read, and the next read reads only what is new.
@@ -94,7 +101,9 @@
 //! // prodrome's todos apart; this store is one.
 //! let now = Datetime::new(2026, 9, 14, 9, 0, 0, 0)?;
 //! let policy = store.policy();
-//! let nodes = dag.nodes()?;
+//! // A reader of todos reads the todo side's nodes, and the bodies that the
+//! // store's `Defined` events give the calls of each prodrome.
+//! let (nodes, bodies) = Composed::<Todo>::sides(dag.nodes()?);
 //! let state = fold(&nodes);
 //! let (genesis, prodrome) = state.prodromes().iter().next().expect("one prodrome");
 //! let env = env(prodrome, instant_of(now), policy);
@@ -103,7 +112,7 @@
 //! // function, in the set of the store's prodromes. Its answer is a schedule
 //! // of standings: a closed term, a loop (which reads `∅`), or the unknown
 //! // todos that a reference names.
-//! let set = stores(&state, instant_of(now), policy)?;
+//! let set = stores(&state, &bodies, instant_of(now), policy)?;
 //! let todo = TodoId::new("todo-1")?;
 //! let linked = link(&Node::new(prodrome_of(genesis.as_ref()), todo.as_str()), &set);
 //! // A value is `Option<f64>`: `None` is `∅`, the reading of `Absent`.
@@ -114,7 +123,7 @@
 //!
 //! // Or the whole composition at once: one row per todo the chain mentions,
 //! // each with its outcome, its function, its price and its conflicts (§6.7).
-//! let rows = entries(&nodes, now, policy)?;
+//! let rows = entries(&nodes, &bodies, now, policy)?;
 //! assert_eq!(rows.len(), 1);
 //! assert_eq!(rows[0].state(), "open");
 //! assert_eq!(rows[0].value(), Ok(value));
@@ -130,6 +139,9 @@
 //! - `schema`: the events, entities and registers of a store (§4 to §6)
 //! - `declared`: a schema as data (design §5, §6.0)
 //! - `todo`: the reference todo schema (§4, §6)
+//! - `composed`: the store of todos with definitions (§4)
+//! - `definitions`: the schema of definitions (§4, §7.5)
+//! - `sides`: the side that a reader of one schema reads (§4)
 //! - `payload`: the fields of the record kind (§4)
 //! - `event`: event kinds, envelopes and hashing (§3, §4)
 //! - `genesis`, `change`, `snapshot`: objects of a prodrome (§3)

@@ -9,5 +9,5 @@ stated     --as docs --as tests
 waits on   docs  1.000
            tests  0.200
 body       the least of two
-stream     fa9001e20dabd7ac452785d635108c20a7b53c07604d1839b57893c520fd91e9
-           998d1585b4f9ee5678ddc6f9bacb1e1c368234b2d33d2ebb08f269dc8b5695bb
+stream     8023bfd7b2e3f17c3727396414066cb8cfd1f99db8841ac6c58fdd44424988f4
+           c087dbd655bcbb926f14d8dac0213292c9db86ae9f924ed4feb2ad5ff6af10f5
