@@ -880,11 +880,11 @@ names as an argument: a minor version of a 0.x crate. A program that reads
 ## 9. Laws and vectors
 
 The loops note adds laws 93 to 98, so this note's laws are 99 to 104, and
-108. SPEC §9 holds laws 105 to 107 for the declared schema language, so the
-law of held bodies, which stage 3 adds with the store's events, takes the
-number 108. Stage 3's term-level half (pull request #151) took the numbers
-100 to 103 as the table gives them, with the admission of a body in law
-103.
+110. SPEC §9 holds laws 105 to 107 for the declared schema language and
+laws 108 and 109 for the composed schema `Both`, so the law of held bodies,
+which stage 3 adds with the store's events, takes the number 110. Stage
+3's term-level half (pull request #151) took the numbers 100 to 103 as the
+table gives them, with the admission of a body in law 103.
 
 | Law | Statement | Generator | Kind |
 |---|---|---|---|
@@ -893,8 +893,8 @@ number 108. Stage 3's term-level half (pull request #151) took the numbers
 | 101, gas | section 3 | `a_bodies()`, whose plain expansion a test builds and counts, and the family `d0 … d6`, read under two limits | one value: default count |
 | 102, the order of the bodies | two sets that hold the same bodies, given in any two orders, expand every term alike, and the links of every term in them are equal | the generator of law 100, with the bodies in a drawn order | a sequence: run once at 20,000 cases before the code is ready |
 | 103, a hash names one body | the print of a body parses to the body, with its hash; two bodies have one hash exactly when they are equal, and two bodies that differ only in the sort of one parameter have two hashes; `mk_body` admits exactly the bodies whose `Arg` indices are `0 … n − 1` with one sort each, at fields of their sorts, with no literal entity name, and its refusal names the first rule that fails | the generator of law 100, and a mutation of one parameter of a body | one value: default count |
-| 104, the snapshot | a snapshot's reading at every instant does not change under any later write to the entity that it was taken from, and it reads its value when the other store is absent | the view generator `a_log`, a snapshot at a drawn instant, then more writes | a sequence: 20,000 cases once, as law 108 |
-| 108, held bodies | a row whose walk reaches a call whose body the reading does not hold does not link, with `Undefined`, whoever wrote the call, and every other row reads as before; a later `Defined` of the body changes the earlier readings of those rows and of nothing else, and no row reads one number before it and another after; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and calls, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
+| 104, the snapshot | a snapshot's reading at every instant does not change under any later write to the entity that it was taken from, and it reads its value when the other store is absent | the view generator `a_log`, a snapshot at a drawn instant, then more writes | a sequence: 20,000 cases once, as law 110 |
+| 110, held bodies | a row whose walk reaches a call whose body the reading does not hold does not link, with `Undefined`, whoever wrote the call, and every other row reads as before; a later `Defined` of the body changes the earlier readings of those rows and of nothing else, and no row reads one number before it and another after; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and calls, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
 
 **Conformance vectors.** One new file in `conformance/`, define.py, written
 by hand from the laws, as `conformance/link.py` is: the three bodies of
@@ -935,11 +935,11 @@ Each stage is one pull request that leaves the tree releasable, after
 
 | Stage | What it adds | Stored bytes and readings | Version |
 |---|---|---|---|
-| 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.12.0 |
-| 2. The stages | `KernelF` generic over its fields, `Schedule` and `CurvePoint` with it, `TermF` as the kernel plus `Ref`, `Closed` over the kernel; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.12.0 |
-| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103 and 108; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | 0.13.0 |
-| 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | 0.14.0 |
-| 5. The snapshot | the expanded term of a todo, written with no call, its words, law 104 | no new constructor or event | 0.14.0 or later |
+| 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.11.0 |
+| 2. The stages | `KernelF` generic over its fields, `Schedule` and `CurvePoint` with it, `TermF` as the kernel plus `Ref`, `Closed` over the kernel; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.11.0 |
+| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103 and 110; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | a later release |
+| 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | a later release |
+| 5. The snapshot | the expanded term of a todo, written with no call, its words, law 104 | no new constructor or event | a later release |
 
 **Stage 3 first lets the worked case drop its outside computation.** From
 it, an application writes the three `Defined` events once, writes

@@ -6,13 +6,17 @@ ask the person who made the request before you continue.
 
 ## Before you push
 
-Run these commands, and push only when all of them pass:
+Run this command, and push only when it passes:
 
 ```console
-$ nix develop -c cargo fmt --all --check
-$ nix develop -c cargo clippy --locked --workspace --all-targets -- -D warnings
-$ PRODROME_MAX_CASES=32 nix develop -c cargo test --locked --workspace
+$ PRODROME_MAX_CASES=32 scripts/check.sh
 ```
+
+The script runs the same commands as the `cargo` job of the CI, with the
+same flags: `lint` (fmt, the checks in `scripts/`, clippy, the docs and the
+doctests) and `test` (every other test). `.github/workflows/ci.yml` runs
+no cargo or python command that the script does not run. Do not add a
+command to the workflow. Add it to `scripts/check.sh`.
 
 If you change the wasm, the viewer, `typst/` or `flake.nix`, also run
 `nix flake check`.

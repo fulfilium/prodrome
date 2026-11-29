@@ -8,257 +8,7 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
-A loop of references heals (`docs/design-loops-heal.md`, stage 2). A todo
-on a loop reads `∅` at the instants at which its walk returns to it, and an
-ordinary revise that removes the reference from the piece in force heals
-the loop from the revise's instant on. Release 0.10 refused every todo that
-reached a loop or an unknown todo in any piece of any function, at every
-instant. No stored byte changes. The readings of some rows change, and each
-row that changes is a row that 0.10 reads as "does not link".
-
-### Changed
-
-- **The readings that change.** A row reads a value where 0.10 refused it,
-  at an instant at which its walk meets no loop and no unknown todo: a loop
-  or an unknown todo in an earlier piece, or in a piece that is not in force,
-  decides nothing (laws 93 and 96). A row on a loop at `t` reads `absent`
-  (`∅`), and its entry holds the path of one loop through it. A row whose
-  walk at `t` meets an unknown todo does not link at `t`, as before. A row
-  that reads a todo on a loop reads `∅` for it, as each constructor reads an
-  absent child (law 18 (a)). A reference beneath `Shift`, `Within`,
-  `Periodic`, or the `term` branch of `After` or `Recur` reaches every piece
-  of its target, so a loop through such a reference reads `∅` wherever the
-  piece that holds the reference is in force. Where release 0.10 links a
-  todo, the link and the reading are the same, byte for byte (law 98).
-- **To read a todo, link its node.** `link(node, stores)` (and the wasm
-  `link_node`) reads a todo as its row reads it: `OnLoop` where the todo is
-  on a loop. `link_term` (and the wasm `link` and `link_in`) links a term
-  that is no todo's function, and an anonymous term is on no loop. A host
-  that linked each todo's own function with `link_in` in 0.10, as the viewer
-  did, and moves to `link_term`, gets the anonymous reading, which differs
-  where the todo is on a loop: for `alpha = OffsetBy(delta=Ref(alpha), …)`,
-  `link_term` of `alpha`'s function reads the checklist, 0.5, where the row
-  of `alpha` reads `absent` (law 14).
-- **`prodrome-fpl`: `link` returns a schedule of standings.**
-  `link(node, stores) -> Linked` and `link_term(term, prodrome, stores) ->
-  Linked` replace `link(term, specs)` and `link_in(term, specs, stores)`.
-  Both are total. `Linked` has private fields; a reader matches
-  `Standing = Term(Closed) | OnLoop | Unknown(nodes)` at an instant
-  (`Linked::at`) or on each stretch (`Linked::schedule`). `Linked` and
-  `Standing` take the type of the term as a parameter, `Closed` by default.
-- **`prodrome-fpl`: `Stores` holds the home prodrome as a member.** Its key is
-  a `Prodrome`: a genesis, or the legacy chain, which no qualifier names.
-  `Stores::with` takes a `Prodrome`, `Stores::member` takes a `&Prodrome`,
-  and `Stores::function`, `Stores::target` and `Stores::members` are new.
-- **`prodrome-reading`: `fold::stores` gives the legacy prodrome as a
-  member**, and `fold::prodrome_of` names the prodrome of a genesis.
-  `view::entries` links each row with `link(node, stores)` in that set.
-- **`prodrome-reading`: `view::Price` has private fields:** the function,
-  one `Linked`, and the standing at the row's instant, `view::Standing =
-  Value | OnLoop(path) | Unknown(nodes)`. `Price::read` builds one.
-  `Entry::value` returns `Result<Option<f64>, Unlinked>`, and a row on a
-  loop reads `Ok(None)`. `Entry::unlinked` returns `Option<Unlinked>`, which
-  prints the refusal of 0.10 for each unknown todo. `Entry::linked` returns
-  `&Linked`. `Entry::loop_path` is new.
-- **`prodrome-wire`: `json_entry` has thirteen keys.** The new key `"loop"`
-  is the path of the loop (`json_path`, `{"from", "steps": [{"to",
-  "read"}]}`) where the row is on a loop, else `null`. The command line's
-  `--json` and the WebAssembly module's `entries` print it.
-- **The WebAssembly module.** `link_in(term, home, stores)` names the home
-  member of `stores` (a genesis, or `null` for the legacy chain), and
-  `parse_stores` reads a legacy member. `link` and `link_in` answer the JSON
-  of a link: a closed term where the link is one `Term` stretch, which is
-  every answer of 0.10, and otherwise `{"kind": "linked", "head", "knots"}`
-  with a standing on each stretch. `fulfillment`, `explain`, `compile`,
-  `next_change` and `series_knots` read a closed term or the JSON of a
-  link. `fulfillment` reads a loop as `∅` and throws where the link does not
-  link; `explain` names the standing; `compile` of a link with several
-  stretches answers each stretch's print and links; `series_knots` adds the
-  key `unlinked` where a span of the window does not link. `next_changes`
-  answers a row that does not link with its next change, and no longer with
-  `null`. The wasm snapshot changes only where `entries` adds `"loop":
-  null` to each row.
-- **`breaks::series_knots` gives no knot before its window.** It put a knot
-  one second before each jump in the window, also where that second fell
-  before `from`, for a jump less than a second after `from`. Such a knot of a
-  stretch of a link fell in the stretch before it. A window that starts at
-  least a second before each jump in it gives the same knots as before.
-- **The viewer** links each todo with `link_node` and reads the key `"loop"`.
-  A todo on a loop, or one that does not link, has no explanation tree on its
-  page, which says what its row reads.
-- **The readers show the loop** (`docs/design-loops-heal.md`, stage 3).
-  `view::Loop` in `prodrome-reading`, which `Entry::looped` returns, makes
-  the one text of a loop's path, as `view::Unlinked` does for a function
-  that does not link. The command line and the wire both use it, and
-  `prodrome-wire`'s `json_path` takes a `Loop`. A same-instant step is an arrow,
-  and a moved step adds `(read at another time)`. The text then names the
-  todos whose revise ends the loop: the todo at the start of each step, up
-  to and including the first moved step. `show` prints the text after
-  `absent: `, for example `absent: on a loop: a → b → a; to end the loop,
-  revise a or b to remove its reference`. `list` ends the line of a row on
-  a loop with `[on a loop]`. The help of `show` and `list` says what `∅`
-  means on a loop and how a loop ends.
-- **`prodrome-wire`: the object `"loop"` has the key `"text"`**, the text
-  of `view::Loop`. The item page of `typst/lib.typ` shows it beside
-  the price where the todo is on a loop, and shows `does not link:` and the
-  unknown todos where the function does not link. A row of `roadmap` on a
-  loop says "on a loop". The wasm snapshot does not change, because no row
-  of its store is on a loop.
-
-### Added
-
-- **The hash of a term.** `Term::hash` computes a name of 32 bytes that
-  identifies a term's syntax, as SPEC §7.4 defines it: a fold with one step
-  for each layer, which hashes the layer's own fields and its children's
-  hashes with `memo::name`. The hash is total, also for an instant that the
-  print refuses, and law 99 states what it keeps apart.
-  `conformance/hash.py` holds the exact bytes and hashes of fourteen terms.
-  `term::Hashed` holds the hash at each node, so that `memo::fold` memoises
-  a fold over terms by their hashes, and `term::hash::stored` caches the
-  hash of a stored term by its object's name in any `memo::Holder`. No
-  reader uses the hash yet; the calls of the kernel note's stage 3 will
-  store it (`docs/design-kernel-definitions.md`). No stored byte and no
-  reading changes.
-- **`memo::Namer`.** It builds the name of `memo::name` one child at a
-  time, with no allocation. `memo::name` gives the same names as before.
-- `prodrome-term` depends on `prodrome-memo`.
-- **A `Real()` field type in a declared schema.** A field of this type holds
-  a finite 64-bit float, the new type `prodrome-declared::Real`, and the
-  value `Datum::Real`. The event prints the number as SPEC §2 prints a
-  term's number, so the grammar gains no spelling of a number. The parse
-  refuses an integer literal, `-0.0` and a literal that is not finite, and
-  `Real::new` gives `0.0` for `-0.0`, so each real has one print. A real
-  field can be read by `Discrete()` or by `Total()`, which compares reals
-  as numbers. A schema that declares no real field keeps its text and its
-  name (law 105). The WebAssembly module prints a real as a JSON number.
-- **A total order with a least value, `Total(least=…)`.** The least value
-  is an integer over an integer field and a real over a real field. A
-  register under this order can be inflationary, so a count that only
-  grows can be declared with `Total(least=0)`. The parse of an event
-  refuses a value below the least value. `Total()` keeps its text, its
-  meaning and its name, and an inflationary register under it is still
-  refused, by a message that names `least` (law 106). The new variant
-  `Poset::TotalFrom` and the type `Least` hold the order, and
-  `Declaration::least` gives the least value of a register.
-- **A checked reference, `Reference(to=…)`, and `verify`'s report of each
-  reference that a store does not meet.** A `Reference(to='E')` field
-  names an event of the constructor `E`, which must be an event of the
-  schema, and so of the store's own history. An append refuses an event
-  whose such field names an object that the store holds and that is no `E`
-  event. The append takes a name that the store does not hold, because the
-  event may arrive later. `verify` reports, as the new finding
-  `Finding::Unmet`, each `Reference(to=…)` that names an object the store
-  does not hold, and each one that names a held object of another kind,
-  which only a receipt brings. `Reference()` may name an object of another
-  store, so neither an append nor `verify` checks it: its text, its name
-  and what `verify` reports do not change. Law 21 does not change: a
-  reference adds no edge to the DAG (law 107). A schema written as code
-  reports references through the new method `Schema::references`, whose
-  default names none, so the todo schema reports nothing new.
-- `fpl::Node`, `fpl::Prodrome`, `fpl::loop_path`, `fpl::returns`,
-  `fpl::Path`, `fpl::Step` and `fpl::Read`, which were private to the
-  definition of a standing, are public without the feature `oracle`.
-- Each reader of a closed term has a form over a link:
-  `Linked::fulfillment`, `Linked::explained`,
-  `observe::linked_next_change`, `observe::linked_observed` with
-  `observe::Seen`, `breaks::linked_series_knots` with the new field
-  `Series::unlinked` and `breaks::Unlinked`, `chain::compile_linked` and
-  `chain::compile_linked_chain`.
-- `topo::components`: the strongly connected components of a graph, by
-  Tarjan's walk with an explicit stack.
-- The WebAssembly export `link_node(genesis, key, stores)`.
-- Laws 93 to 98 in SPEC section 9, each with its tests, and the vector file
-  `conformance/loops.py`, written by hand, with the seven cases of the
-  note's section 4: 45 rows, with their values and their loop paths.
-
-### Removed
-
-- `fpl::LinkError`, with its variants `Unknown` and `Cycle`, and its
-  conversion into `ProdromeError`. A loop is the standing `OnLoop`, and an
-  unknown todo is the standing `Unknown`.
-- `fpl::link_in`. `link_term` takes its place.
-- The module `standing::set` of the feature `oracle`: `Stores` holds what
-  its `Set` held.
-
-### Vectors
-
-- The examples `generate_absent_vectors` and `generate_view_vectors` are
-  deleted, and `conformance/README.md` is new. It says that a row changes
-  by hand, with its reason in the pull request and in this file. The headers
-  of `conformance/absent/*.py` no longer name a generator. No row changes.
-  Neither example wrote the frozen files back. The absent example wrote the
-  frozen bytes when it was added (`a7fdcbc`). Merge `d41322d` added `Least` to
-  the term generators in `core/tests/common/terms.rs`, so the same seed drew
-  different terms, and its output left `conformance/absent/`. Run on
-  `ac8f3a4`, it changes 40 lines of `fpl.py`, 30 of `series.py` and 30 of
-  `view.py`. The first difference is the term of seed 0 of `fpl.py`. The view
-  example wrote JSON when it was added. The migration to `.py` files
-  (`c3872c5`) printed the floats and the header in another way than the
-  example does, so the example never wrote the frozen `.py` files. Run on
-  `ac8f3a4`, it changes 33 lines of each file of `conformance/view/`.
-- `conformance/absent/view.py`: twelve values in six seeds, changed by
-  hand, and no other byte. Seeds 5, 20 and 23 (`alpha`, `gamma`, `alpha`)
-  and seed 12 (`beta`) change from `None` to `'absent'`: the piece in force
-  refers to the todo itself through the delta of its checklist, a loop of
-  one. Seeds 13 and 16 (`alpha`) change from `None` to `1.0`: the todo is
-  completed, and only its earlier pieces name a loop or an unknown todo.
-  The generator `generate_absent_vectors.rs` does not reproduce the frozen
-  files on the commit before this change, so the values were edited and
-  not regenerated.
-- `conformance/link.py`: rewritten by hand for the new case grammar, a
-  schedule of standings for each case. Two cases change: `Ref(todo='x')`
-  reads `∅` with the loop path `x → y → x`, and `Ref(todo='z')` is
-  `Unknown` at every instant. The seven other prints and readings do not
-  change.
-- `conformance/loops.py` is new. The vector vocabulary gains `Loops`,
-  `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
-  `Stretch`, `LoopPath` and `LoopStep`, and loses `Refused`.
-
-### Changed: the stages of a term, for 0.12.0
-
-A term has a type for each of its stages (`docs/design-kernel-definitions.md`,
-stage 2). `KernelF` holds the 16 constructs that are not references.
-`TermF`, the layer of a term that a store holds, is a layer of the kernel or
-a reference. `Closed`, the term that `link` builds and that every evaluator
-reads, is the fixed point of `KernelF`, so it cannot hold a reference. No
-stored byte, print, parse, hash, JSON or reading changes, and no vector
-moves. The API of `prodrome-term` and `prodrome-fpl` breaks:
-
-- **`TermF`** is `Kernel(KernelF<A>) | Ref { store, entity }`. A host that
-  matched `TermF::Flat { value }` matches `TermF::Kernel(KernelF::Flat {
-  value })`, and a host that built `Term::new(TermF::Flat { value })` builds
-  `Term::layer(KernelF::Flat { value })` (the trait `Stage`) or
-  `Term::new(TermF::Kernel(KernelF::Flat { value }))`.
-- **`KernelF<A, S: Scalars = Given>`** is new, with `traverse`, `map`,
-  `children` and `kind`. `Scalars` gives the type of the number, instant,
-  span and entity fields, and `Given` gives `f64`, `Instant`, `Delta` and
-  `String`. `CurvePoint` is `CurvePoint<S: Scalars = Given>`, and `Schedule`
-  is `Schedule<A, S: Scalars = Given>`, whose knots hold `S::At`.
-  `Schedule::new` and `Schedule::constant` stay over `Given`, and
-  `Schedule::new` checks the order of the knots as before. `Schedule::pieces`
-  is new: the head, then the value of each knot.
-- **`TermF::as_ref`** is removed, because no code calls it.
-- **`term::normalize`** is removed. The normal form is `Closed::normalize`:
-  a host writes `Closed::of(&term)?.normalize()`. A term that holds a
-  reference has no normal form that a reader reads.
-- **`Closed`** moves to `prodrome_term::term::Closed`, and
-  `prodrome_fpl::fpl::Closed` names the same type. It is
-  `Closed(Box<KernelF<Closed>>)`, with `new`, `out`, `cata`, `para`, `any`
-  and `normalize`. `Closed::of` takes `&Term` in place of
-  `Term`. `Closed::term` returns the `Term` that prints, by value, in place of
-  `&Term`, and `Closed::into_term` is removed: a host writes `closed.term()`.
-- **`Stage`** is new and hidden from the docs, as `fpl::piecewise` is: the
-  trait of `Term` and `Closed` that the constructors of a `Piecewise` read
-  (`layer`, `into_schedule`). `fpl::piecewise` and `fpl::least_of` take a
-  schedule or terms of either stage. `mk_least` stays over `Term`.
-- **`schema::kernel_fields`** is new: the fields of a layer of the kernel.
-  `schema::fields` is unchanged.
-- `fpl::holds_absent` takes `&Closed` in place of `&Term`.
-  `breaks::breakpoints` takes `&Closed` in place of `&Term`.
-  `Explanation::node` is a `Box<KernelF<Explanation>>` in place of a
-  `Box<TermF<Explanation>>`: an explanation has no reference.
-
-### Added: bodies, calls and expansion, for 0.13.0
+### Added: bodies, calls and expansion
 
 A term can call a body by its hash (`docs/design-kernel-definitions.md`,
 stage 3, the term-level half). A body is a term whose fields can hold
@@ -328,8 +78,309 @@ a host passes: no event of a store defines a body yet.
 - `fpl::scalar` reads a call's hash as a text, and matches every slot.
 - Laws 100 to 103 (SPEC §9), and `conformance/bodies.py`, which holds seven
   bodies and eleven calls. The generator of law 94 draws stores with bodies
-  and functions with calls of every finding. The vector vocabulary gains `Expansions`,
-  `BodyCase` and `CallCase`.
+  and functions with calls of every finding. The vector vocabulary gains
+  `Expansions`, `BodyCase` and `CallCase`.
+
+## [0.11.0] - 2026-11-29
+
+A loop of references heals (`docs/design-loops-heal.md`, stages 1 to 3,
+pull requests #131, #142 and #146). A todo on a loop reads `∅` at the
+instants at which its references return to it, and a revise that removes
+the reference from the piece in force ends the loop from the revise's
+instant on. Release 0.10 refused every todo that reached a loop or an
+unknown todo in any piece of any function, at every instant. The release
+also adds the hash of a term (#141) and three forms of the declared schema
+language (#140), and gives a term a type for each of its stages (#147,
+`docs/design-kernel-definitions.md`, stage 2): `Closed`, the term that a
+link builds and that every evaluator reads, cannot hold a reference. A
+store can also hold the events of two schemas over one DAG (#150).
+
+No stored byte changes, so a host migrates no store. The readings of some
+rows change, and each row that changes is a row that 0.10 reads as "does
+not link" (law 98). Before you upgrade, list the rows of your stores that
+change with the check in section 14 of `docs/guide.md`.
+
+### Changed: calls that no longer compile, and what to write instead
+
+- **`TermF` is `Kernel(KernelF<A>) | Ref { store, entity }` (#147).**
+  `KernelF` holds the 16 constructs that are not references. Where a host
+  matched `TermF::Flat { value }`, it matches `TermF::Kernel(KernelF::Flat {
+  value })`. Where it built `Term::new(TermF::Flat { value })`, it builds
+  `Term::layer(KernelF::Flat { value })` (a method of the trait `Stage`) or
+  `Term::new(TermF::Kernel(KernelF::Flat { value }))`. `TermF::as_ref` is
+  removed.
+- **`KernelF`, `CurvePoint` and `Schedule` take a type of scalars (#147).**
+  `KernelF<A, S: Scalars = Given>` has `traverse`, `map`, `children` and
+  `kind`. `Scalars` gives the types of the number, instant, span and entity
+  fields, and `Given` gives `f64`, `Instant`, `Delta` and `String`.
+  `CurvePoint` is `CurvePoint<S: Scalars = Given>`, and `Schedule` is
+  `Schedule<A, S: Scalars = Given>`. A host that names these types with
+  their old parameters compiles unchanged, because `Given` is the default.
+  `Schedule::new` and `Schedule::constant` stay over `Given`, and
+  `Schedule::pieces` is new.
+- **`Closed` is in `prodrome-term` (#147).** It is
+  `prodrome_term::term::Closed`, and `prodrome_fpl::fpl::Closed` names the
+  same type. It is the fixed point of `KernelF`, with `new`, `out`, `cata`,
+  `para`, `any` and `normalize`. Write `Closed::of(&term)` for
+  `Closed::of(term)`. `Closed::term` returns the `Term` by value, and no
+  longer `&Term`, and `Closed::into_term` is removed: write `closed.term()`.
+- **`term::normalize(&Term)` is removed (#147).** Write
+  `Closed::of(&term)?.normalize()`. A term that holds a reference has no
+  normal form that a reader reads.
+- **`fpl::holds_absent` and `breaks::breakpoints` take `&Closed` (#147)**,
+  and no longer `&Term`. Write `Closed::of(&term)` first, or pass the
+  closed term of a link.
+- **`Explanation::node` is a `Box<KernelF<Explanation>>` (#147)**, and no
+  longer a `Box<TermF<Explanation>>`, because an explanation holds no
+  reference. Match `KernelF::Flat { … }` where the host matched
+  `TermF::Flat { … }`.
+- **`fpl::link(term, specs)` is `link(node, stores)` (#142).** It returned
+  `Result<Closed, LinkError>`. It takes a `&Node` and a `&Stores`, and it
+  returns a `Linked`, a schedule of standings over all of time. It never
+  fails. Build the set with `fold::stores(&state, now, policy)?`, which
+  holds every prodrome of the DAG, the legacy chain included. Then call
+  `link(&Node::new(fold::prodrome_of(genesis.as_ref()), key), &set)`. To
+  read the link at an instant, match `linked.at(now)`, or call
+  `linked.fulfillment(now, &env)`, on the three cases of
+  `fpl::Standing`: `Term(closed)`, `OnLoop`, and `Unknown(nodes)`, the
+  todos that the set does not hold. `Linked` and `Standing` take the type
+  of the term as a parameter, `Closed` by default. The quick start in the
+  documentation of `prodrome-core` shows the calls.
+- **`fpl::link_in(term, specs, stores)` is removed (#142).** For a term
+  that is no todo's function, call `link_term(&term, &prodrome, &stores)`,
+  with the term's own prodrome as a member of `stores`. A term that
+  `link_term` links is on no loop. Where it reads a todo on a loop, it
+  reads `∅` for that todo. To read a todo, link its node with `link`, and
+  not its function with `link_term`: for `alpha = OffsetBy(delta=Ref(alpha),
+  …)`, `link_term` of `alpha`'s function reads the checklist, 0.5, and the
+  row of `alpha` reads `absent` (law 14).
+- **`fpl::Stores` is keyed by a `fpl::Prodrome` (#142).** A key is
+  `Prodrome::Genesis(hash)` or `Prodrome::Legacy`, the chain that has no
+  genesis. Write `Stores::with(Prodrome::Genesis(genesis), member)` for
+  `Stores::with(genesis, member)`, and `member(&Prodrome::Genesis(genesis))`
+  for `member(&genesis)`. The set holds the home prodrome of a link as a
+  member, so the functions that 0.10 took as `specs` go into the set as the
+  member of their prodrome. `Stores::function`, `Stores::target` and
+  `Stores::members` are new.
+- **`fpl::LinkError` is removed (#142)**, with its variants `Unknown` and
+  `Cycle` and its conversion into `ProdromeError`. A `?` on the answer of a
+  link no longer compiles, because a link does not fail. Match
+  `Standing::OnLoop` and `Standing::Unknown(nodes)` instead. To print the
+  reason, use `view::Unlinked` and `view::Loop`.
+- **`view::Price` has private fields (#142).** Write `price.spec()` for
+  `price.spec`, `price.linked()` for `price.linked`, and
+  `price.standing()` for `price.value`. The standing is a
+  `view::Standing`: `Value(Option<f64>)`, `OnLoop(path)` or
+  `Unknown(nodes)`. `Price::read` builds a price.
+- **`view::Entry` (#142, #146).** `Entry::value` returns
+  `Result<Option<f64>, Unlinked<'_>>`, and no longer
+  `Result<Option<f64>, &LinkError>`. A row on a loop reads `Ok(None)`.
+  `Entry::unlinked` returns `Option<Unlinked<'_>>`. `view::Unlinked` holds
+  the unknown todos and prints one sentence for each, as 0.10 printed
+  `LinkError::Unknown`. `Entry::linked` returns `&Linked`, and no longer
+  `Option<&Closed>`: match `linked.at(t)` for `Standing::Term(closed)`.
+- **`breaks::Series` has the field `unlinked` (#142).** A struct literal or
+  a pattern that names every field of a `Series` names `unlinked` too. For a
+  closed term, the field is empty.
+- **New variants of public enums (#140).** A match without a `_` arm on one
+  of these enums adds an arm: `prodrome-declared`'s `Type::Real`,
+  `Type::ReferenceTo`, `Poset::TotalFrom` and `Datum::Real`, and
+  `prodrome-dag`'s `Finding::Unmet`.
+- **The WebAssembly module (#142).** `link_in(term, home, stores)` takes
+  the home member of `stores`: a genesis, or `null` for the legacy chain.
+  `link` and `link_in` answer the JSON of a link: a closed term where the
+  link is one `Term` stretch, which is every answer of 0.10, and otherwise
+  `{"kind": "linked", "head", "knots"}` with a standing on each stretch.
+  `fulfillment`, `explain`, `compile`, `next_change` and `series_knots`
+  read a closed term or the JSON of a link. `fulfillment` reads a loop as
+  `∅` and throws where the link does not link. `explain` names the
+  standing. `compile` of a link with several stretches answers the print
+  and the links of each stretch. `series_knots` adds the key `unlinked`
+  where a span of the window does not link. `parse_stores` reads a legacy
+  member. To read a todo, call the new export `link_node(genesis, key,
+  stores)`.
+
+### Changed: readings
+
+- **A loop reads `∅` where and when it stands (#142, laws 93 to 98).** At
+  each instant, a row reads the pieces of the functions in force at that
+  instant. A loop or an unknown todo in an earlier piece, or in a piece that
+  is not in force, decides nothing (laws 93 and 96). A row on a loop at `t`
+  reads `absent` (`∅`), and its entry holds the path of one loop through it.
+  A row whose references at `t` meet an unknown todo does not link at `t`,
+  as in 0.10. A row that reads a todo on a loop reads `∅` for it, as each
+  constructor reads an absent child (law 18 (a)). A reference beneath
+  `Shift`, `Within`, `Periodic`, or the `term` branch of `After` or `Recur`
+  reaches every piece of its target, so a loop through such a reference
+  reads `∅` wherever the piece that holds the reference is in force. Where
+  release 0.10 links a todo, the link and the reading are the same, byte for
+  byte (law 98).
+- **Twelve values of `conformance/absent/view.py` change (#142).** Each
+  read `None`, "does not link", in 0.10. Nine rows read `'absent'`: three
+  of `alpha` in seed 5, two of `beta` in seed 12, two of `gamma` in seed 20
+  and two of `alpha` in seed 23. In each, the piece in force refers to the
+  todo itself through the delta of its checklist, a loop of one. Three rows
+  read `1.0`: one of `alpha` in seed 13 and two of `alpha` in seed 16. The
+  todo is completed, and only its earlier pieces name a loop or an unknown
+  todo. Section 6 of `docs/design-loops-heal.md` lists each row.
+- **Two cases of `conformance/link.py` change (#142).** `Ref(todo='x')`,
+  where `x` and `y` read each other, reads `∅`, with the loop path
+  `x → y → x`. 0.10 refused it as the cycle `x → y → x`. `Ref(todo='z')`,
+  where `z` is unknown, is `Unknown` at every instant, and still does not
+  link.
+- **`breaks::series_knots` gives no knot before its window (#142).** It put
+  a knot one second before each jump in the window, also where that second
+  fell before `from`, for a jump less than a second after `from`. A window
+  that starts at least a second before each jump in it gives the same knots
+  as before.
+- **`next_changes` of the WebAssembly module (#142)** answers a row that
+  does not link with its next change, and no longer with `null`.
+
+### Added
+
+- **The hash of a term (#141, law 99, SPEC §7.4).** `Term::hash` computes a
+  name of 32 bytes that identifies a term's syntax: a fold with one step
+  for each layer, which hashes the layer's own fields and its children's
+  hashes with `memo::name`. The hash is total, also for an instant that the
+  print refuses. `term::Hashed` holds the hash at each node, so that
+  `memo::fold` memoises a fold over terms by their hashes, and
+  `term::hash::stored` caches the hash of a stored term by its object's
+  name in any `memo::Holder`. No reader uses the hash yet. `memo::Namer`
+  builds the name of `memo::name` one child at a time, with no allocation,
+  and `memo::name` gives the same names as before. `prodrome-term`
+  depends on `prodrome-memo`.
+- **A `Real()` field type in a declared schema (#140, law 105).** A field
+  of this type holds a finite 64-bit float, the type
+  `prodrome-declared::Real`, and the value `Datum::Real`. The event prints
+  the number as SPEC §2 prints a term's number. The parse refuses an
+  integer literal, `-0.0` and a literal that is not finite, and `Real::new`
+  gives `0.0` for `-0.0`, so each real has one print. `Discrete()` or
+  `Total()` can read a real field, and `Total()` compares reals as numbers.
+  The WebAssembly module prints a real as a JSON number.
+- **A total order with a least value, `Total(least=…)` (#140, law 106).**
+  The least value is an integer over an integer field and a real over a
+  real field. A register under this order can be inflationary, so a count
+  that only grows can be declared with `Total(least=0)`. The parse of an
+  event refuses a value below the least value. `Total()` keeps its text,
+  its meaning and its name. The schema refuses an inflationary register
+  under `Total()`, with a message that names `least`. The variant
+  `Poset::TotalFrom` and the type `Least` hold the order, and
+  `Declaration::least` gives the least value of a register.
+- **A checked reference, `Reference(to=…)` (#140, law 107).** A
+  `Reference(to='E')` field names an event of the constructor `E` of the
+  schema. An append refuses an event whose such field names an object that
+  the store holds and that is no `E` event. The append takes a name that
+  the store does not hold, because the event can arrive later. `verify`
+  reports, as the finding `Finding::Unmet`, each `Reference(to=…)` that
+  names an object that the store does not hold, and each one that names a
+  held object of another kind. `Reference()` does not change: its text, its
+  name and what `verify` reports are the same. A reference adds no edge to
+  the DAG (law 21). A schema written as code reports its references
+  through the method `Schema::references`, whose default names none, so the
+  todo schema reports nothing new. A schema that uses none of the forms of
+  laws 105 to 107 keeps its text and its name.
+- **The path of a loop in each reader (#142, #146).** `view::Loop`, which
+  `Entry::looped` returns, prints the path of a loop: an arrow for a
+  same-instant step, `(read at another time)` after a moved step, and the
+  todos whose revise ends the loop. `Entry::loop_path` gives the path.
+  `show` prints the text after `absent: `, for example `absent: on a loop:
+  a → b → a; to end the loop, revise a or b to remove its reference`.
+  `list` ends the line of a row on a loop with `[on a loop]`. The help of
+  `show` and `list` says what `∅` means on a loop and how a loop ends.
+  `prodrome-wire`'s `json_entry` has the new key `"loop"`, which
+  `json_path` prints: `{"from", "steps": [{"to", "read"}], "text"}` where
+  the row is on a loop, else `null`. The command line's `--json` and the
+  WebAssembly module's `entries` print it. The viewer links each todo with
+  `link_node` and shows the path beside `∅`. A todo on a loop, or one that
+  does not link, has no explanation tree on its page. The item page of
+  `typst/lib.typ` shows the text of the loop beside the price, and shows
+  `does not link:` and the unknown todos where the function does not link.
+  A row of `roadmap` on a loop says "on a loop".
+- **The public items of a link (#131, #142).** `fpl::Node`,
+  `fpl::Prodrome`, `fpl::loop_path`, `fpl::returns`, `fpl::Path`,
+  `fpl::Step` and `fpl::Read`. Each reader of a closed term has a form over
+  a link: `Linked::fulfillment`, `Linked::explained`,
+  `observe::linked_next_change`, `observe::linked_observed` with
+  `observe::Seen`, `breaks::linked_series_knots` with `breaks::Unlinked`,
+  `chain::compile_linked` and `chain::compile_linked_chain`.
+  `fold::prodrome_of` names the prodrome of a genesis, and `fold::stores`
+  gives the legacy prodrome as a member. `topo::components` gives the
+  strongly connected components of a graph.
+- **`schema::kernel_fields` (#147)** gives the fields of a layer of the
+  kernel. `schema::fields` does not change. The trait `Stage`, hidden from
+  the docs, holds the constructors of a `Piecewise` (`layer`,
+  `into_schedule`) for `Term` and for `Closed`, so `fpl::piecewise` and
+  `fpl::least_of` take a schedule or terms of either stage. `mk_least`
+  stays over `Term`. No stored byte, print, parse, hash, JSON or reading
+  changes with the stages of a term, and no vector changes.
+- **The definition of a standing, for tests (#131).** The module
+  `prodrome-fpl::standing` holds the functions of section 1.2 of
+  `docs/design-loops-heal.md`: the walk of a todo's references at one
+  instant and `standing`, over a set of stores in which each member has its
+  own environment. The module is private unless the feature `oracle` is
+  on, and only the core's tests turn it on. Laws 93 to 98 use it as their
+  oracle.
+- **A composed schema, `schema::both::Both<A, B>` (#150, laws 108 to
+  110).** A store can hold the events of two schemas over one DAG (SPEC §4,
+  "A composed schema"; `docs/design-kernel-definitions.md`, stage 3). The
+  key of `Both<A, B>` is `schema::side::Side<A::Key, B::Key>`. Each entity
+  reads the registers of its own schema through `schema::both::Registers`,
+  which holds the product of the entity's schema. Its vocabulary is a
+  `schema::both::Union`, which `Union::new` builds only from two
+  vocabularies whose event names the other does not admit and whose shared
+  nested constructors have the same fields; it refuses the others with a
+  `Collision`. A vocabulary lists its names for the union through the new
+  trait `schema::both::Listed`, which the vocabularies of `schema::headed`,
+  the todo schema and a declared schema implement. An event prints as the
+  event of its own schema, so no stored byte changes, and a store of todos
+  with no husk, opened at `Both<todo, B>`, reads as before. A reader of one
+  schema reads its side through `Node::left` or `Node::right` of
+  `prodrome-dag`, at the types of that schema, so `view::entries` and
+  `Bind` read the todo side of a composed store unchanged.
+  - A composed store reads no husk: it reads a print that does not hash to
+    its name as tampered, and then refuses every write.
+  - The composition goes one way. After the first event of the second
+    schema, a program that opens the directory at the first schema alone
+    reads that object as unparsed and refuses every write.
+  - An event whose reference names an object of the other schema is refused
+    by the composed append, where a store of its schema alone takes it.
+- **`Product::of` and `Product::of_stream` (#150).** A fold makes an
+  entity's product with `Product::of(key)`, so that a product with no write
+  knows its entity; a composed product takes its side from the key. The
+  default is `Default::default`, so no existing product changes. A stamp
+  keeps a copy of its write at the schema of its side, made on first use,
+  so that a composed product copies each write once.
+- **`verify` asks one write of each register (#150)** whether the register
+  is inflationary, where it asked the first object. For a schema of one
+  kind, `verify` finds what it found.
+- **Laws 93 to 98, 99, 105 to 107 and 108 to 110** in SPEC section 9, each
+  with its tests.
+
+### Vectors
+
+Each vector below was added or changed by hand. No vector was regenerated,
+and no program writes a vector file now: the examples
+`generate_absent_vectors` and `generate_view_vectors` are deleted (#149),
+because neither wrote the frozen files back, and `conformance/README.md`
+says how a row changes: by hand, with its reason in the pull request and in
+this file.
+
+- `conformance/absent/view.py` (#142): the twelve values above, and no
+  other byte. The generator `generate_absent_vectors.rs` does not
+  reproduce the frozen files on the commit before that change, so the
+  values were edited.
+- `conformance/link.py` (#142): rewritten for the new case grammar, a
+  schedule of standings for each case. The two cases above change. The
+  seven other prints and readings do not change. The vector vocabulary
+  gains `Loops`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`,
+  `LoopRow`, `Stretch`, `LoopPath` and `LoopStep`, and loses `Refused`.
+- `conformance/loops.py` (#142) is new: the seven cases of section 4 of
+  `docs/design-loops-heal.md`, 45 rows, with their values and their loop
+  paths.
+- `conformance/hash.py` (#141) is new: the exact bytes and hashes of
+  fourteen terms.
+- `wasm/snapshots/dag-1.txt` (#142): each row of `entries` gains
+  `"loop": null`. No row of its store is on a loop.
 
 ## [0.10.2] - 2026-11-29
 
@@ -339,17 +390,6 @@ other crate of 0.10.1 is unchanged, and `prodrome-wire` is new. No stored
 byte changes.
 
 ### Added
-
-- **The definition of a standing, for the tests.** The module
-  `prodrome-fpl::standing` holds the functions of section 1.2 of
-  `docs/design-loops-heal.md`: the walk of a todo's references at one
-  instant, `returns`, `loop_path` and `standing`, over a set of stores in
-  which each member has its own environment. The module is private unless
-  the feature `oracle` is on, and only the core's tests turn it on. No
-  reading uses it yet, so no value, no stored byte and no vector changes.
-  The evaluator reads a reference through a trait with two
-  implementations, one for a closed term and one for the definition. It
-  computes the same value as before for every closed term.
 
 - **`prodrome list --json` and `prodrome show --json`.** A program that
   drives the command line reads one JSON object on one line, and does not
