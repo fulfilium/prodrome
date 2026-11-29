@@ -10,6 +10,24 @@ constructor's fields never change, in any release.
 
 ### Fixed
 
+- **A run of appends to one entity takes time that grows linearly with its
+  length, not faster than its square** (issue 158). An append read every
+  write to its entity twice: once to ask the refusal of the product of all
+  of them (`Product::grows`), and once to find the heads, its deps. The
+  fold of a store now keeps, for each entity, the heads and the writes of
+  the readings of the inflationary registers, and updates them as it places
+  each write. An append reads only these. By law 32, the product of those
+  writes refuses what the product of every write refuses. The names, the
+  deps, the refusals and the readings do not change, and no stored byte
+  changes (SPEC law 117). The script machine of law 68 checks the law at
+  every append of every script, against the scan of the whole stream. The
+  new provided method `Product::readings` gives the writes of the readings
+  of a list of registers; `verify` and the append both use it. On generated
+  data, 10,000 appends to one entity in memory took 19.1 s before and take
+  141 ms now; on disk, 20.2 s before and 1.3 s now. Run
+  `cargo run --release --example append_run -p prodrome-core` for the
+  table.
+
 - **A run of appends that share one key and one instant takes time that
   grows linearly with its length, not with its square.** The twin check of
   an append (SPEC §3) printed every held event with the same key and

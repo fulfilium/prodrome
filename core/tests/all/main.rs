@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod append_basis;
 mod axis_vectors;
 mod bodies;
 mod both;

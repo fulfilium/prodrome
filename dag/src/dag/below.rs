@@ -45,10 +45,8 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
             for other in nearest {
                 // The reading of each inflationary register is what the
                 // check compares, so the reading's writes are enough.
-                for register in &climbing {
-                    for stamp in closed[other].reading(*register) {
-                        beneath.join(stamp);
-                    }
+                for stamp in closed[other].readings(&climbing) {
+                    beneath.join(stamp);
                 }
             }
             if let Err(why) = beneath.grows(&write.event) {

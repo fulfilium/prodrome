@@ -64,6 +64,23 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     fn reading(&self, register: <Self::Schema as Schema>::Register)
         -> Vec<&'a Stamp<Self::Schema>>;
 
+    /// The writes of the readings of `registers`, register by register.
+    ///
+    /// [`Product::grows`] reads only the readings of the inflationary
+    /// registers ([`Product::climbing`]), and the reading of a union of
+    /// writes is the join of the readings (law 32). So a product that joins
+    /// the writes of those readings, and nothing more, refuses what this
+    /// product refuses. `verify` and the append both rely on this.
+    fn readings(
+        &self,
+        registers: &[<Self::Schema as Schema>::Register],
+    ) -> Vec<&'a Stamp<Self::Schema>> {
+        registers
+            .iter()
+            .flat_map(|register| self.reading(*register))
+            .collect()
+    }
+
     /// Refuses an append whose value in an inflationary register stands below
     /// the reading of that register (law 70; SPEC §3).
     ///

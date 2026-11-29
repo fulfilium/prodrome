@@ -699,7 +699,7 @@ proptest! {
 }
 
 /// An event of either side, by `who`, for the script of law 68.
-fn a_pair_write(who: Who) -> impl Strategy<Value = Pair> {
+pub(crate) fn a_pair_write(who: Who) -> impl Strategy<Value = Pair> {
     (a_draw(), 0i64..WINDOW).prop_map(move |(draw, at)| {
         let event = match draw.event(moment(at)) {
             Side::Left(mark) => Side::Left(HeadedEvent::of(
