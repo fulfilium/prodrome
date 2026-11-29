@@ -1,34 +1,35 @@
-use std::convert::Infallible;
-
-use crate::fpl::{Delta, Instant};
+use super::fix::{self, infallible, Fix};
+use super::scalars::{Given, Scalars};
 use crate::schedule::Schedule;
 
-/// One layer of the term functor: every child position is an `A`.
+/// One layer of the kernel: the 16 constructs that a reader of a closed term
+/// evaluates. Every child position is an `A`, and every other field takes
+/// its type from `S` (`docs/design-kernel-definitions.md`, section 2).
 #[derive(Debug, Clone, PartialEq)]
-pub enum TermF<A> {
+pub enum KernelF<A, S: Scalars = Given> {
     Flat {
-        value: f64,
+        value: S::Number,
     },
     Decay {
-        start: f64,
-        end: f64,
-        end_date: Instant,
-        lead_up: Delta,
-        start_date: Option<Instant>,
+        start: S::Number,
+        end: S::Number,
+        end_date: S::At,
+        lead_up: S::Span,
+        start_date: Option<S::At>,
     },
     Curve {
-        points: Vec<CurvePoint>,
+        points: Vec<CurvePoint<S>>,
     },
     Conj {
         terms: Vec<A>,
-        p: f64,
+        p: S::Number,
     },
     /// The least of the members that have a value; `∅` when none does.
     Least {
         terms: Vec<A>,
     },
     Offset {
-        delta: f64,
+        delta: S::Number,
         term: A,
     },
     Gate {
@@ -36,45 +37,54 @@ pub enum TermF<A> {
         body: A,
     },
     Shift {
-        delta: Delta,
+        delta: S::Span,
         term: A,
     },
     Within {
-        window: Delta,
-        p: f64,
+        window: S::Span,
+        p: S::Number,
         term: A,
     },
     Importance {
-        w: f64,
+        w: S::Number,
         term: A,
     },
     After {
-        event: String,
-        anchor: Instant,
+        event: S::Entity,
+        anchor: S::At,
         term: A,
         pending: A,
-        needs: Option<Delta>,
+        needs: Option<S::Span>,
     },
     /// `term`, authored against `anchor`, re-anchored to the last tending of
     /// `todo` as `After` is to a completion; `pending` before the first.
     Recur {
-        todo: String,
-        anchor: Instant,
+        todo: S::Entity,
+        anchor: S::At,
         term: A,
         pending: A,
     },
     /// `term` on `[anchor, anchor + period)`, repeated on the calendar.
     Periodic {
-        period: Delta,
-        anchor: Instant,
+        period: S::Span,
+        anchor: S::At,
         term: A,
     },
     /// A step function of terms: the term in force, read at `now`.
-    Piecewise(Schedule<A>),
+    Piecewise(Schedule<A, S>),
     OffsetBy {
         delta: A,
         term: A,
     },
+    /// `∅` at every instant.
+    Absent,
+}
+
+/// One layer of a term that a store holds: a layer of the kernel, or a
+/// reference.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TermF<A> {
+    Kernel(KernelF<A>),
     /// The fulfillment of the entity `entity`, a free variable that
     /// `fpl::link` binds (SPEC §7.2).
     ///
@@ -85,19 +95,17 @@ pub enum TermF<A> {
         store: Option<String>,
         entity: String,
     },
-    /// `∅` at every instant.
-    Absent,
 }
 
 /// A named landmark on a `Curve`. Only `mk_curve` checks it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CurvePoint {
-    pub at: Instant,
-    pub value: f64,
+pub struct CurvePoint<S: Scalars = Given> {
+    pub at: S::At,
+    pub value: S::Number,
     pub label: String,
 }
 
-impl<A> TermF<A> {
+impl<A, S: Scalars> KernelF<A, S> {
     /// The layer with `f` applied to every child in declaration order; it
     /// stops at the first error. It takes the children by reference, so that
     /// `map`, `as_ref` and `children` derive from it, and it clones the
@@ -105,96 +113,148 @@ impl<A> TermF<A> {
     pub fn traverse<'a, B, E>(
         &'a self,
         mut f: impl FnMut(&'a A) -> Result<B, E>,
-    ) -> Result<TermF<B>, E> {
+    ) -> Result<KernelF<B, S>, E> {
         Ok(match self {
-            TermF::Flat { value } => TermF::Flat { value: *value },
-            TermF::Decay {
+            KernelF::Flat { value } => KernelF::Flat {
+                value: value.clone(),
+            },
+            KernelF::Decay {
                 start,
                 end,
                 end_date,
                 lead_up,
                 start_date,
-            } => TermF::Decay {
-                start: *start,
-                end: *end,
-                end_date: *end_date,
-                lead_up: *lead_up,
-                start_date: *start_date,
+            } => KernelF::Decay {
+                start: start.clone(),
+                end: end.clone(),
+                end_date: end_date.clone(),
+                lead_up: lead_up.clone(),
+                start_date: start_date.clone(),
             },
-            TermF::Curve { points } => TermF::Curve {
+            KernelF::Curve { points } => KernelF::Curve {
                 points: points.clone(),
             },
-            TermF::Conj { terms, p } => TermF::Conj {
+            KernelF::Conj { terms, p } => KernelF::Conj {
                 terms: terms.iter().map(f).collect::<Result<_, _>>()?,
-                p: *p,
+                p: p.clone(),
             },
-            TermF::Least { terms } => TermF::Least {
+            KernelF::Least { terms } => KernelF::Least {
                 terms: terms.iter().map(f).collect::<Result<_, _>>()?,
             },
-            TermF::Offset { delta, term } => TermF::Offset {
-                delta: *delta,
+            KernelF::Offset { delta, term } => KernelF::Offset {
+                delta: delta.clone(),
                 term: f(term)?,
             },
-            TermF::Gate { gate, body } => TermF::Gate {
+            KernelF::Gate { gate, body } => KernelF::Gate {
                 gate: f(gate)?,
                 body: f(body)?,
             },
-            TermF::Shift { delta, term } => TermF::Shift {
-                delta: *delta,
+            KernelF::Shift { delta, term } => KernelF::Shift {
+                delta: delta.clone(),
                 term: f(term)?,
             },
-            TermF::Within { window, p, term } => TermF::Within {
-                window: *window,
-                p: *p,
+            KernelF::Within { window, p, term } => KernelF::Within {
+                window: window.clone(),
+                p: p.clone(),
                 term: f(term)?,
             },
-            TermF::Importance { w, term } => TermF::Importance {
-                w: *w,
+            KernelF::Importance { w, term } => KernelF::Importance {
+                w: w.clone(),
                 term: f(term)?,
             },
-            TermF::After {
+            KernelF::After {
                 event,
                 anchor,
                 term,
                 pending,
                 needs,
-            } => TermF::After {
+            } => KernelF::After {
                 event: event.clone(),
-                anchor: *anchor,
+                anchor: anchor.clone(),
                 term: f(term)?,
                 pending: f(pending)?,
-                needs: *needs,
+                needs: needs.clone(),
             },
-            TermF::Recur {
+            KernelF::Recur {
                 todo,
                 anchor,
                 term,
                 pending,
-            } => TermF::Recur {
+            } => KernelF::Recur {
                 todo: todo.clone(),
-                anchor: *anchor,
+                anchor: anchor.clone(),
                 term: f(term)?,
                 pending: f(pending)?,
             },
-            TermF::Periodic {
+            KernelF::Periodic {
                 period,
                 anchor,
                 term,
-            } => TermF::Periodic {
-                period: *period,
-                anchor: *anchor,
+            } => KernelF::Periodic {
+                period: period.clone(),
+                anchor: anchor.clone(),
                 term: f(term)?,
             },
-            TermF::Piecewise(schedule) => TermF::Piecewise(schedule.traverse(&mut f)?),
-            TermF::OffsetBy { delta, term } => TermF::OffsetBy {
+            KernelF::Piecewise(schedule) => KernelF::Piecewise(schedule.traverse(&mut f)?),
+            KernelF::OffsetBy { delta, term } => KernelF::OffsetBy {
                 delta: f(delta)?,
                 term: f(term)?,
             },
+            KernelF::Absent => KernelF::Absent,
+        })
+    }
+
+    pub fn map<'a, B>(&'a self, mut f: impl FnMut(&'a A) -> B) -> KernelF<B, S> {
+        infallible(self.traverse(|child| Ok(f(child))))
+    }
+
+    pub fn as_ref(&self) -> KernelF<&A, S> {
+        self.map(|child| child)
+    }
+
+    /// The child positions, in declaration order.
+    pub fn children(&self) -> Vec<&A> {
+        let mut children = Vec::new();
+        self.map(|child| children.push(child));
+        children
+    }
+
+    /// The kind tag the wasm JSON puts on this layer.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            KernelF::Flat { .. } => "flat",
+            KernelF::Decay { .. } => "decay",
+            KernelF::Curve { .. } => "curve",
+            KernelF::Conj { .. } => "conj",
+            KernelF::Least { .. } => "least",
+            KernelF::Offset { .. } => "offset",
+            KernelF::Gate { .. } => "gate",
+            KernelF::Shift { .. } => "shift",
+            KernelF::Within { .. } => "within",
+            KernelF::Importance { .. } => "importance",
+            KernelF::After { .. } => "after",
+            KernelF::Recur { .. } => "recur",
+            KernelF::Periodic { .. } => "periodic",
+            KernelF::Piecewise(_) => "piecewise",
+            KernelF::OffsetBy { .. } => "offsetBy",
+            KernelF::Absent => "absent",
+        }
+    }
+}
+
+impl<A> TermF<A> {
+    /// The layer with `f` applied to every child in declaration order; it
+    /// stops at the first error. A reference has no child.
+    pub fn traverse<'a, B, E>(
+        &'a self,
+        f: impl FnMut(&'a A) -> Result<B, E>,
+    ) -> Result<TermF<B>, E> {
+        Ok(match self {
+            TermF::Kernel(layer) => TermF::Kernel(layer.traverse(f)?),
             TermF::Ref { store, entity } => TermF::Ref {
                 store: store.clone(),
                 entity: entity.clone(),
             },
-            TermF::Absent => TermF::Absent,
         })
     }
 
@@ -216,32 +276,10 @@ impl<A> TermF<A> {
     /// The kind tag the wasm JSON puts on this layer.
     pub fn kind(&self) -> &'static str {
         match self {
-            TermF::Flat { .. } => "flat",
-            TermF::Decay { .. } => "decay",
-            TermF::Curve { .. } => "curve",
-            TermF::Conj { .. } => "conj",
-            TermF::Least { .. } => "least",
-            TermF::Offset { .. } => "offset",
-            TermF::Gate { .. } => "gate",
-            TermF::Shift { .. } => "shift",
-            TermF::Within { .. } => "within",
-            TermF::Importance { .. } => "importance",
-            TermF::After { .. } => "after",
-            TermF::Recur { .. } => "recur",
-            TermF::Periodic { .. } => "periodic",
-            TermF::Piecewise(_) => "piecewise",
-            TermF::OffsetBy { .. } => "offsetBy",
+            TermF::Kernel(layer) => layer.kind(),
             TermF::Ref { store: None, .. } => "ref",
             TermF::Ref { store: Some(_), .. } => "refIn",
-            TermF::Absent => "absent",
         }
-    }
-}
-
-fn infallible<T>(result: Result<T, Infallible>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(never) => match never {},
     }
 }
 
@@ -274,24 +312,31 @@ impl Term {
 
     /// The fold in `Result`, stopping at the first error in declaration order.
     pub fn try_cata<R, E>(&self, mut alg: impl FnMut(TermF<R>) -> Result<R, E>) -> Result<R, E> {
-        fn go<R, E>(term: &Term, alg: &mut impl FnMut(TermF<R>) -> Result<R, E>) -> Result<R, E> {
-            let layer = term.out().traverse(|child| go(child, alg))?;
-            alg(layer)
-        }
-        go(self, &mut alg)
+        fix::try_cata(self, &mut alg)
     }
 
     /// The fold that also sees each subterm it folded.
     pub fn para<R>(&self, mut alg: impl FnMut(TermF<(&Term, R)>) -> R) -> R {
-        fn go<'a, R>(term: &'a Term, alg: &mut impl FnMut(TermF<(&'a Term, R)>) -> R) -> R {
-            let layer = term.out().map(|child| (child, go(child, alg)));
-            alg(layer)
-        }
-        go(self, &mut alg)
+        fix::para(self, &mut alg)
     }
 
     /// Whether `node` holds of this term or of any term beneath it.
     pub fn any(&self, node: impl Fn(&TermF<bool>) -> bool) -> bool {
-        self.cata(|layer| node(&layer) || layer.children().into_iter().any(|below| *below))
+        fix::any(self, &node)
+    }
+}
+
+impl Fix for Term {
+    type Layer<B> = TermF<B>;
+
+    fn traverse<'a, B, E>(
+        &'a self,
+        f: impl FnMut(&'a Term) -> Result<B, E>,
+    ) -> Result<TermF<B>, E> {
+        self.out().traverse(f)
+    }
+
+    fn children<B>(layer: &TermF<B>) -> Vec<&B> {
+        layer.children()
     }
 }
