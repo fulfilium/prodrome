@@ -65,17 +65,17 @@ read. This is a `Cargo.toml` of a program that opens a store:
 
 ```toml
 [dependencies]
-prodrome-dag = "=0.10.2"
-prodrome-data = "=0.10.2"
-prodrome-memo = "=0.10.2"
-prodrome-store = "=0.10.2"
+prodrome-dag = "=0.11.0"
+prodrome-data = "=0.11.0"
+prodrome-memo = "=0.11.0"
+prodrome-store = "=0.11.0"
 ```
 
 This is the dependency on the facade:
 
 ```toml
 [dependencies]
-prodrome = { package = "prodrome-core", version = "=0.10.2" }
+prodrome = { package = "prodrome-core", version = "=0.11.0" }
 ```
 
 A program that depends on several of these crates gives each the same
@@ -104,7 +104,7 @@ newest commit, which can do more than the release (`CHANGELOG.md` says
 what):
 
 ```console
-$ cargo install prodrome-cli --version 0.10.2 --locked
+$ cargo install prodrome-cli --version 0.11.0 --locked
 $ cargo install --git https://github.com/fulfilium/prodrome prodrome-cli
 $ nix build github:fulfilium/prodrome#prodrome-cli
 ```
@@ -153,7 +153,7 @@ one JSON object on one line. The text output does not change. The names in
 
 ```console
 $ prodrome show write-the-report --at 2026-09-14 --json
-{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"entries":[{"at":"","begun":"2026-09-08T09:00:00","claimed":"","conflicts":{},"content":null,"spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["ce32f6e8ceedcb91eb3a4647ce3e7a72cf3be20756af1dd2edbda5b7e8358e1b","c9f924f5df7908cc94f614dde8aee8c7f314e8e6f5da0b76fb74e6fef8169060"],"todo":"write-the-report","unconfirmed":false,"unlinked":null,"value":0.3347222222222222}],"order":["write-the-report"],"records":{}}
+{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"entries":[{"at":"","begun":"2026-09-08T09:00:00","claimed":"","conflicts":{},"content":null,"loop":null,"spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["ce32f6e8ceedcb91eb3a4647ce3e7a72cf3be20756af1dd2edbda5b7e8358e1b","c9f924f5df7908cc94f614dde8aee8c7f314e8e6f5da0b76fb74e6fef8169060"],"todo":"write-the-report","unconfirmed":false,"unlinked":null,"value":0.3347222222222222}],"order":["write-the-report"],"records":{}}
 ```
 
 The object has the shape that the WebAssembly module's `entries` prints, and
@@ -162,8 +162,10 @@ holds one row for each todo. The key `order` lists the ids of those rows,
 most urgent first. The key `records` holds the content records that the rows
 name, and the key `created` holds the text and the first instant of each
 todo's `Created` event. A row's `value` is a number, the string `"absent"`
-where the todo has no price, or `null` where the price does not link, and
-then `unlinked` says why. `list --json` holds the open todos, and
+where the todo has no price or is on a loop of references, or `null` where
+the price does not link, and then `unlinked` says why. Where the todo is on
+a loop, `loop` holds the path of the loop and its `text`, and otherwise
+`loop` is `null`. `list --json` holds the open todos, and
 `show --json` holds the one todo. The flags `--at` and `--untrusted` give
 the same shape.
 
