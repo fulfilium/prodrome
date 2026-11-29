@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use super::Heads;
+use super::{Heads, Unmet};
 use prodrome_data::event::{Actor, Hash};
 use prodrome_data::literal::{Datetime, ProdromeError};
 
@@ -79,6 +79,20 @@ pub enum Finding {
     Below {
         write: Hash,
         why: ProdromeError,
+    },
+    /// A field of the event of `object` that must name an event of its
+    /// schema (`Schema::references`) and names `named`, which the store
+    /// does not hold, or holds as an object that is no event of the
+    /// constructor that the field requires (SPEC §3). A field that may name
+    /// any object is never a finding.
+    ///
+    /// An append refuses a held object of another kind, so only a receipt
+    /// brings in a change with an [`Unmet::Mistyped`] reference.
+    Unmet {
+        object: Hash,
+        field: String,
+        named: Hash,
+        why: Unmet,
     },
     /// A `.heads` file that parses and differs from the heads that the store
     /// derives (SPEC §3, "The record of heads").
@@ -212,6 +226,12 @@ impl fmt::Display for Finding {
                  refuses ({why}); the reading is the greatest of all writes and does not \
                  descend (SPEC §6)"
             ),
+            Finding::Unmet {
+                object,
+                field,
+                named,
+                why,
+            } => write!(f, "object {object}: {} (SPEC §3)", why.explain(field, named)),
             Finding::StaleHeads { recorded, derived } => write!(
                 f,
                 ".heads records (objects: {}, tips: {}), and the store derives (objects: {}, \

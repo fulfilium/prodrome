@@ -307,6 +307,46 @@ store holds the event (SPEC §1). To store new data, declare a new event in
 a new text. That text has a new name, and it still parses every old event
 whose constructor it keeps unchanged.
 
+Each field of an event has one of these types:
+
+| Type | The field holds | Example literal |
+|---|---|---|
+| `Text()` | a string | `'moss'` |
+| `Integer()` | a signed 64-bit integer | `3` |
+| `Real()` | a finite 64-bit float, never `-0.0` | `0.8` |
+| `Instant()` | a `datetime` of SPEC §2 | `datetime(2026, 9, 8, 9, 0, 0)` |
+| `Reference()` | the name of any object, also of another store: 64 lowercase hex digits | `'5f88…'` |
+| `Reference(to='Shelved')` | the name of a `Shelved` event of this store | `'5f88…'` |
+| `Enum(alternatives=(…))` | one of the alternatives | `'reading'` |
+| `List(item=…)` | a tuple of values of the item type | `('a', 'b')` |
+
+Neither an append nor `verify` checks a `Reference()`, so use it to name
+an object of another store. A `Reference(to='Shelved')` names an event of
+this store. An append refuses one that names an object that the store
+holds and that is not a `Shelved` event. An append takes one that names an
+object that the store does not hold, because the event may arrive later,
+and `verify` reports it until the event arrives.
+
+Write a real as a float, so write `1.0` and not `1`. The parse refuses an
+integer literal in a real field, and it refuses `-0.0`, because the zero
+of the reals prints `0.0`.
+
+A register is INFLATIONARY when each write must be at or above the
+register's current reading. Such a register must have an order with a
+least value, because the register reads that value before any write.
+`Total()` has none, so declare a count that only grows with
+`Total(least=0)`.
+
+Each register has one of these orders:
+
+| Order | It reads | The reading |
+|---|---|---|
+| `Discrete()` | a field of any type | each value that no later write replaced; two such values are a conflict |
+| `Total()` | an `Integer()` or a `Real()` field | the greatest value |
+| `Total(least=0)` | an `Integer()` field, or a `Real()` field with a real least value such as `0.0` | the greatest value; the parse refuses a value below the least value |
+| `Machine(covers=(…))` | an `Enum()` field | the highest states, where each pair `(lower, upper)` puts `upper` above `lower` |
+| `Inclusion()` | a `List()` field, read as a set | the largest sets |
+
 This example declares a reading list. The key of each event is `book`.
 The register `stage` is INFLATIONARY: each write must be at or above the
 current reading, so a book moves from `unread` to `reading` to `finished`
