@@ -37,6 +37,7 @@ mod frontier;
 mod frontier_reach;
 mod fuzz;
 mod husk;
+mod kernel_scalars;
 mod kit;
 mod link_laws;
 mod link_vectors;

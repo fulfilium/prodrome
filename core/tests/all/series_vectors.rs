@@ -24,7 +24,7 @@ fn case_of(case: &prodrome::literal::Value) -> (i64, Closed, Instant, Instant) {
     let seed = integer(field(case, "seed"));
     let term = parse_term(text_at(case, "term"))
         .unwrap_or_else(|e| panic!("seed {seed}: cannot parse: {e}"));
-    let term = Closed::of(term).expect("the vectors hold no Ref");
+    let term = Closed::of(&term).expect("the vectors hold no Ref");
     (
         seed,
         term,
