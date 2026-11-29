@@ -40,6 +40,7 @@ in a pull request against `roadmap-data`.
   code, or report the failure.
 - Never regenerate a vector in `conformance/` or `wasm/conformance/` to make
   a test pass. These files are fixed.
+  A row changes only by hand, as `conformance/README.md` says.
 - Never change the fields of a stored constructor that a release contains.
   To store new data, add a new constructor.
 - Never edit or delete an object in a store. On the `roadmap-data` branch,

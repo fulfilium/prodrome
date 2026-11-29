@@ -4,20 +4,16 @@
 //!
 //! THE VECTORS ARE FROZEN. Nothing in this file regenerates them — a chain
 //! this test cannot rebuild byte-for-byte is a chain it is supposed to fail
-//! on, not paper over. Regeneration is `cargo run --example
-//! generate_view_vectors -p prodrome-core`, run by hand; CI never runs
-//! `cargo run --example` and this test never calls it either, which is what
-//! makes `conformance/view/*.py` evidence and not a cache. See that
-//! example's module doc for the seed and the generator (`tests/common/mod.rs`'s
-//! `a_log`, the same one `tests/all/fold_laws.rs`'s properties draw from — one
-//! generator, not a second).
+//! on, not paper over. No program writes `conformance/view/*.py`: a row
+//! changes by hand, and `conformance/README.md` says how. The rows were
+//! first drawn from `tests/common/mod.rs`'s `a_log` under a fixed seed.
 //!
 //! Each case is a log, frozen as its events' canonical PRINTS in append
 //! order — never as a map keyed by name, because a JSON object carries no
 //! order of its own and this chain's names are hashes, which sort by
 //! nothing a reader would call "order". This file parses each print back
-//! with `parse_event` and reseals the array with `common::chain_of`, the
-//! same function the generator used, so a name here is trusted no further
+//! with `parse_event` and reseals the array with `common::chain_of`, so a
+//! name here is trusted no further
 //! than the bytes that produced it and the two sides' hashes agree without
 //! either one freezing them — exactly as `tests/all/dag.rs` insists a store's
 //! reader rebuild its DAG from object files rather than from a writer's

@@ -1050,8 +1050,8 @@ FPL, below. A content record joins whoever wrote it.
    under a fixed seed, folded at several instants under two reference
    policies. Their `untrusted` fields are read through the reference policy;
    the stored bytes and every expected answer are unchanged.
-   `core/examples/generate_view_vectors.rs` regenerates them by hand; nothing
-   under `cargo test` or CI ever does.
+   No program writes these files. A row changes by hand, as
+   `conformance/README.md` says.
 
 **A cache is a tabulation of a pure function.** A CACHE is a set of pairs
 of a KEY and a value. A key is two names: the name of a function, which
@@ -1817,8 +1817,9 @@ number.
     `conformance/absent/*.py` — `fpl.py`, `series.py` and `view.py` in the
     shapes of `conformance/fpl.py`, `conformance/series.py` and
     `conformance/view/*.py` — SEEDED like the view vectors (§6.7): drawn from
-    those same generators under a fixed seed, and regenerated only by hand,
-    by `core/examples/generate_absent_vectors.rs`. The frozen view vectors
+    those same generators under a fixed seed, once. No program writes the
+    files now, and a row changes only by hand, as `conformance/README.md`
+    says. The frozen view vectors
     (law 9) changed exactly where this law says they must: their unpriced
     rows now read `value='absent'` and `spec='Absent()'`. When loops became
     local in time (laws 93 to 98), twelve values of `conformance/absent/view.py`

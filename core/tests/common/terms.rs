@@ -1,13 +1,11 @@
 //! THE TERM GENERATORS: random closed and open terms, specs that link, and
-//! environments — what `tests/all/fpl_laws.rs`'s properties draw from and
-//! `examples/generate_absent_vectors.rs` draws `conformance/absent/*.py`
-//! from, over a fixed seed. Moved here out of `fpl_laws.rs` for the reason
-//! `a_log` was moved beside it: one generator, read by a property and frozen
-//! by a vector file, never two.
+//! environments — what `tests/all/fpl_laws.rs`'s properties draw from.
+//! `conformance/absent/*.py` was first drawn from these generators under a
+//! fixed seed. Those files hold fixed rows now, and a change to a generator
+//! here does not change them.
 //!
 //! Instants live on an HOURLY grid from `origin()`, so that collisions, ties
 //! and adjacent duplicates actually occur.
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 
