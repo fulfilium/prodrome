@@ -3294,6 +3294,17 @@ schema").
     `finding_kinds.rs::the_short_form_holds_no_content`,
     `finding_kinds.rs::the_finding_vectors_read_as_frozen`.
 
+112. **An append prints each object once.** For any two replicas that
+    wrote histories and joined, and any run of appends over them in any
+    order, with twins among the events, `append_all` answers the names that
+    this rule gives for each event in turn: the first object in the
+    linearisation, among those held, whose event prints as the event does
+    (§3, twins), or else the name of the change that an append of the event
+    alone writes. It places the same objects. The number of prints that the
+    run makes is at most three for each event of the run, and one for each
+    object held before it.
+    `twins.rs::an_append_prints_each_object_once`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

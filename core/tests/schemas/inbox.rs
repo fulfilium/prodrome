@@ -4,6 +4,8 @@
 //! price is a qualified reference to that entity, `RefIn(store, todo)`.
 //! A proposal that serves nothing has no price, which is not `Absent`.
 
+use std::cell::Cell;
+
 use prodrome::event::Actor;
 use prodrome::fold::{Discrete, Frontier, Product, Register, RegisterType};
 use prodrome::fpl::{self, FplError};
@@ -21,6 +23,19 @@ impl AsRef<str> for Id {
     fn as_ref(&self) -> &str {
         &self.0
     }
+}
+
+thread_local! {
+    static PRINTS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times this thread has turned an inbox event into a literal
+/// ([`Schema::to_value`]), which is the first step of every print of an
+/// event. A test or an example reads it before and after a run, to count the
+/// prints that the run made.
+#[allow(dead_code)]
+pub fn prints_made() -> usize {
+    PRINTS.with(Cell::get)
 }
 
 /// What an event says beside its proposal, instant and actor.
@@ -148,6 +163,7 @@ impl Schema for Inbox {
     }
 
     fn to_value(&self) -> Value {
+        PRINTS.with(|made| made.set(made.get() + 1));
         let (name, rest) = match &self.says {
             Says::Proposed(text) => ("Proposed", vec![field("text", Value::str(text.as_str()))]),
             Says::Serves { store, todo } => (
