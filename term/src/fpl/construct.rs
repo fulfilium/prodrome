@@ -8,7 +8,7 @@ use prodrome_data::segment::Segment;
 
 use super::{admit_span, datetime_of, err, iso, Delta, FplError, Instant, PRIORITY_POWER};
 use crate::schedule::Schedule;
-use crate::term::{CurvePoint, Term, TermF};
+use crate::term::{CurvePoint, KernelF, Stage, Term, TermF};
 
 /// The instant, if the grammar can print it: a year in 1..=9999 (SPEC §2).
 /// The literal reader accepts an instant only under this rule, so a term never
@@ -30,7 +30,7 @@ fn unit(name: &str, v: f64) -> Result<f64, FplError> {
 }
 
 pub fn mk_flat(value: f64) -> Result<Term, FplError> {
-    Ok(Term::new(TermF::Flat {
+    Ok(Term::layer(KernelF::Flat {
         value: unit("Flat.value", value)?,
     }))
 }
@@ -57,7 +57,7 @@ pub fn mk_decay(
             "Decay.start must be ≤ 0.98 (pre-window value), got {start}"
         ));
     }
-    Ok(Term::new(TermF::Decay {
+    Ok(Term::layer(KernelF::Decay {
         start: unit("Decay.start", start)?,
         end: unit("Decay.end", end)?,
         end_date,
@@ -84,7 +84,7 @@ pub fn mk_curve(points: Vec<CurvePoint>) -> Result<Term, FplError> {
             return err("Curve points must be strictly increasing in time");
         }
     }
-    Ok(Term::new(TermF::Curve { points }))
+    Ok(Term::layer(KernelF::Curve { points }))
 }
 
 pub fn mk_conj(terms: Vec<Term>, p: f64) -> Result<Term, FplError> {
@@ -92,28 +92,28 @@ pub fn mk_conj(terms: Vec<Term>, p: f64) -> Result<Term, FplError> {
     if !(-32.0..=0.0).contains(&p) {
         return err(format!("Conj.p must be in [-32, 0], got {p}"));
     }
-    Ok(Term::new(TermF::Conj { terms, p }))
+    Ok(Term::layer(KernelF::Conj { terms, p }))
 }
 
 /// It refuses an empty `terms`, so that a term reads `∅` only where it holds
 /// an `Absent`.
-pub fn mk_least(terms: Vec<Term>) -> Result<Term, FplError> {
+pub fn mk_least<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
     if terms.is_empty() {
         return err("Least needs a member");
     }
-    Ok(Term::new(TermF::Least { terms }))
+    Ok(T::layer(KernelF::Least { terms }))
 }
 
 /// `Least` of the distinct `terms`, or the one term where all are equal, so
 /// that a reading without a conflict keeps its form.
-pub fn least_of(terms: Vec<Term>) -> Result<Term, FplError> {
-    let mut distinct: Vec<Term> = Vec::with_capacity(terms.len());
+pub fn least_of<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
+    let mut distinct: Vec<T> = Vec::with_capacity(terms.len());
     for term in terms {
         if !distinct.contains(&term) {
             distinct.push(term);
         }
     }
-    match <[Term; 1]>::try_from(distinct) {
+    match <[T; 1]>::try_from(distinct) {
         Ok([one]) => Ok(one),
         Err(many) => mk_least(many),
     }
@@ -123,11 +123,11 @@ pub fn mk_offset(delta: f64, term: Term) -> Result<Term, FplError> {
     if !(-1.0..=1.0).contains(&delta) {
         return err(format!("Offset.delta must be in [-1, 1], got {delta}"));
     }
-    Ok(Term::new(TermF::Offset { delta, term }))
+    Ok(Term::layer(KernelF::Offset { delta, term }))
 }
 
 pub fn mk_gate(gate: Term, body: Term) -> Result<Term, FplError> {
-    Ok(Term::new(TermF::Gate { gate, body }))
+    Ok(Term::layer(KernelF::Gate { gate, body }))
 }
 
 /// `term` read `delta` later. It refuses a `delta` of more than 64 bits of
@@ -135,7 +135,7 @@ pub fn mk_gate(gate: Term, body: Term) -> Result<Term, FplError> {
 /// axis when it is read stops at the axis's end (SPEC §7, "The time axis").
 pub fn mk_shift(delta: Delta, term: Term) -> Result<Term, FplError> {
     let delta = admit_span("Shift.delta", delta)?;
-    Ok(Term::new(TermF::Shift { delta, term }))
+    Ok(Term::layer(KernelF::Shift { delta, term }))
 }
 
 pub fn mk_within(window: Delta, p: f64, term: Term) -> Result<Term, FplError> {
@@ -148,7 +148,7 @@ pub fn mk_within(window: Delta, p: f64, term: Term) -> Result<Term, FplError> {
             "Within.p must be in [-32, 32] (overflow guard), got {p}"
         ));
     }
-    Ok(Term::new(TermF::Within { window, p, term }))
+    Ok(Term::layer(KernelF::Within { window, p, term }))
 }
 
 pub fn mk_importance(w: f64, term: Term) -> Result<Term, FplError> {
@@ -158,11 +158,11 @@ pub fn mk_importance(w: f64, term: Term) -> Result<Term, FplError> {
     if !(w.is_finite() && w > 0.0) {
         return err(format!("Importance.w must be positive, got {w}"));
     }
-    Ok(Term::new(TermF::Importance { w, term }))
+    Ok(Term::layer(KernelF::Importance { w, term }))
 }
 
 pub fn mk_offset_by(delta: Term, term: Term) -> Result<Term, FplError> {
-    Ok(Term::new(TermF::OffsetBy { delta, term }))
+    Ok(Term::layer(KernelF::OffsetBy { delta, term }))
 }
 
 pub fn mk_after(
@@ -182,7 +182,7 @@ pub fn mk_after(
         admit_span("After.needs", n)?;
     }
     let anchor = admit_instant("After.anchor", anchor)?;
-    Ok(Term::new(TermF::After {
+    Ok(Term::layer(KernelF::After {
         event,
         anchor,
         term,
@@ -201,7 +201,7 @@ pub fn mk_recur(
 ) -> Result<Term, FplError> {
     TodoId::new(todo.as_str()).map_err(|e| FplError(format!("Recur.todo: {e}")))?;
     let anchor = admit_instant("Recur.anchor", anchor)?;
-    Ok(Term::new(TermF::Recur {
+    Ok(Term::layer(KernelF::Recur {
         todo,
         anchor,
         term,
@@ -217,7 +217,7 @@ pub fn mk_periodic(period: Delta, anchor: Instant, term: Term) -> Result<Term, F
     }
     let period = admit_span("Periodic.period", period)?;
     let anchor = admit_instant("Periodic.anchor", anchor)?;
-    Ok(Term::new(TermF::Periodic {
+    Ok(Term::layer(KernelF::Periodic {
         period,
         anchor,
         term,
@@ -253,7 +253,7 @@ pub fn mk_ref_in(store: String, entity: String) -> Result<Term, FplError> {
 
 /// The term with no value at any instant. It refuses nothing.
 pub fn mk_absent() -> Term {
-    Term::new(TermF::Absent)
+    Term::layer(KernelF::Absent)
 }
 
 /// A todo's fulfillment function from its own spec and the number of items
@@ -301,25 +301,24 @@ pub fn mk_piecewise(head: Term, pieces: Vec<(Instant, Term)>) -> Result<Term, Fp
 }
 
 /// For this library's own code; no promise. The normal-form term of a
-/// schedule of terms.
+/// schedule of terms, at any stage.
 #[doc(hidden)]
-pub fn piecewise(schedule: Schedule<Term>) -> Term {
+pub fn piecewise<T: Stage>(schedule: Schedule<T>) -> T {
     let normal = schedule.map(opened).join().normal();
     if normal.knots().is_empty() {
         normal.into_parts().0
     } else {
-        Term::new(TermF::Piecewise(normal))
+        T::layer(KernelF::Piecewise(normal))
     }
 }
 
 /// A term as the schedule it is: a `Piecewise`'s own, in normal form, and
 /// any other term constant.
-fn opened(term: Term) -> Schedule<Term> {
-    match term.into_out() {
-        TermF::Piecewise(schedule) => match piecewise(schedule).into_out() {
-            TermF::Piecewise(normal) => normal,
-            term => Schedule::constant(Term::new(term)),
-        },
-        term => Schedule::constant(Term::new(term)),
+fn opened<T: Stage>(term: T) -> Schedule<T> {
+    match term.into_schedule() {
+        Ok(schedule) => piecewise(schedule)
+            .into_schedule()
+            .unwrap_or_else(Schedule::constant),
+        Err(term) => Schedule::constant(term),
     }
 }
