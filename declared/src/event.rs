@@ -5,6 +5,7 @@ use prodrome_data::event::{Actor, Hash};
 use prodrome_data::fold::{grows, Climb, Frontier, Order, Product, Register};
 use prodrome_data::literal::{print_literal, Call, Datetime, ProdromeError, Value};
 use prodrome_data::payload::required;
+use prodrome_data::schema::reference::{Reference, Target};
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::Stamp;
 
@@ -49,7 +50,9 @@ impl Datum {
                 print_literal(&Value::Int(int.clone()))
             ))),
             (Type::Instant, Value::Datetime(at)) => Ok(Datum::Instant(*at)),
-            (Type::Reference, Value::Str(text)) => Ok(Datum::Reference(Hash::new(text.clone())?)),
+            (Type::Reference | Type::ReferenceTo(_), Value::Str(text)) => {
+                Ok(Datum::Reference(Hash::new(text.clone())?))
+            }
             (Type::Enum(alternatives), Value::Str(text)) if alternatives.contains(text) => {
                 Ok(Datum::Alternative(text.clone()))
             }
@@ -229,6 +232,42 @@ impl Schema for Declared {
             .writes
             .iter()
             .map(|(slot, _)| *slot)
+    }
+
+    /// Every name in a field of a `Reference` type, in a list or not, in
+    /// the declared order of the fields.
+    fn references(&self) -> Vec<Reference<'_>> {
+        let shape = self.schema.shape(self.event);
+        let mut found = Vec::new();
+        for ((field, ty), datum) in shape.names.iter().zip(&shape.types).zip(&self.data) {
+            named(field, ty, datum, &mut found);
+        }
+        found
+    }
+}
+
+/// Pushes onto `found` each name that `datum`, a value of the type `ty` in
+/// the field `field`, holds.
+fn named<'e>(field: &'e str, ty: &'e Type, datum: &'e Datum, found: &mut Vec<Reference<'e>>) {
+    let to = match ty {
+        Type::Reference => Target::Object,
+        Type::ReferenceTo(to) => Target::Event(to),
+        Type::List(item) => {
+            if let Datum::List(items) = datum {
+                for datum in items {
+                    named(field, item, datum, found);
+                }
+            }
+            return;
+        }
+        Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Enum(_) => return,
+    };
+    if let Datum::Reference(name) = datum {
+        found.push(Reference {
+            field,
+            named: name,
+            to,
+        });
     }
 }
 

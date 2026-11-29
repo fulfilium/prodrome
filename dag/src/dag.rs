@@ -8,6 +8,7 @@ mod heads;
 mod history;
 mod index;
 mod reach;
+mod reference;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +17,7 @@ pub use heads::Heads;
 use history::History;
 use index::Index;
 pub use reach::Reach;
+pub use reference::Unmet;
 
 use crate::policy::Policy;
 use crate::registers::{fold, Genesis, Node};
@@ -583,7 +585,8 @@ impl<E: Schema> Dag<E> {
     /// The findings of SPEC §3, "`verify`": every print that is not an
     /// object, by name; then every parent that no object is, or
     /// else a cycle, or else the dating rule; then the genesis, deps and
-    /// snapshot rules, object by object.
+    /// snapshot rules, object by object; then the inflationary registers;
+    /// then each reference of an event that the history does not meet.
     ///
     /// The answer depends only on the prints, so the interior of a DAG
     /// verifies as the DAG does.
@@ -641,6 +644,7 @@ impl<E: Schema> Dag<E> {
             }
         }
         findings.extend(self.below_findings());
+        findings.extend(self.reference_findings());
         findings
     }
 

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::store::{HuskObject, Sender, Stored};
-use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unread};
+use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
 use prodrome_data::event::{canonical, canonical_envelope, parents_of, rests_on, Envelope, Hash};
@@ -254,8 +254,10 @@ impl<E: Schema> Memory<E> {
     ///
     /// # Errors
     ///
-    /// [`Memory::writer`]'s, and the append's refusals: an inflationary
-    /// register written below its reading, a change no constructor makes.
+    /// [`Memory::writer`]'s, and the append's refusals: a reference to a
+    /// held object that is not of the constructor that the field requires,
+    /// an inflationary register written below its reading, a change no
+    /// constructor makes.
     pub fn change(
         &mut self,
         writer: Option<&Hash>,
@@ -265,6 +267,14 @@ impl<E: Schema> Memory<E> {
         let prodrome = self.dag.key(&genesis);
         if let Some(twin) = self.twin(&prodrome, &event)? {
             return Ok((twin, None));
+        }
+        for reference in event.references() {
+            if let Some(ref why @ Unmet::Mistyped { ref to }) = self.dag.unmet(&reference) {
+                return Err(ProdromeError::invalid(format!(
+                    "{}: write the name of a {to} event",
+                    why.explain(reference.field, reference.named)
+                )));
+            }
         }
         let deps = deps_for(self.folded()?, &prodrome, &event)?;
         let (verified, print) =

@@ -239,7 +239,7 @@ fn a_datum(ty: &Type) -> BoxedStrategy<Datum> {
             .prop_map(|x| Datum::Real(Real::new(x).expect("finite")))
             .boxed(),
         Type::Instant => (1..4u32).prop_map(|d| Datum::Instant(day(d))).boxed(),
-        Type::Reference => (0..3u8)
+        Type::Reference | Type::ReferenceTo(_) => (0..3u8)
             .prop_map(|n| Datum::Reference(Hash::new(format!("{n:064x}")).expect("a name")))
             .boxed(),
         Type::Enum(alternatives) => prop::sample::select(alternatives.clone())
@@ -297,6 +297,8 @@ fn a_type() -> impl Strategy<Value = Type> {
         Just(Type::Real),
         Just(Type::Instant),
         Just(Type::Reference),
+        // `form` points the reference at one of its events.
+        Just(Type::ReferenceTo(String::new())),
         prop::sample::subsequence(vec!["p", "q", "r", "s"], 1..4)
             .prop_map(|alts| Type::Enum(alts.into_iter().map(str::to_owned).collect())),
     ];
@@ -350,6 +352,20 @@ fn a_register(name: String, write: Write, ty: &Type, choice: u8, inflationary: b
     }
 }
 
+/// `ty` with each `Reference(to=…)` pointed at the event `to`.
+fn pointed(ty: &Type, to: &str) -> Type {
+    match ty {
+        Type::ReferenceTo(_) => Type::ReferenceTo(to.to_owned()),
+        Type::List(item) => Type::List(Box::new(pointed(item, to))),
+        Type::Text
+        | Type::Integer
+        | Type::Real
+        | Type::Instant
+        | Type::Reference
+        | Type::Enum(_) => ty.clone(),
+    }
+}
+
 /// A lawful form: events with the key, a stamp and extra typed fields in a
 /// shuffled order, and registers over some of the extras.
 fn a_form() -> impl Strategy<Value = Form> {
@@ -369,6 +385,7 @@ fn a_form() -> impl Strategy<Value = Form> {
                 events: Vec::new(),
                 registers: Vec::new(),
             };
+            let first = names[0];
             for (name, (types, shuffle, registers)) in names.into_iter().zip(events) {
                 let mut fields = vec![
                     FieldForm {
@@ -387,7 +404,7 @@ fn a_form() -> impl Strategy<Value = Form> {
                 for (extra, ty) in EXTRAS.iter().zip(&types) {
                     fields.push(FieldForm {
                         name: (*extra).to_owned(),
-                        ty: ty.clone(),
+                        ty: pointed(ty, first),
                     });
                 }
                 let n = fields.len();
@@ -482,7 +499,11 @@ fn broken(form: &Form, defect: u8, pick: usize) -> (String, Law) {
             Law::Stamp
         }
         5 => {
-            let (field, order) = match pick % 4 {
+            if pick % 5 == 4 {
+                add_field(&mut form, "cites", Type::ReferenceTo("Nothing".to_owned()));
+                return (form.print(), Law::Typed);
+            }
+            let (field, order) = match pick % 5 {
                 0 => ("nofield".to_owned(), Poset::Discrete),
                 1 => (key.clone(), Poset::Total),
                 2 => (key.clone(), Poset::TotalFrom(Least::Integer(0))),

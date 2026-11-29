@@ -560,7 +560,12 @@ since this grammar has tuples and no mapping.
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
-  laws 32 and 70). There is no unreachable object and no stale
+  laws 32 and 70). It reports a field of an event, of a schema that has
+  references (§6, "A schema may be declared"), that names an object the
+  store does not hold, and one that names a held object that is no event
+  of the constructor the field requires, which an append would have
+  refused (`Unmet`, law 107). A finding is no refusal: the store holds
+  the event, and the named object may be of another store. There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
   another.
 - **`fsck`** is `verify` after QUARANTINE: every file of `objects/` whose
@@ -853,6 +858,7 @@ TEXT, in the §2 grammar under the schema language's own closed vocabulary:
 `Schema(key, events, registers)`, each `Event(name, fields)` a constructor
 whose `Field(name, type)`s are in printed order, a type one of `Text()`,
 `Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
+`Reference(to)` (the name of an event of the constructor `to`),
 `Enum(alternatives)` and `List(item)`, and each `Register(name, order,
 inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
 integer or a real), `Total(least)` (the same order, over the numbers at or
@@ -865,7 +871,8 @@ order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
 an envelope's or the grammar's own; every event has the key field, a text;
-every event has `at`, an instant, and `actor`, a text; every register is
+every event has `at`, an instant, and `actor`, a text; every
+`Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
 machine's covers are acyclic; and every inflationary register's order has a
 bottom. A refusal names the first law that fails. An admitted schema's
@@ -890,6 +897,16 @@ reads `b` before any write: no write is below `b`, and the first write is
 asked against `b`. `Total()` keeps its text, its meaning and its name, and
 an inflationary register under it is still refused under the bottom law,
 by a refusal that names `least` (law 106).
+
+A `Reference()` field, in a list or not, names any object, and a
+`Reference(to=E)` field names an event of the constructor `E`. An append
+refuses an event with a `Reference(to=E)` that names an object of the
+history that is no `E` event. It takes an event whose reference names an
+object that the store does not hold, because a reference may name an
+object of another store on purpose, and the store cannot tell what that
+object is. `verify` reports both cases (§3). Law 21 does not change: a
+reference is a field and not a dep, so it adds no edge to the DAG.
+`Reference()` keeps its text, its meaning and its name (law 107).
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -2802,6 +2819,20 @@ its name.
     `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
     `declared_least.rs::two_writers_read_the_greater`,
     `declared_least.rs::a_write_below_the_least_value_is_refused`.
+
+107. **A reference is checked against what the store holds.** Over every
+    script of writes and receipts by two replicas at a declared schema with
+    a `Reference(to=E)` field in a list and a `Reference()` field: an append
+    refuses an event whose `Reference(to=E)` names a held object that is no
+    `E` event, and takes every other event, also one whose reference names
+    an object the store does not hold. After every step, `verify` at each
+    replica reports exactly each reference to an object it does not hold
+    and each `Reference(to=E)` to a held object that is no `E` event, which
+    only a receipt brings. Once the replicas have synced, neither reports a
+    reference to an object that either wrote. A `Reference(to=E)` whose `E`
+    is no event of the schema is refused under the typing law.
+    `declared_reference.rs::verify_reports_each_reference_that_a_store_does_not_meet`,
+    `declared_reference.rs::a_citation_names_a_measurement`.
 
 ## 10. Non-goals
 
