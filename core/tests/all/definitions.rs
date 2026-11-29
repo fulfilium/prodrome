@@ -485,7 +485,15 @@ type Readings = BTreeMap<Key, Vec<Standing<Option<f64>>>>;
 fn readings(todos: &[Node<TodoEvent<Todo>>], bodies: &Library, policy: &Untrusted) -> Readings {
     let folded = fold(todos);
     let far = instant_of(common::far());
-    let stores = prodrome::fold::stores(&folded, bodies, far, policy).expect("folds");
+    // The set that `view::entries` reads.
+    let stores = view::stores_with(
+        todos,
+        bodies,
+        common::far(),
+        policy,
+        &prodrome::fpl::Stores::new(),
+    )
+    .expect("folds");
     let mut readings = Readings::new();
     for (genesis, prodrome) in folded.prodromes() {
         let home = prodrome::fold::prodrome_of(genesis.as_ref());
