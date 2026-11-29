@@ -10,6 +10,7 @@ request, and add a law or a vector that tests the change.
 ```console
 $ nix flake check              # fmt, tests and clippy, in the nix sandbox
 $ nix develop -c cargo test    # the same tests, with the flake's toolchain
+$ scripts/check.sh             # every command of the CI's cargo job
 $ PRODROME_MAX_CASES=32 nix develop -c cargo test   # each law runs at most 32 cases
 ```
 
@@ -25,9 +26,10 @@ configuration of every law calls it.
 The workflow `.github/workflows/ci.yml` runs two jobs. Both use the flake's
 toolchain.
 
-- The `cargo` job is the fast loop. It runs two checks in parallel, through
-  `nix develop`:
-  - `lint` runs fmt, clippy with `-D warnings`, and the doctests.
+- The `cargo` job is the fast loop. It runs two checks in parallel, with
+  `scripts/check.sh`, which also runs on a contributor's machine:
+  - `lint` runs fmt, the checks in `scripts/`, clippy with `-D warnings`,
+    the docs with `-D warnings`, and the doctests.
   - `test` runs every other test in the workspace. Then it runs
     `prodrome verify` and `prodrome list` on the `roadmap-data` branch, with
     the binary that the tests built.
