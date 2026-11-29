@@ -133,8 +133,8 @@ hash(term) = memo::name(own(layer), [hash(child) for each child, in declaration 
 | Field (`Slot`) | Tag | Payload |
 |---|---|---|
 | `Real(x)` | `R` | the 8 bytes of `x` in IEEE 754, big-endian, with `-0.0` written as `0.0` |
-| `At(t)` | `I` | the whole microseconds from `0001-01-01T00:00:00` to `t`, as 16 bytes of two's complement, big-endian |
-| `Span(d)` | `S` | the whole microseconds of `d` (`us_of`), as 16 bytes of two's complement, big-endian |
+| `At(t)` | `I` | the whole nanoseconds from `0001-01-01T00:00:00` to `t`, as 16 bytes of two's complement, big-endian |
+| `Span(d)` | `S` | the whole nanoseconds of `d`, as 16 bytes of two's complement, big-endian |
 | `Text(s)` | `T` | the length of the UTF-8 of `s` as 4 bytes, then the UTF-8 |
 | `Nothing` | `N` | none |
 | `Child(_)` | `C` | none: the child's hash follows in the list of `memo::name` |
@@ -148,9 +148,13 @@ language of section 2 adds two tags: `A`, a parameter, with its index as 2
 bytes and its sort as one byte; and `H`, the 32 bytes of the hash of a body
 that a call holds.
 
-Every count of microseconds fits: `us_of` gives an `i128`, and an instant of
-the time axis (SPEC §7) is less than 2⁶³ microseconds from the year 1.
-`schema::fields` is a total function of a layer, so `own` is total.
+Every count of nanoseconds fits in 16 bytes. An `Instant` and a `Delta` hold
+nanoseconds, and the smart constructors do not round them to whole
+microseconds: `admit_instant` returns its instant as it is. So the encoding
+holds nanoseconds, and two terms that differ by 500 nanoseconds have two
+hashes, as they are two values under `PartialEq`. An instant of chrono's
+range is less than 2⁷³ nanoseconds from the year 1. `schema::fields` is a
+total function of a layer, so `own` is total.
 
 I chose this form, and not `sha256(print(term))`, for four reasons:
 
@@ -175,8 +179,9 @@ I chose this form, and not `sha256(print(term))`, for four reasons:
 - **Floats** are encoded by their bits, so two floats have one encoding
   exactly when they are equal, except that `-0.0` and `0.0` are equal and
   are written alike. The smart constructors admit no `nan`.
-- **Instants and spans** are encoded as whole microseconds, which is the
-  resolution of the time axis.
+- **Instants and spans** are encoded as whole nanoseconds, the resolution of
+  the types that hold them. A term that the literal grammar parses holds
+  whole microseconds, so its encoding ends in three zeros of nanoseconds.
 - **The order of fields** is the declared order, and an unset optional field
   is `N`. So a field that a literal leaves out and a field that it sets to
   `None` give one encoding, as they give one print.
@@ -219,7 +224,7 @@ arguments' hashes)` (section 3). Which folds this serves:
 | Fold | Key | Why |
 |---|---|---|
 | print, the wasm JSON, the words | term hash | a function of the syntax alone |
-| a call, in every fold below | body hash and argument hashes | the body is fixed by its hash |
+| a call, in every fold below | body hash and argument hashes, with the fold's own instant and environment | the body is fixed by its hash |
 | breakpoints and series of a compiled term | term hash | a compiled term reads no environment (§7.1) |
 | fulfillment at an instant | term hash, the instant, and the environment's digest | a term reads `now` and the environment |
 | link | not by term hash alone | it reads the functions of other entities |
@@ -309,12 +314,16 @@ Defined(name, at, actor, body, note)
 
 A fold collects every body that any `Defined` event of the prodrome holds,
 of every name and of every writer, by its hash: a grow-only set, joined by
-union, as the tendings are (§6.1). It holds the bodies that later events
-replaced too, because a call that holds an earlier body's hash still calls
-that body. The policy does not filter the set: a call holds the exact hash
-of the syntax that it calls, so the trust of the writer of the body does not
-change what the call means. A policy decides which body a name reads, and
-which events that write calls bind.
+union. The set is read at no instant and under no policy, as the deps of an
+append are read (§5, "Naming is structural, belief is not"): a body is a
+value, and a `Defined` dated after `t` holds the same body at `t` as after.
+So the set is a function of the object set alone (law 33), and a reading at
+an earlier instant reads every call whose body the store holds. The set
+holds the bodies that later events replaced too, because a call that holds
+an earlier body's hash still calls that body. The policy does not filter the
+set: a call holds the exact hash of the syntax that it calls, so the trust
+of the writer of the body does not change what the call means. A policy
+decides which body a name reads, and which events that write calls bind.
 
 **What a writer and a reader do.**
 
@@ -329,7 +338,11 @@ which events that write calls bind.
   own entity's writes, as every change does (law 21). `receive`, a frontier
   pull (law 47) and a selective `accept` (law 39) are unchanged. A replica
   that holds the call and not the `Defined` reads the call as "definition
-  not held" until the `Defined` arrives.
+  not held" until the `Defined` arrives. Then the call reads its body at
+  every instant, also at instants before the `Defined`'s `at`. This is a
+  change of the reading by an arrival, which law 33 allows, and not by an
+  append: an append never writes a call whose body the store lacks, so the
+  prefix law (law 2) holds for every store that only appends wrote.
 - **To carry a definition into another store**, a writer writes the same
   body there in a `Defined` event. The body has the same hash in both
   stores, so a call reads the same in both.
@@ -583,8 +596,12 @@ The meaning is the expansion, but no reader builds it (decision C).
 Evaluation and every other fold run over the term with its calls. At a call,
 a fold computes the body's result for these arguments once, and keeps it
 under the key `(the fold's name, the body's hash, the arguments' hashes)`,
-with the instant where the fold reads one. A body that uses an argument
-twice reads it once at each instant, because the second read is a hit.
+with the instant where the fold reads one, and the digest of the environment
+where the fold reads the environment. A body can read the environment
+through an `After` or a `Recur` of an `entity` parameter, so a key of
+fulfillment without the environment would replay a pending value after the
+entity's completion. A body that uses an argument twice reads it once at
+each instant, because the second read is a hit.
 
 **Law 101.** For every term with calls and every set of bodies, each fold
 over the term with its calls (fulfillment, `explain`'s values, the
@@ -1170,7 +1187,7 @@ with them.
 
 | Law | Statement | Generator | Kind |
 |---|---|---|---|
-| 99, the hash | `hash` is total; `a == b` implies equal hashes; equal hashes imply `a == b` for terms with no `nan`; `hash ∘ parse ∘ print = hash` | `a_term()` of `core/tests/common/terms.rs`, extended to draw `-0.0` and a member list in two orders, and the terms of law 92 in `core/tests/all/total.rs` whose instants leave the printable years | one value of a small shape: default count |
+| 99, the hash | `hash` is total; `a == b` implies equal hashes; equal hashes imply `a == b` for terms with no `nan`; `hash ∘ parse ∘ print = hash` | `a_term()` of `core/tests/common/terms.rs`, extended to draw `-0.0`, a member list in two orders, and instants and spans with nanoseconds, and the terms of law 92 in `core/tests/all/total.rs` whose instants leave the printable years | one value of a small shape: default count |
 | 100, expand | a call expands to its body with the arguments in place, rebuilt through the smart constructors; an expanded term is in normal form; `expand` is the identity on a term with no call that the smart constructors built, and on an expanded term; the readings and findings are equal | a new `a_bodies()`: a DAG of bodies over `a_term()` with `Arg` leaves of fitting sorts, `Ref` of entity parameters and inner calls, and calls with fitting arguments, among them bodies that hold a `Piecewise` | one value: default count |
 | 101, folds over calls | every fold over a term with its calls equals the fold over its expansion | `a_bodies()`, and the family `d0 … d4` | one value: default count |
 | 102, writers and readers | in a store that only appends and syncs wrote, every call's body is held; a receipt of a call whose body is not held reads `∅` with `Undefined`, and every other row reads as before; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and with an append of a call, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
