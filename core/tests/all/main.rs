@@ -40,6 +40,7 @@ mod link_vectors;
 mod linked_readers;
 mod literal_parser;
 mod literals;
+mod loop_vectors;
 mod memo;
 mod memo_balance;
 mod memo_entities;
