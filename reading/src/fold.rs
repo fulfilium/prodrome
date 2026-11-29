@@ -184,7 +184,8 @@ fn function<E: History>(
     Ok(Some(fpl::piecewise(Schedule::of(head, pieces))))
 }
 
-/// The functions of [`flatten`] in the form that [`fpl::link`] reads, over
+/// The functions of [`flatten`] in the form that a member of [`fpl::Stores`]
+/// holds, over
 /// every entity in `known` (SPEC §7.2).
 ///
 /// A known entity with no function maps to `Absent`.
@@ -223,10 +224,11 @@ pub fn member<E: History + Bind>(
 }
 
 /// The prodromes of a replica as a set (SPEC §7.2): one [`member`] for each
-/// prodrome that a `Genesis` begins, keyed by its genesis.
+/// prodrome, keyed by its genesis, and the legacy prodrome, which no
+/// `Genesis` begins, as the member [`fpl::Prodrome::Legacy`].
 ///
-/// Each member reads from its own prodrome alone (law 23). The legacy
-/// prodrome, which no `Genesis` begins, is not a member.
+/// Each member reads from its own prodrome alone (law 23). No qualified
+/// reference names the legacy member, so only its own terms read it.
 ///
 /// # Errors
 ///
@@ -239,9 +241,19 @@ pub fn stores<E: History + Bind>(
     folded
         .prodromes()
         .iter()
-        .filter_map(|(genesis, prodrome)| Some((genesis.clone()?, prodrome)))
-        .map(|(genesis, prodrome)| Ok((genesis, member(prodrome, at, policy)?)))
+        .map(|(genesis, prodrome)| {
+            Ok((prodrome_of(genesis.as_ref()), member(prodrome, at, policy)?))
+        })
         .collect()
+}
+
+/// The prodrome that `genesis` begins: the legacy chain where it is `None`.
+#[must_use]
+pub fn prodrome_of(genesis: Option<&prodrome_data::event::Hash>) -> fpl::Prodrome {
+    match genesis {
+        Some(genesis) => fpl::Prodrome::Genesis(genesis.clone()),
+        None => fpl::Prodrome::Legacy,
+    }
 }
 
 #[cfg(test)]
