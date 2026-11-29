@@ -6,14 +6,15 @@
 //! claimed and the policy did not bind ([`Entry::claim`]).
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::{self, Genesis, Node};
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
-use prodrome_fpl::fpl::{self, Candidates, LinkError, Outcome};
+use prodrome_fpl::fpl::{self, Candidates, Env, Instant, Linked, Outcome, Path, Stores};
 use prodrome_term::term::Term;
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
@@ -21,25 +22,113 @@ use prodrome_todo::payload::Payload;
 use crate::fold::{self, Product};
 use crate::schema::{Bind, History, Row};
 
-/// An entity's fulfillment function (SPEC §6.4) and its value at a moment.
+/// What an entity reads at the moment of its entry (SPEC §7.2): a value, a
+/// loop with the path that `loop_path` gives, or the unknown nodes that its
+/// walk meets.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Standing {
+    /// A number in [0, 1], or `None` for `∅`.
+    Value(Option<f64>),
+    /// The entity is on a loop, and it reads `∅`. The path shows one loop
+    /// through the entity, from the entity.
+    OnLoop(Path),
+    /// The walk meets nodes that the set of stores does not hold, so the
+    /// function does not link at this moment.
+    Unknown(BTreeSet<fpl::Node>),
+}
+
+/// An entity's fulfillment function (SPEC §6.4), its link, and its
+/// standing at the moment of the entry.
 ///
 /// An entity with no function has the price `Absent` (SPEC §7), which reads
 /// `∅`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Price {
+    spec: Term,
+    linked: Linked,
+    standing: Standing,
+}
+
+impl Price {
+    /// The price of the node `node`, whose function is `spec` and whose link
+    /// in `stores` is `linked`, at `now` in the environment `env` of its
+    /// prodrome.
+    #[must_use]
+    pub fn read(
+        spec: Term,
+        linked: Linked,
+        node: &fpl::Node,
+        stores: &Stores,
+        now: Instant,
+        env: &Env,
+    ) -> Price {
+        let standing = match linked.at(now) {
+            fpl::Standing::Term(closed) => Standing::Value(fpl::fulfillment(closed, now, env)),
+            fpl::Standing::Unknown(nodes) => Standing::Unknown(nodes.clone()),
+            // The link reads `OnLoop` exactly where `loop_path` gives a path
+            // (law 94). Without a path, the entity reads `∅`, as a loop does.
+            fpl::Standing::OnLoop => match fpl::loop_path(stores, node, now) {
+                Some(path) => Standing::OnLoop(path),
+                None => Standing::Value(None),
+            },
+        };
+        Price {
+            spec,
+            linked,
+            standing,
+        }
+    }
+
     /// The todo's fulfillment function over all of time, which is not the
-    /// authored spec of the moment ([`fold::specs`]).
-    ///
-    /// The term is open: its `Ref`s name other todos. It is `Absent` where
-    /// the todo has no spec and no checklist.
-    pub spec: Term,
-    /// The value of `spec`, linked against every todo's function, at the
-    /// moment of the entry: a number in [0, 1], `None` for `∅`, or the reason
-    /// that `spec` does not link.
-    pub value: Result<Option<f64>, LinkError>,
-    /// `spec`, linked. A consumer explains, samples or compiles this term, so
-    /// that no reader links a second time with a different set of specs.
-    pub linked: Result<fpl::Closed, LinkError>,
+    /// authored spec of the moment ([`fold::specs`]). The term is open: its
+    /// `Ref`s name other todos. It is `Absent` where the todo has no spec
+    /// and no checklist.
+    #[must_use]
+    pub fn spec(&self) -> &Term {
+        &self.spec
+    }
+
+    /// The function, linked against every todo's function of the set of
+    /// stores. A consumer explains, samples or compiles this link, so that
+    /// no reader links a second time with a different set.
+    #[must_use]
+    pub fn linked(&self) -> &Linked {
+        &self.linked
+    }
+
+    /// The standing at the moment of the entry.
+    #[must_use]
+    pub fn standing(&self) -> &Standing {
+        &self.standing
+    }
+}
+
+/// The nodes that an entity's walk meets and that the set of stores does
+/// not hold, as a reader prints them: one sentence for each node, a node of
+/// the entity's own prodrome by its key, and a node of another prodrome as
+/// `genesis/key`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Unlinked<'e> {
+    pub nodes: &'e BTreeSet<fpl::Node>,
+    pub home: &'e Genesis,
+}
+
+impl fmt::Display for Unlinked<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let home = fold::prodrome_of(self.home.as_ref());
+        for (index, node) in self.nodes.iter().enumerate() {
+            if index > 0 {
+                f.write_str("; ")?;
+            }
+            let shown = if node.prodrome == home {
+                node.key.clone()
+            } else {
+                node.to_string()
+            };
+            write!(f, "Ref({shown:?}) names no known todo")?;
+        }
+        Ok(())
+    }
 }
 
 /// The reason that a reader sees something that the confirmed reading does
@@ -113,23 +202,40 @@ pub struct Entry<E: Row> {
 
 impl<E: Row> Entry<E> {
     pub fn spec(&self) -> &Term {
-        &self.price.spec
+        self.price.spec()
     }
 
-    /// A number, `∅` (`Ok(None)`), or why the function does not link.
-    pub fn value(&self) -> Result<Option<f64>, &LinkError> {
-        self.price.value.as_ref().copied()
+    /// A number, `∅` (`Ok(None)`), or the unknown nodes where the function
+    /// does not link at the moment. An entity on a loop reads `∅`.
+    pub fn value(&self) -> Result<Option<f64>, Unlinked<'_>> {
+        match self.price.standing() {
+            Standing::Value(value) => Ok(*value),
+            Standing::OnLoop(_) => Ok(None),
+            Standing::Unknown(nodes) => Err(Unlinked {
+                nodes,
+                home: &self.genesis,
+            }),
+        }
     }
 
-    /// The function, linked against every todo's, when it links: what to
-    /// explain, sample or compile.
-    pub fn linked(&self) -> Option<&fpl::Closed> {
-        self.price.linked.as_ref().ok()
+    /// The function, linked against every todo's function: what to explain,
+    /// sample or compile, stretch by stretch.
+    pub fn linked(&self) -> &Linked {
+        self.price.linked()
     }
 
-    /// Why the function has no value, where it does not link.
-    pub fn unlinked(&self) -> Option<&LinkError> {
-        self.price.value.as_ref().err()
+    /// Why the function has no value, where it does not link at the moment.
+    pub fn unlinked(&self) -> Option<Unlinked<'_>> {
+        self.value().err()
+    }
+
+    /// The path of the loop through the entity, where it is on a loop at the
+    /// moment.
+    pub fn loop_path(&self) -> Option<&Path> {
+        match self.price.standing() {
+            Standing::OnLoop(path) => Some(path),
+            Standing::Value(_) | Standing::Unknown(_) => None,
+        }
     }
 
     /// Whether the entity exists at `t`: an event of its stream, of any
@@ -221,10 +327,10 @@ fn lowered(candidates: &Candidates) -> String {
 /// Every entity that the DAG mentions, as the folds see it at `t`, per
 /// genesis and by key (SPEC §6.7).
 ///
-/// An entity whose events are all dated after `t` is still a row. The value
-/// links against the functions of the entity's prodrome under the confirmed
-/// environment. A qualified reference links through the set of the DAG's
-/// prodromes that a `Genesis` begins.
+/// An entity whose events are all dated after `t` is still a row. Each row
+/// is the link of its node in the set of the DAG's prodromes, the legacy
+/// prodrome included, under the confirmed environment (law 18 (c)). Where the
+/// row is on a loop at `t`, its standing holds the path of `loop_path`.
 ///
 /// # Errors
 ///
@@ -239,10 +345,8 @@ pub fn entries<E: Row + History + Bind>(
     let set = fold::stores(&state, now, policy)?;
     let mut out = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
-        let fpl::Member { specs, env } = match genesis {
-            Some(genesis) => set.member(genesis).cloned().unwrap_or_default(),
-            None => fold::member(prodrome, now, policy)?,
-        };
+        let home = fold::prodrome_of(genesis.as_ref());
+        let fpl::Member { specs, env } = set.member(&home).cloned().unwrap_or_default();
         for (key, stream) in prodrome {
             // A key with no write is no entity, and has no row.
             let Some(begun) = stream.iter().map(|stamp| stamp.event.at()).min() else {
@@ -260,21 +364,15 @@ pub fn entries<E: Row + History + Bind>(
                 .get(key.as_ref())
                 .cloned()
                 .unwrap_or_else(fpl::mk_absent);
-            let linked = fpl::link_in(&spec, &specs, &set);
+            let node = fpl::Node::new(home.clone(), key.as_ref());
+            let linked = fpl::link(&node, &set);
             out.push(Entry {
                 genesis: genesis.clone(),
                 key: key.clone(),
                 confidence: Confidence::of(claim.is_some(), E::unconfirmed(&registers, policy)),
                 claim,
                 reading,
-                price: Price {
-                    value: linked
-                        .as_ref()
-                        .map(|closed| fpl::fulfillment(closed, now, &env))
-                        .map_err(Clone::clone),
-                    linked,
-                    spec,
-                },
+                price: Price::read(spec, linked, &node, &set, now, &env),
                 conflicts: registers.conflicts(),
                 stream: stream.iter().map(|stamp| stamp.name.clone()).collect(),
                 begun,
@@ -469,13 +567,14 @@ mod tests {
         )]);
         let rows = entries(&nodes, at(9), &roster()).expect("folds");
         assert_eq!(fpl::print_term(rows[0].spec()), "Ref(todo='ghost')");
+        let ghost = fpl::Node::new(fpl::Prodrome::Legacy, "ghost");
         assert_eq!(
-            rows[0].value(),
-            Err(&LinkError::Unknown("ghost".to_owned()))
+            rows[0].value().map_err(|unlinked| unlinked.nodes.clone()),
+            Err(BTreeSet::from([ghost]))
         );
         assert_eq!(
-            rows[0].unlinked(),
-            Some(&LinkError::Unknown("ghost".to_owned()))
+            rows[0].unlinked().map(|unlinked| unlinked.to_string()),
+            Some("Ref(\"ghost\") names no known todo".to_owned())
         );
     }
 
@@ -505,9 +604,12 @@ mod tests {
         assert_eq!((beta.value(), gamma.value()), (Ok(None), Ok(None)));
         // The two absent members neither raise nor lower the mean.
         assert_eq!(group.value(), Ok(Some(0.25)));
+        let fpl::Standing::Term(closed) = group.linked().at(fpl::instant_of(at(9))) else {
+            panic!("the group links")
+        };
         assert_eq!(
-            group.linked().map(|closed| fpl::print_term(closed.term())),
-            Some("Conj(terms=(Flat(value=0.25), Absent(), Absent()), p=-1.0)".to_owned())
+            fpl::print_term(closed.term()),
+            "Conj(terms=(Flat(value=0.25), Absent(), Absent()), p=-1.0)"
         );
     }
 
