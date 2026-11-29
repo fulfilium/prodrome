@@ -16,12 +16,37 @@ constructor's fields never change, in any release.
   instant again for each append. The store now groups those objects by the
   digest of the print of their events (`event_id`) and prints each held
   event once. The names that `append_all` answers and the objects it writes
-  do not change, and no stored byte changes (SPEC law 112). On generated
+  do not change, and no stored byte changes (SPEC law 114). On generated
   data, 10,000 appends with one key and one instant made 50,015,000 prints
   in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
   `cargo run --release --example twin_run -p prodrome-core` for the table.
 
 ### Added
+
+- **The command line prices a todo as another todo of its store**
+  (`docs/design-cli-references.md`, stages 1 and 2). `add` and `revise`
+  take `--as <todo>`, a third form of the group `price` beside
+  `--priority` and `--deadline`. One `--as` writes `Ref(todo)` itself, and
+  a repeated `--as` writes `Least` of the references, sorted by id, so the
+  order of the words changes no byte. The command refuses, with the exit
+  status 2 and no object written: a todo that the store does not hold, the
+  todo itself, a todo named twice, a value that holds a `/` (a todo of
+  another store, which stage 4 adds), and a price that puts the todo on a
+  loop of references at the write's own instant under the reader's policy.
+  The loop check appends the write to an overlay of the store in memory and
+  reads the library's `view::Entry::looped`. The check is a courtesy, and
+  it runs outside the store's decision: a loop that it does not see reads
+  `∅` where it stands, and a revise ends it. `show` gains three lines:
+  `stated`, the words that write the todo's spec again; `waits on`, each
+  todo that the todo reads at the instant, with what that todo reads (on a
+  loop, the row's own loop); and `waited on by`, the todos of the store
+  that read it. The JSON does not change. In `show`, a field name of eleven
+  characters or more, such as `conflict:spec`, is followed by one space.
+- **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
+  gives one step for each reference of the piece in force of a term at an
+  instant, and for each reference beneath a constructor that moves time,
+  with the kind of each read. The walk of `loop_path` and `returns` takes
+  its steps from the same function.
 
 - **A finding has a short form, which holds no content of the store.**
   `Finding::short()` returns a `Short` that prints the kind of the finding
@@ -48,6 +73,31 @@ constructor's fields never change, in any release.
   schema. No function that returned a sentence returns another type: what
   `verify` accepts and refuses, and every stored byte, are as before.
 
+### Changed
+
+- **The law "A declared schema is its interpretation" is law 114.** SPEC
+  section 9 gave the number 40 to two laws. Law 40 stays "A store reads the
+  largest down-set it holds", which the tests and the doc comments of the
+  code cite by that number. The declared-schema law takes the next free
+  number, 112, and moves to the end of section 9. Earlier releases
+  call it law 40: read "law 40" in an entry about a declared schema (design
+  §5, stage 10) as law 114. No law changes its text. SPEC section 5
+  cited law 41 for the proof of a history, and the cited law is law 42, "A
+  proof is a reading of the history". Design-note numbers in the comments of
+  some tests (for example "Law 2, ORDER") now name the SPEC law that they
+  mean (law 30). `scripts/law_numbers.py` is new. It fails when SPEC
+  section 9 holds a number twice or out of order, when a list item renders
+  another number than the one written, or when a "law N" in a tracked file
+  names a number that section 9 does not hold. It cannot check that law N
+  says what the citing sentence needs.
+
+### Fixed
+
+- **`--start`, `--end` and `--lead-up-days` are accepted with
+  `--deadline`.** The group `price` of the command line held every option
+  of the price, so clap refused `--deadline` with any of the three. The
+  group now holds `--priority`, `--deadline` and `--as` only.
+
 ### Vectors
 
 - `conformance/finding.py` is new: one tiny store for each kind of finding
@@ -57,6 +107,82 @@ constructor's fields never change, in any release.
   hand, and the names of the objects are the SHA-256 of the prints. The
   vector vocabulary gains `Findings`, `FindingCase`, `File`, `Bytes`,
   `Directory` and `Found` (SPEC §2).
+
+### Added: bodies, calls and expansion
+
+A term can call a body by its hash (`docs/design-kernel-definitions.md`,
+stage 3, the term-level half). A body is a term whose fields can hold
+parameters of six sorts. A call is the hash of a body and its arguments,
+and `expand` replaces each call with its body, with its arguments in place
+of its parameters. `link` reads every function expanded with the bodies of
+its own prodrome. A call that cannot expand is an error, never a value: its
+row does not link, with the call's finding, as a row that reads an unknown
+todo does not link. No existing stored byte, print, hash, reading or vector
+changes. `Arg` and `Call` are new constructors, and the vocabulary of a
+store gains the two names (SPEC §2, §7.5). A set of bodies is a value that
+a host passes: no event of a store defines a body yet.
+
+- **`prodrome-term`: bodies.** `Holed`, the second instance of `Scalars`:
+  `Number = Lit | Unit(Param) | Real(Param)`, `At = Lit | Arg(Param)`,
+  `Span = Lit | Arg(Param)`, and `Param` for an entity. `Sort` and `Hole`
+  name a parameter. `BodyF` is a layer of a body, `Draft` its fixed point,
+  and `mk_body(Draft) -> Result<Body, Inadmissible>` admits a draft whose
+  parameters are `0 … n − 1`, each used, each with one sort. A `Body` holds
+  the sort of each parameter and its hash. `fpl::parse_body` and
+  `fpl::print_body` read and write a body's literal, and the parse reports
+  the first of the three rules of SPEC §7.5 that fails (`BodyError`).
+- **`prodrome-term`: calls.** `TermF` gains `Call { definition, args }`,
+  and `Argument<A, S>` is one argument: a term, a number, an instant, a
+  span or an entity. The parse of a call checks only the literal form of
+  each argument. `mk_call(bodies, definition, args)`, at a writer's edge,
+  refuses a call that does not expand.
+- **`prodrome-term`: expansion.** `expand(term, bodies, limit) -> Expanded`
+  is total. `ExpandedF` is `Kernel | Ref | Unexpanded(Unexpanded)`, and
+  `Unexpanded` is `Undefined(hash) | Unfit(hash, Unfit) | TooLarge(hash,
+  gas)`. `Bodies` holds each body under its own hash. `gas(term, bodies)`
+  is the number of nodes of the plain expansion, computed without the
+  expansion, and `LIMIT`, 49,150 nodes, is the default limit of one call.
+- **`prodrome-term`: one listing of the fields for both stages.**
+  `schema::kernel_fields` and `Slot` are generic over the scalars. `Slot`
+  gains `Hash`, `Arguments` and `Arg`, and `schema::body_fields` gives the
+  listing of a layer of a body. `FieldSource` has the associated types
+  `Scalars` and `Child` and the methods `entity`, `hash` and `arguments`;
+  `schema::written` reads a constructor without its checks, and every bound
+  of the kernel is in one smart constructor, which every `mk_*`, the parse
+  and the expansion call. `hash::body_own` gives the bytes of a layer of a
+  body. `fpl::rebuilt` rebuilds a layer in normal form, at any stage.
+- **`prodrome-fpl`: the link reads the expanded term.** `Stores::defining`
+  gives the bodies of a prodrome, and `Stores::limited` the limit of the
+  gas of one call. `Standing::Unknown` holds an `Unknown`: the nodes that
+  the set does not hold and, beside them, the findings of the calls that
+  did not expand. `observe::Seen::Unknown` and `breaks::Unlinked::nodes`
+  hold an `Unknown` too, and `standing::Contradiction` gains `Unexpanded`.
+- **`prodrome-reading`:** `view::Standing::Unknown` and `Unlinked::nodes`
+  hold an `fpl::Unknown`, and `Unlinked` shows each finding after the
+  unknown todos.
+- **The gas bounds the work of `expand`.** `expand` decides the fit of a
+  call before it builds any of it, compares the gas of each call of the term
+  with the limit first, and builds a term argument only where the body reads
+  it. So the layers that it builds are at most the gas that it compared
+  (law 101), and a call that does not fit, or a call of no body, builds
+  none of what it holds. A value that a sort or a smart constructor refuses
+  inside a body makes the call of the term `Unfit`, and a `Piecewise` that
+  holds a finding in a piece is not spliced, so no normal form drops a
+  finding.
+- **The wasm JSON of a call.** `to_json` writes a call as `{"kind":
+  "call", "definition", "args"}`, each argument an object with one key for
+  its kind (`term`, `number`, `instant`, `spanHours`, `entity`), and
+  `from_json` reads it back. A stretch that does not link because of a call
+  has the key `"calls"` beside `"nodes"`: each finding with its body's hash,
+  its case and its text. A stretch with no such call has no key `"calls"`,
+  so its JSON is as before. The refusal of `fulfillment` and the spans of
+  `series_knots` name the findings. `prodrome-wasm-exports::findings` holds
+  this JSON, and `nodes_json` moves there from `linked`.
+- `fpl::scalar` reads a call's hash as a text, and matches every slot.
+- Laws 100 to 103 (SPEC §9), and `conformance/bodies.py`, which holds seven
+  bodies and eleven calls. The generator of law 94 draws stores with bodies
+  and functions with calls of every finding. The vector vocabulary gains
+  `Expansions`, `BodyCase` and `CallCase`.
 
 ## [0.11.0] - 2026-11-29
 

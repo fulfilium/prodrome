@@ -9,7 +9,7 @@ use chrono::{Duration, Timelike};
 use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{
     advance, delta_of_us, div_delta, eval, offset, phase, power_mean, retreat, us_of, Closed,
-    Delta, Env, Instant, Linked, Node, Outcome, Standing, LAST, WITHIN_SAMPLES,
+    Delta, Env, Instant, Linked, Outcome, Standing, Unknown, LAST, WITHIN_SAMPLES,
 };
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::KernelF;
@@ -171,13 +171,14 @@ pub fn observed(
 }
 
 /// What a view observes of a link at one instant: the observed step of its
-/// value, `∅` where the node is on a loop, or the unknown nodes where it does
-/// not link. A loop reads `∅` (SPEC §7.2), so a view cannot tell a loop from
-/// a term that reads `∅`, and a knot between the two is no change (law 38).
+/// value, `∅` where the node is on a loop, or the unknown nodes and calls
+/// where it does not link. A loop reads `∅` (SPEC §7.2), so a view cannot
+/// tell a loop from a term that reads `∅`, and a knot between the two is no
+/// change (law 38).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seen {
     Value(Option<u32>),
-    Unknown(BTreeSet<Node>),
+    Unknown(Unknown),
 }
 
 impl Seen {

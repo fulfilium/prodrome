@@ -1,4 +1,4 @@
-//! Law 112: an append prints each object once. The twin check of a run of
+//! Law 114: an append prints each object once. The twin check of a run of
 //! appends answers what the plain definition of a twin answers, for every
 //! order of arrival, and the run makes a number of prints that grows
 //! linearly with its length (SPEC §3, "Appending writes a `Change`").
@@ -90,7 +90,7 @@ fn diverged(
 proptest! {
     #![proptest_config(common::cases::cases(64))]
 
-    /// Law 112. For any two replicas that wrote histories and joined, and
+    /// Law 114. For any two replicas that wrote histories and joined, and
     /// any run of appends over them in any order, `append_all` answers the
     /// names that the judge gives: the first twin that the judge finds, or
     /// else the name that the append of the event alone gives. It places

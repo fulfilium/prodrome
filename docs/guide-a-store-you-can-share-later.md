@@ -211,7 +211,10 @@ the other way. A reference prints the genesis and the item's key in clear
 text. So a shared item that refers to a private item publishes the private
 store's genesis and the private item's key.
 
-The command-line tool cannot write a `Ref` or a `RefIn` yet. Issue
+The command-line tool writes a `Ref` within one store:
+`prodrome add p --body <text> --as x` prices the todo `p` as the todo `x`,
+and a repeated `--as` prices a todo as the most urgent of several todos. It
+cannot write a `RefIn` yet. Issue
 [#114](https://github.com/fulfilium/prodrome/issues/114) asks for this. A
 program writes one in Rust:
 
@@ -295,7 +298,7 @@ schema is text in the grammar of SPEC §2, under its own small vocabulary
 canonical print, so its name is the hash of its text. Another program
 admits the same text with `Declaration::admit` in Rust or `new
 Declared(schema, objects)` in WebAssembly, and reads your store without
-your code. Law 40, "A declared schema is its interpretation", states that a
+your code. Law 112, "A declared schema is its interpretation", states that a
 declared schema reads every history as its twin in Rust does. A declared
 schema has no price.
 

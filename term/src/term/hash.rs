@@ -10,12 +10,14 @@
 //! literal print refuses. The hash identifies the syntax of a term, not its
 //! meaning, and it is not an object's name. Law 99.
 
+use std::convert::Infallible;
+
 use chrono::{Datelike, Timelike};
 use prodrome_data::event::Hash;
 use prodrome_memo::{self as memo, Holder, Key, Lookup, Namer, Outcome};
 
-use super::schema::{self, Fields, Slot};
-use super::{Term, TermF};
+use super::schema::{self, Fields, Listing, Slot};
+use super::{BodyF, Draft, Hole, Term, TermF};
 use crate::fpl::{Delta, Instant};
 
 impl Term {
@@ -25,8 +27,25 @@ impl Term {
     #[must_use]
     pub fn hash(&self) -> Hash {
         let mut own = Vec::new();
-        self.cata(|layer| name(&layer, itself, &mut own))
+        self.cata(|layer| name(&term_listing(&layer), itself, write_never, &mut own))
     }
+}
+
+impl Draft {
+    /// The hash of the body (SPEC §7.4), by the encoding of a term with one
+    /// more tag for a parameter. Two bodies that differ only in the sort of
+    /// one parameter have two hashes.
+    #[must_use]
+    pub fn hash(&self) -> Hash {
+        let mut own = Vec::new();
+        self.cata(|layer| name(&schema::body_fields(&layer), itself, write_hole, &mut own))
+    }
+}
+
+/// The listing of a layer of a term.
+fn term_listing<A>(layer: &TermF<A>) -> Listing<&A, Infallible> {
+    let (constructor, fields) = schema::fields(layer);
+    Listing::Construct(constructor, fields)
 }
 
 /// A term with its hash at each node, the tree that [`memo::fold()`] folds.
@@ -42,7 +61,7 @@ impl Hashed {
     pub fn of(term: &Term) -> Hashed {
         let mut own = Vec::new();
         term.cata(|layer| Hashed {
-            hash: name(&layer, Hashed::hash, &mut own),
+            hash: name(&term_listing(&layer), Hashed::hash, write_never, &mut own),
             layer: Box::new(layer),
         })
     }
@@ -106,17 +125,32 @@ pub fn stored(term: &Term, object: &Hash, holder: &mut impl Holder<Hash>) -> (Ha
 #[must_use]
 pub fn own<A>(layer: &TermF<A>) -> Vec<u8> {
     let mut own = Vec::new();
-    encode(layer, &mut own);
+    encode(&term_listing(layer), write_never, &mut own);
     own
 }
 
-/// Appends `own(layer)` to `own`, and gives the fields, whose children are
-/// in the order of the encoding.
-fn encode<'a, A>(layer: &'a TermF<A>, own: &mut Vec<u8>) -> Fields<&'a A> {
-    let (constructor, fields) = schema::fields(layer);
-    write_name(own, constructor);
-    write_fields(own, &fields);
-    fields
+/// The bytes `own(layer)` of a layer of a body: the bytes of a term's layer,
+/// with each parameter as the tag `A`, its index and its sort, and a
+/// parameter of sort `term` as the name `Arg` and those bytes.
+#[must_use]
+pub fn body_own<A>(layer: &BodyF<A>) -> Vec<u8> {
+    let mut own = Vec::new();
+    encode(&schema::body_fields(layer), write_hole, &mut own);
+    own
+}
+
+/// Appends `own(layer)` of the layer that `listing` lists to `own`.
+fn encode<A, H>(listing: &Listing<A, H>, hole: fn(&mut Vec<u8>, &H), own: &mut Vec<u8>) {
+    match listing {
+        Listing::Construct(constructor, fields) => {
+            write_name(own, constructor);
+            write_fields(own, fields, hole);
+        }
+        Listing::Hole(parameter) => {
+            write_name(own, "Arg");
+            hole(own, parameter);
+        }
+    }
 }
 
 fn itself(hash: &Hash) -> &Hash {
@@ -125,60 +159,126 @@ fn itself(hash: &Hash) -> &Hash {
 
 /// The name of one layer, from the hash of each child that `hash_of` reads.
 /// `own` is a buffer that the fold lends to each layer in turn.
-fn name<A>(layer: &TermF<A>, hash_of: fn(&A) -> &Hash, own: &mut Vec<u8>) -> Hash {
+fn name<A, H>(
+    listing: &Listing<&A, H>,
+    hash_of: fn(&A) -> &Hash,
+    hole: fn(&mut Vec<u8>, &H),
+    own: &mut Vec<u8>,
+) -> Hash {
     own.clear();
-    let fields = encode(layer, own);
+    encode(listing, hole, own);
     let mut namer = Namer::new(own);
-    each_child(&fields, &mut |child| namer.child(hash_of(child)));
+    if let Listing::Construct(_, fields) = listing {
+        each_child(fields, &mut |child| namer.child(hash_of(child)));
+    }
     namer.finish()
 }
 
 /// Each child of `fields`, in the order in which `write_fields` writes its
 /// tag.
-fn each_child<'a, A>(fields: &Fields<&'a A>, visit: &mut impl FnMut(&'a A)) {
+fn each_child<'a, A, H>(fields: &Fields<&'a A, H>, visit: &mut impl FnMut(&'a A)) {
     for (_, slot) in fields {
-        match slot {
-            Slot::Child(child) => visit(child),
-            Slot::Children(children) => children.iter().for_each(|child| visit(child)),
-            Slot::Rows(_, rows) => rows.iter().for_each(|row| each_child(row, visit)),
-            Slot::Real(_) | Slot::At(_) | Slot::Span(_) | Slot::Text(_) | Slot::Nothing => {}
-        }
+        slot_child(slot, visit);
     }
 }
 
-fn write_fields<A>(own: &mut Vec<u8>, fields: &Fields<A>) {
+fn slot_child<'a, A, H>(slot: &Slot<&'a A, H>, visit: &mut impl FnMut(&'a A)) {
+    match slot {
+        Slot::Child(child) => visit(child),
+        Slot::Children(children) => children.iter().for_each(|child| visit(child)),
+        Slot::Rows(_, rows) => rows.iter().for_each(|row| each_child(row, visit)),
+        Slot::Arguments(args) => args.iter().for_each(|arg| slot_child(arg, visit)),
+        Slot::Real(_)
+        | Slot::At(_)
+        | Slot::Span(_)
+        | Slot::Text(_)
+        | Slot::Nothing
+        | Slot::Hash(_)
+        | Slot::Arg(_) => {}
+    }
+}
+
+fn write_fields<A, H>(own: &mut Vec<u8>, fields: &Fields<A, H>, hole: fn(&mut Vec<u8>, &H)) {
     for (field, slot) in fields {
         write_name(own, field);
-        match slot {
-            Slot::Real(x) => {
-                own.push(b'R');
-                // `-0.0 == 0.0`, so the two are written alike.
-                let x = if *x == 0.0 { 0.0 } else { *x };
-                own.extend_from_slice(&x.to_be_bytes());
-            }
-            Slot::At(t) => write_instant(own, *t),
-            Slot::Span(d) => {
-                own.push(b'S');
-                own.extend_from_slice(&nanoseconds(*d).to_be_bytes());
-            }
-            Slot::Text(text) => {
-                own.push(b'T');
-                write_count(own, text.len());
-                own.extend_from_slice(text.as_bytes());
-            }
-            Slot::Nothing => own.push(b'N'),
-            Slot::Child(_) => own.push(b'C'),
-            Slot::Children(children) => {
-                own.push(b'L');
-                write_count(own, children.len());
-            }
-            Slot::Rows(row, rows) => {
-                own.push(b'W');
-                write_name(own, row);
-                write_count(own, rows.len());
-                rows.iter().for_each(|row| write_fields(own, row));
-            }
+        write_slot(own, slot, hole);
+    }
+}
+
+fn write_slot<A, H>(own: &mut Vec<u8>, slot: &Slot<A, H>, hole: fn(&mut Vec<u8>, &H)) {
+    match slot {
+        Slot::Real(x) => {
+            own.push(b'R');
+            // `-0.0 == 0.0`, so the two are written alike.
+            let x = if *x == 0.0 { 0.0 } else { *x };
+            own.extend_from_slice(&x.to_be_bytes());
         }
+        Slot::At(t) => write_instant(own, *t),
+        Slot::Span(d) => {
+            own.push(b'S');
+            own.extend_from_slice(&nanoseconds(*d).to_be_bytes());
+        }
+        Slot::Text(text) => {
+            own.push(b'T');
+            write_count(own, text.len());
+            own.extend_from_slice(text.as_bytes());
+        }
+        Slot::Nothing => own.push(b'N'),
+        Slot::Child(_) => own.push(b'C'),
+        Slot::Children(children) => {
+            own.push(b'L');
+            write_count(own, children.len());
+        }
+        Slot::Rows(row, rows) => {
+            own.push(b'W');
+            write_name(own, row);
+            write_count(own, rows.len());
+            rows.iter().for_each(|row| write_fields(own, row, hole));
+        }
+        Slot::Hash(hash) => {
+            own.push(b'H');
+            own.extend_from_slice(&hash_bytes(hash));
+        }
+        // Unlike a tuple of children, each argument writes its own tag, so
+        // that the place of each child among the arguments is encoded.
+        Slot::Arguments(args) => {
+            own.push(b'L');
+            write_count(own, args.len());
+            args.iter().for_each(|arg| write_slot(own, arg, hole));
+        }
+        Slot::Arg(parameter) => hole(own, parameter),
+    }
+}
+
+/// A term has no parameter.
+fn write_never(_: &mut Vec<u8>, never: &Infallible) {
+    match *never {}
+}
+
+/// A parameter: the tag `A`, its index as 2 bytes big-endian, and the byte
+/// of its sort.
+fn write_hole(own: &mut Vec<u8>, hole: &Hole) {
+    own.push(b'A');
+    own.extend_from_slice(&hole.index.0.to_be_bytes());
+    own.push(hole.sort.byte());
+}
+
+/// The 32 bytes of a hash, from its 64 lowercase hex digits.
+fn hash_bytes(hash: &Hash) -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    for (byte, pair) in bytes.iter_mut().zip(hash.as_str().as_bytes().chunks(2)) {
+        *byte = pair
+            .iter()
+            .fold(0, |high, digit| high * 16 + hex_value(*digit));
+    }
+    bytes
+}
+
+/// The value of one lowercase hex digit, which `Hash::new` admits.
+fn hex_value(digit: u8) -> u8 {
+    match digit {
+        b'0'..=b'9' => digit - b'0',
+        _ => digit - b'a' + 10,
     }
 }
 

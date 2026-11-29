@@ -1010,7 +1010,7 @@ Each is a property test over generated histories, in the core's `tests/`:
     generated history identically, register by register, and appends
     identically through a store; each declared order is a partial order;
     admission admits a lawful schema in its canonical print and refuses a
-    generated broken one under the law it breaks. BUILT: SPEC law 40,
+    generated broken one under the law it breaks. BUILT: SPEC law 112,
     `core/tests/all/declared.rs`.
 12. **A set of prodromes.** Over generated sets of prodromes, each member
     a replica of its own genesis: a set's join reads each member at its
@@ -1230,7 +1230,7 @@ In this repository, after stage 3:
     is a value a store is opened at (`EventStore::at`, `MemoryStore::at`,
     `Replica::schema`), and every parse takes it; `literal::Signature::Owned`
     lends a field order held as owned names. Laws, `core/tests/all/declared.rs`
-    (SPEC law 40): the proposal schema written in Rust
+    (SPEC law 112): the proposal schema written in Rust
     (`core/tests/schemas/proposal.rs`, design §3's machine beside a total, an
     inclusion and a discrete register) and as data print every generated
     event alike, so hold the same objects, and read every register alike at

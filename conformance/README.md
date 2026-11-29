@@ -37,3 +37,8 @@ A person wrote `finding.py` (SPEC law 111) by hand. Each row is a tiny
 store, broken in one way, and the findings that a person expects from it.
 No program read the findings from the code. The names of the objects in a
 row are the SHA-256 of their prints.
+
+`bodies.py` (SPEC section 7.5) is a third kind. A person computed its rows
+once from the SPEC alone, with a second implementation of the hash, the
+substitution and the evaluator that does not use this crate. That
+implementation is not kept, so no program generates the rows.

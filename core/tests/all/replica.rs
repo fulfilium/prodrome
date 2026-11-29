@@ -1,4 +1,4 @@
-//! Law 7 (design §6.1, §7): replicas, on disk and in memory, and sync, the
+//! Law 35 (design §6.1, §7): replicas, on disk and in memory, and sync, the
 //! join of two.
 //!
 //! Two writers' histories over one genesis, each on its own replica, drawn
@@ -236,7 +236,7 @@ proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
 
     /// A RESTRICTED JOIN READS AS THE PARENT PLUS EXACTLY THE CHOSEN
-    /// OBJECTS (design §6.3, law 10). An overlay holds a batch of its own
+    /// OBJECTS (design §6.3, law 39). An overlay holds a batch of its own
     /// over a store in memory; a down-set of the batch over the store is
     /// chosen, and accepting it leaves the store reading as one given its
     /// objects and exactly the chosen ones, answered parents first, while

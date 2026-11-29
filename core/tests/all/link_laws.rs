@@ -2,18 +2,21 @@
 //! (`docs/design-loops-heal.md`, section 5): the schedule that `link`
 //! builds reads the definition of a standing at every instant (law 94), a
 //! node and its function as an anonymous term read alike off the loops
-//! (law 14), a piece that no walk reaches decides nothing (law 96), and a
-//! set with no loop links as release 0.10 linked it (law 98).
+//! (law 14), a piece that no walk reaches decides nothing (law 96), a set
+//! with no loop links as release 0.10 linked it (law 98), and a walk starts
+//! at the steps of the piece in force (law 113).
 
 use crate::common;
 
 use std::collections::BTreeSet;
 
 use common::cases::cases;
-use common::standing::{a_set_with_loops, agrees, an_acyclic_set, link_010, Drawn, KEYS, UNKNOWN};
+use common::standing::{
+    a_set_with_loops, agrees, an_acyclic_set, link_010, Drawn, KEYS, NAMES, UNKNOWN,
+};
 use prodrome::fpl::{self, Instant, Linked, Node, Standing, Stores};
 use prodrome::schedule::Schedule;
-use prodrome::term::{KernelF, Term, TermF};
+use prodrome::term::{KernelF, Term, TermF, Unexpanded, Unfit};
 use prodrome_fpl::standing::standing;
 use proptest::prelude::*;
 
@@ -68,6 +71,32 @@ proptest! {
     #[test]
     fn a_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
         law_94(&drawn)?;
+    }
+
+    /// Law 113: a walk starts at the steps of the piece in force. Where a
+    /// node is on a loop at an instant, the first step of its path is one of
+    /// the first steps of its function, with the same kind of read. Where
+    /// the function is a schedule, its first steps are the first steps of
+    /// its piece in force.
+    #[test]
+    fn the_first_steps_of_a_walk_start_its_path(drawn in a_set_with_loops()) {
+        let stores = drawn.set();
+        for node in drawn.nodes() {
+            let Some((function, _)) = stores.function(&node) else { continue };
+            for at in &drawn.probes {
+                let steps = fpl::steps(stores, function, &node.prodrome, *at);
+                if let Some(path) = fpl::loop_path(stores, &node, *at) {
+                    prop_assert!(
+                        steps.contains(&path.steps[0]),
+                        "{} at {}: the path starts with {:?}, not one of {:?}", node, at, path.steps[0], steps
+                    );
+                }
+                if let TermF::Kernel(KernelF::Piecewise(schedule)) = function.out() {
+                    let piece = fpl::steps(stores, schedule.at(*at), &node.prodrome, *at);
+                    prop_assert_eq!(&steps, &piece, "{} at {}", node, at);
+                }
+            }
+        }
     }
 
     /// Law 14: linking is total, and a node and its function read alike off
@@ -188,13 +217,16 @@ fn same(mine: &Standing<Option<f64>>, theirs: &Standing<Option<f64>>) -> bool {
 }
 
 /// Whether `term` holds a reference beneath a constructor that moves time:
-/// `Shift`, `Within`, `Periodic`, or the `term` branch of `After` or `Recur`.
+/// `Shift`, `Within`, `Periodic`, the `term` branch of `After` or `Recur`,
+/// or a call, whose body can read an argument at another instant.
 fn moves(term: &Term) -> bool {
-    let holds_ref = |below: &Term| below.any(|node| matches!(node, TermF::Ref { .. }));
+    let holds_ref =
+        |below: &Term| below.any(|node| matches!(node, TermF::Ref { .. } | TermF::Call { .. }));
     match term.out() {
         TermF::Kernel(KernelF::Shift { term, .. })
         | TermF::Kernel(KernelF::Within { term, .. })
         | TermF::Kernel(KernelF::Periodic { term, .. }) => holds_ref(term),
+        TermF::Call { .. } => holds_ref(term),
         TermF::Kernel(KernelF::After { term, pending, .. })
         | TermF::Kernel(KernelF::Recur { term, pending, .. }) => holds_ref(term) || moves(pending),
         layer @ (TermF::Kernel(KernelF::Flat { .. })
@@ -212,12 +244,14 @@ fn moves(term: &Term) -> bool {
     }
 }
 
-/// `term` with each reference beneath a constructor that moves time read as
-/// `Absent`.
+/// `term` with each reference beneath a constructor that moves time, a call
+/// included, read as `Absent`. A call can hold a reference in its body
+/// (`calls::Library::refer`), so a call is read as `Absent` where a
+/// reference is, and a call of the term is read as `Absent` whole.
 fn unmoved(term: &Term) -> Term {
     let absent = |below: &Term| {
         below.cata(|layer| match layer {
-            TermF::Ref { .. } => fpl::mk_absent(),
+            TermF::Ref { .. } | TermF::Call { .. } => fpl::mk_absent(),
             layer @ (TermF::Kernel(KernelF::Flat { .. })
             | TermF::Kernel(KernelF::Decay { .. })
             | TermF::Kernel(KernelF::Curve { .. })
@@ -237,6 +271,7 @@ fn unmoved(term: &Term) -> Term {
         })
     };
     match term.out() {
+        TermF::Call { .. } => absent(term),
         TermF::Kernel(KernelF::Shift { delta, term }) => Term::new(TermF::Kernel(KernelF::Shift {
             delta: *delta,
             term: absent(term),
@@ -299,8 +334,8 @@ fn unmoved(term: &Term) -> Term {
 /// `term`, a function of `key`, with each branch of each `Piecewise` at a
 /// same-instant position that is not in force at `at` replaced by
 /// `Conj([Ref(key), Ref(UNKNOWN)])`: a loop of one, and an unknown todo. A
-/// branch beneath a constructor that moves time is read at other instants,
-/// so it is kept.
+/// branch beneath a constructor that moves time, or beneath a call, whose
+/// body can read it at other instants, is kept.
 fn spliced(term: &Term, key: &str, at: Instant) -> Term {
     let poison = || {
         fpl::mk_conj(
@@ -332,7 +367,8 @@ fn spliced(term: &Term, key: &str, at: Instant) -> Term {
         }
         TermF::Kernel(KernelF::Shift { .. })
         | TermF::Kernel(KernelF::Within { .. })
-        | TermF::Kernel(KernelF::Periodic { .. }) => term.clone(),
+        | TermF::Kernel(KernelF::Periodic { .. })
+        | TermF::Call { .. } => term.clone(),
         TermF::Kernel(KernelF::After {
             event,
             anchor,
@@ -390,6 +426,39 @@ enum Shape {
     /// A same-instant read, in the piece in force, of a node that does not
     /// link on some stretches only.
     ReadOfANodeUnknownOnSomeStretches,
+    /// A node whose function holds a call, and which links at a probe.
+    CallThatLinks,
+    /// A stretch that does not link because of a call of no body.
+    UndefinedCall,
+    /// A stretch that does not link because of a call with a wrong count of
+    /// arguments.
+    UnfitByCount,
+    /// ... of an argument of a wrong sort.
+    UnfitBySort,
+    /// ... of an argument whose value its sort refuses.
+    UnfitByValue,
+    /// ... of a call that costs more gas than the limit.
+    TooLargeCall,
+    /// A node that does not link at a probe because of a call that its own
+    /// function does not hold: the finding spreads through a reference.
+    FindingThroughARef,
+    /// A node on a loop at a probe whose function holds a call.
+    CallOnALoop,
+    /// A node of the first store that links at a probe and reads, through a
+    /// `RefIn`, a function of the second store that calls `shift`, a body
+    /// that only the second store holds.
+    CallReadThroughRefIn,
+}
+
+/// Whether `term` holds a call.
+fn holds_call(term: &Term) -> bool {
+    term.any(|node| matches!(node, TermF::Call { .. }))
+}
+
+/// Whether `term` holds a call of the body `shift` of the library.
+fn calls_shift(term: &Term) -> bool {
+    let shift = common::calls::library().shift.hash();
+    term.any(|node| matches!(node, TermF::Call { definition, .. } if definition == shift))
 }
 
 /// The references of `term`, read at `at` from a function of `home`: each
@@ -433,7 +502,8 @@ fn reads_at(
         | TermF::Kernel(KernelF::Offset { .. })
         | TermF::Kernel(KernelF::Importance { .. })
         | TermF::Kernel(KernelF::Gate { .. })
-        | TermF::Kernel(KernelF::OffsetBy { .. })) => {
+        | TermF::Kernel(KernelF::OffsetBy { .. })
+        | TermF::Call { .. }) => {
             for child in layer.children() {
                 reads_at(stores, child, home, at, same, shifted);
             }
@@ -454,6 +524,55 @@ fn census(drawn: &Drawn) -> Vec<Shape> {
         .collect();
     let of = |node: &Node| linked.iter().find(|(n, _)| n == node).map(|(_, l)| l);
     let mut shapes = Vec::new();
+    let second = &drawn.member(1).specs;
+    for (node, link) in &linked {
+        let function = stores.function(node).map(|(function, _)| function);
+        let held = function.is_some_and(holds_call);
+        for at in &drawn.probes {
+            match link.at(*at) {
+                Standing::Term(_) => {
+                    if held {
+                        shapes.push(Shape::CallThatLinks);
+                    }
+                    let through = function.is_some_and(|function| {
+                        node.prodrome == drawn.prodromes[0]
+                            && function.any(|layer| match layer {
+                                TermF::Ref {
+                                    store: Some(store),
+                                    entity,
+                                } => {
+                                    store == NAMES[1] && second.get(entity).is_some_and(calls_shift)
+                                }
+                                TermF::Kernel(_)
+                                | TermF::Ref { store: None, .. }
+                                | TermF::Call { .. } => false,
+                            })
+                    });
+                    if through {
+                        shapes.push(Shape::CallReadThroughRefIn);
+                    }
+                }
+                Standing::Unknown(unknown) if !unknown.calls.is_empty() => {
+                    for call in &unknown.calls {
+                        shapes.push(match call {
+                            Unexpanded::Undefined(_) => Shape::UndefinedCall,
+                            Unexpanded::Unfit(_, Unfit::Count { .. }) => Shape::UnfitByCount,
+                            Unexpanded::Unfit(_, Unfit::Sort { .. }) => Shape::UnfitBySort,
+                            Unexpanded::Unfit(_, Unfit::Value { .. } | Unfit::Bound(_)) => {
+                                Shape::UnfitByValue
+                            }
+                            Unexpanded::TooLarge(..) => Shape::TooLargeCall,
+                        });
+                    }
+                    if function.is_some_and(|function| !holds_call(function)) {
+                        shapes.push(Shape::FindingThroughARef);
+                    }
+                }
+                Standing::OnLoop if held => shapes.push(Shape::CallOnALoop),
+                Standing::Unknown(_) | Standing::OnLoop => {}
+            }
+        }
+    }
     for (_, link) in &linked {
         let cases: Vec<&Standing> = std::iter::once(link.schedule().head())
             .chain(link.schedule().knots().iter().map(|(_, standing)| standing))
@@ -537,8 +656,12 @@ fn census(drawn: &Drawn) -> Vec<Shape> {
 /// standing that changes case over time, loops through a moved read and
 /// across the two stores, two loops that share a node, a moved read that
 /// lands in an interior stretch of its target, and a same-instant read of a
-/// node that does not link on some stretches only. Over 256 sets drawn from
-/// a fixed seed, each occurs at least 20 times.
+/// node that does not link on some stretches only. It also draws the calls
+/// of `common::calls`: a call that links, a call of each finding (no body, a
+/// wrong count, sort or value, and too much gas), a finding that spreads
+/// through a reference, a call on a node on a loop, and a call of a body
+/// that only the second store holds, read through a `RefIn`. Over 256 sets
+/// drawn from a fixed seed, each occurs at least 20 times.
 #[test]
 fn the_set_generator_draws_the_shapes_of_the_link() {
     use proptest::strategy::ValueTree;
@@ -560,6 +683,15 @@ fn the_set_generator_draws_the_shapes_of_the_link() {
         Shape::TwoLoopsShareANode,
         Shape::MovedReadInAnInteriorStretch,
         Shape::ReadOfANodeUnknownOnSomeStretches,
+        Shape::CallThatLinks,
+        Shape::UndefinedCall,
+        Shape::UnfitByCount,
+        Shape::UnfitBySort,
+        Shape::UnfitByValue,
+        Shape::TooLargeCall,
+        Shape::FindingThroughARef,
+        Shape::CallOnALoop,
+        Shape::CallReadThroughRefIn,
     ] {
         let count = counts.get(&shape).copied().unwrap_or(0);
         assert!(count >= 20, "{shape:?} occurs {count} times: {counts:?}");

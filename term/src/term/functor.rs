@@ -1,3 +1,5 @@
+use prodrome_data::event::Hash;
+
 use super::fix::{self, infallible, Fix};
 use super::scalars::{Given, Scalars};
 use crate::schedule::Schedule;
@@ -95,6 +97,52 @@ pub enum TermF<A> {
         store: Option<String>,
         entity: String,
     },
+    /// The body whose hash is `definition`, with `args` in place of its
+    /// parameters (`docs/design-kernel-definitions.md`, section 3). No
+    /// reader reads a call: `expand` replaces it, and a reader reads the
+    /// expanded term.
+    Call {
+        definition: Hash,
+        args: Vec<Argument<A>>,
+    },
+}
+
+/// One argument of a call, as its literal reads: a term, a number, an
+/// instant, a span or the name of an entity. A number fits a parameter of
+/// sort `unit` or `real`; each other kind fits the sort of its name. Over
+/// [`Holed`](super::Holed), each field can be a parameter of the body that
+/// holds the call.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Argument<A, S: Scalars = Given> {
+    Term(A),
+    Number(S::Number),
+    At(S::At),
+    Span(S::Span),
+    Entity(S::Entity),
+}
+
+impl<A, S: Scalars> Argument<A, S> {
+    /// The argument with `f` applied to its term, where it is one.
+    pub fn traverse<'a, B, E>(
+        &'a self,
+        f: impl FnOnce(&'a A) -> Result<B, E>,
+    ) -> Result<Argument<B, S>, E> {
+        Ok(match self {
+            Argument::Term(term) => Argument::Term(f(term)?),
+            Argument::Number(number) => Argument::Number(number.clone()),
+            Argument::At(at) => Argument::At(at.clone()),
+            Argument::Span(span) => Argument::Span(span.clone()),
+            Argument::Entity(entity) => Argument::Entity(entity.clone()),
+        })
+    }
+}
+
+/// The arguments with `f` applied to each term among them, in order.
+pub(crate) fn traverse_args<'a, A, B, E, S: Scalars>(
+    args: &'a [Argument<A, S>],
+    f: &mut impl FnMut(&'a A) -> Result<B, E>,
+) -> Result<Vec<Argument<B, S>>, E> {
+    args.iter().map(|arg| arg.traverse(&mut *f)).collect()
 }
 
 /// A named landmark on a `Curve`. Only `mk_curve` checks it.
@@ -240,16 +288,21 @@ impl<A, S: Scalars> KernelF<A, S> {
 
 impl<A> TermF<A> {
     /// The layer with `f` applied to every child in declaration order; it
-    /// stops at the first error. A reference has no child.
+    /// stops at the first error. A reference has no child, and the children
+    /// of a call are its term arguments.
     pub fn traverse<'a, B, E>(
         &'a self,
-        f: impl FnMut(&'a A) -> Result<B, E>,
+        mut f: impl FnMut(&'a A) -> Result<B, E>,
     ) -> Result<TermF<B>, E> {
         Ok(match self {
             TermF::Kernel(layer) => TermF::Kernel(layer.traverse(f)?),
             TermF::Ref { store, entity } => TermF::Ref {
                 store: store.clone(),
                 entity: entity.clone(),
+            },
+            TermF::Call { definition, args } => TermF::Call {
+                definition: definition.clone(),
+                args: traverse_args(args, &mut f)?,
             },
         })
     }
@@ -271,6 +324,7 @@ impl<A> TermF<A> {
             TermF::Kernel(layer) => layer.kind(),
             TermF::Ref { store: None, .. } => "ref",
             TermF::Ref { store: Some(_), .. } => "refIn",
+            TermF::Call { .. } => "call",
         }
     }
 }
