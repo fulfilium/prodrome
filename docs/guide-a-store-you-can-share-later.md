@@ -211,7 +211,10 @@ the other way. A reference prints the genesis and the item's key in clear
 text. So a shared item that refers to a private item publishes the private
 store's genesis and the private item's key.
 
-The command-line tool cannot write a `Ref` or a `RefIn` yet. Issue
+The command-line tool writes a `Ref` within one store:
+`prodrome add p --body <text> --as x` prices the todo `p` as the todo `x`,
+and a repeated `--as` prices a todo as the most urgent of several todos. It
+cannot write a `RefIn` yet. Issue
 [#114](https://github.com/fulfilium/prodrome/issues/114) asks for this. A
 program writes one in Rust:
 

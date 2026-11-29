@@ -481,6 +481,7 @@ dependencies = [
  "clap",
  "prodrome-core",
  "prodrome-wire",
+ "proptest",
  "serde_json",
  "thiserror",
 ]
