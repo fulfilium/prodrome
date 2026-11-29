@@ -72,7 +72,7 @@ constructor's fields never change, in any release.
   change. In the library of the command line, `Outcome::left_out` is
   `Outcome::warnings`, and `Error::Unverified` names its store.
 - **The rows of one store, priced through other stores**
-  (`docs/design-cli-references.md`, stage 3; SPEC §7.2, law 116).
+  (`docs/design-cli-references.md`, stage 3; SPEC §7.2, law 114).
   `view::entries_with(nodes, t, policy, others)` in `prodrome-reading`
   gives the rows of `nodes` alone, with prices that read the set
   `view::stores_with(nodes, t, policy, others)`: each prodrome of `nodes`,
@@ -88,7 +88,7 @@ constructor's fields never change, in any release.
   stores that it reads, so two copies of one store are one member, their
   objects joined, and not a member that the last copy replaces (issue 125).
   Over distinct geneses, the set is `fold::stores` over the union, and each
-  row reads as its node reads in the union (law 116).
+  row reads as its node reads in the union (law 114).
 - **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
   gives one `First` for each reference of the piece in force of a term at
   an instant, and for each reference beneath a constructor that moves time:
@@ -134,13 +134,13 @@ constructor's fields never change, in any release.
 
 ### Changed
 
-- **The law "A declared schema is its interpretation" is law 116.** SPEC
+- **The law "A declared schema is its interpretation" is law 112.** SPEC
   section 9 gave the number 40 to two laws. Law 40 stays "A store reads the
   largest down-set it holds", which the tests and the doc comments of the
   code cite by that number. The declared-schema law takes the next free
   number, 112, and moves to the end of section 9. Earlier releases
   call it law 40: read "law 40" in an entry about a declared schema (design
-  §5, stage 10) as law 116. No law changes its text. SPEC section 5
+  §5, stage 10) as law 112. No law changes its text. SPEC section 5
   cited law 41 for the proof of a history, and the cited law is law 42, "A
   proof is a reading of the history". Design-note numbers in the comments of
   some tests (for example "Law 2, ORDER") now name the SPEC law that they
