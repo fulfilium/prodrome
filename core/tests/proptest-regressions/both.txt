@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 676ab62cb3af5279b1d77220a6c8c9f761d15833fffe7c958f62af5f0e44ef96 # shrinks to acts = [Append(0, Mark("k1", "ada", None), 0)]

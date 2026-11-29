@@ -39,6 +39,26 @@ impl<E: Schema> Stamp<E> {
         Stamp { name, event, place }
     }
 
+    /// This write as a write of the schema `F` whose event is `event`: the
+    /// same name and place, in the scope of `event`'s entity. A composed
+    /// schema's product asks the product of a side with it.
+    pub(crate) fn project<F: Schema>(&self, event: F) -> Stamp<F> {
+        let place = Place {
+            position: self.place.position,
+            ancestry: self.place.ancestry.clone(),
+            scope: self
+                .place
+                .scope
+                .as_ref()
+                .map(|(genesis, _)| (genesis.clone(), event.key().clone())),
+        };
+        Stamp {
+            name: self.name.clone(),
+            event: Arc::new(event),
+            place,
+        }
+    }
+
     /// For this library's own code; no promise. Makes room at `slot` of the write's scope.
     #[doc(hidden)]
     pub fn open(&mut self, slot: usize) {
