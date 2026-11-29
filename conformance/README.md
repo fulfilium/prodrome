@@ -32,3 +32,8 @@ them:
 The generators have changed since then, so a draw from them today gives
 different rows. The files do not depend on the generators, and a change to a
 generator does not change a row.
+
+`bodies.py` (SPEC section 7.5) is a third kind. A person computed its rows
+once from the SPEC alone, with a second implementation of the hash, the
+substitution and the evaluator that does not use this crate. That
+implementation is not kept, so no program generates the rows.

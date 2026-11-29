@@ -1,13 +1,16 @@
 # conformance/bodies.py — vectors for the body language, calls, `expand`
 # and gas (docs/design-kernel-definitions.md, sections 2 and 3; SPEC §7.5),
 # in the grammar of §2, read through `tests/common/vectors.rs`'s VECTORS
-# vocabulary. WRITTEN FROM SPEC §7.4, §7 and §7.5 by a program that does not use
-# this crate. Frozen evidence: nothing under `cargo test` writes this file.
+# vocabulary. Frozen evidence: nothing under `cargo test` writes this file.
+# The rows were computed once, from SPEC §7.4, §7 and §7.5 alone, by a
+# second implementation of the encoding, the substitution and the
+# evaluator that does not use this crate and is not kept.
 # `bodies` holds each body's print, its hash, and `own` and the hash of
 # each layer, children before their parent. `calls` holds a term with a
-# call, linked with every body of `bodies` under the default limit: its
-# expanded print and its value, or the finding of the row that does not
-# link. `gas` holds the gas of `d_k` on one node, k = 0 to 6.
+# call, its hash, and its link with every body of `bodies` under the
+# default limit: its expanded print, its count of nodes and its value, or
+# the finding of the row that does not link. `gas` holds the gas of `d_k`
+# on one node, k = 0 to 6.
 Expansions(bodies=(
 BodyCase(name='not', body="Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))", hash='1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67', layers=(Layer(own='0341726741000074', hash='a484a6b11adae5f07b295602e888599318959de075ffe9fc51288c4834494135'), Layer(own='0341726741000074', hash='a484a6b11adae5f07b295602e888599318959de075ffe9fc51288c4834494135'), Layer(own='064f66667365740564656c746152bff0000000000000047465726d43', hash='0895f961bdc3c3db0771a6da77531dd2ee5ab77feea1ad40bf805553da3c55cf'), Layer(own='044761746504676174654304626f647943', hash='1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67'))),
 BodyCase(name='or', body="Call(definition='1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67', args=(Conj(terms=(Call(definition='1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67', args=(Arg(index=0, sort='term'),)), Call(definition='1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67', args=(Arg(index=1, sort='term'),))), p=0.0),))", hash='607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e', layers=(Layer(own='0341726741000074', hash='a484a6b11adae5f07b295602e888599318959de075ffe9fc51288c4834494135'), Layer(own='0443616c6c0a646566696e6974696f6e481767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba6704617267734c000000000000000143', hash='192bf0d2502777baa7ee0ec1657d5205649be7a8ea174216862855a2881f7acf'), Layer(own='0341726741000174', hash='f4648e8a014dc9d8d3767e43f54e86ff920afa21d43eba14b63f962633d810a5'), Layer(own='0443616c6c0a646566696e6974696f6e481767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba6704617267734c000000000000000143', hash='bed8b3cb8ee2b35f57ac8055f0bc4bfe772a3aff2403d26d2b5188de31f264f6'), Layer(own='04436f6e6a057465726d734c00000000000000020170520000000000000000', hash='55acf43c20115b47b273155e42033300aad5688cf15ef62d3b939d454a996669'), Layer(own='0443616c6c0a646566696e6974696f6e481767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba6704617267734c000000000000000143', hash='607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e'))),
