@@ -1540,3 +1540,47 @@ fn the_help_of_a_price_names_as() {
         assert!(help.contains("loop"), "{verb}: {help}");
     }
 }
+
+/// A STORE WRITTEN BEFORE DEFINITIONS READS AS IT DID (SPEC law 110). The
+/// command line of release 0.11.0 wrote the store
+/// `core/tests/fixtures/todos-0.11` and recorded its answers beside it. This
+/// command line opens a copy at the todo schema composed with definitions,
+/// and gives the same answers byte for byte: `list`, `list --json`, `list`
+/// under a roster, `show` and `verify`.
+#[test]
+fn a_store_written_by_release_0_11_reads_as_it_did() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures");
+    let root = a_store();
+    std::fs::create_dir_all(root.join("objects")).expect("a directory");
+    for file in std::fs::read_dir(fixtures.join("todos-0.11/objects")).expect("the fixture") {
+        let file = file.expect("a file").path();
+        std::fs::copy(
+            &file,
+            root.join("objects").join(file.file_name().expect("a name")),
+        )
+        .expect("copies");
+    }
+    let recorded = |name: &str| {
+        let text = std::fs::read_to_string(fixtures.join(name)).expect("an answer of 0.11.0");
+        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+    };
+    let at = "2027-01-10T09:00:00";
+    assert_eq!(
+        said(&root, &["list", "--at", at]),
+        recorded("todos-0.11.list.txt")
+    );
+    assert_eq!(
+        said(&root, &["list", "--json", "--at", at]),
+        recorded("todos-0.11.list.json")
+    );
+    assert_eq!(
+        said(&root, &["--untrusted", "triage", "list", "--at", at]),
+        recorded("todos-0.11.untrusted.txt")
+    );
+    assert_eq!(
+        said(&root, &["show", "both", "--at", at]),
+        recorded("todos-0.11.show.txt")
+    );
+    assert_eq!(said(&root, &["verify"]), "ok: 14 objects, 5 heads");
+    let _ = std::fs::remove_dir_all(&root);
+}
