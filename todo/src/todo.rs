@@ -13,6 +13,7 @@ use std::marker::PhantomData;
 use prodrome_data::event::{Actor, TodoId};
 use prodrome_data::fold::{Discrete, RegisterType};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
+use prodrome_data::schema::both::Listed;
 use prodrome_data::schema::Schema;
 
 use crate::event::{event_from_value, TodoEvent};
@@ -67,6 +68,26 @@ impl<P: Payload> Vocabulary for TodoVocabulary<P> {
             return Some(Signature::Fields(&self.record));
         }
         Table(P::VOCABULARY).find(name)
+    }
+}
+
+/// The events are the six kinds and the record kind. The nested constructors
+/// are the terms of SPEC §7 and the payload's vocabulary, which may list a
+/// name that a core name hides.
+impl<P: Payload> Listed for TodoVocabulary<P> {
+    fn events(&self) -> Vec<&str> {
+        TODO_SIGNATURES
+            .iter()
+            .map(|(name, _)| *name)
+            .chain([P::CONSTRUCTOR.0])
+            .collect()
+    }
+
+    fn nested(&self) -> Vec<&str> {
+        signatures()
+            .names()
+            .chain(P::VOCABULARY.iter().map(|(name, _)| *name))
+            .collect()
     }
 }
 

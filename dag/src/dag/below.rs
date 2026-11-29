@@ -63,13 +63,13 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
     findings
 }
 
-/// The inflationary registers of the schema of `folded`'s writes, read
-/// from the product of its first write ([`Product::climbing`]).
+/// The inflationary registers of `folded`'s writes, read from the product
+/// of the first write of each entity ([`Product::climbing`]).
 pub(super) fn climbing<E: Schema>(folded: &Folded<E>) -> Vec<E::Register> {
     folded
         .entities()
-        .next()
-        .map_or_else(Vec::new, |(_, stream)| written(stream))
+        .flat_map(|(_, stream)| written(stream))
+        .collect()
 }
 
 /// The inflationary registers of the product of `stream`'s first write.

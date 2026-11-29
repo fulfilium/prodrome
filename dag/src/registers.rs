@@ -21,6 +21,8 @@ use prodrome_data::bitset::BitSet;
 use prodrome_data::event::{Envelope, Hash};
 use prodrome_data::fold::Product;
 use prodrome_data::literal::ProdromeError;
+use prodrome_data::schema::both::{Both, Listed};
+use prodrome_data::schema::side::Side;
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::{Place, Scope};
 
@@ -123,6 +125,48 @@ impl<E> Node<E> {
     #[must_use]
     pub fn into_event(self) -> Option<E> {
         self.event
+    }
+}
+
+/// The nodes of one side of a composed schema (SPEC §4, "A composed
+/// schema"): a reader of one schema folds the nodes of its side, at the types
+/// of that schema.
+impl<A, B> Node<Both<A, B>>
+where
+    A: Schema<Vocabulary: Listed>,
+    B: Schema<Vocabulary: Listed>,
+{
+    /// This node as a node of `A`, or `None` for an event of `B` in a
+    /// prodrome that a `Genesis` begins. An event of `B` in the legacy
+    /// prodrome is a node with no event, which keeps its place in the
+    /// prodrome's order, so that a write of `A` above it still descends from
+    /// the writes of `A` below it.
+    #[must_use]
+    pub fn left(self) -> Option<Node<A>> {
+        self.side(Side::left)
+    }
+
+    /// This node as a node of `B`, as [`Node::left`] gives it of `A`.
+    #[must_use]
+    pub fn right(self) -> Option<Node<B>> {
+        self.side(Side::right)
+    }
+
+    fn side<S>(self, pick: fn(Side<A, B>) -> Option<S>) -> Option<Node<S>> {
+        let event = match self.event {
+            Some(event) => match (pick(event.into_side()), &self.genesis) {
+                (Some(event), _) => Some(event),
+                (None, None) => None,
+                (None, Some(_)) => return None,
+            },
+            None => None,
+        };
+        Some(Node {
+            name: self.name,
+            parents: self.parents,
+            event,
+            genesis: self.genesis,
+        })
     }
 }
 
