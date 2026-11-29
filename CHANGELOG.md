@@ -203,6 +203,20 @@ row that changes is a row that 0.10 reads as "does not link".
 
 ### Vectors
 
+- The examples `generate_absent_vectors` and `generate_view_vectors` are
+  deleted, and `conformance/README.md` is new. It says that a row changes
+  by hand, with its reason in the pull request and in this file. The headers
+  of `conformance/absent/*.py` no longer name a generator. No row changes.
+  Neither example wrote the frozen files back. The absent example wrote the
+  frozen bytes when it was added (`a7fdcbc`). Merge `d41322d` added `Least` to
+  the term generators in `core/tests/common/terms.rs`, so the same seed drew
+  different terms, and its output left `conformance/absent/`. Run on
+  `ac8f3a4`, it changes 40 lines of `fpl.py`, 30 of `series.py` and 30 of
+  `view.py`. The first difference is the term of seed 0 of `fpl.py`. The view
+  example wrote JSON when it was added. The migration to `.py` files
+  (`c3872c5`) printed the floats and the header in another way than the
+  example does, so the example never wrote the frozen `.py` files. Run on
+  `ac8f3a4`, it changes 33 lines of each file of `conformance/view/`.
 - `conformance/absent/view.py`: twelve values in six seeds, changed by
   hand, and no other byte. Seeds 5, 20 and 23 (`alpha`, `gamma`, `alpha`)
   and seed 12 (`beta`) change from `None` to `'absent'`: the piece in force
