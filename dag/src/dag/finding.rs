@@ -20,10 +20,7 @@ pub enum Finding {
     /// path on the host.
     Io(ProdromeError),
     /// A file of `objects/`, named like an object, that is no object.
-    Unread {
-        name: Hash,
-        why: Unread,
-    },
+    Unread { name: Hash, why: Unread },
     /// A file of `objects/` whose bytes hash to its name and parse as a
     /// literal (SPEC §2), and whose bytes are not the canonical print of
     /// that literal (law 1). Only the check of law 1 over a directory
@@ -43,10 +40,7 @@ pub enum Finding {
     /// git can track it.
     Unignored(&'static str),
     /// A parent that no readable object is: absent, or unread for `why`.
-    Broken {
-        at: Hash,
-        why: Option<Unread>,
-    },
+    Broken { at: Hash, why: Option<Unread> },
     /// A cycle among the objects, which only a collision of SHA-256 makes.
     /// The error names an object of the cycle.
     Cycle(ProdromeError),
@@ -59,20 +53,11 @@ pub enum Finding {
     },
     /// A change or a snapshot that names a genesis that this store does not
     /// hold.
-    Stranger {
-        object: Hash,
-        genesis: Hash,
-    },
+    Stranger { object: Hash, genesis: Hash },
     /// An object that rests on `parent`, an object of another genesis.
-    Crossing {
-        object: Hash,
-        parent: Hash,
-    },
+    Crossing { object: Hash, parent: Hash },
     /// A change with a dep that is not a write to its entity.
-    Foreign {
-        change: Hash,
-        dep: Hash,
-    },
+    Foreign { change: Hash, dep: Hash },
     /// A change with a dep that its other dep `beneath` already rests on.
     Redundant {
         change: Hash,
@@ -80,29 +65,18 @@ pub enum Finding {
         beneath: Hash,
     },
     /// A snapshot that attests `missing`, which the store does not hold.
-    Incomplete {
-        snapshot: Hash,
-        missing: Hash,
-    },
+    Incomplete { snapshot: Hash, missing: Hash },
     /// A `Signed` whose signature does not verify.
-    Forged {
-        signed: Hash,
-    },
+    Forged { signed: Hash },
     /// An object whose actor has a key, and which no signature by a key of
     /// that actor proves (SPEC §5).
-    Unsigned {
-        object: Hash,
-        actor: Actor,
-    },
+    Unsigned { object: Hash, actor: Actor },
     /// A write to an inflationary register whose value falls below, or
     /// beside, the reading of the writes that it rests on (SPEC §6).
     ///
     /// An append refuses such a write, so only a change built by hand
     /// contains one. `why` is the refusal of the append.
-    Below {
-        write: Hash,
-        why: ProdromeError,
-    },
+    Below { write: Hash, why: ProdromeError },
     /// A field of the event of `object` that must name an event of its
     /// schema (`Schema::references`) and names `named`, which the store
     /// does not hold, or holds as an object that is no event of the
@@ -119,10 +93,7 @@ pub enum Finding {
     },
     /// A `.heads` file that parses and differs from the heads that the store
     /// derives (SPEC §3, "The record of heads").
-    StaleHeads {
-        recorded: Heads,
-        derived: Heads,
-    },
+    StaleHeads { recorded: Heads, derived: Heads },
 }
 
 /// A name that the history of a set of prints lacks

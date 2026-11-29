@@ -126,9 +126,7 @@ impl Listing {
 fn list(dir: &Path) -> Result<Listing, ProdromeError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(Listing::default())
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Listing::default()),
         Err(error) => return Err(ProdromeError::io(dir, &error)),
     };
     let mut listing = Listing::default();

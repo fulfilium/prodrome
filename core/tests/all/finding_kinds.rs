@@ -132,13 +132,16 @@ impl Markers {
 }
 
 fn markers() -> impl Strategy<Value = Markers> {
-    ("[g-z]{8}", 1_000_000_000_000_u64..9_000_000_000_000, 0_u32..60).prop_map(
-        |(word, level, minute)| Markers {
+    (
+        "[g-z]{8}",
+        1_000_000_000_000_u64..9_000_000_000_000,
+        0_u32..60,
+    )
+        .prop_map(|(word, level, minute)| Markers {
             word,
             level,
             minute,
-        },
-    )
+        })
 }
 
 /// Stores broken in every way that a finding reports, each field of each
@@ -506,9 +509,7 @@ fn the_finding_vectors_read_as_frozen() {
         fs::remove_dir_all(root.join("objects")).expect("removes objects/");
         write_case(&root, case);
         let found = match text_at(case, "check") {
-            "verify" => {
-                Store::at(&root, Untrusted::of(untrusted.clone()), schema.clone()).verify()
-            }
+            "verify" => Store::at(&root, Untrusted::of(untrusted.clone()), schema.clone()).verify(),
             "prints" => verify_prints(&root),
             other => panic!("no check {other}"),
         };
@@ -524,7 +525,9 @@ fn the_finding_vectors_read_as_frozen() {
         }
         kinds.insert(text_at(case, "kind").to_owned());
         assert!(
-            shorts.iter().any(|short| short.split(' ').next() == Some(text_at(case, "kind"))),
+            shorts
+                .iter()
+                .any(|short| short.split(' ').next() == Some(text_at(case, "kind"))),
             "{why}: a finding of its kind"
         );
     }
