@@ -64,6 +64,13 @@ fn day(n: usize) -> Datetime {
     Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant")
 }
 
+/// The instant `k + 1` hours after noon of the day of `todo`.
+fn hour(todo: usize, k: u64) -> Datetime {
+    let day = u32::try_from(1 + todo % 28).expect("a day of the month");
+    let hour = u32::try_from(13 + k).expect("an hour");
+    Datetime::new(2026, 9, day, hour, 0, 0, 0).expect("a real instant")
+}
+
 /// The ten bodies: `not`, `or` and `claim`, and seven units that differ in
 /// a constant.
 fn bodies() -> Vec<(String, String)> {
@@ -147,7 +154,7 @@ fn price(generator: Generator, todo: usize, lcg: &mut Lcg) -> Term {
             };
             let head = piece(lcg, true);
             let pieces = (0..lcg.below(3))
-                .map(|k| (instant_of(day(todo + 1 + k as usize)), piece(lcg, false)))
+                .map(|k| (instant_of(hour(todo, k)), piece(lcg, false)))
                 .collect();
             fpl::mk_piecewise(head, pieces).expect("a schedule")
         }
