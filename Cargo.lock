@@ -634,6 +634,7 @@ version = "0.10.2"
 dependencies = [
  "chrono",
  "prodrome-data",
+ "prodrome-memo",
  "thiserror",
 ]
 
