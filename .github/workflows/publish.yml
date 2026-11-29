@@ -9,11 +9,23 @@
 # - `upload`: only when a person starts the workflow, names a version and
 #   types `publish`. Both jobs then read the tree of the tag `v<version>`,
 #   whatever branch the workflow was started from, and the upload goes in
-#   dependency order with the token of the environment `crates-io`. The
-#   upload leaves out each crate that crates.io already holds at that
-#   version, so a run that stopped part-way is started again as it is.
-#   crates.io admits five crates it has never seen and then one every ten
-#   minutes; the upload waits and goes on.
+#   dependency order. The upload leaves out each crate that crates.io
+#   already holds at that version, so a run that stopped part-way is started
+#   again as it is.
+#
+# THE TOKEN. No long-lived token is kept. Each crate on crates.io names this
+# repository, this workflow file and the environment `crates-io` as its
+# trusted publisher, and crates.io gives the `upload` job a token that lasts
+# 30 minutes. A run that outlives its token is started again.
+#
+# A CRATE THAT crates.io HAS NEVER SEEN cannot be uploaded that way: its
+# first upload needs an API token. For that one release, an owner of the
+# crates makes a token on crates.io, saves it as the secret
+# `CARGO_REGISTRY_TOKEN` of the environment `crates-io`, starts the
+# workflow, then deletes the secret, revokes the token, and adds the trusted
+# publisher to the new crate's settings. While the secret exists it is the
+# token the upload uses. crates.io admits five crates it has never seen and
+# then one every ten minutes; the upload waits and goes on.
 #
 # `prodrome-wasm` and `prodrome-wasm-exports` say `publish = false` and are
 # left out.
@@ -66,11 +78,15 @@ jobs:
     environment: crates-io
     permissions:
       contents: read
+      # For the short-lived token that crates.io gives this workflow.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.TREE }}
       - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
       - name: The tag's workspace is the version asked for
         env:
           VERSION: ${{ inputs.version }}
@@ -81,7 +97,7 @@ jobs:
             || { echo "::error::the tag v$VERSION holds version $held"; exit 1; }
       - name: Upload to crates.io
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
           VERSION: ${{ inputs.version }}
         # Named, so that the shell runs with `pipefail`: the status of the
         # upload is cargo's, through `tee`.
