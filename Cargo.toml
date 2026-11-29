@@ -21,7 +21,7 @@ repository = "https://github.com/fulfilium/prodrome"
 rust-version = "1.85"
 
 # THE CURVE, OPTIMISED EVEN IN A DEBUG BUILD. Every signed history the
-# tests generate is signed and verified many times over (law 41), and
+# tests generate is signed and verified many times over (law 42), and
 # Ed25519's field arithmetic unoptimised is some thirty times slower; the
 # rest of the workspace keeps the dev profile's settings.
 [profile.dev.package.curve25519-dalek]

@@ -1,4 +1,4 @@
-//! Law 8 (design §6.2, §7): a cache is a tabulation of a pure function.
+//! Law 51 (design §6.2, §7): a cache is a tabulation of a pure function.
 //!
 //! The store first. A cache is a set of (key, value) pairs: its join is
 //! union, so it is commutative, associative and idempotent whatever the
