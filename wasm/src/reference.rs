@@ -424,9 +424,10 @@ pub fn fulfillment(term: &str, now: &str, env: &str) -> Result<Option<f64>, JsEr
     match linked.fulfillment(now, &env) {
         prodrome::fpl::Standing::Term(value) => Ok(value),
         prodrome::fpl::Standing::OnLoop => Ok(None),
-        prodrome::fpl::Standing::Unknown(nodes) => {
-            Err(refused(format!("does not link: {}", nodes_json(&nodes))))
-        }
+        prodrome::fpl::Standing::Unknown(nodes) => Err(refused(format!(
+            "does not link: {}",
+            nodes_json(&nodes.nodes)
+        ))),
     }
 }
 
@@ -642,7 +643,7 @@ pub fn series_knots(term: &str, from: &str, to: &str, history: &str) -> Result<S
                         object(vec![
                             ("from", Value::String(iso(span.from))),
                             ("to", Value::String(iso(span.to))),
-                            ("nodes", nodes_json(&span.nodes)),
+                            ("nodes", nodes_json(&span.nodes.nodes)),
                         ])
                     })
                     .collect(),

@@ -6,11 +6,13 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{KernelF, Term, TermF};
+use prodrome_term::term::{Expanded, ExpandedF, KernelF};
 
 use crate::fpl::Instant;
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
+#[cfg(feature = "oracle")]
+use crate::unknown::Unknown;
 
 /// The two modes of the walk, and so the two kinds of a step of a path. A
 /// step in mode at the walk's instant is a same-instant read, and a step in
@@ -150,8 +152,10 @@ struct Walk<'w> {
     seen: BTreeSet<(Node, Read)>,
     /// The steps to the nodes that the walk has entered and not yet left.
     chain: Vec<Step>,
-    /// The nodes that the walk stepped to and that the set does not hold.
-    unknown: BTreeSet<Node>,
+    /// The nodes that the walk stepped to and that the set does not hold,
+    /// and the calls that did not expand that it reached.
+    #[cfg(feature = "oracle")]
+    unknown: Unknown,
 }
 
 impl<'w> Walk<'w> {
@@ -162,7 +166,8 @@ impl<'w> Walk<'w> {
             goal,
             seen: BTreeSet::new(),
             chain: Vec::new(),
-            unknown: BTreeSet::new(),
+            #[cfg(feature = "oracle")]
+            unknown: Unknown::default(),
         }
     }
 }
@@ -171,9 +176,9 @@ impl Walk<'_> {
     /// The steps of `term`, a term of a function of `home`, read in `read`,
     /// with each child in declaration order. The walk breaks with the steps
     /// of the path where its goal is found.
-    fn term(&mut self, term: &Term, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
+    fn term(&mut self, term: &Expanded, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
         match term.out() {
-            TermF::Kernel(layer) => match read.modes(layer) {
+            ExpandedF::Kernel(layer) => match read.modes(layer) {
                 Modes::Pieces(schedule) => read
                     .branches(schedule, self.at)
                     .into_iter()
@@ -183,11 +188,18 @@ impl Walk<'_> {
                     .into_iter()
                     .try_for_each(|(child, read)| self.term(child, home, *read)),
             },
-            TermF::Ref { store, entity } => {
+            ExpandedF::Ref { store, entity } => {
                 match self.stores.target(home, store.as_deref(), entity) {
                     Some(to) => self.step(Step { to, read }),
                     None => ControlFlow::Continue(()),
                 }
+            }
+            // The walk steps to a call that did not expand and stops there,
+            // as at a node that the set does not hold.
+            ExpandedF::Unexpanded(_finding) => {
+                #[cfg(feature = "oracle")]
+                self.unknown.calls.insert(_finding.clone());
+                ControlFlow::Continue(())
             }
         }
     }
@@ -206,8 +218,9 @@ impl Walk<'_> {
                 return ControlFlow::Break(path);
             }
         }
-        let Some((function, _)) = self.stores.function(&step.to) else {
-            self.unknown.insert(step.to);
+        let Some((function, _)) = self.stores.expanded(&step.to) else {
+            #[cfg(feature = "oracle")]
+            self.unknown.nodes.insert(step.to);
             return ControlFlow::Continue(());
         };
         if !self.seen.insert((step.to.clone(), step.read)) {
@@ -236,7 +249,7 @@ impl Walk<'_> {
 /// no loop at `at`, or where the set does not hold `from`.
 #[must_use]
 pub fn loop_path(stores: &Stores, from: &Node, at: Instant) -> Option<Path> {
-    let (function, _) = stores.function(from)?;
+    let (function, _) = stores.expanded(from)?;
     let mut walk = Walk::new(stores, at, Goal::Return(from.clone()));
     match walk.term(function, &from.prodrome, Read::SameInstant) {
         ControlFlow::Break(steps) => Some(Path {
@@ -254,16 +267,12 @@ pub fn returns(stores: &Stores, node: &Node, at: Instant) -> bool {
     loop_path(stores, node, at).is_some()
 }
 
-/// The nodes that the set does not hold among the steps of the walk of
-/// `function`, the function of a node of `home`, at `at`, which does not
-/// enter by a same-instant read a node on a loop at `at`.
+/// The nodes that the set does not hold, and the calls that did not
+/// expand, among the steps of the walk of `function`, the function of a
+/// node of `home`, at `at`, which does not enter by a same-instant read a
+/// node on a loop at `at`.
 #[cfg(feature = "oracle")]
-pub(crate) fn met(
-    stores: &Stores,
-    function: &Term,
-    home: &Prodrome,
-    at: Instant,
-) -> BTreeSet<Node> {
+pub(crate) fn met(stores: &Stores, function: &Expanded, home: &Prodrome, at: Instant) -> Unknown {
     let mut walk = Walk::new(stores, at, Goal::Meet);
     // A walk that meets never breaks, so either answer leaves what it met.
     let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =

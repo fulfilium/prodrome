@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::Hash;
-use prodrome::fpl::{iso, parse_iso, Closed, Linked, Node, Prodrome, Standing};
+use prodrome::fpl::{iso, parse_iso, Closed, Linked, Node, Prodrome, Standing, Unknown};
 use prodrome::schedule::Schedule;
 use serde_json::{json, Value};
 
@@ -67,7 +67,11 @@ pub fn standing_json<T>(standing: &Standing<T>, term: impl Fn(&T) -> Value) -> V
             out
         }
         Standing::OnLoop => json!({"standing": "loop"}),
-        Standing::Unknown(nodes) => json!({"standing": "unknown", "nodes": nodes_json(nodes)}),
+        // The JSON of this version carries the unknown nodes, and not the
+        // findings of the calls that did not expand.
+        Standing::Unknown(unknown) => {
+            json!({"standing": "unknown", "nodes": nodes_json(&unknown.nodes)})
+        }
     }
 }
 
@@ -135,7 +139,12 @@ fn standing_from_json(value: &Value) -> Result<Standing, String> {
                     .and_then(node_of)
             })
             .collect::<Result<BTreeSet<Node>, _>>()
-            .map(Standing::Unknown)
+            .map(|nodes| {
+                Standing::Unknown(Unknown {
+                    nodes,
+                    calls: BTreeSet::new(),
+                })
+            })
             .map_err(str::to_owned),
         _ => Err("linked: a standing is \"term\", \"loop\" or \"unknown\"".to_owned()),
     }
@@ -170,10 +179,13 @@ mod tests {
                 (at, Standing::OnLoop),
                 (
                     prodrome::fpl::advance(at, prodrome::fpl::delta_from_hours(24.0)),
-                    Standing::Unknown(BTreeSet::from([
-                        Node::new(Prodrome::Legacy, "zeta"),
-                        Node::new(Prodrome::Genesis(genesis), "eta"),
-                    ])),
+                    Standing::Unknown(Unknown {
+                        nodes: BTreeSet::from([
+                            Node::new(Prodrome::Legacy, "zeta"),
+                            Node::new(Prodrome::Genesis(genesis), "eta"),
+                        ]),
+                        calls: BTreeSet::new(),
+                    }),
                 ),
             ]),
         ));
