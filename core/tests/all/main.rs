@@ -27,6 +27,7 @@ mod digest_reference;
 mod digest_waters;
 mod down_set;
 mod events;
+mod expansion;
 mod fields;
 mod floored;
 mod fold_laws;

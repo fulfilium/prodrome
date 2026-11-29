@@ -244,6 +244,65 @@ moves. The API of `prodrome-term` and `prodrome-fpl` breaks:
   `Explanation::node` is a `Box<KernelF<Explanation>>` in place of a
   `Box<TermF<Explanation>>`: an explanation has no reference.
 
+### Added: bodies, calls and expansion, for 0.13.0
+
+A term can call a body by its hash (`docs/design-kernel-definitions.md`,
+stage 3, the term-level half). A body is a term whose fields can hold
+parameters of six sorts. A call is the hash of a body and its arguments,
+and `expand` replaces each call with its body, with its arguments in place
+of its parameters. `link` reads every function expanded with the bodies of
+its own prodrome. A call that cannot expand is an error, never a value: its
+row does not link, with the call's finding, as a row that reads an unknown
+todo does not link. No existing stored byte, print, hash, reading or vector
+changes. `Arg` and `Call` are new constructors, and the vocabulary of a
+store gains the two names (SPEC §2, §7.5). A set of bodies is a value that
+a host passes: no event of a store defines a body yet.
+
+- **`prodrome-term`: bodies.** `Holed`, the second instance of `Scalars`:
+  `Number = Lit | Unit(Param) | Real(Param)`, `At = Lit | Arg(Param)`,
+  `Span = Lit | Arg(Param)`, and `Param` for an entity. `Sort` and `Hole`
+  name a parameter. `BodyF` is a layer of a body, `Draft` its fixed point,
+  and `mk_body(Draft) -> Result<Body, Inadmissible>` admits a draft whose
+  parameters are `0 … n − 1`, each used, each with one sort. A `Body` holds
+  the sort of each parameter and its hash. `fpl::parse_body` and
+  `fpl::print_body` read and write a body's literal, and the parse reports
+  the first of the three rules of SPEC §7.5 that fails (`BodyError`).
+- **`prodrome-term`: calls.** `TermF` gains `Call { definition, args }`,
+  and `Argument<A, S>` is one argument: a term, a number, an instant, a
+  span or an entity. The parse of a call checks only the literal form of
+  each argument. `mk_call(bodies, definition, args)`, at a writer's edge,
+  refuses a call that does not expand.
+- **`prodrome-term`: expansion.** `expand(term, bodies, limit) -> Expanded`
+  is total. `ExpandedF` is `Kernel | Ref | Unexpanded(Unexpanded)`, and
+  `Unexpanded` is `Undefined(hash) | Unfit(hash, Unfit) | TooLarge(hash,
+  gas)`. `Bodies` holds each body under its own hash. `gas(term, bodies)`
+  is the number of nodes of the plain expansion, computed without the
+  expansion, and `LIMIT`, 49,150 nodes, is the default limit of one call.
+- **`prodrome-term`: one listing of the fields for both stages.**
+  `schema::kernel_fields` and `Slot` are generic over the scalars. `Slot`
+  gains `Hash`, `Arguments` and `Arg`, and `schema::body_fields` gives the
+  listing of a layer of a body. `FieldSource` has the associated types
+  `Scalars` and `Child` and the methods `entity`, `hash` and `arguments`;
+  `schema::written` reads a constructor without its checks, and every bound
+  of the kernel is in one smart constructor, which every `mk_*`, the parse
+  and the expansion call. `hash::body_own` gives the bytes of a layer of a
+  body. `fpl::rebuilt` rebuilds a layer in normal form, at any stage.
+- **`prodrome-fpl`: the link reads the expanded term.** `Stores::defining`
+  gives the bodies of a prodrome, and `Stores::limited` the limit of the
+  gas of one call. `Standing::Unknown` holds an `Unknown`: the nodes that
+  the set does not hold and, beside them, the findings of the calls that
+  did not expand. `observe::Seen::Unknown` and `breaks::Unlinked::nodes`
+  hold an `Unknown` too, and `standing::Contradiction` gains `Unexpanded`.
+- **`prodrome-reading`:** `view::Standing::Unknown` and `Unlinked::nodes`
+  hold an `fpl::Unknown`, and `Unlinked` shows each finding after the
+  unknown todos.
+- **The wasm JSON** writes the unknown nodes of a stretch as before, and not
+  the findings, and `from_json` refuses a call: the JSON of an argument
+  carries no kind. The keys of the wire for calls are stage 4's.
+- Laws 100 to 103 (SPEC §9), and `conformance/bodies.py`, which holds seven
+  bodies and eleven calls. The vector vocabulary gains `Expansions`,
+  `BodyCase` and `CallCase`.
+
 ## [0.10.2] - 2026-11-29
 
 Only `prodrome-cli` changes what it did: the exit statuses of the command
