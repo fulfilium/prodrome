@@ -61,6 +61,10 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   such a todo when the other store is or is not given. The note finds that
   the design is not ready to build until the core can repair a loop of
   references.
+- [`design-loops-heal.md`](design-loops-heal.md): a design in which a loop
+  of references reads `absent` only at the instants at which the pieces in
+  force form it, so that an ordinary `revise` repairs it. It lists the
+  readings and the frozen vectors that change in release 0.11.0.
 - [`design-kernel-definitions.md`](design-kernel-definitions.md): a design
   for the hash of a term, for definitions that events give a name and a
   body, and for calls that hold the hash of a body. It measures the places

@@ -6,6 +6,7 @@
 //! because the vectors hold the reference's floats.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 
 use thiserror::Error;
 
@@ -178,10 +179,68 @@ pub fn fulfillment(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
     eval(term.term(), now, env)
 }
 
-/// The evaluator proper, over the subterms of a [`Closed`] — so a `Ref` is
-/// unreachable here by the type's invariant.
+/// The evaluator proper, over the subterms of a [`Closed`], which holds no
+/// reference.
 pub(crate) fn eval(term: &Term, now: Instant, env: &Env) -> Option<f64> {
-    match term.out() {
+    match eval_with(term, now, env, &mut NoRef) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+/// How the evaluator reads a reference: the one leaf of SPEC §7 that has no
+/// reading of its own.
+pub(crate) trait Leaf {
+    /// What a reading of a reference can find in place of a value.
+    type Error;
+
+    /// The value at `now` of the entity `entity`, of the store `store`
+    /// (`None` for the term's own prodrome).
+    fn read(
+        &mut self,
+        store: Option<&str>,
+        entity: &str,
+        now: Instant,
+    ) -> Result<Option<f64>, Self::Error>;
+}
+
+/// The leaf of a [`Closed`] term, which the type keeps free of references.
+struct NoRef;
+
+impl Leaf for NoRef {
+    type Error = Infallible;
+
+    fn read(
+        &mut self,
+        _: Option<&str>,
+        entity: &str,
+        _: Instant,
+    ) -> Result<Option<f64>, Infallible> {
+        unreachable!("Ref({entity:?}) inside a Closed term")
+    }
+}
+
+/// The least of the values that are numbers, `∅` where none is: how `Least`
+/// and a conflict of `After` read, in the order of the members.
+fn least<E>(values: impl Iterator<Item = Result<Option<f64>, E>>) -> Result<Option<f64>, E> {
+    let mut least: Option<f64> = None;
+    for value in values {
+        least = match (least, value?) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    Ok(least)
+}
+
+/// The evaluator of SPEC §7, with each reference read by `leaf`.
+pub(crate) fn eval_with<L: Leaf>(
+    term: &Term,
+    now: Instant,
+    env: &Env,
+    leaf: &mut L,
+) -> Result<Option<f64>, L::Error> {
+    Ok(match term.out() {
         TermF::Flat { value } => Some(*value),
         TermF::Decay {
             start,
@@ -200,67 +259,71 @@ pub(crate) fn eval(term: &Term, now: Instant, env: &Env) -> Option<f64> {
         TermF::Curve { points } => Some(eval_curve(points, now)),
         TermF::Absent => None,
         TermF::Conj { terms, p } => {
-            let vs: Vec<Option<f64>> = terms.iter().map(|t| eval(t, now, env)).collect();
+            let vs = terms
+                .iter()
+                .map(|t| eval_with(t, now, env, leaf))
+                .collect::<Result<Vec<_>, _>>()?;
             conj(&vs, *p)
         }
-        TermF::Least { terms } => terms
-            .iter()
-            .filter_map(|t| eval(t, now, env))
-            .reduce(f64::min),
-        TermF::Offset { delta, term } => eval(term, now, env).map(|x| offset(x, *delta)),
+        TermF::Least { terms } => least(terms.iter().map(|t| eval_with(t, now, env, leaf)))?,
+        TermF::Offset { delta, term } => {
+            eval_with(term, now, env, leaf)?.map(|x| offset(x, *delta))
+        }
         // An absent gate is no gate; an absent body is `∅`.
-        TermF::Gate { gate, body } => {
-            let body = eval(body, now, env)?;
-            Some(eval(gate, now, env).map_or(body, |gate| (1.0 - gate).max(body)))
-        }
-        TermF::Shift { delta, term } => eval(term, advance(now, *delta), env),
+        TermF::Gate { gate, body } => match eval_with(body, now, env, leaf)? {
+            None => None,
+            Some(body) => {
+                Some(eval_with(gate, now, env, leaf)?.map_or(body, |gate| (1.0 - gate).max(body)))
+            }
+        },
+        TermF::Shift { delta, term } => eval_with(term, advance(now, *delta), env, leaf)?,
         TermF::Within { window, p, term } => {
-            let vs: Vec<Option<f64>> = within_instants(now, *window)
-                .map(|at| eval(term, at, env))
-                .collect();
+            let vs = within_instants(now, *window)
+                .map(|at| eval_with(term, at, env, leaf))
+                .collect::<Result<Vec<_>, _>>()?;
             conj(&vs, *p)
         }
-        TermF::Importance { w, term } => eval(term, now, env).map(|x| x.powf(*w)),
+        TermF::Importance { w, term } => eval_with(term, now, env, leaf)?.map(|x| x.powf(*w)),
+        // A conflict reads as its most urgent candidate.
         TermF::After {
             event,
             anchor,
             term,
             pending,
             ..
-        } => bound(env, event, now)
-            .filter_map(|binding| match binding {
-                None => eval(pending, now, env),
-                // The body slides by the slippage: authored against `anchor`,
-                // re-anchored to the actual completion.
-                Some(Outcome::Completed(done)) => eval(term, retreat(now, done - *anchor), env),
-                // Moot AS PRICING — reporting must surface it (§7, After).
-                Some(Outcome::Cancelled(_)) => Some(1.0),
-            })
-            // A conflict reads as its most urgent candidate.
-            .reduce(f64::min),
+        } => least(bound(env, event, now).map(|binding| match binding {
+            None => eval_with(pending, now, env, leaf),
+            // The body slides by the slippage: authored against `anchor`,
+            // re-anchored to the actual completion.
+            Some(Outcome::Completed(done)) => {
+                eval_with(term, retreat(now, done - *anchor), env, leaf)
+            }
+            // Moot AS PRICING — reporting must surface it (§7, After).
+            Some(Outcome::Cancelled(_)) => Ok(Some(1.0)),
+        }))?,
         TermF::Recur {
             todo,
             anchor,
             term,
             pending,
         } => match last_tended(env, todo, now) {
-            None => eval(pending, now, env),
+            None => eval_with(pending, now, env, leaf)?,
             // After's slide, from the last pass instead of the completion.
-            Some(tended) => eval(term, retreat(now, tended - *anchor), env),
+            Some(tended) => eval_with(term, retreat(now, tended - *anchor), env, leaf)?,
         },
         TermF::Periodic {
             period,
             anchor,
             term,
-        } => eval(term, phase(*period, *anchor, now), env),
-        TermF::Piecewise(schedule) => eval(schedule.at(now), now, env),
+        } => eval_with(term, phase(*period, *anchor, now), env, leaf)?,
+        TermF::Piecewise(schedule) => eval_with(schedule.at(now), now, env, leaf)?,
         // An absent offset is no offset; an absent term is `∅`.
-        TermF::OffsetBy { delta, term } => {
-            let x = eval(term, now, env)?;
-            Some(eval(delta, now, env).map_or(x, |delta| offset(x, delta)))
-        }
-        TermF::Ref { entity, .. } => unreachable!("Ref({entity:?}) inside a Closed term"),
-    }
+        TermF::OffsetBy { delta, term } => match eval_with(term, now, env, leaf)? {
+            None => None,
+            Some(x) => Some(eval_with(delta, now, env, leaf)?.map_or(x, |delta| offset(x, delta))),
+        },
+        TermF::Ref { store, entity } => leaf.read(store.as_deref(), entity, now)?,
+    })
 }
 
 // --- The explanation: Cofree TermF Annotation -------------------------------
@@ -664,7 +727,7 @@ impl Stores {
 
     /// The member a qualifier names, by its genesis: a declared name's,
     /// else the qualifier read as a genesis's name.
-    fn named_by(&self, store: &str) -> Option<(&Hash, &Member)> {
+    pub(crate) fn named_by(&self, store: &str) -> Option<(&Hash, &Member)> {
         match self.names.get(store) {
             Some(genesis) => self.members.get_key_value(genesis),
             None => Hash::new(store)
