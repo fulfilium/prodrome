@@ -27,8 +27,8 @@ The maintainer decided these points in the reviews of pull request #129:
   `link(expand(t))`, and so is the first implementation: `expand` runs over
   every function of every member first, and every reader of today reads the
   expanded term, unchanged.
-- **The size of an expansion is a bound of the reading**, not a rule of the
-  stored format.
+- **The size of an expansion is limited by the reading's gas**, a part of
+  its policy, and not by a rule of the stored format.
 - **The hash is total**, also for a term whose instants the literal grammar
   cannot print.
 - **A body has its own type.** A parameter carries its sort in the type, an
@@ -394,7 +394,7 @@ byte moves (SPEC §1).
 ### `expand`, and nothing after it
 
 ```
-expand(term, bodies : hash → body, bound) : (Expanded, findings)
+expand(term, bodies : hash → body, limit) : (Expanded, findings)
 ```
 
 `expand` replaces each call with its body, with each expanded argument in
@@ -407,7 +407,8 @@ call's hash:
 - `Undefined(hash)`, shown as "definition not held";
 - `Unfit(hash, why)`: a wrong count or sort, or a value that a field's smart
   constructor refuses;
-- `TooLarge(hash)`: the expansion passes the reading's bound (below).
+- `TooLarge(hash, cost)`: the call costs more gas than the reading's limit
+  (below).
 
 The meaning of the stores is their linking after every function of every
 member is expanded, each with the bodies of its own prodrome:
@@ -420,16 +421,17 @@ A call in the prodrome `G` calls the bodies of `G`, also when another store
 reads `G` through a `RefIn`. `Closed` stays the kernel without `Call`, as
 today. `normalize`, the breakpoints, the series, `next_change`, linking,
 `chain::compile`, `explain` and the wasm exports read the expanded term and
-do not change. Nothing reads a call except `expand`, the print and the wire.
-A row shows, beside its standing, the findings of the calls in the pieces
-that the reading reads at its instant.
+do not change. Nothing reads a call except `expand`, the gas fold below, the
+print and the wire. A row shows, beside its standing, the findings of the
+calls in the pieces that the reading reads at its instant.
 
-`expand` is total. A body holds the hash of each body that it calls, and a
-cycle of calls needs a fixed point of SHA-256, on which the store relies for
-its object names in the same way. So there is no recursion in the language
-(section 10).
+**Recursion cannot be written.** A call holds the hash of a body, and a body
+cannot hold its own hash, because the hash covers the body's encoding and so
+every hash that the body holds. A body can call only a body that exists
+before it. This is a consequence of calling by hash, and no program checks
+it. So the bodies that a call reaches form a DAG, and `expand` ends.
 
-### What it costs, and the reading's bound
+### What it costs, and gas
 
 Finding 6 of the review gives `d0 = not` and `d_{k+1}(x) = d_k(d_k(x))`.
 Each body is under 200 bytes, and the expansion of `d_k` on an argument of
@@ -440,12 +442,48 @@ one node has this many nodes:
 | nodes | 4 | 10 | 46 | 766 | 196,606 | about 1.3·10¹⁰ | about 5.5·10¹⁹ |
 
 It grows as `2^(2^k)`, so a store of a few hundred bytes can ask a reader
-for unbounded work. The bound is the reading's, not the stored format's:
-`expand` counts the nodes that it builds, and where a call would pass the
-reading's bound, the call reads `∅` with `TooLarge`. The stored bytes stay
-valid, and a writer is refused nothing.
+for unbounded work. So a reading has a limit, and it is the reading's, not
+the stored format's.
 
-**The default bound is 49,150 nodes, measured.** On generated stores, in
+**What is counted.** The **gas** of a term is the number of nodes of its
+PLAIN expansion: the substitution of each call's body, with no smart
+constructor applied, so that no normal form, and no step of any program, is
+part of the count. It is a function of the term and of the bodies that the
+reading holds. A call whose body is not held, or that does not fit, costs
+one node, the `Absent` that replaces it.
+
+The gas is a fold that composes, so a program computes it over the calls
+without building the expansion. The gas of a body is an affine function of
+the gas of its `term` arguments: `cost(b)(c₁ … cₙ) = k_b + Σ nᵢ·cᵢ`, where
+`k_b` is the number of the body's own nodes in its plain expansion, and `nᵢ`
+is the number of times that parameter `i` occurs in it. A call inside a body
+composes the callee's function with the gas of its arguments, which are
+affine in the body's parameters, so `(k_b, n₁ … nₙ)` is computed from the
+callees' pairs, once for each body hash in one reading. For `d0`, `k = 2`
+and `n = 2`, and `d_{k+1}` has `k + n·k` and `n²`: the family is priced in
+`k` steps, and `d6` costs 55,340,232,221,128,654,846 nodes. The arithmetic
+saturates at the largest count that the finding can hold, and only a
+comparison with the limit reads it.
+
+This is the one fold over unexpanded calls that is sound. The count of nodes
+is additive under substitution: the plain expansion of `b[a / params]` has
+exactly `k_b + Σ nᵢ·|aᵢ|` nodes. The other folds are not functions of a
+body's result and its arguments' results: `normalize` distributes over a
+`Piecewise`, the breakpoints sample and look for crossings, `observe::range`
+moves a span from the top down, linking depends on the stretch, and
+`chain::compile` reads instants, spans and terms. The pairs depend on which
+bodies the reading holds, so no memo holds them past the reading.
+
+**Where the limit lives.** The limit is a part of the reading's policy,
+beside the standing of §5, with a default that SPEC states. So two readers
+of the same events at the same instant under the same policy read the same
+(law 97), and a later implementation that shares subterms reports the same
+gas, because the gas counts the plain expansion and not what a program
+builds. `expand` computes the gas of a call before it expands it. A call
+that costs more than the limit reads `∅` with `TooLarge(hash, cost)`.
+Nothing is refused at a write, and the stored bytes stay valid.
+
+**The default limit is 49,150 nodes, measured.** On generated stores, in
 release builds, on the machine of this note:
 
 - `prodrome list` of a store of 1,000 todos took 29 to 33 ms, in six runs.
@@ -457,15 +495,15 @@ release builds, on the machine of this note:
 So 49,150 nodes is the largest deep expansion that finished within the time
 of one `list` in every run. A wide term of five times as many nodes fits in
 the same time. The first stage repeats this measure on its own build and
-writes the number that it finds.
+writes the number that it finds into SPEC.
 
 **Sharing is a later stage, and this note does not design it.** An expansion
 that holds each equal subterm once, with folds memoised by the hash of the
 EXPANDED subterm, is sound where a memo over calls is not: a result is a
 function of an expanded subterm alone, and of no set of bodies. One law
-judges it: it equals the plain expansion.
+judges it: it equals the plain expansion. It costs the same gas.
 
-### The law
+### The laws
 
 **Law 100.** For every body `b` with hash `h` and every list of arguments
 `a` that fits `b`: `expand(Call(h, a))` equals `expand(b[a / params])`,
@@ -475,9 +513,10 @@ call that the smart constructors built, `expand(t) == t`. The readings of
 `Call(h, a)` and of `expand(b[a / params])` are equal at every instant under
 every environment.
 
-**Law 101.** Two readings that differ only in their bound read alike, except
-at the calls whose expansion holds more nodes than the smaller bound, which
-the reading with that bound reads `∅` with `TooLarge`.
+**Law 101.** The gas of a term, computed over its calls, equals the number
+of nodes of its plain expansion. Two readings under policies that differ
+only in their limit read alike, except at the calls whose gas lies above the
+smaller limit, which the reading with that limit reads `∅` with `TooLarge`.
 
 ## 4. Names, and what `show` prints
 
@@ -553,7 +592,7 @@ where the complement reads `∅` and 0. A search of the 112,945 bodies of
 depth at most 3 that hold `t` once, over `Gate`, `Offset`, `OffsetBy`,
 `Conj`, `Least` and `Importance` with constant leaves, found none that reads
 as the complement. The copy is a cost of the expansion, which the reading's
-bound covers, and not a reason for a primitive.
+gas covers, and not a reason for a primitive.
 
 `not(t)` reads `∅` where `t` reads `∅`, and `1 − x` where `t` reads `x`. A
 complement that read 1 or 0 at `∅` would give an unpriced claim a price.
@@ -652,7 +691,7 @@ frozen view vectors. It is not proposed.
   the two give the same print, hash and value for 200 generated terms.
 - **Wasm size**: `cargo build --release --target wasm32-unknown-unknown`
   inside `nix develop`, with `opt-level = "s"`, LTO and one codegen unit.
-- **The hash measure, the complement, the claim and the bound**: scratch
+- **The hash measure, the complement, the claim and the gas limit**: scratch
   programs that depend on the crates of this repository by path and read
   only generated terms and stores. The family `d_k` and the search for a
   complement are Python programs that implement the meaning of SPEC §7 for
@@ -809,7 +848,7 @@ The loops note adds laws 93 to 98, so this note's laws are 99 to 104.
 |---|---|---|---|
 | 99, the hash | section 1 | `a_term()` of `core/tests/common/terms.rs`, extended to draw `-0.0`, a member list in two orders, and nanoseconds, and the terms of law 92 in `core/tests/all/total.rs` | one value: default count |
 | 100, expand | section 3 | a new `a_bodies()`: a DAG of bodies over `a_term()` with `Arg` leaves of fitting sorts, `Ref` of entity parameters, inner calls and `Piecewise`, and calls with fitting arguments | one value: default count |
-| 101, the bound | section 3 | `a_bodies()` and the family `d0 … d4`, read under two bounds | one value: default count |
+| 101, gas | section 3 | `a_bodies()`, whose plain expansion a test builds and counts, and the family `d0 … d6`, read under two limits | one value: default count |
 | 102, held bodies | a call whose body the reading does not hold reads `∅` with `Undefined`, whoever wrote it, and every other row reads as before; a later `Defined` of the body changes the earlier readings of that call and of nothing else; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and calls, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
 | 103, admission | `mk_body` admits exactly the bodies whose `Arg` indices are `0 … n − 1` with one sort each, at fields of their sorts, with no literal entity name | `a_bodies()` and a mutation of one field of a body | one value: default count |
 | 104, the snapshot | a snapshot's reading at every instant does not change under any later write to the entity that it was taken from, and it reads its value when the other store is absent | the view generator `a_log`, a snapshot at a drawn instant, then more writes | a sequence: 20,000 cases once, as law 102 |
@@ -827,9 +866,15 @@ vector changes because of this note.**
 
 - **Parameters that are functions.** A later sort is one more string, and no
   stored body changes.
-- **Recursion.** A body holds only hashes of bodies that exist. A group of
-  mutually recursive bodies, guarded by a shift into the past as issue #125
-  describes, would be a new construct of the body language with its own law.
+- **Recursion.** A body cannot hold its own hash (section 3). A body that
+  calls itself would need a marker for "this body", so that its hash has no
+  cycle. It would need no new rule of safety, because gas already makes
+  every reading total: its meaning would be its unrolling up to the limit of
+  the reading, and a call past the limit reads `∅` with `TooLarge`. So a
+  recursion that is meant to stop at a depth would hold that depth as an
+  argument. A group of mutually recursive bodies, guarded by a shift into
+  the past as issue #125 describes, is the same case. This note does not
+  design it, because no use asks for it yet.
 - **Sharing in the expansion.** Section 3 gives the law that judges it.
 - **Opaque code as a primitive.** It would be a construct of the kernel with
   its own readers, and the rule of section 6 would decide it.
@@ -846,7 +891,7 @@ Each stage is one pull request that leaves the tree releasable, after
 |---|---|---|---|
 | 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.12.0 |
 | 2. The stages | `KernelF` generic over its fields, `Schedule` and `CurvePoint` with it, `TermF` as the kernel plus `Ref`, `Closed` over the kernel; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.12.0 |
-| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its bound and findings before every link; laws 100 to 103; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | 0.13.0 |
+| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | 0.13.0 |
 | 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | 0.14.0 |
 | 5. The snapshot | the expanded term of a todo, written with no call, its words, law 104 | no new constructor or event | 0.14.0 or later |
 
