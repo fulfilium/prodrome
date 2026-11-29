@@ -33,9 +33,9 @@ $ PRODROME_MAX_CASES=32 scripts/check.sh
 
 The script has two parts, `scripts/check.sh lint` and
 `scripts/check.sh test`, which the CI runs as two checks. The part `lint`
-runs fmt, the checks of document paths and crate edges, clippy, the docs
-with warnings denied, and the doctests. The part `test` runs every other
-test. The script enters `nix develop` when you are not in it.
+runs fmt, the checks of document paths, law numbers and crate edges,
+clippy, the docs with warnings denied, and the doctests. The part `test`
+runs every other test. The script enters `nix develop` when you are not in it.
 
 The variable `PRODROME_MAX_CASES=32` limits each property test to 32
 generated cases, so the tests finish in about a minute. Before you ask for
