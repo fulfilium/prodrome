@@ -2,12 +2,15 @@
 # Its instructions are `.cursor/BUGBOT.md`.
 version: 1
 
+# Each review is billed. A pull request gets ONE automatic review, when it is
+# opened ready; a later round is reviewed when a person asks for it with the
+# comment `bugbot run`.
 triggers:
-  drafts: true
-  frequency: everyPush
+  drafts: false
+  frequency: oncePerPr
 
 review:
-  effort: high
+  effort: default
   incremental: true
 
 # `completes.yml` reads `Completes:` from a pull request's description, so no
