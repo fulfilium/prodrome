@@ -19,35 +19,14 @@ use prodrome_data::event::Hash;
 
 use super::body::BodyF;
 use super::expand::Bodies;
-use super::{Argument, Body, Scalars, Sort, Term, TermF};
+use super::fit::sorted;
+use super::{Argument, Body, Term, TermF};
 
 /// The gas of `term` under `bodies`. Law 101: it equals the number of nodes
 /// of the plain expansion of `term`.
 #[must_use]
 pub fn gas(term: &Term, bodies: &Bodies) -> u128 {
     Gas::new(bodies).term(term)
-}
-
-/// Whether `args` fit the count of `sorts` and, each, its sort: a number
-/// fits `unit` and `real`, and each other kind of argument fits the sort of
-/// its name. The values are not read.
-pub(crate) fn fits<A, S: Scalars>(sorts: &[Sort], args: &[Argument<A, S>]) -> bool {
-    sorts.len() == args.len()
-        && sorts.iter().zip(args).all(|(sort, arg)| match (arg, sort) {
-            (Argument::Term(_), Sort::Term)
-            | (Argument::Number(_), Sort::Unit | Sort::Real)
-            | (Argument::At(_), Sort::Instant)
-            | (Argument::Span(_), Sort::Span)
-            | (Argument::Entity(_), Sort::Entity) => true,
-            (
-                Argument::Term(_)
-                | Argument::Number(_)
-                | Argument::At(_)
-                | Argument::Span(_)
-                | Argument::Entity(_),
-                _,
-            ) => false,
-        })
 }
 
 /// The gas of a body as an affine function of the gas of its arguments:
@@ -102,11 +81,15 @@ impl Affine {
     }
 }
 
-/// The gas fold of one reading: the bodies it holds, and the affine function
-/// of each body that it has priced.
+/// The gas fold of one reading: the bodies it holds, the affine function of
+/// each body that it has priced, and the gas of each subterm of the term
+/// that it has priced, by the subterm's address. The term outlives the fold
+/// and is not changed, so an address names one subterm, and each subterm is
+/// priced once.
 pub(crate) struct Gas<'b> {
     bodies: &'b Bodies,
     priced: BTreeMap<Hash, Affine>,
+    terms: BTreeMap<*const Term, u128>,
 }
 
 impl<'b> Gas<'b> {
@@ -114,19 +97,26 @@ impl<'b> Gas<'b> {
         Gas {
             bodies,
             priced: BTreeMap::new(),
+            terms: BTreeMap::new(),
         }
     }
 
     /// The gas of `term`.
     pub(crate) fn term(&mut self, term: &Term) -> u128 {
-        match term.out() {
+        let address: *const Term = term;
+        if let Some(gas) = self.terms.get(&address) {
+            return *gas;
+        }
+        let gas = match term.out() {
             TermF::Kernel(layer) => layer
                 .children()
                 .into_iter()
-                .fold(1, |sum, child| sum.saturating_add(self.term(child))),
+                .fold(1u128, |sum, child| sum.saturating_add(self.term(child))),
             TermF::Ref { .. } => 1,
             TermF::Call { definition, args } => self.call(definition, args),
-        }
+        };
+        self.terms.insert(address, gas);
+        gas
     }
 
     /// The gas of the call of `definition` with `args`.
@@ -135,7 +125,7 @@ impl<'b> Gas<'b> {
         let Some(body) = bodies.get(definition) else {
             return 1;
         };
-        if !fits(body.sorts(), args) {
+        if sorted(body.sorts(), args).is_err() {
             return 1;
         }
         let costs: Vec<u128> = args
@@ -183,7 +173,7 @@ impl<'b> Gas<'b> {
                 let Some(callee) = bodies.get(&definition) else {
                     return Affine::constant(1);
                 };
-                if !fits(callee.sorts(), &args) {
+                if sorted(callee.sorts(), &args).is_err() {
                     return Affine::constant(1);
                 }
                 let callee = self.body(callee);

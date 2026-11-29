@@ -33,8 +33,8 @@ use prodrome::literal::{parse_literal, print_literal, Call, Finite, Value};
 use prodrome::term::hash::body_own;
 use prodrome::term::schema::signatures;
 use prodrome::term::{
-    expand, gas, mk_body, mk_call, Argument, Bodies, Body, BodyF, Draft, Expanded, ExpandedF,
-    Inadmissible, Param, Sort, Term, Unexpanded, Unfit, LIMIT,
+    expand, expand_counted, gas, mk_body, mk_call, Argument, Bodies, Body, BodyF, Draft, Expanded,
+    ExpandedF, Inadmissible, Param, Sort, Term, Unexpanded, Unfit, LIMIT,
 };
 use proptest::prelude::*;
 
@@ -551,33 +551,60 @@ proptest! {
 
     /// Law 101: a limit never changes a number. Under every limit, the
     /// call reads at each instant what it reads under no limit, or it does
-    /// not link with a call whose gas is more than the limit.
+    /// not link with a call whose gas is more than the limit. The limits are
+    /// the gas of each call that the plain expansion meets, inner calls
+    /// included, and one less.
     #[test]
     fn a_limit_never_changes_a_number(
         case in a_case(),
         specs in acyclic_specs(),
         env in an_env(),
         probes in probes(),
-        fraction in 0u128..=4,
     ) {
         let call = case.term();
-        let limit = gas(&call, &case.bodies()) * fraction / 3;
+        let mut gases = Vec::new();
+        call_gases(&case.call, &literals(&case.drawn), &mut gases);
+        gases.sort_unstable();
+        gases.dedup();
         let stores = store(specs, env.clone(), case.bodies());
         let unlimited = link_term(&call, &Prodrome::Legacy, &stores.clone().limited(u128::MAX));
-        let limited = link_term(&call, &Prodrome::Legacy, &stores.limited(limit));
-        for at in probes {
-            let (free, bound) = (unlimited.fulfillment(at, &env), limited.fulfillment(at, &env));
-            let too_large = match &bound {
-                Standing::Unknown(unknown) => unknown
-                    .calls
-                    .iter()
-                    .any(|call| matches!(call, Unexpanded::TooLarge(_, cost) if *cost > limit)),
-                Standing::Term(_) | Standing::OnLoop => false,
-            };
-            prop_assert!(same(&free, &bound) || too_large, "{:?}: {:?} and {:?}", case, free, bound);
+        for limit in gases.iter().flat_map(|gas| [gas - 1, *gas]) {
+            let limited = link_term(&call, &Prodrome::Legacy, &stores.clone().limited(limit));
+            for at in &probes {
+                let (free, bound) = (unlimited.fulfillment(*at, &env), limited.fulfillment(*at, &env));
+                let too_large = match &bound {
+                    Standing::Unknown(unknown) => unknown
+                        .calls
+                        .iter()
+                        .any(|call| matches!(call, Unexpanded::TooLarge(_, cost) if *cost > limit)),
+                    Standing::Term(_) | Standing::OnLoop => false,
+                };
+                prop_assert!(same(&free, &bound) || too_large, "{:?} under {}: {:?} and {:?}", case, limit, free, bound);
+            }
         }
     }
 
+    /// Law 101: `expand` builds no layer that the gas does not count. The
+    /// layers that it builds, those that it drops included, are at most the
+    /// gas of the term with each call whose gas is more than the limit
+    /// counted as one node. The draws wrap the call of the case in a call
+    /// that does not fit its body by sort, in a body that passes it to a
+    /// call of no body, in a body that passes it to a held body that drops
+    /// it, and in a call of `d5`, whose gas is 12,884,901,886 nodes.
+    #[test]
+    fn the_work_of_expand_is_at_most_the_gas_that_it_compared(
+        case in a_case(),
+        wrap in 0usize..6,
+        small in any::<bool>(),
+    ) {
+        let heavy = Heavy::new();
+        let bodies = case.drawn.iter().map(|drawn| drawn.body.clone()).chain(heavy.bodies()).collect();
+        let inner = print_literal(&case.call);
+        let term = parse_term(&heavy.wrapped(wrap, &inner)).expect("a term");
+        let limit = if small { gas(&case.term(), &bodies) / 2 } else { LIMIT };
+        let (_, work) = expand_counted(&term, &bodies, limit);
+        prop_assert!(work <= bound(&term, &bodies, limit), "{}: built {}", print_term(&term), work);
+    }
     /// Law 102: the expansion does not depend on the order in which a
     /// program gives the bodies, and the link does not either.
     #[test]
@@ -775,7 +802,172 @@ fn rule_1(holes: &[(usize, Sort, bool)]) -> Option<Inadmissible> {
         .map(|index| Inadmissible::Unused(Param(u16::try_from(index).expect("few"))))
 }
 
+/// The bodies far above the limit, and the shapes that hold them.
+struct Heavy {
+    family: Vec<Body>,
+    /// `Gate(gate=d5(Arg(0)), body=Flat(value=Arg(1, unit)))`.
+    gate: Body,
+    /// A call of no body that holds `d5(Arg(0))`.
+    unheld: Body,
+    /// A held body that passes its argument to a call of no body.
+    drops: Body,
+    /// A call of `drops` with `d5(Arg(0))`.
+    dropped: Body,
+}
+
+impl Heavy {
+    fn new() -> Heavy {
+        let family = family(5);
+        let d5 = family[5].hash().clone();
+        let no_body = parse_body("Flat(value=Arg(index=0, sort='unit'))").expect("a body");
+        let gate = parse_body(&format!(
+            "Gate(gate=Call(definition='{d5}', args=(Arg(index=0, sort='term'),)), \
+             body=Flat(value=Arg(index=1, sort='unit')))"
+        ))
+        .expect("a body");
+        // A body that no set below holds: its hash names no body.
+        let absent = no_body.hash();
+        let unheld = parse_body(&format!(
+            "Call(definition='{absent}', args=(Call(definition='{d5}', args=(Arg(index=0, sort='term'),)),))"
+        ))
+        .expect("a body");
+        let drops = parse_body(&format!(
+            "Call(definition='{absent}', args=(Arg(index=0, sort='term'),))"
+        ))
+        .expect("a body");
+        let dropped = parse_body(&format!(
+            "Call(definition='{}', args=(Call(definition='{d5}', args=(Arg(index=0, sort='term'),)),))",
+            drops.hash()
+        ))
+        .expect("a body");
+        Heavy {
+            family,
+            gate,
+            unheld,
+            drops,
+            dropped,
+        }
+    }
+
+    fn bodies(&self) -> Vec<Body> {
+        let mut bodies = self.family.clone();
+        bodies.extend([
+            self.gate.clone(),
+            self.unheld.clone(),
+            self.drops.clone(),
+            self.dropped.clone(),
+        ]);
+        bodies
+    }
+
+    /// The term `inner` wrapped in the shape `wrap`.
+    fn wrapped(&self, wrap: usize, inner: &str) -> String {
+        let call =
+            |body: &Body, args: &str| format!("Call(definition='{}', args=({args}))", body.hash());
+        match wrap {
+            0 => inner.to_owned(),
+            1 => call(&self.gate, &format!("{inner}, 'alpha'")),
+            2 => call(&self.unheld, &format!("{inner},")),
+            3 => call(&self.dropped, &format!("{inner},")),
+            4 => call(&self.family[5], &format!("{inner},")),
+            _ => format!(
+                "Least(terms=({inner}, {}))",
+                call(&self.gate, &format!("{inner}, 0.5"))
+            ),
+        }
+    }
+}
+
+/// The family `d0 = not`, `d_{k+1}(x) = d_k(d_k(x))`, up to `d_n`.
+fn family(n: usize) -> Vec<Body> {
+    let not = parse_body(
+        "Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))",
+    )
+    .expect("not");
+    let mut family = vec![not];
+    for _ in 0..n {
+        let h = family.last().expect("a body").hash().clone();
+        family.push(
+            parse_body(&format!(
+                "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
+            ))
+            .expect("a body"),
+        );
+    }
+    family
+}
+
+/// The gas of `term` with each call whose gas is more than `limit` counted
+/// as one node: the layers that `expand` may build.
+fn bound(term: &Term, bodies: &Bodies, limit: u128) -> u128 {
+    match term.out() {
+        prodrome::term::TermF::Kernel(layer) => {
+            layer.children().into_iter().fold(1u128, |sum, child| {
+                sum.saturating_add(bound(child, bodies, limit))
+            })
+        }
+        prodrome::term::TermF::Ref { .. } => 1,
+        prodrome::term::TermF::Call { .. } => match gas(term, bodies) {
+            cost if cost > limit => 1,
+            cost => cost,
+        },
+    }
+}
+
+/// The gas of each call that the plain expansion of `value` meets, inner
+/// calls included: the nodes of the call's own plain expansion.
+fn call_gases(value: &Value, bodies: &BTreeMap<String, Value>, gases: &mut Vec<u128>) {
+    match value {
+        Value::Call(call) if call.name == "Call" => {
+            let Some(Value::Str(definition)) = call.field("definition") else {
+                unreachable!("a call holds its definition");
+            };
+            let Some(Value::Tuple(args)) = call.field("args") else {
+                unreachable!("a call holds its arguments");
+            };
+            let args: Vec<Value> = args.iter().map(|arg| inlined(arg, bodies)).collect();
+            if let Some(body) = bodies.get(definition) {
+                let body = substituted(body, &args);
+                gases.push(nodes(&inlined(&body, bodies)));
+                call_gases(&body, bodies, gases);
+            }
+            for arg in call.fields.iter().map(|(_, value)| value) {
+                call_gases(arg, bodies, gases);
+            }
+        }
+        Value::Call(call) => call
+            .fields
+            .iter()
+            .for_each(|(_, value)| call_gases(value, bodies, gases)),
+        Value::Tuple(items) => items
+            .iter()
+            .for_each(|item| call_gases(item, bodies, gases)),
+        _ => {}
+    }
+}
+
 // --- unit tests ----------------------------------------------------------------
+
+/// Law 101, the two inputs of the review: a call that does not fit its body
+/// by sort builds none of its body, and a body that passes its argument to
+/// a call of no body builds none of the argument. Each body holds a call of
+/// `d5`, whose plain expansion has 12,884,901,886 nodes; neither expansion
+/// builds more than its one leaf and the call's own arguments.
+#[test]
+fn a_call_that_does_not_expand_builds_none_of_what_it_holds() {
+    let heavy = Heavy::new();
+    let bodies: Bodies = heavy.bodies().into_iter().collect();
+    for (wrap, expected) in [(1, "does not fit"), (2, "not held"), (3, "not held")] {
+        let term = parse_term(&heavy.wrapped(wrap, "Flat(value=0.5)")).expect("a term");
+        let (expanded, work) = expand_counted(&term, &bodies, LIMIT);
+        let finding = expanded.finding().expect("a finding").to_string();
+        assert!(finding.contains(expected), "{wrap}: {finding}");
+        assert!(work <= 1, "{wrap}: built {work}");
+        assert!(work <= bound(&term, &bodies, LIMIT));
+    }
+}
+
+// --- unit tests (the rules) --------------------------------------------------
 
 /// Recursion cannot be written, and no program checks for it. A call holds
 /// the hash of a body, and the hash of a body covers the encoding of every
