@@ -131,7 +131,10 @@ pub const VECTORS: Table = Table(&[
     ("HashCase", &["why", "term", "layers", "hash"]),
     // A tiny store broken in one way, the check that reads it (`verify` or
     // `prints`), and the findings that the check reports (law 111).
-    ("FindingCase", &["why", "kind", "check", "files", "findings"]),
+    (
+        "FindingCase",
+        &["why", "kind", "check", "files", "findings"],
+    ),
     // --- what a case is made of ---------------------------------------------
     // One layer of a term: its own bytes, as hex, and its hash.
     ("Layer", &["own", "hash"]),
