@@ -10,6 +10,7 @@ request, and add a law or a vector that tests the change.
 ```console
 $ nix flake check              # fmt, tests and clippy, in the nix sandbox
 $ nix develop -c cargo test    # the same tests, with the flake's toolchain
+$ scripts/check.sh             # every command of the CI's cargo job
 $ PRODROME_MAX_CASES=32 nix develop -c cargo test   # each law runs at most 32 cases
 ```
 
@@ -25,9 +26,10 @@ configuration of every law calls it.
 The workflow `.github/workflows/ci.yml` runs two jobs. Both use the flake's
 toolchain.
 
-- The `cargo` job is the fast loop. It runs two checks in parallel, through
-  `nix develop`:
-  - `lint` runs fmt, clippy with `-D warnings`, and the doctests.
+- The `cargo` job is the fast loop. It runs two checks in parallel, with
+  `scripts/check.sh`, which also runs on a contributor's machine:
+  - `lint` runs fmt, the checks in `scripts/`, clippy with `-D warnings`,
+    the docs with `-D warnings`, and the doctests.
   - `test` runs every other test in the workspace. Then it runs
     `prodrome verify` and `prodrome list` on the `roadmap-data` branch, with
     the binary that the tests built.
@@ -72,18 +74,16 @@ exactly those bytes.
 The project took most vectors from an earlier reference implementation.
 These vectors are different:
 
-- **`conformance/view/*.py`** (SPEC section 6.7) is generated from a seed,
-  because no reference implementation exists for it now. This crate's own
-  log generator (`a_log` in `core/tests/common/mod.rs`) creates it with a
-  fixed seed. The files are fixed: `cargo test` only reads them. To
-  regenerate them, run
-  `cargo run --example generate_view_vectors -p prodrome-core` by hand.
-  `nix flake check` and the CI never run this command.
-- **`conformance/absent/*.py`** (SPEC section 9.18) is generated in the same
+- **`conformance/view/*.py`** (SPEC section 6.7) was drawn once from a
+  seed, because no reference implementation exists for it. This crate's own
+  log generator (`a_log` in `core/tests/common/mod.rs`) created it. The files
+  are fixed: `cargo test` only reads them, and no program writes them.
+- **`conformance/absent/*.py`** (SPEC section 9.18) was drawn in the same
   way, for `Absent`. It contains terms, exact series, and logs from the
   generators that the laws of `∅` use (`core/tests/common/terms.rs`, and
-  `a_log_with_absence`). The files are fixed. To regenerate them, run
-  `cargo run --example generate_absent_vectors -p prodrome-core` by hand.
+  `a_log_with_absence`). The files are fixed in the same way.
+
+A row of these files changes by hand. `conformance/README.md` gives the rules.
 - **`conformance/link.py`** (SPEC section 7.2) is written by hand from the
   laws of `link`. It contains a few specs, the text that each one links to,
   their values at a few times, and one loop that `link` rejects. A reader
