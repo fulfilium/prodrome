@@ -3,8 +3,6 @@
 //! Every function here is total and returns a `String`: the binary is the only
 //! thing that writes to a stream, so a test drives a verb and reads its answer.
 
-use std::collections::BTreeSet;
-
 use prodrome::event::TodoId;
 use prodrome::fold::Kind;
 use prodrome::fpl::{mk_absent, print_term};
@@ -159,7 +157,7 @@ fn waits_on(rows: &[Row], row: &Row, wait: &Wait) -> String {
         (None, None) => format!(
             "does not link: {}",
             Unlinked {
-                nodes: &BTreeSet::from([wait.on.clone()]),
+                nodes: &prodrome::fpl::Unknown::node(wait.on.clone()),
                 home: &row.genesis
             }
         ),

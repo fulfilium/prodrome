@@ -1232,14 +1232,15 @@ Flat(value) | Decay(start, end, end_date, lead_up, start_date?) | Curve(points)
 | Within(window, p, a) | Importance(w, a) | After(event, anchor, term, pending, needs?)
 | Recur(todo, anchor, term, pending) | Periodic(period, anchor, term)
 | Piecewise(head, pieces) | OffsetBy(delta, term) | Least(terms) | Ref(todo)
-| RefIn(store, entity) | Absent
+| RefIn(store, entity) | Absent | Call(definition, args)
 ```
 
-In the reference, `TermF a` is `Kernel(KernelF a) | Ref`: `KernelF a` holds
-the 16 constructors that are not references, and `Ref` holds both `Ref` and
-`RefIn`. A closed term (§7.2) is the fixed point of `KernelF` alone. The
-split is a property of the reference's types and changes no print, byte,
-hash or reading.
+In the reference, `TermF a` is `Kernel(KernelF a) | Ref | Call`: `KernelF
+a` holds the 16 constructors that are not references and not calls, `Ref`
+holds both `Ref` and `RefIn`, and `Call` is the call of a body (§7.5). A
+closed term (§7.2) is the fixed point of `KernelF` alone. The split is a
+property of the reference's types and changes no print, byte, hash or
+reading.
 
 Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`. `∅` is NO VALUE: a note, a
 reference, a proposal nobody has priced has no claim on attention, and `∅` is
@@ -1285,6 +1286,9 @@ lowers anything it is composed with.
 - `Ref(todo)` and `RefIn(store, entity)`: no reading of their own. Each is
   a variable, bound by `link` (§7.2); the semantics above are defined on
   CLOSED terms only.
+- `Call(definition, args)`: no reading of its own. `expand` replaces it with
+  its body, with its arguments in place of the body's parameters, before
+  `link` reads the term (§7.5).
 - **Normal form** (`mk_piecewise`): no pieces means the head; nested pieces
   are spliced; no adjacent equal pieces; instants strictly increasing.
   `Absent` is a leaf and `normalize` leaves it where it is. `normalize`
@@ -1471,8 +1475,16 @@ error and not a wrong number, and an evaluator has no case for a reference.
 link(node, stores) : Linked
 link_term(term, prodrome, stores) : Linked
 Linked   = a schedule over the time axis, with finitely many knots, of Standing
-Standing = Term(Closed) | OnLoop | Unknown(nodes)
+Standing = Term(Closed) | OnLoop | Unknown(nodes, calls)
 ```
+
+`link` reads the function of each node EXPANDED (§7.5) with the bodies of
+the node's own prodrome, under the limit of the gas of the set. The leaf of
+a call that did not expand reads exactly as a reference to a node that
+`stores` does not hold: the walk steps to it and stops there, and a node
+whose walk meets it is `Unknown`, with the finding of the call in `calls`
+beside the nodes in `nodes`. With no call in any function, every link is
+the link of the terms as they are, byte for byte.
 
 A NODE is a todo as the link names it: the pair of a prodrome and a key. A
 prodrome is named by its genesis, or is the legacy chain, which has no
@@ -1665,9 +1677,20 @@ field is a `T`. `Absent` is its name alone. An optional field that is set is
 encoded as its kind: `Decay.start_date` as an instant, `After.needs` as a
 span.
 
-The body language of definitions will add two tags, which no construct
-holds yet: `A`, a parameter, and `H`, the 32 bytes of the hash that a call
-holds (`docs/design-kernel-definitions.md`, section 1).
+A call and a body (§7.5) add three encodings:
+
+| Field | Tag | Payload |
+|---|---|---|
+| `Call.definition` | `H` | the 32 bytes of the hash, in the order of its hex digits |
+| `Call.args` | `L` | the count of the arguments, then each argument's tag and payload, with no name: a term argument is `C`, a number `R`, an instant `I` or `J`, a span `S`, an entity `T`, and in a body a parameter `A` |
+| a parameter of a body, at a field | `A` | its index as 2 bytes big-endian, then the byte of its sort: `t`, `u`, `r`, `i`, `s` or `e`, the first letter of the sort's name |
+
+A parameter of sort `term` stands where a child stands, so it is a layer
+of its own: its `own` is the name `Arg`, then the tag `A` and its payload,
+and it has no child. Each other layer of a body has the `own` of the term's
+constructor of the same name, with an `A` at each field that holds a
+parameter. So two bodies that differ only in the sort of one parameter have
+two hashes. A body's hash is the hash that a call to it holds.
 
 **The order of the children** is the order in which their `C` tags and the
 members of their `L` and `W` fields occur in `own`: depth first through the
@@ -1680,7 +1703,8 @@ hash is the SHA-256 of the ASCII `memo 20:` and those 20 bytes:
 `be5c6a29a5d78a2afd3beef0051414f43fac7cf3bafb014379056a8e28eb29a0`.
 `conformance/hash.py` holds fourteen terms with `own` and the hash of each
 layer, one for each kind of field, one with an instant in the year 10000,
-and one with a `Piecewise`.
+and one with a `Piecewise`. `conformance/bodies.py` holds the same for
+seven bodies and eleven calls (§7.5).
 
 **What is canonical.**
 
@@ -1705,6 +1729,144 @@ and one with a `Piecewise`.
   one set of members sorts them.
 
 Law 99.
+
+### 7.5 Bodies, calls and expansion
+
+A BODY is a term in which some fields hold PARAMETERS. A CALL is the hash of
+a body (§7.4) and a list of ARGUMENTS. The meaning of a call is the meaning
+of its body with the meaning of each argument in place of its parameter:
+
+```
+⟦Call(h, a₁ … aₙ)⟧ = ⟦bodies[h]⟧ρ   where ρ(i) = ⟦aᵢ⟧
+```
+
+Every constructor of §7 is compositional, so the call reads as its body
+with the arguments written in place of the parameters (law 100).
+`docs/design-kernel-definitions.md`, sections 2 and 3, gives the reasoning.
+
+**The body language.** A body is written in the grammar of a term, with
+two more constructors:
+
+```
+Arg(index=<i>, sort=<sort>)           a parameter, at a field of its sort
+Call(definition=<hash>, args=(…))     a call of another body
+```
+
+and `Ref(todo=Arg(index=<i>, sort='entity'))`, the price of an entity that
+is an argument. `index` counts from 0. `sort` is one of six names:
+
+| Sort | The fields that take it | Its values |
+|---|---|---|
+| `term` | every child | a term |
+| `unit` | every number field | a finite number in `[0, 1]` |
+| `real` | every number field | a finite number |
+| `instant` | `Decay.end_date`, `Decay.start_date`, `After.anchor`, `Recur.anchor`, `Periodic.anchor`, `Piece.at`, `CurvePoint.at` | an instant of the years 1 to 9999 |
+| `span` | `Decay.lead_up`, `Shift.delta`, `Within.window`, `After.needs`, `Periodic.period` | a span of at most 64 bits of microseconds |
+| `entity` | `After.event`, `Recur.todo`, `Ref.todo` | a todo id (`TodoId`'s rule) |
+
+`CurvePoint.label` takes no parameter. An argument of a call in a body can
+be a parameter of any sort. The core adds the names `Arg` and `Call` to the
+vocabulary of a store (§2).
+
+**What a body must keep.** A body is admitted when each of these rules
+holds, and a refusal states the first rule that fails, in this order:
+
+1. The indices of the parameters are `0 … n − 1`, each used, each with one
+   sort.
+2. Every parameter stands at a field of its sort.
+3. An entity field holds a parameter and never a name, and the body holds
+   no `RefIn`. So the meaning of a body does not depend on the store that
+   reads it.
+
+A field's own bound, such as `Conj.p` in `[-32, 0]`, is not checked in the
+body: the smart constructor of the field's layer checks it when a call
+expands. A body cannot hold its own hash, because the hash covers every
+hash that the body holds. So a body calls only bodies that exist before it,
+the bodies that a call reaches form a DAG, and expansion ends. No program
+checks this.
+
+**A call.** `Call(definition, args)` is a constructor of the stored term
+language. `definition` is 64 lowercase hex digits. Each argument is a
+literal: a term constructor is a term, a float or an integer is a number,
+a `datetime` is an instant, a `timedelta` is a span, and a string is an
+entity. The parse of a call checks only these literal forms, because the
+reader holds no body at the parse. A writer builds a call against the
+bodies that it holds (`mk_call`), which refuses each call that does not
+expand. A number fits the sorts `unit` and `real`, and each other kind of
+argument fits the sort of its name.
+
+**Expansion.**
+
+```
+expand(term, bodies, limit) : Expanded
+Expanded = the terms of §7 with no Call, and a leaf for a call that did not expand
+```
+
+`expand` replaces each call with its body, its arguments, expanded first,
+in place of its parameters, and expands the calls of the body in turn.
+Each layer that a call fills, and each layer above it, is rebuilt by its
+smart constructor, so a `Piecewise` that a call brings into a piece is
+spliced (§7, "Normal form"). A term with no call expands to itself. A call
+does not expand where:
+
+- `bodies` holds no body with its hash: `Undefined(hash)`, shown as
+  `definition not held: <hash>`;
+- its count of arguments, or the sort of an argument, does not fit the
+  body, or a sort refuses an argument's value, or a smart constructor
+  refuses a value that the expansion gives it: `Unfit(hash, why)`;
+- its gas is more than `limit`: `TooLarge(hash, gas)`.
+
+A leaf with the finding takes the call's place. Only `link` reads it
+(§7.2), so a row whose walk reaches the leaf does not link, with the
+finding. A call inside a body that names no body, or that has a wrong count
+or sort of arguments, is a leaf in its own place: the body's text alone
+decides it. A value that a sort or a smart constructor refuses inside a
+body depends on the arguments of the call of the term that reached it, so
+it makes that call `Unfit`, as the plain substitution of that call is
+refused. The normal form of a `Piecewise` drops the pieces of a nested
+schedule that are never in force, so a `Piecewise` that holds a finding in
+a piece is kept as it was built, its knots in order and not spliced: no
+normal form drops a finding. The leaf never reads `∅`: `∅` is a value that `Least` and `Conj`
+pass over, and so a missing body or a lower limit would turn one number
+into another. A call that cannot expand turns a number into "does not
+link", and nothing else. A call of the prodrome `G` calls the bodies of
+`G`, also where another member reads `G` through a `RefIn`.
+
+**Gas.** The GAS of a term is the number of nodes of its PLAIN expansion,
+which substitutes each call whose body is held and whose arguments fit the
+body's count and sorts, and applies no smart constructor. A call whose body
+is not held, or that does not fit, is one node, the leaf. A node is one
+constructor of a term; a row of a `Curve` or a `Piecewise` is not a node.
+A program computes the gas without the expansion: the gas of a body is
+`k_b + Σ nᵢ·cᵢ`, where `cᵢ` is the gas of the term argument `i`, `k_b` the
+count of the body's own nodes in its plain expansion, and `nᵢ` the count of
+the occurrences of parameter `i` there. A call inside a body composes the
+callee's pair with the gas of its arguments, so each body hash is priced
+once in one reading. The count saturates at the largest number that the
+program holds, and only a comparison with the limit reads it.
+
+`expand` builds no layer that the gas does not count. It decides the fit of
+each call, its count, its sorts and its values, before it builds any of
+it. It compares the gas of each call of the term with the limit before it
+builds the call, and gives `TooLarge` where the gas is more. It looks the
+callee of a call inside a body up, and checks the count and the sorts of
+the call's arguments, before it reads any of them. It builds a term
+argument only where the body reads its parameter, once for each place
+that the plain expansion counts, so it never builds an argument that a
+call that does not expand drops. Some bounds hold across fields, such as
+the order of the instants of a `Piecewise`, so only the smart constructor
+of a layer finds them, once the layer's children are built. Such a layer
+is not built: the leaf of the call takes the call's place. The layers that
+were built before it are part of the plain expansion of the call, whose gas
+was compared, so the work stays within that gas. A call inside a body is part of the plain
+expansion of the call that reached it, so its gas is never more, and it is
+not compared again. Under a lower limit, a row reads the same value
+or does not link (law 101). **The default limit is 49,150 nodes**: the
+largest expansion of nested complements, 14 deep, that a reader built
+through the smart constructors and evaluated once within the time of one
+`prodrome list` of 1,000 todos, as the design note's section 3 measured.
+
+Laws 100 to 103.
 
 ## 8. Types an implementation must have
 
@@ -1734,10 +1896,13 @@ schema's events, each object's genesis beside it (§3);
 `[0, 1] ∪ {∅}`, `∅` never a number (`Option`); `Closed` (§7.2), the fixed
 point of `KernelF`, a term with no `Ref` by construction, which is what every
 evaluator takes; `Linked`, a schedule of
-`Standing = Term(Closed) | OnLoop | Unknown(nodes)` with private fields
-(§7.2); `Node`, a prodrome and a key; `Stores`, a set of prodromes as a link
-reads it, each member's functions and environment by its prodrome (a genesis
-or the legacy chain), and the names a host declares (§7.2);
+`Standing = Term(Closed) | OnLoop | Unknown(nodes, calls)` with private
+fields (§7.2); `Node`, a prodrome and a key; `Stores`, a set of prodromes as
+a link reads it, each member's functions and environment by its prodrome (a
+genesis or the legacy chain), the bodies of each prodrome and the limit of
+the gas of one call, and the names a host declares (§7.2); `Body`, a body
+that keeps the three rules of §7.5, and `Expanded`, a term with no call and
+a leaf for each call that did not expand (§7.5);
 `Env`, the environment, each todo's candidate outcomes beside the grow-only
 tendings (§6.1, §7.3);
 `Explanation = Cofree KernelF Annotation`; `Compiled` (§7.1), a term with every
@@ -3068,8 +3233,9 @@ instants and not at others.
 94. **The schedule is the definition.** For every generated set of stores,
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
     standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
-    same case, the same set of unknown nodes, and, for a value, the same
-    number to 1e-9 or `∅`. The instants fall on the knots of the generator's
+    same case, the same set of unknown nodes and of the findings of the
+    calls that did not expand (§7.5), and, for a value, the same number to
+    1e-9 or `∅`. The instants fall on the knots of the generator's
     grid, between them, and at each knot of the schedule and the microsecond
     before it. Each named input of the note, sections 1 to 4, is a case.
     `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
@@ -3079,7 +3245,11 @@ instants and not at others.
     counts, over fixed draws, loops through a moved read and across the two
     stores, two loops that share a node, a moved read that lands in an
     interior stretch of its target, and a same-instant read of a node that
-    does not link on some stretches only. The generator draws whole
+    does not link on some stretches only. The stores hold bodies, and their
+    functions hold calls (`common::calls`): calls that link, a call of each
+    finding, a finding that spreads through a reference, a call on a node
+    on a loop, and a call of a body that only the other store holds, read
+    through a `RefIn`; the census counts each. The generator draws whole
     histories, so the law runs at 20,000 cases before a change to the link
     is ready.
 95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a
@@ -3146,6 +3316,67 @@ stretch with its own links (§7.1).
     `term_hash.rs::the_hash_holds_every_instant_and_span_of_its_types`,
     `term_hash.rs::a_fold_over_a_hashed_term_is_memoised_by_its_hash`,
     `total.rs::the_hash_is_total_over_every_constructible_term`.
+
+Laws 100 to 103 are the laws of bodies, calls and expansion (§7.5). A
+generator draws a DAG of up to three bodies from the terms of
+`an_open_term()`, with parameters of all six sorts, a `Ref` of an entity
+parameter, nested calls, a call inside an argument and a term parameter
+beneath a `Shift`, and a call of the last body with the values that its
+parameters replaced or fresh values of each sort. A second implementation,
+in the tests, substitutes in the literal, and the parse of the result builds
+the substituted term.
+
+100. **A call reads as its body with its arguments.** For every body `b` with
+    hash `h` and every list `a` of arguments that fits the count and the
+    sorts of `b`: `expand(Call(h, a))` equals the expansion of `b` with `a`
+    in place of its parameters, each layer rebuilt by its smart
+    constructor. Where a smart constructor or a sort refuses a value, the
+    call is `Unfit`, or a call in one of its arguments is, and the
+    expansion keeps the finding. The links of `Call(h, a)` and of the substituted term
+    read the same at every instant in every environment. A term with no
+    call expands to itself.
+    `expansion.rs::a_call_reads_as_its_body_with_its_arguments`,
+    `expansion.rs::a_term_with_no_call_expands_to_itself`,
+    `expansion.rs::a_normal_form_drops_no_finding`,
+    `expansion.rs::mk_call_refuses_what_the_parse_of_a_call_admits`, and,
+    for every field of every construct, the crate's own
+    `holed::a_term_whose_every_field_is_a_parameter_fills_back`.
+101. **A limit never changes a number.** The gas of a term, computed over
+    its calls, equals the number of nodes of its plain expansion, also where
+    a body is not held. For every limit, at every instant, a call reads what
+    it reads under no limit, or it does not link with a `TooLarge` finding
+    whose gas is more than the limit. The family `d0 = not`, `d_{k+1}(x) =
+    d_k(d_k(x))` on one node costs 4, 10, 46, 766, 196,606,
+    12,884,901,886 and 55,340,232,221,128,654,846 nodes.
+    The layers that `expand` builds, those that it drops included, are at
+    most the gas of the term with each call whose gas is more than the
+    limit counted as one node: a call that does not fit, a call of no body,
+    and a call that drops its argument build none of what they hold.
+    `expansion.rs::the_gas_is_the_size_of_the_plain_expansion`,
+    `expansion.rs::a_limit_never_changes_a_number` (each limit is the gas of
+    one call of the plain expansion, inner calls included, or one less),
+    `expansion.rs::the_work_of_expand_is_at_most_the_gas_that_it_compared`,
+    `expansion.rs::a_call_that_does_not_expand_builds_none_of_what_it_holds`,
+    `expansion.rs::a_schedule_whose_filled_instants_do_not_increase_is_unfit`,
+    `expansion.rs::the_bodies_and_calls_have_the_vectors_bytes_and_readings`.
+102. **Expansion is independent of the order of the bodies.** Two sets of
+    bodies that hold the same bodies, given in any two orders, expand every
+    term alike, and the links of every term in them are equal.
+    `expansion.rs::the_expansion_is_independent_of_the_order_of_the_bodies`.
+    The law is over sequences, so it runs at 20,000 cases before a change
+    is ready.
+103. **A hash names one body.** The print of a body parses to the body, with
+    its hash. Two bodies have one hash exactly when they are equal, except
+    for a collision of SHA-256, and two bodies that differ only in the sort
+    of one parameter have two hashes. The admission of a body accepts
+    exactly the bodies that keep the three rules of §7.5, and its refusal
+    names the first rule that fails, in their order.
+    `expansion.rs::a_hash_names_one_body`,
+    `expansion.rs::mk_body_admits_exactly_the_bodies_of_its_rules`,
+    `expansion.rs::the_parse_of_a_body_reports_the_first_rule_that_fails`,
+    `expansion.rs::a_body_cannot_call_itself`.
+    `conformance/bodies.py` holds seven bodies and eleven calls with their
+    bytes, hashes, expansions, readings and findings.
 
 Laws 105 to 107 are the forms that the declared schema language (§6, law
 112) gained after it was first released. A schema that uses none of them

@@ -246,7 +246,7 @@ impl Stated {
                 }
                 Stated::MostUrgentOf(Several(ids))
             }
-            // No words write these constructs.
+            // No words write these constructs, nor a call of a body.
             TermF::Kernel(
                 KernelF::Decay {
                     start_date: Some(_),
@@ -266,7 +266,8 @@ impl Stated {
                 | KernelF::OffsetBy { .. }
                 | KernelF::Absent,
             )
-            | TermF::Ref { store: Some(_), .. } => return None,
+            | TermF::Ref { store: Some(_), .. }
+            | TermF::Call { .. } => return None,
         };
         (stated.term().ok()? == *term).then_some(stated)
     }

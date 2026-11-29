@@ -11,6 +11,7 @@ use std::convert::Infallible;
 pub use crate::link::{link, link_term, Linked, Standing};
 pub use crate::node::{Node, Prodrome};
 pub use crate::stores::{Member, Stores};
+pub use crate::unknown::Unknown;
 pub use crate::walk::{loop_path, returns, steps, Path, Read, Step};
 pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
@@ -371,15 +372,22 @@ pub fn wire_key(name: &str, span: bool) -> String {
     key
 }
 
-/// A leaf field as a note's scalar, or `None` for an unset optional field or
-/// an empty text.
+/// A leaf field as a note's scalar, or `None` for an unset optional field,
+/// an empty text, and a field that is not a leaf: a child, a list of
+/// children or of rows, and the arguments of a call.
 pub fn scalar<A>(slot: &Slot<A>) -> Option<Scalar> {
     match slot {
         Slot::Real(value) => Some(Scalar::Float(*value)),
         Slot::At(t) => Some(Scalar::Text(iso(*t))),
         Slot::Span(d) => Some(Scalar::Float(hours(*d))),
-        Slot::Text(text) if !text.is_empty() => Some(Scalar::Text(text.clone())),
-        _ => None,
+        Slot::Text(text) => (!text.is_empty()).then(|| Scalar::Text(text.clone())),
+        Slot::Hash(hash) => Some(Scalar::Text(hash.as_str().to_owned())),
+        Slot::Nothing
+        | Slot::Child(_)
+        | Slot::Children(_)
+        | Slot::Rows(_, _)
+        | Slot::Arguments(_) => None,
+        Slot::Arg(never) => match *never {},
     }
 }
 
