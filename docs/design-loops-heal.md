@@ -53,8 +53,11 @@ them:
   home prodrome of a row is a member of the set like every other.
 - A **moved read** is a reference beneath `Shift`, `Within`, `Periodic`,
   or the `term` branch of `After` or `Recur`, where the evaluation reads at
-  another instant. A **same-instant read** is any other reference, the
-  `pending` branch of `After` and `Recur` included.
+  another instant. A **same-instant read** is any other reference. The
+  `pending` branch of `After` and `Recur` moves no time itself, so a
+  reference in it takes the kind of what is above it: same-instant at the
+  top of a piece, moved beneath one of the constructors just named
+  (section 1.2 decides, and its walk keeps the parent's mode there).
 - A **standing** is what a todo reads at one instant: `OnLoop`, `Unknown`
   with a set of nodes, or a value (a number or `∅`).
 - **`∅`** is "no value", the value of `Absent` (SPEC §7). A reader prints
@@ -295,8 +298,10 @@ everything. That choice keeps the damage of a loop on the loop.
 
 Five constructors read a child at an instant other than `s`: `Shift`,
 `Within`, `After`, `Recur` and `Periodic`. A reference beneath any of them,
-except in the `pending` branch of `After` and `Recur`, which is read at `s`,
-is a moved read. For the walk, a moved read reaches every piece of its
+except in the `pending` branch of `After` and `Recur`, is a moved read. A
+`pending` branch is read at the instant of its `After` or `Recur`, so a
+reference in it keeps the kind of what is above: moved when that `After`
+or `Recur` is itself beneath a constructor that moves time. For the walk, a moved read reaches every piece of its
 target and of everything the target reaches. For the value, `eval` reads
 the target's piece in force at the instant that SPEC §7 computes:
 
