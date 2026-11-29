@@ -326,7 +326,15 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
         .iter()
         .filter_map(|event| match event.side() {
             Side::Left(TodoEvent::Created(e)) => Some(e.todo.clone()),
-            _ => None,
+            Side::Left(
+                TodoEvent::Completed(_)
+                | TodoEvent::Cancelled(_)
+                | TodoEvent::Reopened(_)
+                | TodoEvent::Tended(_)
+                | TodoEvent::SpecRevised(_)
+                | TodoEvent::Authored(_),
+            )
+            | Side::Right(_) => None,
         })
         .collect())
 }
