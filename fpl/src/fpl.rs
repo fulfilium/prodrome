@@ -14,8 +14,9 @@ pub use crate::stores::{Member, Stores};
 pub use crate::walk::{loop_path, returns, Path, Read, Step};
 pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
+pub use prodrome_term::term::Closed;
 use prodrome_term::term::schema::{self, Fields, Slot};
-use prodrome_term::term::{normalize, CurvePoint, Term, TermF};
+use prodrome_term::term::{CurvePoint, KernelF};
 
 use span::{ratio, rem_euclid, within_instants};
 
@@ -27,47 +28,10 @@ pub const WITHIN_SAMPLES: i64 = 64;
 
 // --- §7 closed terms -------------------------------------------------------
 
-/// A term with no [`TermF::Ref`] in it, the only kind of term that evaluation
-/// takes (SPEC §7.2).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Closed(Term);
-
-impl Closed {
-    /// `term`, where it holds no reference; `None` where it must be linked.
-    pub fn of(term: Term) -> Option<Closed> {
-        is_closed(&term).then_some(Closed(term))
-    }
-
-    /// A term whose every reference the link replaced, which `link`
-    /// builds; no other function calls it.
-    pub(crate) fn linked(term: Term) -> Closed {
-        Closed(term)
-    }
-
-    pub fn term(&self) -> &Term {
-        &self.0
-    }
-
-    pub fn into_term(self) -> Term {
-        self.0
-    }
-
-    /// The term in normal form (SPEC §7), for evaluation and analysis. A shift
-    /// can move a knot outside the years that the grammar prints, and then
-    /// [`print_term`] cannot print the form.
-    pub fn normalize(&self) -> Closed {
-        Closed(normalize(&self.0))
-    }
-}
-
-fn is_closed(term: &Term) -> bool {
-    !term.any(|node| matches!(node, TermF::Ref { .. }))
-}
-
 /// Whether `term` holds an `Absent`, which is the only way that a closed term
 /// reads `∅`.
-pub fn holds_absent(term: &Term) -> bool {
-    term.any(|node| matches!(node, TermF::Absent))
+pub fn holds_absent(term: &Closed) -> bool {
+    term.any(|node| matches!(node, KernelF::Absent))
 }
 
 // --- §7 semantics -----------------------------------------------------------
@@ -181,7 +145,7 @@ fn conj(values: &[Option<f64>], p: f64) -> Option<f64> {
 /// The fulfillment of a closed term at `now` against `env`, with `None` for
 /// `∅` (SPEC §7).
 pub fn fulfillment(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
-    eval(term.term(), now, env)
+    eval(term, now, env)
 }
 
 impl Linked {
@@ -203,44 +167,12 @@ impl Linked {
     }
 }
 
-/// The evaluator proper, over the subterms of a [`Closed`], which holds no
-/// reference.
-pub(crate) fn eval(term: &Term, now: Instant, env: &Env) -> Option<f64> {
-    match eval_with(term, now, env, &mut NoRef) {
+/// The evaluator proper, over the subterms of a [`Closed`].
+pub(crate) fn eval(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
+    let read = &mut |child: &Closed, at: Instant| Ok::<_, Infallible>(eval(child, at, env));
+    match eval_layer(term.out(), now, env, read) {
         Ok(value) => value,
         Err(never) => match never {},
-    }
-}
-
-/// How the evaluator reads a reference: the one leaf of SPEC §7 that has no
-/// reading of its own.
-pub(crate) trait Leaf {
-    /// What a reading of a reference can find in place of a value.
-    type Error;
-
-    /// The value at `now` of the entity `entity`, of the store `store`
-    /// (`None` for the term's own prodrome).
-    fn read(
-        &mut self,
-        store: Option<&str>,
-        entity: &str,
-        now: Instant,
-    ) -> Result<Option<f64>, Self::Error>;
-}
-
-/// The leaf of a [`Closed`] term, which the type keeps free of references.
-struct NoRef;
-
-impl Leaf for NoRef {
-    type Error = Infallible;
-
-    fn read(
-        &mut self,
-        _: Option<&str>,
-        entity: &str,
-        _: Instant,
-    ) -> Result<Option<f64>, Infallible> {
-        unreachable!("Ref({entity:?}) inside a Closed term")
     }
 }
 
@@ -257,16 +189,20 @@ fn least<E>(values: impl Iterator<Item = Result<Option<f64>, E>>) -> Result<Opti
     Ok(least)
 }
 
-/// The evaluator of SPEC §7, with each reference read by `leaf`.
-pub(crate) fn eval_with<L: Leaf>(
-    term: &Term,
+/// The evaluator of SPEC §7 at one layer of the kernel, with each child
+/// read at an instant by `read`. The evaluation of a [`Closed`] term reads
+/// each child by this function again. The definition of a standing (feature
+/// `oracle`) reads a term that holds references, and reads each reference
+/// itself.
+pub(crate) fn eval_layer<A, E>(
+    layer: &KernelF<A>,
     now: Instant,
     env: &Env,
-    leaf: &mut L,
-) -> Result<Option<f64>, L::Error> {
-    Ok(match term.out() {
-        TermF::Flat { value } => Some(*value),
-        TermF::Decay {
+    read: &mut impl FnMut(&A, Instant) -> Result<Option<f64>, E>,
+) -> Result<Option<f64>, E> {
+    Ok(match layer {
+        KernelF::Flat { value } => Some(*value),
+        KernelF::Decay {
             start,
             end,
             end_date,
@@ -280,77 +216,76 @@ pub(crate) fn eval_with<L: Leaf>(
             *start_date,
             now,
         )),
-        TermF::Curve { points } => Some(eval_curve(points, now)),
-        TermF::Absent => None,
-        TermF::Conj { terms, p } => {
+        KernelF::Curve { points } => Some(eval_curve(points, now)),
+        KernelF::Absent => None,
+        KernelF::Conj { terms, p } => {
             let vs = terms
                 .iter()
-                .map(|t| eval_with(t, now, env, leaf))
+                .map(|t| read(t, now))
                 .collect::<Result<Vec<_>, _>>()?;
             conj(&vs, *p)
         }
-        TermF::Least { terms } => least(terms.iter().map(|t| eval_with(t, now, env, leaf)))?,
-        TermF::Offset { delta, term } => {
-            eval_with(term, now, env, leaf)?.map(|x| offset(x, *delta))
+        KernelF::Least { terms } => least(terms.iter().map(|t| read(t, now)))?,
+        KernelF::Offset { delta, term } => {
+            read(term, now)?.map(|x| offset(x, *delta))
         }
         // An absent gate is no gate; an absent body is `∅`.
-        TermF::Gate { gate, body } => match eval_with(body, now, env, leaf)? {
+        KernelF::Gate { gate, body } => match read(body, now)? {
             None => None,
             Some(body) => {
-                Some(eval_with(gate, now, env, leaf)?.map_or(body, |gate| (1.0 - gate).max(body)))
+                Some(read(gate, now)?.map_or(body, |gate| (1.0 - gate).max(body)))
             }
         },
-        TermF::Shift { delta, term } => eval_with(term, advance(now, *delta), env, leaf)?,
-        TermF::Within { window, p, term } => {
+        KernelF::Shift { delta, term } => read(term, advance(now, *delta))?,
+        KernelF::Within { window, p, term } => {
             let vs = within_instants(now, *window)
-                .map(|at| eval_with(term, at, env, leaf))
+                .map(|at| read(term, at))
                 .collect::<Result<Vec<_>, _>>()?;
             conj(&vs, *p)
         }
-        TermF::Importance { w, term } => eval_with(term, now, env, leaf)?.map(|x| x.powf(*w)),
+        KernelF::Importance { w, term } => read(term, now)?.map(|x| x.powf(*w)),
         // A conflict reads as its most urgent candidate.
-        TermF::After {
+        KernelF::After {
             event,
             anchor,
             term,
             pending,
             ..
         } => least(bound(env, event, now).map(|binding| match binding {
-            None => eval_with(pending, now, env, leaf),
+            None => read(pending, now),
             // The body slides by the slippage: authored against `anchor`,
             // re-anchored to the actual completion.
             Some(Outcome::Completed(done)) => {
-                eval_with(term, retreat(now, done - *anchor), env, leaf)
+                read(term, retreat(now, done - *anchor))
             }
             // Moot AS PRICING — reporting must surface it (§7, After).
             Some(Outcome::Cancelled(_)) => Ok(Some(1.0)),
         }))?,
-        TermF::Recur {
+        KernelF::Recur {
             todo,
             anchor,
             term,
             pending,
         } => match last_tended(env, todo, now) {
-            None => eval_with(pending, now, env, leaf)?,
+            None => read(pending, now)?,
             // After's slide, from the last pass instead of the completion.
-            Some(tended) => eval_with(term, retreat(now, tended - *anchor), env, leaf)?,
+            Some(tended) => read(term, retreat(now, tended - *anchor))?,
         },
-        TermF::Periodic {
+        KernelF::Periodic {
             period,
             anchor,
             term,
-        } => eval_with(term, phase(*period, *anchor, now), env, leaf)?,
-        TermF::Piecewise(schedule) => eval_with(schedule.at(now), now, env, leaf)?,
+        } => read(term, phase(*period, *anchor, now))?,
+        KernelF::Piecewise(schedule) => read(schedule.at(now), now)?,
         // An absent offset is no offset; an absent term is `∅`.
-        TermF::OffsetBy { delta, term } => match eval_with(term, now, env, leaf)? {
+        KernelF::OffsetBy { delta, term } => match read(term, now)? {
             None => None,
-            Some(x) => Some(eval_with(delta, now, env, leaf)?.map_or(x, |delta| offset(x, delta))),
+            Some(x) => Some(read(delta, now)?.map_or(x, |delta| offset(x, delta))),
         },
-        TermF::Ref { store, entity } => leaf.read(store.as_deref(), entity, now)?,
     })
 }
 
-// --- The explanation: Cofree TermF Annotation -------------------------------
+// --- The explanation: Cofree KernelF Annotation -----------------------------
 
 /// The Minimum Fulfillment Bound (Theorem IV.1): the floor that a composed
 /// p-mean score proves about its worst direct member.
@@ -419,7 +354,7 @@ pub enum Note {
 pub struct Explanation {
     pub value: Option<f64>,
     pub notes: BTreeMap<String, Note>,
-    pub node: Box<TermF<Explanation>>,
+    pub node: Box<KernelF<Explanation>>,
 }
 
 fn iso_note(t: Instant) -> Note {
@@ -465,8 +400,8 @@ pub fn scalars<A>(fields: &Fields<A>) -> BTreeMap<String, Scalar> {
 }
 
 /// The layer's own fields as notes; its subterms are explained, not noted.
-fn scalar_notes(term: &Term) -> BTreeMap<String, Note> {
-    let (_, fields) = schema::fields(term.out());
+fn scalar_notes(term: &Closed) -> BTreeMap<String, Note> {
+    let (_, fields) = schema::kernel_fields(term.out());
     fields
         .iter()
         .filter_map(|(name, slot)| {
@@ -485,31 +420,31 @@ fn scalar_notes(term: &Term) -> BTreeMap<String, Note> {
 /// carrying its fulfillment at the instant at which its parent used it (SPEC
 /// §7, "Explain").
 pub fn explained(term: &Closed, now: Instant, env: &Env) -> Explanation {
-    explain(term.term(), now, env)
+    explain(term, now, env)
 }
 
-fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
+fn explain(term: &Closed, now: Instant, env: &Env) -> Explanation {
     let value = eval(term, now, env);
     let mut notes = scalar_notes(term);
-    let node: TermF<Explanation> = match term.out() {
-        TermF::Flat { value } => TermF::Flat { value: *value },
-        TermF::Decay {
+    let node: KernelF<Explanation> = match term.out() {
+        KernelF::Flat { value } => KernelF::Flat { value: *value },
+        KernelF::Decay {
             start,
             end,
             end_date,
             lead_up,
             start_date,
-        } => TermF::Decay {
+        } => KernelF::Decay {
             start: *start,
             end: *end,
             end_date: *end_date,
             lead_up: *lead_up,
             start_date: *start_date,
         },
-        TermF::Curve { points } => TermF::Curve {
+        KernelF::Curve { points } => KernelF::Curve {
             points: points.clone(),
         },
-        TermF::Conj { terms, p } => {
+        KernelF::Conj { terms, p } => {
             let kids: Vec<Explanation> = terms.iter().map(|t| explain(t, now, env)).collect();
             // An absent member bears no share, and a conjunction with no value apportions nothing.
             if let Some(value) = value {
@@ -533,32 +468,32 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                     ),
                 );
             }
-            TermF::Conj { terms: kids, p: *p }
+            KernelF::Conj { terms: kids, p: *p }
         }
-        TermF::Least { terms } => TermF::Least {
+        KernelF::Least { terms } => KernelF::Least {
             terms: terms.iter().map(|t| explain(t, now, env)).collect(),
         },
-        TermF::Offset { delta, term } => TermF::Offset {
+        KernelF::Offset { delta, term } => KernelF::Offset {
             delta: *delta,
             term: explain(term, now, env),
         },
-        TermF::Importance { w, term } => TermF::Importance {
+        KernelF::Importance { w, term } => KernelF::Importance {
             w: *w,
             term: explain(term, now, env),
         },
-        TermF::Gate { gate, body } => TermF::Gate {
+        KernelF::Gate { gate, body } => KernelF::Gate {
             gate: explain(gate, now, env),
             body: explain(body, now, env),
         },
-        TermF::OffsetBy { delta, term } => TermF::OffsetBy {
+        KernelF::OffsetBy { delta, term } => KernelF::OffsetBy {
             delta: explain(delta, now, env),
             term: explain(term, now, env),
         },
-        TermF::Shift { delta, term } => TermF::Shift {
+        KernelF::Shift { delta, term } => KernelF::Shift {
             delta: *delta,
             term: explain(term, advance(now, *delta), env),
         },
-        TermF::Within { window, p, term } => {
+        KernelF::Within { window, p, term } => {
             // The peak is over the samples that have a value, as the mean is; with none, `now`.
             let sampled: Vec<(Instant, f64)> = within_instants(now, *window)
                 .filter_map(|t| eval(term, t, env).map(|v| (t, v)))
@@ -580,13 +515,13 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                 }
                 None => now,
             };
-            TermF::Within {
+            KernelF::Within {
                 window: *window,
                 p: *p,
                 term: explain(term, at, env),
             }
         }
-        TermF::After {
+        KernelF::After {
             event,
             anchor,
             term,
@@ -612,7 +547,7 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                 Some(Outcome::Cancelled(_)) => ("cancelled", now),
             };
             notes.insert("bound".into(), Note::One(Scalar::Text(label.to_string())));
-            TermF::After {
+            KernelF::After {
                 event: event.clone(),
                 anchor: *anchor,
                 term: explain(term, at, env),
@@ -620,7 +555,7 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                 needs: *needs,
             }
         }
-        TermF::Recur {
+        KernelF::Recur {
             todo,
             anchor,
             term,
@@ -641,27 +576,27 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                     retreat(now, tended - *anchor)
                 }
             };
-            TermF::Recur {
+            KernelF::Recur {
                 todo: todo.clone(),
                 anchor: *anchor,
                 term: explain(term, at, env),
                 pending: explain(pending, now, env),
             }
         }
-        TermF::Periodic {
+        KernelF::Periodic {
             period,
             anchor,
             term,
         } => {
             let at = phase(*period, *anchor, now);
             notes.insert("cycleStart".into(), iso_note(retreat(now, at - *anchor)));
-            TermF::Periodic {
+            KernelF::Periodic {
                 period: *period,
                 anchor: *anchor,
                 term: explain(term, at, env),
             }
         }
-        TermF::Piecewise(schedule) => {
+        KernelF::Piecewise(schedule) => {
             let (since, in_f) = schedule.since(now);
             let pieces = schedule.knots().len();
             notes.insert("pieces".into(), Note::One(Scalar::Int(pieces as i64)));
@@ -669,13 +604,9 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
                 "since".into(),
                 Note::One(Scalar::Text(since.map(iso).unwrap_or_default())),
             );
-            TermF::Piecewise(Schedule::constant(explain(in_f, now, env)))
+            KernelF::Piecewise(Schedule::constant(explain(in_f, now, env)))
         }
-        TermF::Ref { store, entity } => TermF::Ref {
-            store: store.clone(),
-            entity: entity.clone(),
-        },
-        TermF::Absent => TermF::Absent,
+        KernelF::Absent => KernelF::Absent,
     };
     Explanation {
         value,

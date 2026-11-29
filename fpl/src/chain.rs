@@ -19,7 +19,7 @@ use crate::fpl::{
 use prodrome_data::topo::Topo;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::schema::{Fields, Slot};
-use prodrome_term::term::{normalize, Term, TermF};
+use prodrome_term::term::KernelF;
 
 /// A refusal from [`compile_chain`] or [`chain_order`].
 ///
@@ -211,9 +211,9 @@ impl Compiled {
 /// and normalized, so that a chain of links is one schedule at the root.
 pub fn compile(term: &Closed, env: &Env) -> Compiled {
     let mut links = Vec::new();
-    let resolved = resolve(term.term(), env, &mut links);
+    let resolved = resolve(term, env, &mut links);
     Compiled {
-        term: Closed::of(normalize(&resolved)).expect("resolving introduces no Ref"),
+        term: resolved.normalize(),
         links,
     }
 }
@@ -228,24 +228,49 @@ pub fn compile_linked(linked: &Linked, env: &Env) -> Linked<Compiled> {
 
 /// Every `After` and `Recur` read as the schedule the snapshot makes of it,
 /// which is sound because a binding and a piece both take hold at `now >= τ`.
-fn resolve(term: &Term, env: &Env, links: &mut Vec<Link>) -> Term {
-    let (event, anchor, body, pending, needs) = match term.out() {
-        TermF::After {
+fn resolve(term: &Closed, env: &Env, links: &mut Vec<Link>) -> Closed {
+    match term.out() {
+        KernelF::After {
             event,
             anchor,
-            term,
+            term: body,
             pending,
             needs,
-        } => (event, anchor, term, pending, needs),
-        TermF::Recur {
+        } => after(event, *anchor, body, pending, *needs, env, links),
+        KernelF::Recur {
             todo,
             anchor,
             term: body,
             pending,
-        } => return recurrence(todo, *anchor, body, pending, env, links),
-        _ => return Term::new(term.out().map(|child| resolve(child, env, links))),
-    };
-    // A conflict compiles to its most urgent candidate: `Least` of each.
+        } => recurrence(todo, *anchor, body, pending, env, links),
+        layer @ (KernelF::Flat { .. }
+        | KernelF::Decay { .. }
+        | KernelF::Curve { .. }
+        | KernelF::Conj { .. }
+        | KernelF::Least { .. }
+        | KernelF::Offset { .. }
+        | KernelF::Gate { .. }
+        | KernelF::Shift { .. }
+        | KernelF::Within { .. }
+        | KernelF::Importance { .. }
+        | KernelF::Periodic { .. }
+        | KernelF::Piecewise(_)
+        | KernelF::OffsetBy { .. }
+        | KernelF::Absent) => Closed::new(layer.map(|child| resolve(child, env, links))),
+    }
+}
+
+/// An `After` as the schedule that its candidates make. A conflict compiles
+/// to its most urgent candidate: `Least` of each.
+fn after(
+    event: &str,
+    anchor: Instant,
+    body: &Closed,
+    pending: &Closed,
+    needs: Option<Delta>,
+    env: &Env,
+    links: &mut Vec<Link>,
+) -> Closed {
     let candidates: Vec<Option<Outcome>> = env
         .outcomes
         .get(event)
@@ -255,13 +280,13 @@ fn resolve(term: &Term, env: &Env, links: &mut Vec<Link>) -> Term {
         .map(|binding| {
             let link = match binding {
                 None => Link::Pending {
-                    event: event.clone(),
+                    event: event.to_owned(),
                 },
                 Some(Outcome::Completed(at)) => Link::Completed {
-                    event: event.clone(),
+                    event: event.to_owned(),
                     at,
-                    slip: at - *anchor,
-                    needs: *needs,
+                    slip: at - anchor,
+                    needs,
                     // §7.1: `needs` is CONSUMED HERE and nowhere else. The
                     // compiler is the first reader holding the declared lead
                     // time beside the upstream's actual instant; the evaluator
@@ -269,7 +294,7 @@ fn resolve(term: &Term, env: &Env, links: &mut Vec<Link>) -> Term {
                     ready: needs.map(|needs| at + needs),
                 },
                 Some(Outcome::Cancelled(at)) => Link::Moot {
-                    event: event.clone(),
+                    event: event.to_owned(),
                     at,
                 },
             };
@@ -299,11 +324,11 @@ fn resolve(term: &Term, env: &Env, links: &mut Vec<Link>) -> Term {
 fn recurrence(
     todo: &str,
     anchor: Instant,
-    body: &Term,
-    pending: &Term,
+    body: &Closed,
+    pending: &Closed,
     env: &Env,
     links: &mut Vec<Link>,
-) -> Term {
+) -> Closed {
     let pending = resolve(pending, env, links);
     let body = resolve(body, env, links);
     piecewise(Schedule::of(
@@ -319,38 +344,39 @@ fn recurrence(
 
 /// The body read `slip` later than authored. `Shift(0, x)` is `x`: the
 /// identity, so it is not written.
-fn slid(slip: Delta, body: Term) -> Term {
+///
+/// `-slip` is the difference of an instant of the environment, which is on
+/// the time axis, and the anchor of a term, which is in the years 1..=9999.
+/// That is under 273,000 years, inside the 292,000 years of 64 bits of
+/// microseconds that `mk_shift` admits.
+fn slid(slip: Delta, body: Closed) -> Closed {
     if slip.is_zero() {
         body
     } else {
-        mk_shift(-slip, body)
+        Closed::new(KernelF::Shift {
+            delta: -slip,
+            term: body,
+        })
     }
-}
-
-/// `Shift`, where the argument is one the compiler computed: the difference of
-/// an instant of the environment, which is on the time axis, and the anchor of
-/// a term, which is in the years 1..=9999. That is under 273,000 years, and
-/// `mk_shift` refuses only a span of more than 292,000 years, so the `expect`
-/// is a proof and not a hope.
-fn mk_shift(delta: Delta, term: Term) -> Term {
-    fpl::mk_shift(delta, term)
-        .expect("an axis instant minus a printable instant is under 292,000 years")
 }
 
 /// The MOOT CONSTANT as the graded offset it is: `offset(x, 1) = x·0 + 1 = 1`
 /// for every `x` in [0, 1], so the value is exactly 1.0 and the demand that
-/// was dropped is still in the tree for a reader to see.
+/// was dropped is still in the tree for a reader to see. An offset of 1.0 is
+/// inside the `[-1, 1]` that `mk_offset` admits.
 ///
 /// An offset of `∅` is `∅`, and a cancelled upstream is moot whatever the
 /// body reads, so a body holding an `Absent` is gated instead: `max(1 − x, 1)
 /// = 1`, and an absent gate is no gate — exactly 1.0 either way, the demand
-/// still in the tree.
-fn mk_moot(term: Term) -> Term {
+/// still in the tree. `mk_gate` admits every pair, and `mk_flat` admits 1.0.
+fn mk_moot(term: Closed) -> Closed {
     if fpl::holds_absent(&term) {
-        fpl::mk_gate(term, fpl::mk_flat(1.0).expect("1.0 is in [0, 1]"))
-            .expect("Gate admits every pair")
+        Closed::new(KernelF::Gate {
+            gate: term,
+            body: Closed::new(KernelF::Flat { value: 1.0 }),
+        })
     } else {
-        fpl::mk_offset(1.0, term).expect("1.0 is in [-1, 1]")
+        Closed::new(KernelF::Offset { delta: 1.0, term })
     }
 }
 
@@ -391,7 +417,7 @@ pub fn compile_linked_chain(
                     .map(|(_, standing)| standing),
             )
             .filter_map(|standing| match standing {
-                Standing::Term(closed) => Some(closed.term()),
+                Standing::Term(closed) => Some(closed),
                 Standing::OnLoop | Standing::Unknown(_) => None,
             })
             .collect();
@@ -412,7 +438,7 @@ pub fn chain_order(functions: &BTreeMap<String, Closed>) -> Result<Vec<String>, 
     order(&upstreams(
         functions
             .iter()
-            .map(|(todo, term)| (todo, vec![term.term()])),
+            .map(|(todo, term)| (todo, vec![term])),
     ))
 }
 
@@ -430,7 +456,7 @@ fn order(edges: &BTreeMap<String, BTreeSet<String>>) -> Result<Vec<String>, Chai
 /// link onto anything else is the snapshot's to answer and constrains no
 /// order.
 fn upstreams<'t>(
-    functions: impl Iterator<Item = (&'t String, Vec<&'t Term>)>,
+    functions: impl Iterator<Item = (&'t String, Vec<&'t Closed>)>,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let events: BTreeMap<String, BTreeSet<String>> = functions
         .map(|(todo, terms)| {
@@ -456,11 +482,12 @@ fn upstreams<'t>(
 }
 
 /// Every event name an `After` in this term binds.
-fn events_of(term: &Term) -> BTreeSet<String> {
-    term.cata(|layer: TermF<BTreeSet<String>>| {
-        let own = match &layer {
-            TermF::After { event, .. } => Some(event.clone()),
-            _ => None,
+fn events_of(term: &Closed) -> BTreeSet<String> {
+    term.cata(|layer: KernelF<BTreeSet<String>>| {
+        let own = if let KernelF::After { event, .. } = &layer {
+            Some(event.clone())
+        } else {
+            None
         };
         layer
             .children()
