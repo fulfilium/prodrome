@@ -8,6 +8,13 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-11-29
+
+Only `prodrome-cli` changes what it did: the exit statuses of the command
+line, and the fields of its library type `Reading`. The Rust API of every
+other crate of 0.10.1 is unchanged, and `prodrome-wire` is new. No stored
+byte changes.
+
 ### Added
 
 - **`prodrome list --json` and `prodrome show --json`.** A program that
