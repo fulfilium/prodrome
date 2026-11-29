@@ -8,6 +8,19 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A run of appends that share one key and one instant takes time that
+  grows linearly with its length, not with its square.** The twin check of
+  an append (SPEC §3) printed every held event with the same key and
+  instant again for each append. The store now groups those objects by the
+  digest of the print of their events (`event_id`) and prints each held
+  event once. The names that `append_all` answers and the objects it writes
+  do not change, and no stored byte changes (SPEC law 116). On generated
+  data, 10,000 appends with one key and one instant made 50,015,000 prints
+  in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
+  `cargo run --release --example twin_run -p prodrome-core` for the table.
+
 ### Added
 
 - **The command line prices a todo as another todo of its store**
@@ -274,7 +287,7 @@ existing stored byte, print, hash, reading or vector changes.
 - **The command line opens every store at the composed schema.** It writes
   no `Defined`, and its help text says when a program at the todo schema
   alone stops writing. `prodrome_cli::open` opens a store.
-- Law 116, the law of the bodies that a reading holds, and the second
+- Law 117, the law of the bodies that a reading holds, and the second
   exception of law 2 (SPEC §9). Law 108 holds for the store of todos with
   definitions, and law 110 for the store that the command line of release
   0.11.0 wrote, which `core/tests/fixtures/todos-0.11` holds with the
