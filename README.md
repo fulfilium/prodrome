@@ -36,12 +36,10 @@ the most urgent todo first.
 
 ## Installation
 
-The crates are on [crates.io](https://crates.io/crates/prodrome-core) from
-version 0.10.1. Add each crate that the program needs at one version. The
-library has sixteen crates there, and a program rarely needs all of them.
-`prodrome-wire` is newer than 0.10.1 and joins them at the next release;
-until then, a program that needs it takes every crate from git, as the end
-of this section shows. Depend on the crates in this table, and
+The crates are on [crates.io](https://crates.io/crates/prodrome-core). Add
+each crate that the program needs at one version. The library has seventeen
+crates there, and a program rarely needs all of them. Depend on the crates
+in this table, and
 not on the facade `prodrome-core`, unless the program uses most of the
 library or the law kit:
 
@@ -67,17 +65,17 @@ read. This is a `Cargo.toml` of a program that opens a store:
 
 ```toml
 [dependencies]
-prodrome-dag = "=0.10.1"
-prodrome-data = "=0.10.1"
-prodrome-memo = "=0.10.1"
-prodrome-store = "=0.10.1"
+prodrome-dag = "=0.10.2"
+prodrome-data = "=0.10.2"
+prodrome-memo = "=0.10.2"
+prodrome-store = "=0.10.2"
 ```
 
 This is the dependency on the facade:
 
 ```toml
 [dependencies]
-prodrome = { package = "prodrome-core", version = "=0.10.1" }
+prodrome = { package = "prodrome-core", version = "=0.10.2" }
 ```
 
 A program that depends on several of these crates gives each the same
@@ -93,7 +91,9 @@ from crates.io are two different crates to the compiler.
 [dependencies]
 prodrome-data = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
 prodrome-wire = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
-``` The path of an item depends on the dependency: a
+```
+
+The path of an item depends on the dependency: a
 program that depends on `prodrome-data` names `prodrome_data::event::Hash`,
 and a program that depends on the facade names `prodrome::event::Hash`.
 
@@ -104,7 +104,7 @@ newest commit, which can do more than the release (`CHANGELOG.md` says
 what):
 
 ```console
-$ cargo install prodrome-cli --version 0.10.1 --locked
+$ cargo install prodrome-cli --version 0.10.2 --locked
 $ cargo install --git https://github.com/fulfilium/prodrome prodrome-cli
 $ nix build github:fulfilium/prodrome#prodrome-cli
 ```
