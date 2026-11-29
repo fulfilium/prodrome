@@ -29,13 +29,13 @@ impl Closed {
         *self.0
     }
 
-    /// `term` as a closed term, where it holds no reference; `None` where it
-    /// must be linked.
+    /// `term` as a closed term, where it holds no reference and no call;
+    /// `None` where it must be expanded or linked.
     #[must_use]
     pub fn of(term: &Term) -> Option<Closed> {
         term.try_cata(|layer| match layer {
             TermF::Kernel(layer) => Ok(Closed::new(layer)),
-            TermF::Ref { .. } => Err(()),
+            TermF::Ref { .. } | TermF::Call { .. } => Err(()),
         })
         .ok()
     }
