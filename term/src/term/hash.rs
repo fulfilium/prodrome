@@ -17,7 +17,7 @@ use prodrome_data::event::Hash;
 use prodrome_memo::{self as memo, Holder, Key, Lookup, Namer, Outcome};
 
 use super::schema::{self, Fields, Listing, Slot};
-use super::{Draft, Hole, Term, TermF};
+use super::{BodyF, Draft, Hole, Term, TermF};
 use crate::fpl::{Delta, Instant};
 
 impl Term {
@@ -126,6 +126,16 @@ pub fn stored(term: &Term, object: &Hash, holder: &mut impl Holder<Hash>) -> (Ha
 pub fn own<A>(layer: &TermF<A>) -> Vec<u8> {
     let mut own = Vec::new();
     encode(&term_listing(layer), write_never, &mut own);
+    own
+}
+
+/// The bytes `own(layer)` of a layer of a body: the bytes of a term's layer,
+/// with each parameter as the tag `A`, its index and its sort, and a
+/// parameter of sort `term` as the name `Arg` and those bytes.
+#[must_use]
+pub fn body_own<A>(layer: &BodyF<A>) -> Vec<u8> {
+    let mut own = Vec::new();
+    encode(&schema::body_fields(layer), write_hole, &mut own);
     own
 }
 

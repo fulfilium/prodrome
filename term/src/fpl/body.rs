@@ -11,8 +11,10 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::{self, print_literal, Call};
 use thiserror::Error;
 
-use super::printed::{at_of, hash_of, hole_value, read_field, real_of, rows_of, span_of, Printer};
-use super::{instant_of, FplError};
+use super::printed::{
+    argument_of, at_of, hash_of, hole_value, read_field, real_of, rows_of, span_of, Printer,
+};
+use super::FplError;
 use crate::term::body::sorts_of;
 use crate::term::schema::{body_fields, signatures, written, Field, FieldSource, Listing, Written};
 use crate::term::{
@@ -357,10 +359,12 @@ fn argument(
             Sort::Entity => Argument::Entity(hole.index),
         });
     }
-    Ok(match item {
-        literal::Value::Call(_) => Argument::Term(draft_of(item, place, refusal)?),
-        literal::Value::Datetime(at) => Argument::At(At::Lit(instant_of(*at))),
-        literal::Value::Str(_) => {
+    Ok(match argument_of(item)? {
+        Argument::Term(term) => Argument::Term(draft_of(term, place, refusal)?),
+        Argument::Number(number) => Argument::Number(Number::Lit(number)),
+        Argument::At(at) => Argument::At(At::Lit(at)),
+        Argument::Span(span) => Argument::Span(Span::Lit(span)),
+        Argument::Entity(_) => {
             name_refused(
                 refusal,
                 Inadmissible::Named {
@@ -370,9 +374,5 @@ fn argument(
             );
             Argument::Entity(Param(0))
         }
-        _ => real_of(item)
-            .map(|number| Argument::Number(Number::Lit(number)))
-            .or_else(|| span_of(item).map(|span| Argument::Span(Span::Lit(span))))
-            .ok_or_else(|| FplError(format!("a call's argument is malformed: {item:?}")))?,
     })
 }

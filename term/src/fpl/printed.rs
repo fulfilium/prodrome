@@ -149,6 +149,25 @@ pub(crate) fn rows_of<'a, T>(
         .collect()
 }
 
+/// One argument of a call as its literal reads, with its term not yet
+/// built: a constructor is a term, a number is a number, and each other
+/// literal is the kind of its name.
+pub(crate) fn argument_of(item: &literal::Value) -> Result<Argument<&literal::Value>, FplError> {
+    let malformed = || FplError(format!("a call's argument is malformed: {item:?}"));
+    match item {
+        literal::Value::Call(_) => Ok(Argument::Term(item)),
+        literal::Value::Float(_) | literal::Value::Int(_) => {
+            real_of(item).map(Argument::Number).ok_or_else(malformed)
+        }
+        literal::Value::Datetime(at) => Ok(Argument::At(instant_of(*at))),
+        literal::Value::Timedelta(_) => span_of(item).map(Argument::Span).ok_or_else(malformed),
+        literal::Value::Str(entity) => Ok(Argument::Entity(entity.clone())),
+        literal::Value::None | literal::Value::Bool(_) | literal::Value::Tuple(_) => {
+            Err(malformed())
+        }
+    }
+}
+
 /// A call's fields, `None` or left out being absent.
 struct CallSource<'a>(&'a Call);
 
@@ -193,16 +212,9 @@ impl FieldSource for CallSource<'_> {
         read_field(self.0, name, literal::Value::as_tuple).and_then(|items| {
             items
                 .iter()
-                .map(|item| match item {
-                    literal::Value::Call(_) => Term::from_value(item).map(Argument::Term),
-                    literal::Value::Datetime(at) => Ok(Argument::At(instant_of(*at))),
-                    literal::Value::Str(entity) => Ok(Argument::Entity(entity.clone())),
-                    _ => real_of(item)
-                        .map(Argument::Number)
-                        .or_else(|| span_of(item).map(Argument::Span))
-                        .ok_or_else(|| {
-                            FplError(format!("a call's argument is malformed: {item:?}"))
-                        }),
+                .map(|item| {
+                    let arg = argument_of(item)?;
+                    arg.traverse(|term| Term::from_value(term))
                 })
                 .collect()
         })

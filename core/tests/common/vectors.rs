@@ -48,6 +48,7 @@ pub const VECTORS: Table = Table(&[
     ("Husks", &["cases"]),
     ("Loops", &["cases"]),
     ("Hashes", &["cases"]),
+    ("Expansions", &["bodies", "calls", "gas"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -128,6 +129,13 @@ pub const VECTORS: Table = Table(&[
     // A term, the encoding and the hash of each of its layers, and its hash
     // (§7.4).
     ("HashCase", &["why", "term", "layers", "hash"]),
+    ("BodyCase", &["name", "body", "hash", "layers"]),
+    (
+        "CallCase",
+        &[
+            "why", "term", "hash", "expanded", "nodes", "value", "finding",
+        ],
+    ),
     // --- what a case is made of ---------------------------------------------
     // One layer of a term: its own bytes, as hex, and its hash.
     ("Layer", &["own", "hash"]),
