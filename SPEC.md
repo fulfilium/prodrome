@@ -1723,10 +1723,17 @@ callee's pair with the gas of its arguments, so each body hash is priced
 once in one reading. The count saturates at the largest number that the
 program holds, and only a comparison with the limit reads it.
 
-`expand` compares the gas of each call of the term with the limit before it
-expands any of it, and gives `TooLarge` where the gas is more. A call
-inside a body is part of the plain expansion of the call that reached it,
-so its gas is never more. Under a lower limit, a row reads the same value
+`expand` builds no layer that the gas does not count. It decides the fit of
+each call, its count, its sorts and its values, before it builds any of
+it. It compares the gas of each call of the term with the limit before it
+builds the call, and gives `TooLarge` where the gas is more. It looks the
+callee of a call inside a body up, and checks the count and the sorts of
+the call's arguments, before it reads any of them. It builds a term
+argument only where the body reads its parameter, once for each place
+that the plain expansion counts, so it never builds an argument that a
+call that does not expand drops. A call inside a body is part of the plain
+expansion of the call that reached it, so its gas is never more, and it is
+not compared again. Under a lower limit, a row reads the same value
 or does not link (law 101). **The default limit is 49,150 nodes**: the
 largest expansion of nested complements, 14 deep, that a reader built
 through the smart constructors and evaluated once within the time of one
@@ -3116,8 +3123,9 @@ instants and not at others.
 94. **The schedule is the definition.** For every generated set of stores,
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
     standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
-    same case, the same set of unknown nodes, and, for a value, the same
-    number to 1e-9 or `∅`. The instants fall on the knots of the generator's
+    same case, the same set of unknown nodes and of the findings of the
+    calls that did not expand (§7.5), and, for a value, the same number to
+    1e-9 or `∅`. The instants fall on the knots of the generator's
     grid, between them, and at each knot of the schedule and the microsecond
     before it. Each named input of the note, sections 1 to 4, is a case.
     `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
@@ -3127,7 +3135,11 @@ instants and not at others.
     counts, over fixed draws, loops through a moved read and across the two
     stores, two loops that share a node, a moved read that lands in an
     interior stretch of its target, and a same-instant read of a node that
-    does not link on some stretches only. The generator draws whole
+    does not link on some stretches only. The stores hold bodies, and their
+    functions hold calls (`common::calls`): calls that link, a call of each
+    finding, a finding that spreads through a reference, a call on a node
+    on a loop, and a call of a body that only the other store holds, read
+    through a `RefIn`; the census counts each. The generator draws whole
     histories, so the law runs at 20,000 cases before a change to the link
     is ready.
 95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a
@@ -3224,8 +3236,15 @@ the substituted term.
     whose gas is more than the limit. The family `d0 = not`, `d_{k+1}(x) =
     d_k(d_k(x))` on one node costs 4, 10, 46, 766, 196,606,
     12,884,901,886 and 55,340,232,221,128,654,846 nodes.
+    The layers that `expand` builds, those that it drops included, are at
+    most the gas of the term with each call whose gas is more than the
+    limit counted as one node: a call that does not fit, a call of no body,
+    and a call that drops its argument build none of what they hold.
     `expansion.rs::the_gas_is_the_size_of_the_plain_expansion`,
-    `expansion.rs::a_limit_never_changes_a_number`,
+    `expansion.rs::a_limit_never_changes_a_number` (each limit is the gas of
+    one call of the plain expansion, inner calls included, or one less),
+    `expansion.rs::the_work_of_expand_is_at_most_the_gas_that_it_compared`,
+    `expansion.rs::a_call_that_does_not_expand_builds_none_of_what_it_holds`,
     `expansion.rs::the_bodies_and_calls_have_the_vectors_bytes_and_readings`.
 102. **Expansion is independent of the order of the bodies.** Two sets of
     bodies that hold the same bodies, given in any two orders, expand every
