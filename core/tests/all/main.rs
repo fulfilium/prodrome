@@ -64,6 +64,8 @@ mod series_vectors;
 mod sets;
 mod sign;
 mod signatures;
+mod standing_cases;
+mod standing_laws;
 mod store_laws;
 mod tags;
 mod tips;
