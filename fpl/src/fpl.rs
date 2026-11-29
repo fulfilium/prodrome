@@ -8,11 +8,10 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use thiserror::Error;
-
-use prodrome_data::event::Hash;
-use prodrome_data::literal::ProdromeError;
-use prodrome_data::topo::Topo;
+pub use crate::link::{link, link_term, Linked, Standing};
+pub use crate::node::{Node, Prodrome};
+pub use crate::stores::{Member, Stores};
+pub use crate::walk::{loop_path, returns, Path, Read, Step};
 pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::schema::{self, Fields, Slot};
@@ -37,6 +36,12 @@ impl Closed {
     /// `term`, where it holds no reference; `None` where it must be linked.
     pub fn of(term: Term) -> Option<Closed> {
         is_closed(&term).then_some(Closed(term))
+    }
+
+    /// A term whose every reference the link replaced, which `link`
+    /// builds; no other function calls it.
+    pub(crate) fn linked(term: Term) -> Closed {
+        Closed(term)
     }
 
     pub fn term(&self) -> &Term {
@@ -177,6 +182,25 @@ fn conj(values: &[Option<f64>], p: f64) -> Option<f64> {
 /// `∅` (SPEC §7).
 pub fn fulfillment(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
     eval(term.term(), now, env)
+}
+
+impl Linked {
+    /// What the link reads at `now` against `env`: the fulfillment of the
+    /// closed term in force, `OnLoop` where the node is on a loop, and the
+    /// unknown nodes where it does not link. A reader of a value reads a
+    /// loop as `∅` (SPEC §7.2).
+    #[must_use]
+    pub fn fulfillment(&self, now: Instant, env: &Env) -> Standing<Option<f64>> {
+        self.at(now).map(|closed| fulfillment(closed, now, env))
+    }
+
+    /// The explanation of the link at `now` (SPEC §7, "Explain"): the
+    /// standing in force, with the explanation of the closed term where it
+    /// holds one.
+    #[must_use]
+    pub fn explained(&self, now: Instant, env: &Env) -> Standing<Explanation> {
+        self.at(now).map(|closed| explained(closed, now, env))
+    }
 }
 
 /// The evaluator proper, over the subterms of a [`Closed`], which holds no
@@ -657,196 +681,5 @@ fn explain(term: &Term, now: Instant, env: &Env) -> Explanation {
         value,
         notes,
         node: Box::new(node),
-    }
-}
-
-// --- Linking: every Ref bound to the todo it names --------------------------
-
-/// The reason that a term does not link (SPEC §7.2, "Refusals are values.").
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum LinkError {
-    /// `specs` holds no function for the todo of a `Ref`. A todo of another
-    /// prodrome appears as `genesis/todo`.
-    #[error("Ref({0:?}) names no known todo")]
-    Unknown(String),
-    /// The references loop: the path holds the cycle, with its first todo
-    /// repeated at the end. An entity of another prodrome appears as
-    /// `genesis/entity`.
-    #[error("the references loop: {}", .0.join(" → "))]
-    Cycle(Vec<String>),
-}
-
-/// One prodrome as a qualified reference reads it (SPEC §7.2): the function
-/// of each entity, under the key that an unqualified `Ref` inside the
-/// prodrome uses, and the environment that its `After` and `Recur` nodes read.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Member {
-    pub specs: BTreeMap<String, Term>,
-    pub env: Env,
-}
-
-/// The set of prodromes that the qualified references of a term read (SPEC
-/// §7.2), keyed by genesis, with the names that the host declares.
-///
-/// Law 41: a reference into one member reads that member and nothing else.
-/// A member is one reading of one prodrome: to join two replicas, sync their
-/// objects and read the union.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Stores {
-    members: BTreeMap<Hash, Member>,
-    names: BTreeMap<String, Hash>,
-}
-
-impl Stores {
-    /// The empty set: every qualified reference reads `∅`.
-    #[must_use]
-    pub fn new() -> Stores {
-        Stores::default()
-    }
-
-    /// These stores with `member` as the reading of the prodrome that
-    /// `genesis` begins. It replaces an earlier reading of `genesis`.
-    #[must_use]
-    pub fn with(mut self, genesis: Hash, member: Member) -> Stores {
-        self.members.insert(genesis, member);
-        self
-    }
-
-    /// These stores with `name` declared for the prodrome `genesis`.
-    #[must_use]
-    pub fn named(mut self, name: impl Into<String>, genesis: Hash) -> Stores {
-        self.names.insert(name.into(), genesis);
-        self
-    }
-
-    /// The member of the prodrome that `genesis` begins, if the set holds it.
-    #[must_use]
-    pub fn member(&self, genesis: &Hash) -> Option<&Member> {
-        self.members.get(genesis)
-    }
-
-    /// The member a qualifier names, by its genesis: a declared name's,
-    /// else the qualifier read as a genesis's name.
-    pub(crate) fn named_by(&self, store: &str) -> Option<(&Hash, &Member)> {
-        match self.names.get(store) {
-            Some(genesis) => self.members.get_key_value(genesis),
-            None => Hash::new(store)
-                .ok()
-                .and_then(|genesis| self.members.get_key_value(&genesis)),
-        }
-    }
-}
-
-impl FromIterator<(Hash, Member)> for Stores {
-    fn from_iter<I: IntoIterator<Item = (Hash, Member)>>(members: I) -> Stores {
-        Stores {
-            members: members.into_iter().collect(),
-            names: BTreeMap::new(),
-        }
-    }
-}
-
-/// The term with every `Ref(x)` bound to `specs[x]`, linked in turn (SPEC
-/// §7.2).
-///
-/// Law 14: linking is bind, and a closed term links to itself. A qualified
-/// reference reads `∅`, because `link` is [`link_in`] with no stores. It
-/// refuses a `Ref` to a todo that `specs` does not hold, and references that
-/// loop.
-pub fn link(term: &Term, specs: &BTreeMap<String, Term>) -> Result<Closed, LinkError> {
-    link_in(term, specs, &Stores::new())
-}
-
-/// [`link`], with `stores` as the set that the qualified references read
-/// (SPEC §7.2, "A qualified reference."). A store or an entity that the set
-/// does not hold reads `∅`.
-///
-/// # Errors
-///
-/// It refuses an unqualified `Ref` that its prodrome does not hold, and
-/// references that loop, within one member or across members.
-pub fn link_in(
-    term: &Term,
-    specs: &BTreeMap<String, Term>,
-    stores: &Stores,
-) -> Result<Closed, LinkError> {
-    if let Some(closed) = Closed::of(term.clone()) {
-        return Ok(closed);
-    }
-    linked(term, None, specs, stores, &mut Topo::default()).map(Closed)
-}
-
-/// A variable as the linker keys it: the member it lives in, by genesis,
-/// none for the term's own prodrome, and its entity.
-type Variable = (Option<Hash>, String);
-
-/// A variable as a refusal names it: `entity` at home, `genesis/entity`
-/// elsewhere.
-fn shown((genesis, entity): &Variable) -> String {
-    genesis
-        .as_ref()
-        .map_or_else(|| entity.clone(), |genesis| format!("{genesis}/{entity}"))
-}
-
-/// `term`, read in the member `home` (none for the term's own prodrome,
-/// whose functions are `specs`), every reference bound.
-fn linked(
-    term: &Term,
-    home: Option<&Hash>,
-    specs: &BTreeMap<String, Term>,
-    stores: &Stores,
-    topo: &mut Topo<Variable, Term>,
-) -> Result<Term, LinkError> {
-    term.try_cata(|layer| match layer {
-        TermF::Ref {
-            store: None,
-            entity,
-        } => resolved(home, specs, entity, stores, topo),
-        TermF::Ref {
-            store: Some(store),
-            entity,
-        } => match stores.named_by(&store) {
-            Some((genesis, member)) if member.specs.contains_key(&entity) => {
-                resolved(Some(genesis), &member.specs, entity, stores, topo)
-            }
-            _ => Ok(mk_absent()),
-        },
-        TermF::Piecewise(schedule) => Ok(piecewise(schedule)),
-        layer => Ok(Term::new(layer)),
-    })
-}
-
-/// The variable `entity` of the member `home`, whose functions are `specs`:
-/// its function linked there, and closed against that member's history.
-fn resolved(
-    home: Option<&Hash>,
-    specs: &BTreeMap<String, Term>,
-    entity: String,
-    stores: &Stores,
-    topo: &mut Topo<Variable, Term>,
-) -> Result<Term, LinkError> {
-    let variable = (home.cloned(), entity);
-    topo.settle(
-        &variable,
-        |path| LinkError::Cycle(path.iter().map(shown).collect()),
-        |topo| {
-            let spec = specs
-                .get(&variable.1)
-                .ok_or_else(|| LinkError::Unknown(shown(&variable)))?;
-            let term = linked(spec, home, specs, stores, topo)?;
-            Ok(match home.and_then(|genesis| stores.members.get(genesis)) {
-                Some(member) => crate::chain::compile(&Closed(term), &member.env)
-                    .into_term()
-                    .into_term(),
-                None => term,
-            })
-        },
-    )
-}
-
-/// A store whose terms do not link is invalid content, like a term refused.
-impl From<LinkError> for ProdromeError {
-    fn from(error: LinkError) -> ProdromeError {
-        ProdromeError::Invalid(error.to_string())
     }
 }

@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 
 use chrono::Duration;
 use prodrome::event::Hash;
-use prodrome::fpl::{self, Instant, Member, Stores};
+use prodrome::fpl::{self, Closed, Env, Instant, Linked, Member, Node, Prodrome, Stores};
 use prodrome::schedule::Schedule;
-use prodrome::term::Term;
-use prodrome_fpl::standing::set::{Node, Prodrome, Set};
+use prodrome::term::{Term, TermF};
+use prodrome_fpl::standing::{standing, Standing};
 use proptest::prelude::*;
 
 use super::terms::{a_closed_leaf, an_env, grown_to, moment, ok, refs_in, refs_onto};
@@ -45,30 +45,26 @@ pub fn genesis(n: u8) -> Hash {
 /// instants at which a law reads them.
 #[derive(Debug, Clone)]
 pub struct Drawn {
-    /// The stores with a genesis, under the names of [`NAMES`].
+    /// Both stores: the first is the legacy chain, which no `RefIn` names, or
+    /// has a genesis, and the stores with a genesis have the names of
+    /// [`NAMES`].
     pub stores: Stores,
-    /// The first store where it is the legacy chain, which no `RefIn` names.
-    pub legacy: Option<Member>,
     /// The prodrome of each store.
     pub prodromes: [Prodrome; 2],
     pub probes: Vec<Instant>,
 }
 
 impl Drawn {
-    /// The input of the definition.
-    pub fn set(&self) -> Set<'_> {
-        Set::new(&self.stores, self.legacy.as_ref())
+    /// The input of the definition and of the link.
+    pub fn set(&self) -> &Stores {
+        &self.stores
     }
 
     /// The member of the store `n`.
     pub fn member(&self, n: usize) -> &Member {
-        match &self.prodromes[n] {
-            Prodrome::Legacy => self
-                .legacy
-                .as_ref()
-                .expect("a legacy prodrome has its member"),
-            Prodrome::Genesis(genesis) => self.stores.member(genesis).expect("a member"),
-        }
+        self.stores
+            .member(&self.prodromes[n])
+            .expect("each drawn store is a member")
     }
 
     /// Every node of both stores, and an unknown node of each.
@@ -84,6 +80,38 @@ impl Drawn {
             .collect()
     }
 
+    /// The same stores, with each function `f(key, function)` in place of
+    /// its function.
+    pub fn mapped(&self, f: impl Fn(&str, &Term) -> Term) -> Drawn {
+        let mut stores = Stores::new().named(NAMES[1], genesis(2));
+        if self.prodromes[0] != Prodrome::Legacy {
+            stores = stores.named(NAMES[0], genesis(1));
+        }
+        for prodrome in &self.prodromes {
+            let member = self
+                .stores
+                .member(prodrome)
+                .expect("each drawn store is a member");
+            let specs = member
+                .specs
+                .iter()
+                .map(|(key, function)| (key.clone(), f(key, function)))
+                .collect();
+            stores = stores.with(
+                prodrome.clone(),
+                Member {
+                    specs,
+                    env: member.env.clone(),
+                },
+            );
+        }
+        Drawn {
+            stores,
+            prodromes: self.prodromes.clone(),
+            probes: self.probes.clone(),
+        }
+    }
+
     /// The node `key` of the store `n`.
     pub fn node(&self, n: usize, key: &str) -> Node {
         Node {
@@ -92,15 +120,189 @@ impl Drawn {
         }
     }
 
-    /// The value at `at` of the node `key` of the store `n` as today's
-    /// `link_in` reads it: its function linked with the store's own functions
-    /// as `specs` and the stores with a genesis as the set, then read in the
-    /// store's environment. `None` where today's link refuses.
+    /// The value at `at` of the node `key` of the store `n` as the `link_in`
+    /// of release 0.10 reads it ([`link_010`]): its function linked with the
+    /// store's own functions as `specs` and the stores as the set, then read
+    /// in the store's environment. `None` where that link refuses.
     pub fn today(&self, n: usize, key: &str, at: Instant) -> Option<Option<f64>> {
         let member = self.member(n);
-        let linked = fpl::link_in(&member.specs[key], &member.specs, &self.stores).ok()?;
+        let linked = link_010(&member.specs[key], &member.specs, &self.stores)?;
         Some(fpl::fulfillment(&linked, at, &member.env))
     }
+}
+
+/// LAW 94 at one node and one instant: the standing that the definition
+/// gives, where the link of the node reads the same there. An error names
+/// the node, the instant and both answers.
+pub fn law_94(stores: &Stores, node: &Node, at: Instant) -> Result<Standing, String> {
+    let oracle = standing(stores, node, at).map_err(|e| format!("{node} at {at}: {e:?}"))?;
+    let linked = fpl::link(node, stores);
+    let env = stores
+        .function(node)
+        .map_or_else(Env::new, |(_, env)| env.clone());
+    agrees(&linked, &env, at, &oracle).map_err(|e| format!("{node}: {e}"))?;
+    Ok(oracle)
+}
+
+/// Law 18 (c): the value of a row of the node `node` at `at`, as the
+/// definition gives it and the link reads it (law 94): a number or `∅` for a
+/// value, `∅` for a node on a loop, and the unknown nodes where it does not
+/// link.
+pub fn row_value(
+    stores: &Stores,
+    node: &Node,
+    at: Instant,
+) -> Result<Result<Option<f64>, std::collections::BTreeSet<Node>>, String> {
+    Ok(match law_94(stores, node, at)? {
+        Standing::Value(value) => Ok(value),
+        Standing::OnLoop => Ok(None),
+        Standing::Unknown(nodes) => Err(nodes),
+    })
+}
+
+/// The set of one legacy store with the functions `specs` and the
+/// environment `env`.
+pub fn legacy_store(specs: BTreeMap<String, Term>, env: Env) -> Stores {
+    Stores::new().with(Prodrome::Legacy, Member { specs, env })
+}
+
+/// Whether `linked`, read at `at` in `env`, reads the standing `oracle`:
+/// `OnLoop` with `OnLoop`, `Unknown` with the same nodes, and a term whose
+/// fulfillment equals the value to 1e-9, or is `∅` with it.
+pub fn agrees(linked: &Linked, env: &Env, at: Instant, oracle: &Standing) -> Result<(), String> {
+    let same = match (linked.at(at), oracle) {
+        (fpl::Standing::OnLoop, Standing::OnLoop) => true,
+        (fpl::Standing::Unknown(mine), Standing::Unknown(theirs)) => mine == theirs,
+        (fpl::Standing::Term(closed), Standing::Value(value)) => {
+            match (fpl::fulfillment(closed, at, env), value) {
+                (Some(a), Some(b)) => (a - b).abs() <= 1e-9,
+                (a, b) => a == *b,
+            }
+        }
+        (fpl::Standing::OnLoop | fpl::Standing::Unknown(_) | fpl::Standing::Term(_), _) => false,
+    };
+    if same {
+        Ok(())
+    } else {
+        let mine = linked.fulfillment(at, env);
+        Err(format!(
+            "at {at}: the link reads {mine:?}, the definition {oracle:?}"
+        ))
+    }
+}
+
+/// `term` linked as an anonymous term of a legacy home whose functions are
+/// `specs`, with the members of `stores` beside it: the closed term where the
+/// link is one `Term` stretch, which it is where the term reaches no loop
+/// and no unknown todo, else `None`.
+pub fn link_in(term: &Term, specs: &BTreeMap<String, Term>, stores: &Stores) -> Option<Closed> {
+    let set = stores.clone().with(
+        Prodrome::Legacy,
+        Member {
+            specs: specs.clone(),
+            env: Env::new(),
+        },
+    );
+    once(&fpl::link_term(term, &Prodrome::Legacy, &set))
+}
+
+/// The closed term of a link of one `Term` stretch.
+pub fn once(linked: &Linked) -> Option<Closed> {
+    match (linked.schedule().head(), linked.schedule().knots()) {
+        (fpl::Standing::Term(closed), []) => Some(closed.clone()),
+        (fpl::Standing::Term(_) | fpl::Standing::OnLoop | fpl::Standing::Unknown(_), _) => None,
+    }
+}
+
+/// A variable of the link of release 0.10: the member it lives in, `None`
+/// for the term's own prodrome, and its key.
+type Variable = (Option<Prodrome>, String);
+
+/// THE LINK OF RELEASE 0.10, kept as the oracle of law 98: `term` with each
+/// reference replaced by the function of the variable that it names, linked
+/// in turn, and a variable of another member compiled against its member's
+/// environment. `None` where 0.10 refuses: a reference to a key that `specs`
+/// does not hold, or a loop of variables. A closed term is its own link.
+pub fn link_010(term: &Term, specs: &BTreeMap<String, Term>, stores: &Stores) -> Option<Closed> {
+    if let Some(closed) = Closed::of(term.clone()) {
+        return Some(closed);
+    }
+    let mut state = (Vec::new(), BTreeMap::new());
+    linked_010(term, None, specs, stores, &mut state).and_then(Closed::of)
+}
+
+fn linked_010(
+    term: &Term,
+    home: Option<&Prodrome>,
+    specs: &BTreeMap<String, Term>,
+    stores: &Stores,
+    state: &mut (Vec<Variable>, BTreeMap<Variable, Term>),
+) -> Option<Term> {
+    term.try_cata(|layer| match layer {
+        TermF::Ref {
+            store: None,
+            entity,
+        } => resolved_010((home.cloned(), entity), specs, stores, state).ok_or(()),
+        TermF::Ref {
+            store: Some(store),
+            entity,
+        } => match stores.target(&Prodrome::Legacy, Some(&store), &entity) {
+            Some(node) => {
+                resolved_010((Some(node.prodrome), entity), specs, stores, state).ok_or(())
+            }
+            None => Ok(fpl::mk_absent()),
+        },
+        TermF::Piecewise(schedule) => Ok(fpl::piecewise(schedule)),
+        layer @ (TermF::Flat { .. }
+        | TermF::Decay { .. }
+        | TermF::Curve { .. }
+        | TermF::Absent
+        | TermF::Conj { .. }
+        | TermF::Least { .. }
+        | TermF::Offset { .. }
+        | TermF::Importance { .. }
+        | TermF::Gate { .. }
+        | TermF::OffsetBy { .. }
+        | TermF::Shift { .. }
+        | TermF::Within { .. }
+        | TermF::Periodic { .. }
+        | TermF::After { .. }
+        | TermF::Recur { .. }) => Ok(Term::new(layer)),
+    })
+    .ok()
+}
+
+fn resolved_010(
+    variable: Variable,
+    specs: &BTreeMap<String, Term>,
+    stores: &Stores,
+    state: &mut (Vec<Variable>, BTreeMap<Variable, Term>),
+) -> Option<Term> {
+    if let Some(term) = state.1.get(&variable) {
+        return Some(term.clone());
+    }
+    if state.0.contains(&variable) {
+        return None;
+    }
+    let (spec, env) = match &variable.0 {
+        None => (specs.get(&variable.1)?, None),
+        Some(prodrome) => {
+            let (spec, env) = stores.function(&Node::new(prodrome.clone(), variable.1.clone()))?;
+            (spec, Some(env))
+        }
+    };
+    state.0.push(variable.clone());
+    let term = linked_010(spec, variable.0.as_ref(), specs, stores, state);
+    state.0.pop();
+    let term = term?;
+    let term = match env {
+        Some(env) => prodrome::chain::compile(&Closed::of(term)?, env)
+            .into_term()
+            .into_term(),
+        None => term,
+    };
+    state.1.insert(variable, term.clone());
+    Some(term)
 }
 
 /// An instant of the grid: `half` half hours after the origin.
@@ -108,10 +310,34 @@ pub fn half(half: i64) -> Instant {
     moment(0) + Duration::minutes(30 * half)
 }
 
-/// A spec of small size whose references are drawn by `refs`.
+/// A reference drawn by `refs`, read by a constructor that moves time by a
+/// span on the scale of the grid: a shift or a window of a few half hours, a
+/// period of a few hours anchored on the grid, or the `term` branch of an
+/// `After` or a `Recur` anchored on the grid. Spans of 15 and 45 minutes land
+/// between two knots of the target, and spans of whole half hours on one.
+fn on_the_grid(refs: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
+    let span = prop::sample::select(vec![-135i64, -90, -45, -30, -15, 15, 30, 45, 90, 135, 240]);
+    let leaf = a_closed_leaf();
+    prop_oneof![
+        3 => (span.clone(), refs.clone())
+            .prop_map(|(m, t)| ok(fpl::mk_shift(Duration::minutes(m), t))),
+        1 => (15i64..180, refs.clone())
+            .prop_map(|(m, t)| ok(fpl::mk_within(Duration::minutes(m), -1.0, t))),
+        1 => (2i64..12, 0i64..32, refs.clone())
+            .prop_map(|(h, a, t)| ok(fpl::mk_periodic(Duration::hours(h), half(a), t))),
+        1 => (prop::sample::select(super::terms::EVENTS.to_vec()), 0i64..32, refs.clone(), leaf.clone())
+            .prop_map(|(e, a, t, p)| ok(fpl::mk_after(e.to_string(), half(a), t, p, None))),
+        1 => (prop::sample::select(super::terms::EVENTS.to_vec()), 0i64..32, refs, leaf)
+            .prop_map(|(e, a, t, p)| ok(fpl::mk_recur(e.to_string(), half(a), t, p))),
+    ]
+    .boxed()
+}
+
+/// A spec of small size whose references are drawn by `refs`, some of them
+/// beneath a constructor that moves time on the scale of the grid.
 fn a_spec(refs: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
     let spec = grown_to(
-        prop_oneof![2 => a_closed_leaf(), 2 => refs].boxed(),
+        prop_oneof![2 => a_closed_leaf(), 2 => refs.clone(), 1 => on_the_grid(refs)].boxed(),
         3,
         10,
         false,
@@ -207,17 +433,17 @@ fn two_stores(
                 env: env_second,
             };
             let mut stores = Stores::new()
-                .with(genesis(2), second)
+                .with(Prodrome::Genesis(genesis(2)), second)
                 .named(NAMES[1], genesis(2));
-            let (legacy, prodrome) = if legacy {
-                (Some(first), Prodrome::Legacy)
+            let prodrome = if legacy {
+                Prodrome::Legacy
             } else {
-                stores = stores.with(genesis(1), first).named(NAMES[0], genesis(1));
-                (None, Prodrome::Genesis(genesis(1)))
+                stores = stores.named(NAMES[0], genesis(1));
+                Prodrome::Genesis(genesis(1))
             };
+            stores = stores.with(prodrome.clone(), first);
             Drawn {
                 stores,
-                legacy,
                 prodromes: [prodrome, Prodrome::Genesis(genesis(2))],
                 probes: probes.into_iter().map(half).collect(),
             }

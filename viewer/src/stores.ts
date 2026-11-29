@@ -102,6 +102,7 @@ interface Row {
   todo: string;
   value: Entry["value"];
   unlinked: string | null;
+  loop: Entry["loop"];
 }
 
 /** A member of the set of prodromes, as `Todos.prices` answers it. */
@@ -351,10 +352,11 @@ export function readStores(
 
   const shown = new Map<string, Shown>();
   const refers = new Map<string, Target[]>();
-  for (const { part } of parts) {
+  for (const { part, members } of parts) {
     const label = part.label;
     const own = focusLabel === label && focus !== null ? focus.todo : null;
-    const reading = attempt(() => read(core, part.objects, now, own, "focus", set));
+    const genesis = members[0]?.genesis ?? null;
+    const reading = attempt(() => read(core, part.objects, now, own, "focus", set, genesis));
     if (reading.kind === "failed") {
       say(label, part.store, `the core could not read this store: ${reading.why}`);
       continue;
@@ -381,6 +383,7 @@ export function readStores(
     if (entry === undefined) continue;
     entry.value = row.value;
     entry.unlinked = row.unlinked;
+    entry.loop = row.loop;
     page.order.push(entry.key);
     page.entries.push(entry);
   }

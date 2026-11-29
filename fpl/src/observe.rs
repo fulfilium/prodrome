@@ -9,7 +9,7 @@ use chrono::{Duration, Timelike};
 use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{
     advance, delta_of_us, div_delta, eval, offset, phase, power_mean, retreat, us_of, Closed,
-    Delta, Env, Instant, Outcome, LAST, WITHIN_SAMPLES,
+    Delta, Env, Instant, Linked, Node, Outcome, Standing, LAST, WITHIN_SAMPLES,
 };
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::{normalize, Term, TermF};
@@ -168,6 +168,116 @@ pub fn observed(
     breaks
         .exact
         .then(|| steps(term.term(), from, env, observation, &breaks))
+}
+
+/// What a view observes of a link at one instant: the observed step of its
+/// value, `∅` where the node is on a loop, or the unknown nodes where it does
+/// not link. A loop reads `∅` (SPEC §7.2), so a view cannot tell a loop from
+/// a term that reads `∅`, and a knot between the two is no change (law 38).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Seen {
+    Value(Option<u32>),
+    Unknown(BTreeSet<Node>),
+}
+
+impl Seen {
+    /// What `observation` sees of `standing`, whose term reads `value`.
+    fn of<T>(
+        standing: &Standing<T>,
+        value: impl FnOnce(&T) -> Option<f64>,
+        observation: Observation,
+    ) -> Seen {
+        match standing {
+            Standing::Term(term) => Seen::Value(observation.observe(value(term))),
+            Standing::OnLoop => Seen::Value(None),
+            Standing::Unknown(nodes) => Seen::Unknown(nodes.clone()),
+        }
+    }
+}
+
+/// The first instant after `now` at which what `observation` sees of
+/// `linked` differs from what it sees at `now` (law 38). Inside a `Term`
+/// stretch it is the [`next_change`] of the closed term; at a knot of the
+/// schedule it is a change only where the seen value changes there. Where
+/// the closed term of a stretch is off the exact fragment, the answer is a
+/// bound that is never late, as for a closed term.
+#[must_use]
+pub fn linked_next_change(
+    linked: &Linked,
+    now: Instant,
+    env: &Env,
+    observation: Observation,
+) -> NextChange {
+    let seen = |at: Instant| {
+        Seen::of(
+            linked.at(at),
+            |closed| crate::fpl::fulfillment(closed, at, env),
+            observation,
+        )
+    };
+    let here = seen(now);
+    let mut from = now;
+    loop {
+        let (standing, next) = linked.stretch(from);
+        if let Standing::Term(closed) = standing {
+            let inside = next_change(closed, from, env, observation);
+            // `from` is `now` or a knot at which the seen value did not
+            // change, so the term's next change from `from` is a change from
+            // `here`: inside the stretch, it is the answer.
+            if let Some(at) = inside.at.filter(|at| next.is_none_or(|next| *at < next)) {
+                return NextChange {
+                    at: Some(at),
+                    exact: inside.exact,
+                };
+            }
+        }
+        let Some(next) = next else {
+            return NextChange {
+                at: None,
+                exact: true,
+            };
+        };
+        if seen(next) != here {
+            return NextChange {
+                at: Some(next),
+                exact: true,
+            };
+        }
+        from = next;
+    }
+}
+
+/// What `observation` sees of `linked` from `from` on, as a step function
+/// with a knot wherever the seen value changes: [`observed`] of the closed
+/// term on each `Term` stretch, joined with the stretches of the schedule.
+/// `None` where the closed term of a stretch that reaches past `from` is
+/// off the exact fragment.
+#[must_use]
+pub fn linked_observed(
+    linked: &Linked,
+    from: Instant,
+    env: &Env,
+    observation: Observation,
+) -> Option<Schedule<Seen>> {
+    let stretch = |start: Instant, standing: &Standing| -> Option<Schedule<Seen>> {
+        match standing {
+            Standing::Term(closed) => {
+                Some(observed(closed, start.max(from), env, observation)?.map(Seen::Value))
+            }
+            Standing::OnLoop => Some(Schedule::constant(Seen::Value(None))),
+            Standing::Unknown(nodes) => Some(Schedule::constant(Seen::Unknown(nodes.clone()))),
+        }
+    };
+    let schedule = linked.schedule();
+    let (since, standing) = schedule.since(from);
+    let head = stretch(since.unwrap_or(from), standing)?;
+    let knots = schedule
+        .knots()
+        .iter()
+        .filter(|(at, _)| *at > from)
+        .map(|(at, standing)| Some((*at, stretch(*at, standing)?)))
+        .collect::<Option<BTreeMap<Instant, Schedule<Seen>>>>()?;
+    Some(Schedule::of(head, knots).join().normal())
 }
 
 /// How far ahead, in powers of two of a microsecond, the conservative search

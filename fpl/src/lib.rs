@@ -1,8 +1,10 @@
 //! The evaluator of FPL (SPEC §7) on the terms of `prodrome-term`.
 //!
-//! - Evaluate: [`fpl::link`] binds each `Ref` of a term and returns a
-//!   [`fpl::Closed`] term, and [`fpl::fulfillment`] reads it at an instant
-//!   against an [`fpl::Env`].
+//! - Link: [`fpl::link`] binds each reference of a todo's function and
+//!   returns a [`fpl::Linked`], a schedule of standings: a closed term, a
+//!   loop, or nodes that the set of stores does not hold.
+//! - Evaluate: [`fpl::fulfillment`] reads a [`fpl::Closed`] term at an
+//!   instant against an [`fpl::Env`].
 //! - Observe: [`observe::next_change`] gives the first instant at which an
 //!   [`observe::Observation`] of the value changes.
 //!
@@ -13,16 +15,14 @@
 pub mod breaks;
 pub mod chain;
 pub mod fpl;
+mod link;
+mod node;
 pub mod observe;
+mod stores;
+mod walk;
 
 /// The standing of a todo at an instant, as `docs/design-loops-heal.md`
 /// defines it. The feature `oracle` makes it public for the core's tests,
 /// which judge the readings against it.
 #[cfg(feature = "oracle")]
 pub mod standing;
-/// The standing of a todo at an instant, as `docs/design-loops-heal.md`
-/// defines it. No function of the crate calls it without the feature
-/// `oracle`, which the core's tests turn on.
-#[cfg(not(feature = "oracle"))]
-#[allow(dead_code)]
-mod standing;

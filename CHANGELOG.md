@@ -8,6 +8,86 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+A loop of references heals (`docs/design-loops-heal.md`, stage 2). A todo
+on a loop reads `∅` at the instants at which its walk returns to it, and an
+ordinary revise that removes the reference from the piece in force heals
+the loop from the revise's instant on. Release 0.10 refused every todo that
+reached a loop or an unknown todo in any piece of any function, at every
+instant. No stored byte changes. The readings of some rows change, and each
+row that changes is a row that 0.10 reads as "does not link".
+
+### Changed
+
+- **The readings that change.** A row reads a value where 0.10 refused it,
+  at an instant at which its walk meets no loop and no unknown todo: a loop
+  or an unknown todo in an earlier piece, or in a piece that is not in force,
+  decides nothing (laws 93 and 96). A row on a loop at `t` reads `absent`
+  (`∅`), and its entry holds the path of one loop through it. A row whose
+  walk at `t` meets an unknown todo does not link at `t`, as before. A row
+  that reads a todo on a loop reads `∅` for it, as each constructor reads an
+  absent child (law 18 (a)). A reference beneath `Shift`, `Within`,
+  `Periodic`, or the `term` branch of `After` or `Recur` reaches every piece
+  of its target, so a loop through such a reference reads `∅` wherever the
+  piece that holds the reference is in force. Where release 0.10 links a
+  todo, the link and the reading are the same, byte for byte (law 98).
+- **To read a todo, link its node.** `link(node, stores)` (and the wasm
+  `link_node`) reads a todo as its row reads it: `OnLoop` where the todo is
+  on a loop. `link_term` (and the wasm `link` and `link_in`) links a term
+  that is no todo's function, and an anonymous term is on no loop. A host
+  that linked each todo's own function with `link_in` in 0.10, as the viewer
+  did, and moves to `link_term`, gets the anonymous reading, which differs
+  where the todo is on a loop: for `alpha = OffsetBy(delta=Ref(alpha), …)`,
+  `link_term` of `alpha`'s function reads the checklist, 0.5, where the row
+  of `alpha` reads `absent` (law 14).
+- **`prodrome-fpl`: `link` returns a schedule of standings.**
+  `link(node, stores) -> Linked` and `link_term(term, prodrome, stores) ->
+  Linked` replace `link(term, specs)` and `link_in(term, specs, stores)`.
+  Both are total. `Linked` has private fields; a reader matches
+  `Standing = Term(Closed) | OnLoop | Unknown(nodes)` at an instant
+  (`Linked::at`) or on each stretch (`Linked::schedule`). `Linked` and
+  `Standing` take the type of the term as a parameter, `Closed` by default.
+- **`prodrome-fpl`: `Stores` holds the home prodrome as a member.** Its key is
+  a `Prodrome`: a genesis, or the legacy chain, which no qualifier names.
+  `Stores::with` takes a `Prodrome`, `Stores::member` takes a `&Prodrome`,
+  and `Stores::function`, `Stores::target` and `Stores::members` are new.
+- **`prodrome-reading`: `fold::stores` gives the legacy prodrome as a
+  member**, and `fold::prodrome_of` names the prodrome of a genesis.
+  `view::entries` links each row with `link(node, stores)` in that set.
+- **`prodrome-reading`: `view::Price` has private fields:** the function,
+  one `Linked`, and the standing at the row's instant, `view::Standing =
+  Value | OnLoop(path) | Unknown(nodes)`. `Price::read` builds one.
+  `Entry::value` returns `Result<Option<f64>, Unlinked>`, and a row on a
+  loop reads `Ok(None)`. `Entry::unlinked` returns `Option<Unlinked>`, which
+  prints the refusal of 0.10 for each unknown todo. `Entry::linked` returns
+  `&Linked`. `Entry::loop_path` is new.
+- **`prodrome-wire`: `json_entry` has thirteen keys.** The new key `"loop"`
+  is the path of the loop (`json_path`, `{"from", "steps": [{"to",
+  "read"}]}`) where the row is on a loop, else `null`. The command line's
+  `--json` and the WebAssembly module's `entries` print it.
+- **The WebAssembly module.** `link_in(term, home, stores)` names the home
+  member of `stores` (a genesis, or `null` for the legacy chain), and
+  `parse_stores` reads a legacy member. `link` and `link_in` answer the JSON
+  of a link: a closed term where the link is one `Term` stretch, which is
+  every answer of 0.10, and otherwise `{"kind": "linked", "head", "knots"}`
+  with a standing on each stretch. `fulfillment`, `explain`, `compile`,
+  `next_change` and `series_knots` read a closed term or the JSON of a
+  link. `fulfillment` reads a loop as `∅` and throws where the link does not
+  link; `explain` names the standing; `compile` of a link with several
+  stretches answers each stretch's print and links; `series_knots` adds the
+  key `unlinked` where a span of the window does not link. `next_changes`
+  answers a row that does not link with its next change, and no longer with
+  `null`. The wasm snapshot changes only where `entries` adds `"loop":
+  null` to each row.
+- **`breaks::series_knots` gives no knot before its window.** It put a knot
+  one second before each jump in the window, also where that second fell
+  before `from`, for a jump less than a second after `from`. Such a knot of a
+  stretch of a link fell in the stretch before it. A window that starts at
+  least a second before each jump in it gives the same knots as before.
+- **The viewer** links each todo with `link_node` and reads the key `"loop"`.
+  A todo on a loop, or one that does not link, has no explanation tree on its
+  page, which says what its row reads.
+  `show` prints `absent: on a loop:` and the path.
+
 ### Added
 
 - **The hash of a term.** `Term::hash` computes a name of 32 bytes that
@@ -58,6 +138,50 @@ constructor's fields never change, in any release.
   reference adds no edge to the DAG (law 107). A schema written as code
   reports references through the new method `Schema::references`, whose
   default names none, so the todo schema reports nothing new.
+- `fpl::Node`, `fpl::Prodrome`, `fpl::loop_path`, `fpl::returns`,
+  `fpl::Path`, `fpl::Step` and `fpl::Read`, which were private to the
+  definition of a standing, are public without the feature `oracle`.
+- Each reader of a closed term has a form over a link:
+  `Linked::fulfillment`, `Linked::explained`,
+  `observe::linked_next_change`, `observe::linked_observed` with
+  `observe::Seen`, `breaks::linked_series_knots` with the new field
+  `Series::unlinked` and `breaks::Unlinked`, `chain::compile_linked` and
+  `chain::compile_linked_chain`.
+- `topo::components`: the strongly connected components of a graph, by
+  Tarjan's walk with an explicit stack.
+- The WebAssembly export `link_node(genesis, key, stores)`.
+- Laws 93 to 98 in SPEC section 9, each with its tests, and the vector file
+  `conformance/loops.py`, written by hand, with the seven cases of the
+  note's section 4: 45 rows, with their values and their loop paths.
+
+### Removed
+
+- `fpl::LinkError`, with its variants `Unknown` and `Cycle`, and its
+  conversion into `ProdromeError`. A loop is the standing `OnLoop`, and an
+  unknown todo is the standing `Unknown`.
+- `fpl::link_in`. `link_term` takes its place.
+- The module `standing::set` of the feature `oracle`: `Stores` holds what
+  its `Set` held.
+
+### Vectors
+
+- `conformance/absent/view.py`: twelve values in six seeds, changed by
+  hand, and no other byte. Seeds 5, 20 and 23 (`alpha`, `gamma`, `alpha`)
+  and seed 12 (`beta`) change from `None` to `'absent'`: the piece in force
+  refers to the todo itself through the delta of its checklist, a loop of
+  one. Seeds 13 and 16 (`alpha`) change from `None` to `1.0`: the todo is
+  completed, and only its earlier pieces name a loop or an unknown todo.
+  The generator `generate_absent_vectors.rs` does not reproduce the frozen
+  files on the commit before this change, so the values were edited and
+  not regenerated.
+- `conformance/link.py`: rewritten by hand for the new case grammar, a
+  schedule of standings for each case. Two cases change: `Ref(todo='x')`
+  reads `∅` with the loop path `x → y → x`, and `Ref(todo='z')` is
+  `Unknown` at every instant. The seven other prints and readings do not
+  change.
+- `conformance/loops.py` is new. The vector vocabulary gains `Loops`,
+  `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
+  `Stretch`, `LoopPath` and `LoopStep`, and loses `Refused`.
 
 ## [0.10.2] - 2026-11-29
 

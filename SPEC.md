@@ -86,10 +86,10 @@ fuzzed.
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
-`Changes`, `Husks`, `Hashes`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
+`Changes`, `Husks`, `Hashes`, `Loops`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
-`HashCase`;
-`Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Refused`, `Step`, `Price`, `Sample`,
+`HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`;
+`Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Knot`, `Asked`, `Row`, `Layer`, `Normal`; and, for an explanation's
 decoration, `Node`, `NoteEntry`, `One`, `Many`, `Maps`, `Fields`, `Pair`. A
 STORE's parse admits none of these and a VECTOR's parse admits none of §4's
@@ -1009,12 +1009,14 @@ FPL, below. A content record joins whoever wrote it.
    candidate bindings, one member where nothing conflicts; `claim` is the
    candidate bindings under everything-binds, where their kinds differ from
    `outcome`'s, absent where they agree; `spec = flatten(…)[todo]`, `Absent`
-   (§7) where the todo has none, and `value` the fulfillment at `t` of
-   `link(spec, specs)` (§7.2) under `confirmed`'s environment, where `specs`
-   is `flatten(…)` over the todo's prodrome with `Absent` for every other
-   todo it mentions — so `value` is a number, `absent` where it reads `∅`,
-   or, where `spec` does not link, the `LinkError`, and under a conflict it
-   is the least over worlds; `content` is the names of the candidate content
+   (§7) where the todo has none, and `value` the standing at `t` of
+   `link(node, stores)` (§7.2) under `confirmed`'s environment, where the
+   node is the todo's prodrome and key and `stores` holds `flatten(…)` over
+   each prodrome of the DAG, the legacy one included, with `Absent` for every
+   other todo it mentions — so `value` is a number, `absent` where it reads
+   `∅` or the todo is on a loop at `t` (the entry then holds the loop path),
+   or, where the walk at `t` meets an unknown todo, those todos, and under a
+   conflict it is the least over worlds; `content` is the names of the candidate content
    records, sorted, and never the records — a consumer that wants the
    payload looks the object up, because what a record MEANS is the host's;
    `conflicts = conflicts_of(confirmed)[todo]`; `stream` is every node whose
@@ -1351,28 +1353,55 @@ with no `Ref` anywhere. `Closed` is that type, so evaluating an open term is
 a type error and not a wrong number.
 
 ```
-link(term, specs : todo → Term) : Closed | LinkError
+link(node, stores) : Linked
+link_term(term, prodrome, stores) : Linked
+Linked   = a schedule over the time axis, with finitely many knots, of Standing
+Standing = Term(Closed) | OnLoop | Unknown(nodes)
 ```
 
-`link` substitutes every `Ref(x)` with `specs[x]`, linked in turn: bind for
-the free monad over `TermF`, with todo ids as its variables. A rebuilt
-`Piecewise` goes back through `mk_piecewise`, so a spec that is a schedule,
-landing in a piece, is spliced like any nested schedule. A closed term is its
-own link, untouched. `specs` is each todo's OWN function; for a store it is
-`flatten`'s (§6.4) over every todo of the term's prodrome — an unqualified
-`Ref(todo)` names that todo in its own genesis (§3) — and `Absent` for a known
-todo with none — a record whose `spec` is `None`, or a todo only ever
-created — so `Ref(x)` means x's whole function, its revisions and its
-lifecycle, a completed child reads 1.0 from its completion, and a reference
-to an unpriced todo links and reads `∅`, which a conjunction passes over.
+A NODE is a todo as the link names it: the pair of a prodrome and a key. A
+prodrome is named by its genesis, or is the legacy chain, which has no
+genesis. `stores` is the one input of a link: each prodrome of the reading,
+the home prodrome of the term included, with the function of each of its
+keys and its environment. `link` replaces every `Ref(x)` with the function
+of `x`, linked in turn: bind for the free monad over `TermF`, with nodes as
+its variables. A rebuilt `Piecewise` goes back through `mk_piecewise`, so a
+spec that is a schedule, landing in a piece, is spliced like any nested
+schedule. A closed term is its own link, untouched, as one `Term` stretch.
+For a store, a member's functions are `flatten`'s (§6.4) over every todo of
+its prodrome — an unqualified `Ref(todo)` names that todo in its own
+genesis (§3) — and `Absent` for a known todo with none — a record whose
+`spec` is `None`, or a todo only ever created — so `Ref(x)` means x's whole
+function, its revisions and its lifecycle, a completed child reads 1.0 from
+its completion, and a reference to an unpriced todo links and reads `∅`,
+which a conjunction passes over. `link_term` links a term that is no node's
+function, as if it were the function of a node of `prodrome` that nothing
+refers to.
 
-**Refusals are values.** `LinkError::Unknown(x)` where `specs` holds no `x`:
-for a store, an id its prodrome has never seen.
-`LinkError::Cycle(path)` where the references loop: the substitution keeps the
-path of references it is expanding, and meeting one already on it is the
-cycle, reported with that path, its first todo repeated at the end. So `link`
-is total and never loops. A cycle is refused where it is REACHED: specs that
-loop elsewhere do not stop a term that never names them from linking.
+**The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
+defines what a node reads at an instant `s`, and the link is a schedule
+that reads that definition at every instant (law 94). The definition walks
+the function of the node from its piece in force at `s`. A reference beneath
+`Shift`, `Within`, `Periodic`, or the `term` branch of `After` or `Recur`, is
+a MOVED read: the walk takes every piece of its target, and of everything
+the target reaches. Any other reference is a SAME-INSTANT read: the walk
+takes only the target's piece in force at `s`. A node is `OnLoop` at `s`
+where its walk returns to it. Otherwise it is `Unknown` with the nodes that
+its walk meets and that `stores` does not hold, where there are any; the walk
+does not enter, by a same-instant read, a node that is on a loop at `s`.
+Otherwise the node reads the evaluation of its piece in force at `s`, with
+each reference to a node on a loop at the instant of the read reading `∅`.
+`loop_path(stores, node, s)` is the path of one loop through the node: the
+active chain of its walk when the walk first returns, each step marked
+same-instant or moved.
+
+**Refusals are values.** A loop reads `∅` where and when it is reached: a
+todo whose walk at `s` returns to it reads `∅` at `s`, and a loop that the
+walk of a row does not reach changes nothing that the row reads. `Unknown`
+is "does not link", at the instants at which the walk meets a node that the
+set does not hold: for a store, an id that its prodrome has never seen. So
+`link` is total and never loops, and a revise that removes a reference from
+the piece in force removes a loop from the revise's instant on.
 
 **A qualified reference.** `RefIn(store, entity)` is "the fulfillment of
 `entity` in the prodrome `store` names": a term in one store priced by an
@@ -1383,26 +1412,32 @@ as a nest's path holds it, not empty and holding no `/`. It is the same
 variable as `Ref` with a qualifier: `Ref(todo)` is `todo` at home.
 
 ```
-link_in(term, specs, stores) : Closed | LinkError
-stores = { genesis → (specs, env) }, names : name → genesis
+stores = { prodrome → (specs, env) }, names : name → genesis
 ```
 
 `stores` is a SET OF PRODROMES, the host's environment, passed in (a
-schema never reads another store): each member by its genesis, its
-entities' own functions and the environment its terms read. `link` is
-`link_in` with no stores. A `RefIn(s, x)` binds to `x`'s function in the
-member `s` names (a declared name's genesis, else `s` read as a genesis),
-linked THERE, so an unqualified `Ref` inside it names that member's own
-entity, and compiled against that member's environment (§7.1), so no
-`After` or `Recur` of it reads the history of the term it lands in. By law
+schema never reads another store): each member by its prodrome, its
+entities' own functions and the environment its terms read. No name and no
+genesis names the legacy chain, so only its own terms read it. A
+`RefIn(s, x)` binds to `x`'s function in the member `s` names (a declared
+name's genesis, else `s` read as a genesis), linked THERE, so an
+unqualified `Ref` inside it names that member's own entity, and compiled
+against that member's environment (§7.1), so no `After` or `Recur` of it
+reads the history of the term it lands in. Each node that a qualified
+reference reaches, and each node that it reads in turn, is compiled
+against its own member's environment before another member's term holds
+it; a node that the linked term reaches by unqualified references alone is
+not compiled. By law
 13 it reads, at every instant and under any environment of the term it
 lands in, what `x` reads in its own prodrome. A store the set does not
 hold, or an entity its member does not, links to `Absent` and reads `∅`:
 what a store does not know of another prices no claim, and once a sync
 brings it, the reference reads it. Every unqualified `Ref` means exactly
-what it meant, and links alike under any `stores`. A cycle is refused
-across members as within one; a variable of another member is named
-`genesis/entity` in a refusal.
+what it meant, and links alike under any `stores`. A loop across members
+reads `∅` as a loop within one member does. A node is its prodrome and its
+key, so a loop that leaves a member and comes back to it returns to the
+node where it started. A node of another member is named `genesis/entity`
+in a path.
 
 No stored byte moves: `Ref` is a new constructor (§1), and a store without one
 reads exactly what it read before. Nor does `RefIn`, a new constructor
@@ -1574,10 +1609,11 @@ policy; `Envelope = Genesis | Change | Snapshot | Sealed | Woven` over a
 schema's events, each object's genesis beside it (§3);
 `TodoEvent`, the todo schema's events; `Term` as `Fix TermF`, `Absent` among its leaves; a value as
 `[0, 1] ∪ {∅}`, `∅` never a number (`Option`); `Closed` (§7.2), a term with
-no `Ref`, which is what every evaluator takes, and `LinkError = Unknown |
-Cycle`; `Stores`, a set of prodromes as qualified references read it, each
-member's functions and environment by its genesis, and the names a host
-declares (§7.2);
+no `Ref`, which is what every evaluator takes; `Linked`, a schedule of
+`Standing = Term(Closed) | OnLoop | Unknown(nodes)` with private fields
+(§7.2); `Node`, a prodrome and a key; `Stores`, a set of prodromes as a link
+reads it, each member's functions and environment by its prodrome (a genesis
+or the legacy chain), and the names a host declares (§7.2);
 `Env`, the environment, each todo's candidate outcomes beside the grow-only
 tendings (§6.1, §7.3);
 `Explanation = Cofree TermF Annotation`; `Compiled` (§7.1), a term with every
@@ -1599,8 +1635,9 @@ coordinated decision is asked of and one only a store on disk makes;
 (§6.7) over a schema with a valuation, keyed by genesis and key, whose
 reading is the schema's (a todo's outcome is a candidate set), whose
 function is always
-there (`Absent` where the todo has none), whose value is a number, `∅` or a
-`LinkError`, and whose `Confidence` is a sum with no "provisional for no
+there (`Absent` where the todo has none), whose value is a number, `∅` or
+the unknown nodes where it does not link, with the loop path where the row
+is on a loop, and whose `Confidence` is a sum with no "provisional for no
 reason" inhabitant. Smart constructors validate; records are data; engine
 code never calls a raw constructor.
 
@@ -1676,19 +1713,29 @@ optimisation rather than a second evaluator.
 Law 14 quantifies over the SPECS, and it is what makes §7.2's `link` a
 substitution and nothing more.
 
-14. **Linking is bind** (§7.2). A closed term links to itself against any
-    specs. `fulfillment(link(Ref(x), specs), now)` equals
-    `fulfillment(link(specs[x], specs), now)` at every instant. Linking
-    against specs that still hold references reads the same as linking the
-    specs first and the term against the closed ones. The linked term is in
-    `mk_piecewise`'s normal form. A loop is refused with a path that closes
-    on itself, every step of it a reference its spec holds, and is never
-    evaluated. `Ref` round-trips through print and parse like every other
-    constructor (law 1). On `core/tests/all/fpl_laws.rs`'s generators, over
-    acyclic specs; and against `conformance/link.py`, written BY HAND from
-    these laws — exact linked prints, readings to 1e-9, an unknown todo and a
-    cycle refused. Law 18 says what a reference to an unpriced todo links
-    to.
+14. **Linking is bind** (§7.2). Linking is total: for every node, term and
+    set of stores, `link` and `link_term` return a `Linked`, and never
+    refuse. A closed term links to itself, as one `Term` stretch. Where a
+    term reaches no loop and no unknown todo, its link is one `Term` stretch:
+    `fulfillment` of the link of `Ref(x)` equals `fulfillment` of the link of
+    `x`'s function at every instant, linking against specs that still hold
+    references reads the same as linking the specs first and the term
+    against the closed ones, and the linked term is in `mk_piecewise`'s
+    normal form. At an instant `s` at which the node `x` is not `OnLoop`,
+    `link(x)` and the anonymous `link_term(F(x))` read the same standing at
+    `s`. At an instant at which `x` is `OnLoop`, `link(x)` reads `OnLoop`,
+    and `link_term(F(x))` reads `x`'s piece with each reference to a node on
+    a loop read as `∅`: an anonymous term is no node, and it cannot be on a
+    loop. A todo of a loop has a loop path that closes on itself, every step
+    of it a reference that the spec of the step before holds. `Ref`
+    round-trips through print and parse like every other constructor (law
+    1). On `core/tests/all/fpl_laws.rs`'s generators, over acyclic specs, and
+    on `common::standing::a_set_with_loops()`
+    (`link_laws.rs::a_node_and_its_function_read_alike_off_the_loops`); and
+    against `conformance/link.py`, written BY HAND from these laws — exact
+    linked prints, readings to 1e-9, a schedule of standings for each case,
+    an unknown todo, and a term that reads a todo on a loop, with the loop's
+    path. Law 18 says what a reference to an unpriced todo links to.
 
 Laws 15 and 16 are §7.3's: care is a set, and recurrence reads it as of now.
 
@@ -1745,10 +1792,13 @@ number.
     `Periodic` of `Absent`, is `∅`. (b) A term with no `Absent` evaluates
     exactly as it did before `Absent` existed: a value in [0, 1] at every
     instant, and every vector of laws 8, 13, 14 and 16 unmoved. (c) Against
-    a store, `link(Ref(x))` is `Absent` where `x` is known and has no
-    function, `x`'s function linked where it has one, and `Unknown(x)` where
-    no event names `x`; every entry's value is its function so linked and
-    read.
+    a store, the row of `x` is `link(x)`: `Absent` where `x` is known and has
+    no function, and the standing of `x` at `t` (§7.2) where it has one. The
+    anonymous term `Ref(x)` links to `Unknown(x)` at every instant where no
+    event names `x`. A reference to a key that its prodrome does not hold
+    makes the standing `Unknown` at every instant at which the walk meets it,
+    and the row does not link there. The row's value at `t` is the value of
+    its standing at `t`: a number or `∅` for a value, `∅` for `OnLoop`.
     (d) `explain` and the series carry `∅` where a node has no value — the
     root reads what `fulfillment` reads, every `Absent` node is `∅`, an
     absent member's share is 0 — and `Absent` is exact, with no breakpoints,
@@ -1762,7 +1812,10 @@ number.
     those same generators under a fixed seed, and regenerated only by hand,
     by `core/examples/generate_absent_vectors.rs`. The frozen view vectors
     (law 9) changed exactly where this law says they must: their unpriced
-    rows now read `value='absent'` and `spec='Absent()'`.
+    rows now read `value='absent'` and `spec='Absent()'`. When loops became
+    local in time (laws 93 to 98), twelve values of `conformance/absent/view.py`
+    in six seeds changed by hand, each from "does not link" to the standing
+    that §7.2 gives (`docs/design-loops-heal.md`, section 6).
 
 Laws 19–29 are §3's change identity and §6's candidates. Each names the
 property test under `core/tests/all/` that checks it, on the generators the
@@ -2024,7 +2077,9 @@ prodromes, each a replica of its own genesis.
     through its member alone and what that member's view prices the entity
     at, by genesis or by a declared name, and under any environment of the
     term it lands in; one to a store or an entity the set lacks reads `∅`;
-    a term with no qualified reference links alike under any set; a view
+    a term with no qualified reference links alike under any set; a loop
+    across members reads `∅` as a loop within one does, and returns to the
+    node where it started; a view
     prices a qualified reference to another prodrome of its DAG as that
     prodrome's view prices the entity; and a
     proposal priced by the todo it serves, through the set, prices as that
@@ -2034,10 +2089,12 @@ prodromes, each a replica of its own genesis.
     `sets.rs::a_set_reads_as_the_product_of_its_members`,
     `sets.rs::a_qualified_ref_reads_what_its_member_reads`,
     `sets.rs::a_qualified_ref_to_what_the_set_lacks_is_absent`,
+    `sets.rs::a_loop_across_prodromes_reads_absent`,
     `sets.rs::an_unqualified_term_links_alike_under_any_set`,
     `sets.rs::a_view_prices_a_qualified_ref_through_its_replicas_set`,
     `sets.rs::a_proposal_prices_as_the_todo_it_serves`,
-    `wasm/src/reference.rs::a_qualified_ref_links_through_the_stores_it_is_given`.
+    `wasm/src/reference.rs::a_qualified_ref_links_through_the_stores_it_is_given`,
+    `wasm/src/reference.rs::a_node_links_to_the_json_of_its_standings`.
 
 Law 42 is who wrote an object (§3's signatures and keys, §5's proof),
 over generated histories of writes, keys added and revoked by a root or
@@ -2881,6 +2938,87 @@ after which a part other than the new line differs.
     `total.rs::a_series_over_any_window_is_in_the_unit_interval`,
     `total.rs::a_log_holding_any_such_spec_flattens`,
     `total.rs::a_shift_reads_its_body_at_the_sum_stopped_at_the_ends`.
+
+Laws 93 to 98 are §7.2's loops of references, which read `∅` where and when
+they stand and heal by an ordinary revise (`docs/design-loops-heal.md`).
+The definition of a standing at one instant, section 1.2 of that note, is
+the code `fpl::standing` under the feature `oracle`, and the laws use it as
+their oracle. The generators draw loops through same-instant reads, through
+each constructor that moves time, across two stores, and references to keys
+that no event names, with knots on a grid so that loops stand at some
+instants and not at others.
+
+93. **A todo priced as another reads it at every instant.** In any store, at
+    every instant `t`: (a) where `p`'s standing at `t` is a value and the
+    piece in force of `p`'s function at `t` is `Ref(x)`, `p` reads at `t`
+    what `x` reads: the same number, or `∅` where `x` reads `∅` or is
+    `OnLoop`; (b) where that piece is a `Least` of references, `p` reads the
+    least of the members' values that are numbers, and `∅` where none is a
+    number; (c) `p`'s standing at `t` is `OnLoop` exactly when its walk at
+    `t` returns to it, and its row holds a loop path exactly then. A piece
+    that the walk of `p` at `t` does not reach decides nothing.
+    `fold_laws.rs::a_todo_priced_as_another_reads_its_row`,
+    `fold_laws.rs::an_earlier_piece_decides_nothing`.
+94. **The schedule is the definition.** For every generated set of stores,
+    every node `x` and every instant `s`, `link(x)` read at `s` equals the
+    standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
+    same case, the same set of unknown nodes, and, for a value, the same
+    number to 1e-9 or `∅`. The instants fall on the knots of the generator's
+    grid, between them, and at each knot of the schedule and the microsecond
+    before it. Each named input of the note, sections 1 to 4, is a case.
+    `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
+    `common::standing::a_set_with_loops()`, which draws moved reads on the
+    scale of the grid of knots, and every test of `standing_cases.rs` and
+    `loop_vectors.rs`. `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link`
+    counts, over fixed draws, loops through a moved read and across the two
+    stores, two loops that share a node, a moved read that lands in an
+    interior stretch of its target, and a same-instant read of a node that
+    does not link on some stretches only. The generator draws whole
+    histories, so the law runs at 20,000 cases before a change to the link
+    is ready.
+95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a
+    spec that holds no reference, and descend from every spec write of `y`
+    that the store holds. Then `y` is not `OnLoop` at any instant `s ≥ r`
+    before the next write that changes `y`'s spec. (ii) A todo that is not
+    `OnLoop` at `s` reads the evaluation of its piece in force at `s`: with
+    a checklist, a completion or a conflict, it reads what those give, and it
+    does not link where its walk meets an unknown node. On
+    `common::a_log_with_loops()` and on `common::two_writers_with_loops()`,
+    synced, each then repaired by `common::a_repair()`.
+    `fold_laws.rs::a_revise_with_no_reference_leaves_no_loop`. The law is
+    over sequences, so it runs at 20,000 cases before a change is ready.
+96. **A reading is local in time.** Replace a piece of a node's function,
+    where the walk of a row at `t` does not reach that piece (neither at `t`
+    by same-instant reads nor behind a moved read): the row's standing at
+    `t` stays the same.
+    `link_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`, which
+    replaces every piece not in force at `t` of every function of a set with
+    no moved read by a loop and an unknown todo, and
+    `fold_laws.rs::an_earlier_piece_decides_nothing`.
+97. **Readers agree.** Two readers who hold the same objects read, under the
+    same policy and at the same instant, the same standings and the same
+    loop paths, whatever the order in which the objects arrived: two
+    writers synced in either order, the union of two clones as files, and
+    any linear extension of the DAG (law 25).
+    `fold_laws.rs::readers_of_one_object_set_read_one_loop`. The law is over
+    sequences, so it runs at 20,000 cases before a change is ready.
+98. **A store with no loop reads as before.** Where the link of release 0.10
+    links a term (no loop and no unknown todo in any piece of any function
+    that it reaches), `link` gives one `Term` stretch with the same closed
+    term, byte for byte, and every row reads as in 0.10. The tests keep the
+    substitution of 0.10 as their oracle (`common::standing::link_010`).
+    `link_laws.rs::a_set_with_no_loop_links_as_before`,
+    `fold_laws.rs::a_store_with_no_loop_reads_as_before`.
+
+The readers of a link read each stretch: `Linked::fulfillment` and
+`Linked::explained` the standing at an instant, `observe::linked_next_change`
+a change of what a view sees, which is law 38 over a link (a loop is seen as
+`∅`, so a knot between a loop and a term that reads `∅` is no change),
+`breaks::linked_series_knots` the knots of each `Term` stretch with a span
+for each stretch that does not link, and `chain::compile_linked` each
+stretch with its own links (§7.1).
+`link_laws.rs::a_next_change_of_a_link_is_never_late`, and the tests of
+`linked_readers.rs`.
 
 99. **The hash of a term identifies its syntax.** For all terms `a` and `b`
     that a program can build, with the smart constructors or without them:
