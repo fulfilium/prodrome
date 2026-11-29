@@ -112,6 +112,31 @@ row that changes is a row that 0.10 reads as "does not link".
 
 ### Added
 
+- **A finding has a short form, which holds no content of the store.**
+  `Finding::short()` returns a `Short` that prints the kind of the finding
+  and the names of what it is about, and nothing else: `tampered <name>`,
+  `unparsed <name>`, `garbage objects/stray.tmp`, `io` (SPEC §3, "A finding
+  is a value", law 111). `Display` prints the same sentence as before, byte
+  for byte, so the text of `prodrome verify` does not change. A sentence can
+  quote a field's value, an actor or an instant, as `object <name> failed to
+  parse: Authored.spec: Flat.value must be in [0, 1], got 1.5` does. A host
+  that read a sentence to learn what happened matches on the variant of
+  `Finding` instead (for `Finding::Unread`, on the variant of `Unread`),
+  and a host that must not print the content of a store prints
+  `finding.short()` in place of `finding`. The kinds are listed in SPEC §3.
+- **The check of law 1 over a directory, `store::verify_prints(root)`.**
+  It checks that each file of `root/objects/` is named `<name>.py`, that its
+  bytes hash to the name, that they parse as one literal of SPEC §2 in the
+  open vocabulary, and that they are the canonical print of that literal.
+  It names no schema, changes nothing, and reports with the same `Finding`
+  values as `verify`. The new variant `Finding::Uncanonical(name)` reports a
+  file that hashes to its name, parses, and is not canonical; only this
+  check reports it, because a store reads such a file as the object that it
+  parses to. A store's read of an object and this check read a print with
+  one function, `dag::read_print`, and `dag::decode` is `read_print` at a
+  schema. No function that returned a sentence returns another type: what
+  `verify` accepts and refuses, and every stored byte, are as before.
+
 - **A composed schema, `schema::both::Both<A, B>`.** A store can hold the
   events of two schemas over one DAG (SPEC §4, "A composed schema";
   `docs/design-kernel-definitions.md`, stage 3). The key of `Both<A, B>` is
@@ -217,6 +242,14 @@ row that changes is a row that 0.10 reads as "does not link".
   its `Set` held.
 
 ### Vectors
+
+- `conformance/finding.py` is new: one tiny store for each kind of finding
+  but a cycle, at a declared schema of notes that the file holds, and every
+  finding that `verify` or `verify_prints` reports for it, by its short form
+  and its sentence. The rows and their expected findings were written by
+  hand, and the names of the objects are the SHA-256 of the prints. The
+  vector vocabulary gains `Findings`, `FindingCase`, `File`, `Bytes`,
+  `Directory` and `Found` (SPEC §2).
 
 - The examples `generate_absent_vectors` and `generate_view_vectors` are
   deleted, and `conformance/README.md` is new. It says that a row changes

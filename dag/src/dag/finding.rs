@@ -6,14 +6,30 @@ use prodrome_data::event::{Actor, Hash};
 use prodrome_data::literal::{Datetime, ProdromeError};
 
 /// One result of `verify` about a store (SPEC §3, "`verify`").
+///
+/// A finding has a kind (its variant, and for [`Finding::Unread`] the
+/// variant of [`Unread`]), the names of what it is about (objects, and files
+/// of the store), and a detail apart from those names. A host matches on the
+/// variant to learn what happened. `Display` gives the sentence of
+/// `prodrome verify`, which can quote the content of the store.
+/// [`Finding::short`] gives the kind and the names alone (law 111).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Finding {
-    /// The listing of `objects/` or `quarantine/` failed.
+    /// A failure of the store's own input or output: the listing of
+    /// `objects/` or `quarantine/`, or a step of `fsck`. The error names a
+    /// path on the host.
     Io(ProdromeError),
+    /// A file of `objects/`, named like an object, that is no object.
     Unread {
         name: Hash,
         why: Unread,
     },
+    /// A file of `objects/` whose bytes hash to its name and parse as a
+    /// literal (SPEC §2), and whose bytes are not the canonical print of
+    /// that literal (law 1). Only the check of law 1 over a directory
+    /// (`verify_prints` of the crate `prodrome-store`) reports it. A store
+    /// reads such a file at its schema as the object that it parses to.
+    Uncanonical(Hash),
     /// The path, within the store, of an entry of `objects/` that is not
     /// named like an object, or of a temporary file in the root.
     Garbage(String),
@@ -31,7 +47,11 @@ pub enum Finding {
         at: Hash,
         why: Option<Unread>,
     },
+    /// A cycle among the objects, which only a collision of SHA-256 makes.
+    /// The error names an object of the cycle.
     Cycle(ProdromeError),
+    /// An event that the policy does not confirm, dated before an object
+    /// beneath it. `at` and `behind` are instants that the store holds.
     Dated {
         name: Hash,
         at: Datetime,
@@ -43,6 +63,7 @@ pub enum Finding {
         object: Hash,
         genesis: Hash,
     },
+    /// An object that rests on `parent`, an object of another genesis.
     Crossing {
         object: Hash,
         parent: Hash,
@@ -52,11 +73,13 @@ pub enum Finding {
         change: Hash,
         dep: Hash,
     },
+    /// A change with a dep that its other dep `beneath` already rests on.
     Redundant {
         change: Hash,
         dep: Hash,
         beneath: Hash,
     },
+    /// A snapshot that attests `missing`, which the store does not hold.
     Incomplete {
         snapshot: Hash,
         missing: Hash,
@@ -153,6 +176,11 @@ impl fmt::Display for Finding {
                 Unread::NotText => write!(f, "object {name} failed to parse: not UTF-8"),
                 Unread::Unparsed(error) => write!(f, "object {name} failed to parse: {error}"),
             },
+            Finding::Uncanonical(name) => write!(
+                f,
+                "object {name} parses, and its bytes are not the canonical print of what it \
+                 parses to (SPEC §2, law 1)"
+            ),
             Finding::Garbage(file) => write!(
                 f,
                 "{file} is not an object: a temp an interrupted write left, or a stray (SPEC §3); \
@@ -242,6 +270,67 @@ impl fmt::Display for Finding {
                 derived.count(),
                 derived.tips().len()
             ),
+        }
+    }
+}
+
+impl Finding {
+    /// This finding as its kind and the names of what it is about, and
+    /// nothing else (law 111).
+    ///
+    /// The short form never prints the detail of a finding: no error, no
+    /// instant, no actor, no field and no count. A name is an object's
+    /// name, or the path within the store of a file that the finding is
+    /// about. A host prints the short form where the content of a store
+    /// must not appear, such as the log of a build.
+    #[must_use]
+    pub fn short(&self) -> Short<'_> {
+        Short(self)
+    }
+}
+
+/// A finding printed as its kind and its names ([`Finding::short`]): the
+/// kind, then each name after a space.
+#[derive(Debug, Clone, Copy)]
+pub struct Short<'f>(&'f Finding);
+
+impl fmt::Display for Short<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Finding::Io(_) => f.write_str("io"),
+            Finding::Unread { name, why } => {
+                let kind = match why {
+                    Unread::Io(_) => "unread-io",
+                    Unread::Tampered(_) => "tampered",
+                    Unread::NotText => "not-text",
+                    Unread::Unparsed(_) => "unparsed",
+                };
+                write!(f, "{kind} {name}")
+            }
+            Finding::Uncanonical(name) => write!(f, "uncanonical {name}"),
+            Finding::Garbage(file) => write!(f, "garbage {file}"),
+            Finding::Leftover(file) => write!(f, "leftover {file}"),
+            Finding::Quarantined(file) => write!(f, "quarantined quarantine/{file}"),
+            Finding::Unignored(file) => write!(f, "unignored {file}"),
+            Finding::Broken { at, .. } => write!(f, "broken {at}"),
+            Finding::Cycle(_) => f.write_str("cycle"),
+            Finding::Dated { name, .. } => write!(f, "dated {name}"),
+            Finding::Stranger { object, genesis } => write!(f, "stranger {object} {genesis}"),
+            Finding::Crossing { object, parent } => write!(f, "crossing {object} {parent}"),
+            Finding::Foreign { change, dep } => write!(f, "foreign {change} {dep}"),
+            Finding::Redundant {
+                change,
+                dep,
+                beneath,
+            } => write!(f, "redundant {change} {dep} {beneath}"),
+            Finding::Incomplete { snapshot, missing } => {
+                write!(f, "incomplete {snapshot} {missing}")
+            }
+            Finding::Forged { signed } => write!(f, "forged {signed}"),
+            Finding::Unsigned { object, .. } => write!(f, "unsigned {object}"),
+            Finding::Below { write, .. } => write!(f, "below {write}"),
+            Finding::Unmet { object, named, .. } => write!(f, "unmet {object} {named}"),
+            Finding::StaleHeads { .. } => f.write_str("stale-heads .heads"),
         }
     }
 }
