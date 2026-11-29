@@ -19,6 +19,7 @@ use crate::event::Actor;
 use crate::fold::Product;
 use crate::literal::codec::{record, Constructor, Fields, Literal};
 use crate::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
+use crate::schema::both::Listed;
 use crate::schema::Schema;
 
 /// One event: a key, an instant, a writer and a body.
@@ -156,6 +157,17 @@ impl<B: Body> Vocabulary for Constructors<B> {
         Table(B::EVENTS)
             .find(name)
             .or_else(|| Table(B::NESTED).find(name))
+    }
+}
+
+/// The event constructors are `B::EVENTS`, and the nested ones `B::NESTED`.
+impl<B: Body> Listed for Constructors<B> {
+    fn events(&self) -> Vec<&str> {
+        B::EVENTS.iter().map(|(name, _)| *name).collect()
+    }
+
+    fn nested(&self) -> Vec<&str> {
+        B::NESTED.iter().map(|(name, _)| *name).collect()
     }
 }
 

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 676ab62cb3af5279b1d77220a6c8c9f761d15833fffe7c958f62af5f0e44ef96 # shrinks to acts = [Append(0, Mark("k1", "ada", None), 0)]
+cc 7cf32b43135da060e797fdf671a40cedcdb40396c1298ca20fe4b96e445df29a # shrinks to steps = [Seal(0, Mark("k2", "triage", Some("red")), 2424256), Seal(0, Peak("k2", "ada", 5), 952960), Seal(1, Peak("k1", "ada", 2), 2176), Merge, Seal(1, Mark("k1", "ada", None), 1360000), Seal(1, Peak("k1", "ada", 5), 540800), Seal(0, Peak("k1", "triage", 3), 1171264), Seal(0, Mark("k1", "ada", Some("red")), 1288064), Seal(0, Mark("k1", "ada", Some("blue")), 1274304), Seal(0, Peak("k1", "ada", 5), 267904), Seal(0, Mark("k1", "ada", None), 260288), Seal(1, Mark("k1", "ada", None), 0), Seal(0, Mark("k1", "ada", None), 242944), Seal(0, Peak("k1", "triage", 5), 1335872), Seal(0, Peak("k1", "ada", 0), 0), Seal(0, Mark("k1", "ada", None), 0), Seal(0, Peak("k1", "ada", 2), 0), Seal(1, Peak("k1", "ada", 0), 2176)]

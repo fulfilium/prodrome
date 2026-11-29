@@ -46,7 +46,7 @@ pub fn scan<'a, E: Schema>(
             .or_default()
             .push(stamp);
     }
-    let mut registers = E::Registers::default();
+    let mut registers = E::Registers::of_stream(stream);
     for (instant, stamps) in dated {
         for stamp in stamps {
             registers.join(stamp);

@@ -37,7 +37,7 @@ pub fn readings<'a, E: Schema>(
     prodrome_dag::fold::scan(stream, at, policy, |instant, registers| {
         knots.insert(instant, registers.clone());
     });
-    Schedule::of(E::Registers::default(), knots)
+    Schedule::of(E::Registers::of_stream(stream), knots)
 }
 
 /// The environment at `at` that FPL terms read (SPEC §6.1): the candidate

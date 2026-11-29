@@ -13,6 +13,26 @@ use crate::stamp::Stamp;
 pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     type Schema: Schema;
 
+    /// The product of the entity `key` before any write joins it. A fold
+    /// makes each entity's product with it, so that a product with no write
+    /// knows its entity. A composed schema's product takes its side from the
+    /// key. The default is [`Default::default`].
+    fn of(key: &<Self::Schema as Schema>::Key) -> Self {
+        let _ = key;
+        Self::default()
+    }
+
+    /// The product of the entity whose writes are `stream`, in the order of
+    /// their places, before any write joins it: [`Product::of`] its key, and
+    /// [`Default::default`] for no write. A fold joins the product with
+    /// writes of `stream` alone. A composed schema's product keeps the
+    /// stream, to name the writes of its readings.
+    fn of_stream(stream: &'a [Stamp<Self::Schema>]) -> Self {
+        stream
+            .first()
+            .map_or_else(Self::default, |stamp| Self::of(stamp.event.key()))
+    }
+
     /// The registers that a write supersedes in, in the order that a reading
     /// lists them. A declared schema's product lists the registers of the
     /// declaration of its writes, and an empty one lists none.

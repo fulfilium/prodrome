@@ -653,18 +653,25 @@ impl<E: Schema> Dag<E> {
     /// ([`below::findings`]). Of a DAG with no history (a cycle), it finds
     /// nothing.
     fn below_findings(&self) -> Vec<Finding> {
-        // Every event of a DAG is read at one vocabulary, so the product of
-        // any one write says whether the schema has an inflationary
-        // register; with none, no write can fall, and there is no fold.
-        let first = self
-            .objects()
-            .iter()
-            .find(|(_, object)| object.event().is_some())
-            .and_then(|(name, _)| self.node(name));
-        let Some(first) = first else {
-            return Vec::new();
-        };
-        if below::climbing(&fold(std::slice::from_ref(&first))).is_empty() {
+        // The product of a write says whether its register is inflationary.
+        // A composed schema's writes are of two schemas, so one write of each
+        // register that a write names is asked. Where none is inflationary,
+        // no write can fall, and there is no fold.
+        let mut asked = BTreeSet::new();
+        let mut probes = Vec::new();
+        for (name, object) in self.objects() {
+            let Some(event) = object.event() else {
+                continue;
+            };
+            let mut fresh = false;
+            for register in event.writes() {
+                fresh |= asked.insert(register);
+            }
+            if fresh {
+                probes.extend(self.node(name));
+            }
+        }
+        if below::climbing(&fold(&probes)).is_empty() {
             return Vec::new();
         }
         match self.nodes().or_else(|_| self.interior().nodes()) {

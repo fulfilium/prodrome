@@ -19,7 +19,8 @@ unknown todo in any piece of any function, at every instant. The release
 also adds the hash of a term (#141) and three forms of the declared schema
 language (#140), and gives a term a type for each of its stages (#147,
 `docs/design-kernel-definitions.md`, stage 2): `Closed`, the term that a
-link builds and that every evaluator reads, cannot hold a reference.
+link builds and that every evaluator reads, cannot hold a reference. A
+store can also hold the events of two schemas over one DAG (#150).
 
 No stored byte changes, so a host migrates no store. The readings of some
 rows change, and each row that changes is a row that 0.10 reads as "does
@@ -246,12 +247,50 @@ change with the check in section 14 of `docs/guide.md`.
   own environment. The module is private unless the feature `oracle` is
   on, and only the core's tests turn it on. Laws 93 to 98 use it as their
   oracle.
-- **Laws 93 to 98, 99 and 105 to 107** in SPEC section 9, each with its
-  tests.
+- **A composed schema, `schema::both::Both<A, B>` (#150, laws 108 to
+  110).** A store can hold the events of two schemas over one DAG (SPEC §4,
+  "A composed schema"; `docs/design-kernel-definitions.md`, stage 3). The
+  key of `Both<A, B>` is `schema::side::Side<A::Key, B::Key>`. Each entity
+  reads the registers of its own schema through `schema::both::Registers`,
+  which holds the product of the entity's schema. Its vocabulary is a
+  `schema::both::Union`, which `Union::new` builds only from two
+  vocabularies whose event names the other does not admit and whose shared
+  nested constructors have the same fields; it refuses the others with a
+  `Collision`. A vocabulary lists its names for the union through the new
+  trait `schema::both::Listed`, which the vocabularies of `schema::headed`,
+  the todo schema and a declared schema implement. An event prints as the
+  event of its own schema, so no stored byte changes, and a store of todos
+  with no husk, opened at `Both<todo, B>`, reads as before. A reader of one
+  schema reads its side through `Node::left` or `Node::right` of
+  `prodrome-dag`, at the types of that schema, so `view::entries` and
+  `Bind` read the todo side of a composed store unchanged.
+  - A composed store reads no husk: it reads a print that does not hash to
+    its name as tampered, and then refuses every write.
+  - The composition goes one way. After the first event of the second
+    schema, a program that opens the directory at the first schema alone
+    reads that object as unparsed and refuses every write.
+  - An event whose reference names an object of the other schema is refused
+    by the composed append, where a store of its schema alone takes it.
+- **`Product::of` and `Product::of_stream` (#150).** A fold makes an
+  entity's product with `Product::of(key)`, so that a product with no write
+  knows its entity; a composed product takes its side from the key. The
+  default is `Default::default`, so no existing product changes. A stamp
+  keeps a copy of its write at the schema of its side, made on first use,
+  so that a composed product copies each write once.
+- **`verify` asks one write of each register (#150)** whether the register
+  is inflationary, where it asked the first object. For a schema of one
+  kind, `verify` finds what it found.
+- **Laws 93 to 98, 99, 105 to 107 and 108 to 110** in SPEC section 9, each
+  with its tests.
 
 ### Vectors
 
-Each vector below was added or changed by hand. No vector was regenerated.
+Each vector below was added or changed by hand. No vector was regenerated,
+and no program writes a vector file now: the examples
+`generate_absent_vectors` and `generate_view_vectors` are deleted (#149),
+because neither wrote the frozen files back, and `conformance/README.md`
+says how a row changes: by hand, with its reason in the pull request and in
+this file.
 
 - `conformance/absent/view.py` (#142): the twelve values above, and no
   other byte. The generator `generate_absent_vectors.rs` does not
