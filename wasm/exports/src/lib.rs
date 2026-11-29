@@ -204,6 +204,7 @@ fn datum_json(datum: &Datum) -> Value {
         Datum::Text(text) | Datum::Alternative(text) => json!(text),
         Datum::Reference(name) => json!(name.as_str()),
         Datum::Integer(int) => json!(int),
+        Datum::Real(real) => json!(real.get()),
         Datum::Instant(at) => json!(iso(instant_of(*at))),
         Datum::List(items) => Value::Array(items.iter().map(datum_json).collect()),
     }
