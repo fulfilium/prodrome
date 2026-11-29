@@ -17,18 +17,13 @@ use crate::price::iso;
 use crate::Reading;
 
 /// A price as `show` says it: the number, `absent` where the function reads
-/// `∅` — absence is not a zero — with the path of the loop and how to end it
-/// where the todo is on a loop ([`Path::shown_from`]), or why the function
+/// `∅` — absence is not a zero — with the loop and how to end it where the
+/// todo is on a loop ([`Loop`](prodrome::view::Loop)), or why the function
 /// does not link.
-///
-/// [`Path::shown_from`]: prodrome::fpl::Path::shown_from
 fn priced(entry: &Row) -> String {
-    match (entry.value(), entry.loop_path()) {
+    match (entry.value(), entry.looped()) {
         (Ok(Some(value)), _) => format!("{value:.3}"),
-        (Ok(None), Some(path)) => format!(
-            "absent: {}",
-            path.shown_from(&prodrome::fold::prodrome_of(entry.genesis.as_ref()))
-        ),
+        (Ok(None), Some(looped)) => format!("absent: {looped}"),
         (Ok(None), None) => "absent".to_owned(),
         (Err(unlinked), _) => format!("does not link: {unlinked}"),
     }

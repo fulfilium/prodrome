@@ -6,7 +6,7 @@
 //!
 //! The same readings give the line that `show` prints for each row on a loop
 //! (`cli/src/render.rs`): `absent: ` and the text of its path,
-//! `Path::shown_from`, which the wire carries too.
+//! `view::Loop`, which the wire carries too.
 
 use crate::common;
 
@@ -22,6 +22,7 @@ use prodrome::fpl::{self, instant_of, loop_path, Member, Node, Prodrome, Read, S
 use prodrome::literal::{Datetime, Value};
 use prodrome::policy::Untrusted;
 use prodrome::registers::fold;
+use prodrome::view::Loop;
 
 type Event = common::Event;
 
@@ -263,11 +264,15 @@ fn the_seven_cases_read_as_section_4_gives() {
                             text_at(row, "todo").to_owned(),
                         ))
                         .unwrap_or_else(|| panic!("{at}: no line for a row on a loop"));
-                    assert_eq!(
-                        format!("absent: {}", path.shown_from(home)),
-                        line,
-                        "{at}: show"
-                    );
+                    let genesis = match home {
+                        Prodrome::Genesis(genesis) => Some(genesis.clone()),
+                        Prodrome::Legacy => None,
+                    };
+                    let looped = Loop {
+                        path: &path,
+                        home: &genesis,
+                    };
+                    assert_eq!(format!("absent: {looped}"), line, "{at}: show");
                 }
                 assert_eq!(
                     standing == Standing::OnLoop,

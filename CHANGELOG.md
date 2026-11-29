@@ -87,8 +87,10 @@ row that changes is a row that 0.10 reads as "does not link".
   A todo on a loop, or one that does not link, has no explanation tree on its
   page, which says what its row reads.
 - **The readers show the loop** (`docs/design-loops-heal.md`, stage 3).
-  `fpl::Path::shown_from` makes the one text of a loop's path, and the
-  command line and the wire both use it. A same-instant step is an arrow,
+  `view::Loop` in `prodrome-reading`, which `Entry::looped` returns, makes
+  the one text of a loop's path, as `view::Unlinked` does for a function
+  that does not link. The command line and the wire both use it, and
+  `prodrome-wire`'s `json_path` takes a `Loop`. A same-instant step is an arrow,
   and a moved step adds `(read at another time)`. The text then names the
   todos whose revise ends the loop: the todo at the start of each step, up
   to and including the first moved step. `show` prints the text after
@@ -97,7 +99,7 @@ row that changes is a row that 0.10 reads as "does not link".
   a loop with `[on a loop]`. The help of `show` and `list` says what `∅`
   means on a loop and how a loop ends.
 - **`prodrome-wire`: the object `"loop"` has the key `"text"`**, the text
-  of `Path::shown_from`. The item page of `typst/lib.typ` shows it beside
+  of `view::Loop`. The item page of `typst/lib.typ` shows it beside
   the price where the todo is on a loop, and shows `does not link:` and the
   unknown todos where the function does not link. A row of `roadmap` on a
   loop says "on a loop". The wasm snapshot does not change, because no row

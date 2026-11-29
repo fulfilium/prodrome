@@ -126,6 +126,80 @@ impl fmt::Display for Unlinked<'_> {
     }
 }
 
+/// The path of the loop through an entity, as a reader prints it: an arrow
+/// for each step to the node that a reference names, the last arrow back to
+/// the entity, and the revise that ends the loop. For a loop of two
+/// same-instant steps:
+///
+/// ```text
+/// on a loop: a → b → a; to end the loop, revise a or b to remove its reference
+/// ```
+///
+/// A node of the entity's own prodrome is named by its key, and a node of
+/// another prodrome as `genesis/key`. A same-instant step is the arrow
+/// alone. A moved step adds `(read at another time)`: its reference reads
+/// the next node at another instant, so every spec that the next node has
+/// had counts.
+///
+/// The nodes to revise are the node at the start of each step, up to and
+/// including the first moved step. A revise of one of them that removes the
+/// reference of its step from its current spec ends the loop. After the
+/// first moved step, every step is moved, and its reference can be in an
+/// earlier spec of its node, which a revise does not remove.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Loop<'e> {
+    pub path: &'e Path,
+    pub home: &'e Genesis,
+}
+
+impl fmt::Display for Loop<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let home = fold::prodrome_of(self.home.as_ref());
+        let from = self.path.from.shown_from(&home);
+        write!(f, "on a loop: {from}")?;
+        for step in &self.path.steps {
+            let to = step.to.shown_from(&home);
+            match step.read {
+                fpl::Read::SameInstant => write!(f, " → {to}")?,
+                fpl::Read::Moved => write!(f, " → {to} (read at another time)")?,
+            }
+        }
+        // The steps before the first moved step, and that step. Their
+        // starts after `from` are the nodes that those steps reach, less the
+        // last one.
+        let reach = self
+            .path
+            .steps
+            .iter()
+            .position(|step| matches!(step.read, fpl::Read::Moved))
+            .map_or(self.path.steps.len(), |first| first + 1);
+        let rest: Vec<String> = self
+            .path
+            .steps
+            .iter()
+            .take(reach.saturating_sub(1))
+            .map(|step| step.to.shown_from(&home))
+            .collect();
+        write!(
+            f,
+            "; to end the loop, revise {} to remove its reference",
+            one_of(&from, &rest)
+        )
+    }
+}
+
+/// Names as a choice: `a`, `a or b`, `a, b or c`.
+fn one_of(first: &str, rest: &[String]) -> String {
+    match rest {
+        [] => first.to_owned(),
+        [init @ .., last] => {
+            let mut names = vec![first];
+            names.extend(init.iter().map(String::as_str));
+            format!("{} or {last}", names.join(", "))
+        }
+    }
+}
+
 /// The reason that a reader sees something that the confirmed reading does
 /// not have.
 ///
@@ -231,6 +305,15 @@ impl<E: Row> Entry<E> {
             Standing::OnLoop(path) => Some(path),
             Standing::Value(_) | Standing::Unknown(_) => None,
         }
+    }
+
+    /// The loop through the entity as a reader prints it, where it is on a
+    /// loop at the moment.
+    pub fn looped(&self) -> Option<Loop<'_>> {
+        self.loop_path().map(|path| Loop {
+            path,
+            home: &self.genesis,
+        })
     }
 
     /// Whether the entity exists at `t`: an event of its stream, of any
