@@ -9,6 +9,7 @@ use prodrome_term::schedule::Schedule;
 use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded};
 
 use crate::fpl::Instant;
+use crate::lack::Lack;
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
 #[cfg(feature = "oracle")]
@@ -132,15 +133,24 @@ pub struct Path {
     pub steps: Vec<Step>,
 }
 
+/// What the walk of a term meets first at a reference of the piece in
+/// force, or beneath a constructor that moves time ([`steps`]): a step to
+/// the node that the reference names, or a qualified reference that the set
+/// does not hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum First {
+    Step(Step),
+    Lack(Lack),
+}
+
 /// What a walk looks for. The walk interprets it in [`Walk::step`].
 enum Goal {
     /// The walk of `returns`: stop at the first step to the node, and enter
     /// every node that the set holds.
     Return(Node),
-    /// The walk of `standing`: do not enter by a same-instant read a node on
-    /// a loop at the walk's instant. Only the definition of a standing, under
-    /// the feature `oracle`, walks to meet.
-    #[cfg(feature = "oracle")]
+    /// The walk of `standing` and of `lacks`: do not enter by a
+    /// same-instant read a node on a loop at the walk's instant, and keep
+    /// what the walk meets.
     Meet,
 }
 
@@ -152,6 +162,9 @@ struct Walk<'w> {
     seen: BTreeSet<(Node, Read)>,
     /// The steps to the nodes that the walk has entered and not yet left.
     chain: Vec<Step>,
+    /// The qualified references that the set does not hold, in the order in
+    /// which the walk meets them, each once.
+    lacked: Vec<Lack>,
     /// The nodes that the walk stepped to and that the set does not hold,
     /// and the calls that did not expand that it reached.
     #[cfg(feature = "oracle")]
@@ -166,17 +179,19 @@ impl<'w> Walk<'w> {
             goal,
             seen: BTreeSet::new(),
             chain: Vec::new(),
+            lacked: Vec::new(),
             #[cfg(feature = "oracle")]
             unknown: Unknown::default(),
         }
     }
 }
 
-/// What a walk meets in a term: a step, or the leaf of a call that did not
-/// expand. The walk stops at a leaf, as at a node that the set does not
-/// hold.
+/// What a walk meets in a term: a step, a qualified reference that the set
+/// does not hold, or the leaf of a call that did not expand. The walk stops
+/// at a leaf, as at a node that the set does not hold.
 enum Met<'a> {
     Step(Step),
+    Lack(Lack),
     Call(&'a Unexpanded),
 }
 
@@ -184,8 +199,9 @@ enum Met<'a> {
 /// of `home` expanded, and each leaf of a call that did not expand that it
 /// reaches, given to `visit` in declaration order of the children and in the
 /// order of the instants of a schedule's pieces. A step is a reference that
-/// names a node of `stores`. The walk does not enter the node: `visit`
-/// decides what a step does. The traversal stops where `visit` breaks.
+/// names a node of `stores`, and a qualified reference that names none is a
+/// lack. The walk does not enter the node: `visit` decides what a step
+/// does. The traversal stops where `visit` breaks.
 fn each_step<'a, B>(
     stores: &Stores,
     term: &'a Expanded,
@@ -205,9 +221,9 @@ fn each_step<'a, B>(
                 .into_iter()
                 .try_for_each(|(child, read)| each_step(stores, child, home, *read, at, visit)),
         },
-        ExpandedF::Ref { store, entity } => match stores.target(home, store.as_deref(), entity) {
-            Some(to) => visit(Met::Step(Step { to, read })),
-            None => ControlFlow::Continue(()),
+        ExpandedF::Ref { store, entity } => match stores.reach(home, store.as_deref(), entity) {
+            Ok(to) => visit(Met::Step(Step { to, read })),
+            Err(lack) => visit(Met::Lack(lack)),
         },
         ExpandedF::Unexpanded(finding) => visit(Met::Call(finding)),
     }
@@ -221,6 +237,12 @@ impl Walk<'_> {
         let (stores, at) = (self.stores, self.at);
         each_step(stores, term, home, read, at, &mut |met| match met {
             Met::Step(step) => self.step(step),
+            Met::Lack(lack) => {
+                if !self.lacked.contains(&lack) {
+                    self.lacked.push(lack);
+                }
+                ControlFlow::Continue(())
+            }
             Met::Call(_finding) => {
                 #[cfg(feature = "oracle")]
                 self.unknown.calls.insert(_finding.clone());
@@ -232,9 +254,6 @@ impl Walk<'_> {
     /// A step to a node. A pair that the walk has entered is a step, and the
     /// walk does not enter it again. A node that the set does not hold has no
     /// function: the walk steps to it and stops there.
-    // Without the feature `oracle`, a walk has one goal, and the test of the
-    // goal always matches.
-    #[cfg_attr(not(feature = "oracle"), allow(irrefutable_let_patterns))]
     fn step(&mut self, step: Step) -> ControlFlow<Vec<Step>> {
         if let Goal::Return(from) = &self.goal {
             if *from == step.to {
@@ -252,11 +271,8 @@ impl Walk<'_> {
             return ControlFlow::Continue(());
         }
         let stops = match (&self.goal, step.read) {
-            #[cfg(feature = "oracle")]
             (Goal::Meet, Read::SameInstant) => returns(self.stores, &step.to, self.at),
-            #[cfg(feature = "oracle")]
-            (Goal::Meet, Read::Moved) => false,
-            (Goal::Return(_), _) => false,
+            (Goal::Meet, Read::Moved) | (Goal::Return(_), _) => false,
         };
         if stops {
             return ControlFlow::Continue(());
@@ -292,22 +308,44 @@ pub fn loop_path(stores: &Stores, from: &Node, at: Instant) -> Option<Path> {
 /// step names the node that the reference names, and the kind of its read.
 /// The steps are in declaration order, and a node that two references name
 /// has two steps. A `RefIn` to a store or a key that `stores` does not hold
-/// is no step, because it reads `∅` (law 41). The walk reads `term`
-/// expanded with the bodies of `home`, so a reference that a call writes is
-/// a step, and a call that does not expand is none. A reader names with
-/// these steps the todos that a todo reads at `at`.
+/// is no step, because it reads `∅` (law 41): it is a [`First::Lack`], in its
+/// place among the steps. The walk reads `term` expanded with the bodies of
+/// `home`, so a reference that a call writes is a step, and a call that does
+/// not expand is none. A reader names with these the todos that a todo
+/// reads at `at`, and the stores that the set lacks.
 #[must_use]
-pub fn steps(stores: &Stores, term: &Term, home: &Prodrome, at: Instant) -> Vec<Step> {
+pub fn steps(stores: &Stores, term: &Term, home: &Prodrome, at: Instant) -> Vec<First> {
     let expanded = expand(term, stores.bodies(home), stores.limit());
-    let mut steps = Vec::new();
+    let mut firsts = Vec::new();
     let ControlFlow::Continue(()) =
         each_step(stores, &expanded, home, Read::SameInstant, at, &mut |met| {
-            if let Met::Step(step) = met {
-                steps.push(step);
+            match met {
+                Met::Step(step) => firsts.push(First::Step(step)),
+                Met::Lack(lack) => firsts.push(First::Lack(lack)),
+                Met::Call(_) => {}
             }
             ControlFlow::<std::convert::Infallible>::Continue(())
         });
-    steps
+    firsts
+}
+
+/// The qualified references that the walk of `node`'s function at `at`
+/// meets and that the set does not hold, in the order in which the walk
+/// meets them, each once: the walk of the standing
+/// (`docs/design-loops-heal.md`, section 1.2), which does not enter by a
+/// same-instant read a node on a loop at `at`. Each reads `∅` where it
+/// stands (law 41), and a reader names it so that a person can give the
+/// store. Empty where the set does not hold `node` (law 115).
+#[must_use]
+pub fn lacks(stores: &Stores, node: &Node, at: Instant) -> Vec<Lack> {
+    let Some((function, _)) = stores.expanded(node) else {
+        return Vec::new();
+    };
+    let mut walk = Walk::new(stores, at, Goal::Meet);
+    // A walk that meets never breaks, so either answer leaves what it met.
+    let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =
+        walk.term(function, &node.prodrome, Read::SameInstant);
+    walk.lacked
 }
 
 /// Whether `node` is on a loop at `at`: whether the walk of its function at
@@ -586,7 +624,8 @@ mod tests {
     /// steps, and a `RefIn` to a store that the set does not hold is none.
     #[test]
     fn the_first_steps_are_the_references_that_the_walk_reads_first() {
-        use super::{steps, Step};
+        use super::{steps, First, Step};
+        use crate::lack::Lack;
         use crate::node::{Node, Prodrome};
         use crate::stores::Stores;
 
@@ -620,9 +659,11 @@ mod tests {
             [(at(2), piece)].into(),
         )));
         let home = Prodrome::Legacy;
-        let step = |key: &str, read| Step {
-            to: Node::new(Prodrome::Legacy, key),
-            read,
+        let step = |key: &str, read| {
+            First::Step(Step {
+                to: Node::new(Prodrome::Legacy, key),
+                read,
+            })
         };
         let stores = Stores::new();
         assert_eq!(
@@ -633,6 +674,11 @@ mod tests {
             steps(&stores, &function, &home, at(3)),
             vec![
                 step("b", SameInstant),
+                // A store that the set does not hold, in its place.
+                First::Lack(Lack::Store {
+                    store: "a".repeat(64),
+                    entity: "x".to_owned()
+                }),
                 step("c", Moved),
                 step("d", Moved),
                 step("b", SameInstant)

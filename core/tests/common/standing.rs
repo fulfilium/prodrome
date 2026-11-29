@@ -114,6 +114,32 @@ impl Drawn {
         }
     }
 
+    /// The same stores, with the second store, or one key of it, left out
+    /// of the set. Its name stays declared, so a `RefIn` to it names a
+    /// store or an entity that the set does not hold.
+    pub fn lacking(&self, left: Left) -> Drawn {
+        let mut stores = Stores::new().named(NAMES[1], genesis(2));
+        if self.prodromes[0] != Prodrome::Legacy {
+            stores = stores.named(NAMES[0], genesis(1));
+        }
+        stores = defined(stores, &self.prodromes);
+        stores = stores.with(self.prodromes[0].clone(), self.member(0).clone());
+        let mut second = self.member(1).clone();
+        match left {
+            Left::Nothing => stores = stores.with(self.prodromes[1].clone(), second),
+            Left::Store => {}
+            Left::Key(n) => {
+                second.specs.remove(KEYS[n % KEYS.len()]);
+                stores = stores.with(self.prodromes[1].clone(), second);
+            }
+        }
+        Drawn {
+            stores,
+            prodromes: self.prodromes.clone(),
+            probes: self.probes.clone(),
+        }
+    }
+
     /// The node `key` of the store `n`.
     pub fn node(&self, n: usize, key: &str) -> Node {
         Node {
@@ -131,6 +157,27 @@ impl Drawn {
         let linked = link_010(&member.specs[key], &member.specs, &self.stores)?;
         Some(fpl::fulfillment(&linked, at, &member.env))
     }
+}
+
+/// What [`Drawn::lacking`] leaves out of the set.
+#[derive(Debug, Clone, Copy)]
+pub enum Left {
+    Nothing,
+    /// The second store.
+    Store,
+    /// One key of the second store.
+    Key(usize),
+}
+
+/// A set of [`a_set_with_loops`], with nothing, the second store or one key
+/// of it left out.
+pub fn a_set_that_lacks() -> impl Strategy<Value = Drawn> {
+    let left = prop_oneof![
+        Just(Left::Nothing),
+        Just(Left::Store),
+        (0..KEYS.len()).prop_map(Left::Key),
+    ];
+    (a_set_with_loops(), left).prop_map(|(drawn, left)| drawn.lacking(left))
 }
 
 /// LAW 94 at one node and one instant: the standing that the definition

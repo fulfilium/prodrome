@@ -8,6 +8,7 @@ use prodrome_data::event::Hash;
 use prodrome_term::term::{expand, Bodies, Expanded, Term, LIMIT};
 
 use crate::fpl::Env;
+use crate::lack::Lack;
 use crate::node::{Node, Prodrome};
 
 /// The bodies of each prodrome, which the calls of its functions call
@@ -164,15 +165,30 @@ impl Stores {
     /// key that the set does not hold names no node, and reads `∅` (law 41).
     #[must_use]
     pub fn target(&self, home: &Prodrome, store: Option<&str>, key: &str) -> Option<Node> {
+        self.reach(home, store, key).ok()
+    }
+
+    /// The node that a reference in a function of `home` names, as
+    /// [`Stores::target`] gives it, or why a `RefIn` names none: the set
+    /// holds no member that `store` names, or the member holds no `key`.
+    ///
+    /// # Errors
+    ///
+    /// The [`Lack`] of a `RefIn` that names no node. A `Ref` always names a
+    /// node.
+    pub fn reach(&self, home: &Prodrome, store: Option<&str>, key: &str) -> Result<Node, Lack> {
         match store {
-            None => Some(Node::new(home.clone(), key)),
-            Some(store) => {
-                let (prodrome, member) = self.named_by(store)?;
-                member
-                    .specs
-                    .contains_key(key)
-                    .then(|| Node::new(prodrome.clone(), key))
-            }
+            None => Ok(Node::new(home.clone(), key)),
+            Some(store) => match self.named_by(store) {
+                Some((prodrome, member)) if member.specs.contains_key(key) => {
+                    Ok(Node::new(prodrome.clone(), key))
+                }
+                Some((prodrome, _)) => Err(Lack::Entity(Node::new(prodrome.clone(), key))),
+                None => Err(Lack::Store {
+                    store: store.to_owned(),
+                    entity: key.to_owned(),
+                }),
+            },
         }
     }
 

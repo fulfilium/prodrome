@@ -1,6 +1,6 @@
 //! Definitions as events, and the readings that call them (SPEC §4, "The
 //! schema of definitions"; §7.5, "The bodies of a prodrome"; laws 2, 108,
-//! 110 and 114).
+//! 110 and 116).
 //!
 //! A store of todos is opened at `Composed<Todo>`, the todo schema composed
 //! with the schema of definitions. Each `Defined` gives a name a body. A
@@ -413,7 +413,7 @@ fn the_limit_of_a_reading_is_its_policys() {
     );
 }
 
-// --- law 114 --------------------------------------------------------------------
+// --- law 116 --------------------------------------------------------------------
 
 /// The names that the writers of a script define.
 const NAMES: [&str; 3] = ["pick", "not", "deep"];
@@ -467,7 +467,7 @@ fn a_held_write(who: Who) -> impl Strategy<Value = Kept> {
     ]
 }
 
-/// The instants at which law 114 reads each row: before every write of a
+/// The instants at which law 116 reads each row: before every write of a
 /// script, at each of its four instants, and after them.
 fn instants() -> Vec<Instant> {
     [-3600, 0, 3600, 7200, 10_800, 86_400]
@@ -504,10 +504,10 @@ fn readings(todos: &[Node<TodoEvent<Todo>>], bodies: &Library, policy: &Untruste
 }
 
 fn broken(what: String) -> Broken {
-    Broken { law: 114, what }
+    Broken { law: 116, what }
 }
 
-/// Law 114 at one step, for the replica `who`: `then` and `now` are the
+/// Law 116 at one step, for the replica `who`: `then` and `now` are the
 /// readings of its todos with the bodies that it held at the step before and
 /// with the bodies that it holds.
 fn held_bodies(who: Who, then: &Readings, now: &Readings, bodies: &Library) -> Result<(), Broken> {
@@ -549,7 +549,7 @@ fn held_bodies(who: Who, then: &Readings, now: &Readings, bodies: &Library) -> R
     Ok(())
 }
 
-/// The host check of law 114 over a script: it keeps the bodies of each
+/// The host check of law 116 over a script: it keeps the bodies of each
 /// replica at the step before, and the readings of each set of objects that
 /// a replica held.
 #[derive(Default)]
@@ -595,7 +595,7 @@ impl Hold {
     }
 }
 
-/// The steps of the scripts of law 114.
+/// The steps of the scripts of law 116.
 const STEPS: usize = 24;
 
 fn runs_held(script: &Script<Kept>) -> Result<script::Ran, Broken> {
@@ -611,7 +611,7 @@ fn runs_held(script: &Script<Kept>) -> Result<script::Ran, Broken> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(32))]
 
-    /// Law 114 — THE BODIES THAT A READING HOLDS. Over the script law's
+    /// Law 116 — THE BODIES THAT A READING HOLDS. Over the script law's
     /// machine (law 68) at the composed schema, with `Defined` events and
     /// calls among the writes, faults among them, and syncs in any order:
     /// after every step, at every replica, a row whose walk reaches a call
@@ -627,7 +627,7 @@ proptest! {
     }
 }
 
-/// Law 114 over 20,000 scripts, run once before a change is ready:
+/// Law 116 over 20,000 scripts, run once before a change is ready:
 /// `cargo test --release -p prodrome-core --test all
 /// definitions::a_long_run -- --ignored --nocapture`. It prints the rate.
 #[test]

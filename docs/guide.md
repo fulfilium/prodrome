@@ -223,6 +223,13 @@ price in one of three ways:
   references at the time of the write. `show` prints the words of the price
   (`stated`), the todos that the todo reads (`waits on`) and the todos that
   read it (`waited on by`).
+- `--as DIR/TODO` sets a `RefIn` to the todo `TODO` of the store in the
+  directory `DIR`, and `--as GENESIS/TODO` sets the same `RefIn` by the
+  store's genesis, all 64 characters. The tool stores the genesis and never
+  the directory. `list` and `show` read the other store only where
+  `--with DIR` gives it; without it, the reference reads `∅`, and the row
+  is marked `[waits on a store not read]`. The sharing guide, section 3,
+  shows the commands.
 
 Some guidelines:
 

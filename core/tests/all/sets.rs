@@ -633,3 +633,266 @@ proptest! {
         }
     }
 }
+
+// --- The rows of one store, read through other stores -------------------------
+
+/// A store that another store reads, as copies on disk hold it: its log, the
+/// length of the prefix that every copy holds, and for each later event the
+/// copy that holds it. Two copies that hold different later events diverged
+/// and were not synced.
+#[derive(Debug, Clone)]
+struct Copies {
+    log: Vec<Event>,
+    shared: usize,
+    sides: Vec<bool>,
+}
+
+fn copies() -> impl Strategy<Value = Copies> {
+    common::a_log_with_loops().prop_flat_map(|log| {
+        let len = log.len();
+        (
+            Just(log),
+            0..=len,
+            prop::collection::vec(any::<bool>(), len..=len),
+        )
+            .prop_map(|(log, shared, sides)| Copies { log, shared, sides })
+    })
+}
+
+/// A revise of a todo of store `from` to a price that reads a todo of store
+/// `to`: the qualified reference alone, or the most urgent of it and a todo
+/// of `from`'s own. Store 0 is the store whose rows are read.
+#[derive(Debug, Clone)]
+struct Across {
+    from: usize,
+    todo: &'static str,
+    to: usize,
+    theirs: &'static str,
+    own: Option<&'static str>,
+    at: i64,
+    side: bool,
+}
+
+fn an_across(stores: usize) -> impl Strategy<Value = Across> {
+    let todo = || prop::sample::select(TODOS.to_vec());
+    (
+        0..stores,
+        todo(),
+        0..stores,
+        todo(),
+        prop::option::of(todo()),
+        0..common::WINDOW,
+        any::<bool>(),
+    )
+        .prop_map(|(from, todo, to, theirs, own, at, side)| Across {
+            from,
+            todo,
+            to,
+            theirs,
+            own,
+            at,
+            side,
+        })
+}
+
+/// The store whose rows are read, one or two other stores in copies, and
+/// the revises that make their todos read each other.
+fn a_reading_across() -> impl Strategy<Value = (Vec<Event>, Vec<Copies>, Vec<Across>)> {
+    (
+        common::a_log_with_loops(),
+        prop::collection::vec(copies(), 1..=2),
+    )
+        .prop_flat_map(|(home, others)| {
+            let stores = others.len() + 1;
+            (
+                Just(home),
+                Just(others),
+                prop::collection::vec(an_across(stores), 0..8),
+            )
+        })
+}
+
+/// The event of `across`, in a store whose geneses are `geneses`.
+fn revise_across(across: &Across, geneses: &[String]) -> Event {
+    let theirs = ok(fpl::mk_ref_in(
+        geneses[across.to].clone(),
+        across.theirs.to_owned(),
+    ));
+    let spec = match across.own {
+        Some(own) => ok(fpl::mk_least(vec![ok(fpl::mk_ref(own.to_owned())), theirs])),
+        None => theirs,
+    };
+    common::ok(prodrome::event::mk_spec_revised(
+        across.todo,
+        common::moment(across.at),
+        "ada",
+        spec,
+        "",
+    ))
+}
+
+/// Two copies of the store `n`: each holds the shared prefix of `copies`'
+/// log, then the later events on its own side, then the revises across
+/// stores of `n` on its own side.
+fn two_copies(n: usize, copies: &Copies, across: &[Event], sides: &[bool]) -> [Sub<Event>; 2] {
+    let one = member(n, &copies.log[..copies.shared]);
+    let two = sub::<Event>(TodoVocabulary::default(), &label(n));
+    sync(&one.store, &two.store, Sender::Stranger).expect("syncs");
+    let later = copies.log[copies.shared..]
+        .iter()
+        .zip(&copies.sides)
+        .chain(across.iter().zip(sides));
+    for (event, side) in later {
+        let copy = if *side { &one } else { &two };
+        copy.store.append(event.clone()).expect("appends");
+    }
+    [one, two]
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(64))]
+
+    /// Law 114: the rows of one store, read through other stores, read as
+    /// the union. For a store `N` and copies of other stores of distinct
+    /// geneses, where two copies of one store diverged and were not synced,
+    /// let `O` be `fold::stores` over the union of the copies' objects.
+    /// Then `view::stores_with(N, &prodrome::fpl::Library::new(), t, policy, O)` is `fold::stores` over the
+    /// union of `N` and the copies, and `view::entries_with(N, &prodrome::fpl::Library::new(), t, policy,
+    /// O)` gives each row of `N` the entry that `view::entries` gives it
+    /// over that union: the same value, the same refusal and the same path
+    /// of a loop. With no other store, `entries_with` is `entries`.
+    #[test]
+    fn entries_with_reads_each_row_as_the_union_does(
+        (home_log, others, across) in a_reading_across(),
+        trusting in any::<bool>(),
+    ) {
+        let policy = if trusting {
+            prodrome::policy::Untrusted::none()
+        } else {
+            prodrome::policy::Untrusted::of([prodrome::event::Actor::new("triage").expect("an actor")])
+        };
+        let geneses: Vec<String> = (0..=others.len())
+            .map(|n| genesis(&member(n, &[])))
+            .collect();
+        let of_store = |n: usize| -> (Vec<Event>, Vec<bool>) {
+            across
+                .iter()
+                .filter(|across| across.from == n)
+                .map(|across| (revise_across(across, &geneses), across.side))
+                .unzip()
+        };
+        let (home_across, _) = of_store(0);
+        let mut home_events = home_log.clone();
+        home_events.extend(home_across);
+        let home = member(0, &home_events);
+        let copies: Vec<Sub<Event>> = others
+            .iter()
+            .enumerate()
+            .flat_map(|(n, copies)| {
+                let (events, sides) = of_store(n + 1);
+                two_copies(n + 1, copies, &events, &sides)
+            })
+            .collect();
+        let held = |subs: &[&Sub<Event>]| dag(&union(subs)).nodes().expect("whole");
+        let copied: Vec<&Sub<Event>> = copies.iter().collect();
+        let mut all = vec![&home];
+        all.extend(copied.iter().copied());
+        let (nodes, theirs, everything) = (held(&[&home]), held(&copied), held(&all));
+        let home_genesis = Some(name(&geneses[0]));
+        for t in [common::WINDOW / 4, common::WINDOW / 2, common::WINDOW]
+            .map(common::moment)
+            .into_iter()
+            .chain([far()])
+        {
+            let now = instant_of(t);
+            let others = fold::stores(&prodrome::registers::fold(&theirs), &prodrome::fpl::Library::new(), now, &policy)
+                .expect("reads");
+            let union = fold::stores(&prodrome::registers::fold(&everything), &prodrome::fpl::Library::new(), now, &policy)
+                .expect("reads");
+            prop_assert_eq!(
+                &view::stores_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &others).expect("reads"),
+                &union
+            );
+            let through = view::entries_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &others).expect("a view");
+            let joined: Vec<view::Entry<Event>> = view::entries(&everything, &prodrome::fpl::Library::new(), t, &policy)
+                .expect("a view")
+                .into_iter()
+                .filter(|entry| entry.genesis == home_genesis)
+                .collect();
+            prop_assert_eq!(&through, &joined);
+            prop_assert_eq!(
+                view::entries_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &Stores::new()).expect("a view"),
+                view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("a view")
+            );
+        }
+    }
+}
+
+/// `view::stores_with` keeps the reading of a prodrome of the nodes: a
+/// member of the other stores whose genesis the nodes hold is not used,
+/// and a prodrome of the nodes that holds only its `Genesis` holds no todo
+/// in the set, whatever the other copy of it holds.
+#[test]
+fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
+    let spec = |todo: &str| {
+        common::ok(prodrome::event::mk_spec_revised(
+            todo,
+            common::moment(60),
+            "ada",
+            ok(fpl::mk_flat(0.25)),
+            "",
+        ))
+    };
+    let now = far();
+    let read = |sub: &Sub<Event>| {
+        fold::stores(
+            &prodrome::registers::fold(&dag(&sub.store).nodes().expect("whole")),
+            &prodrome::fpl::Library::new(),
+            instant_of(now),
+            &Everything,
+        )
+        .expect("reads")
+    };
+    let home_genesis = name(&genesis(&member(0, &[])));
+    let at_home = Prodrome::Genesis(home_genesis.clone());
+    let empty = member(0, &[]);
+    let other = member(0, &[spec("alpha")]);
+    let set = view::stores_with(
+        &dag(&empty.store).nodes().expect("whole"),
+        &prodrome::fpl::Library::new(),
+        now,
+        &Everything,
+        &read(&other),
+    )
+    .expect("reads");
+    assert_eq!(set.member(&at_home), Some(&Member::default()));
+    let named = read(&other).named("home", home_genesis.clone());
+    let fuller = member(0, &[spec("beta")]);
+    let set = view::stores_with(
+        &dag(&fuller.store).nodes().expect("whole"),
+        &prodrome::fpl::Library::new(),
+        now,
+        &Everything,
+        &named,
+    )
+    .expect("reads");
+    assert_eq!(set.member(&at_home), read(&fuller).member(&at_home));
+    assert_eq!(
+        set.target(&Prodrome::Legacy, Some("home"), "beta"),
+        Some(Node::new(at_home.clone(), "beta")),
+        "the names of the other stores stay declared"
+    );
+    assert_eq!(set.target(&Prodrome::Legacy, Some("home"), "alpha"), None);
+    // With no other store, the set is the set of the nodes.
+    assert_eq!(
+        view::stores_with(
+            &dag(&empty.store).nodes().expect("whole"),
+            &prodrome::fpl::Library::new(),
+            now,
+            &Everything,
+            &Stores::new()
+        )
+        .expect("reads"),
+        read(&empty)
+    );
+}

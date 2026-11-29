@@ -1568,8 +1568,13 @@ steps of the walk of `term`, a term of a function of `prodrome`, at `s`:
 one step for each reference of the piece in force at `s` and for each
 reference beneath a constructor that moves time, in declaration order, each
 marked same-instant or moved. A `RefIn` to a store or an entity that
-`stores` does not hold is no step. A reader names with these steps the
-todos that a todo reads at `s` (law 113).
+`stores` does not hold is no step: it is a LACK in its place among the
+steps, which names the store and the entity, and says whether the set lacks
+the store or only the entity. A reader names with these steps the todos
+that a todo reads at `s` (law 113). `lacks(stores, node, s)` gives each lack
+that the walk of the standing of `node` at `s` meets, in the order of the
+walk, each once (law 115). A lack reads `∅` (law 41), and a reader names it
+so that a person can give the store.
 
 **Refusals are values.** A loop reads `∅` where and when it is reached: a
 todo whose walk at `s` returns to it reads `∅` at `s`, and a loop that the
@@ -1614,6 +1619,20 @@ reads `∅` as a loop within one member does. A node is its prodrome and its
 key, so a loop that leaves a member and comes back to it returns to the
 node where it started. A node of another member is named `genesis/entity`
 in a path.
+
+**The rows of one store through other stores.** A reader can list the
+rows of one store with prices that read other stores.
+`view::entries_with(nodes, t, policy, others)` gives the rows of `nodes`
+alone. Their prices read the set `view::stores_with(nodes, t, policy,
+others)`: each prodrome of `nodes`, and each member of `others` whose
+prodrome `nodes` does not hold. A member of `others` whose prodrome `nodes`
+holds is not read, so the rows of `nodes` read `nodes`' own objects. A
+store is named by its genesis, and a directory is only where a copy of it
+is. So a host builds `others` with `fold::stores` over the union of the
+objects of every copy that it reads, and two copies of one store are one
+member, their objects joined. Over distinct geneses, the set is
+`fold::stores` over the union of `nodes` and those objects, and each row
+reads as its node reads in the union (law 114).
 
 No stored byte moves: `Ref` is a new constructor (§1), and a store without one
 reads exactly what it read before. Nor does `RefIn`, a new constructor
@@ -1924,7 +1943,7 @@ call holds the hash of the syntax that it calls, so neither the writer of
 the body nor the instant of its event changes what the call means. A
 policy decides which body a NAME reads (§6, "The registers of a name"), and
 which events that write calls bind. So two replicas that hold one object
-set read every call alike, whatever order the objects arrived in (law 114).
+set read every call alike, whatever order the objects arrived in (law 116).
 
 The store refuses nothing. A row whose walk reaches a call of a body that
 the set does not hold does not link, with `Undefined`, whoever wrote the
@@ -1941,7 +1960,7 @@ with the body, at every instant, also before the `Defined`'s `at`. It
 changes nothing else, and it changes no number into another number. This
 is the second exception of law 2.
 
-Laws 100 to 103 and law 114.
+Laws 100 to 103 and law 116.
 
 ## 8. Types an implementation must have
 
@@ -2021,7 +2040,7 @@ Against `conformance/*.py` and on generated inputs:
    that arrives or is appended changes the earlier readings of the rows
    that did not link for "definition not held" to their readings with the
    body, at every instant, also before the `Defined`'s `at`, and changes no
-   other reading and no number into another number (law 114). With both
+   other reading and no number into another number (law 116). With both
    halves recorded, exact.
 3. Independent events commute; a uniform shift of every `at` changes no
    reading.
@@ -3640,10 +3659,47 @@ Law 113 checks the first steps of a walk (§7.2) against the path of a loop.
     force at `s`. Generator: `a_set_with_loops()`.
     `link_laws.rs::the_first_steps_of_a_walk_start_its_path`.
 
-Law 114 is the law of the bodies that a reading holds (§4, "The schema of
+Law 114 checks the rows of one store read through other stores (§7.2)
+against the reading of the union of their objects, over generated stores
+whose todos read each other across stores and copies of a store that
+diverged.
+
+114. **The rows of one store read through other stores as the union.** For
+    every generated store `N`, every set of copies of other stores whose
+    geneses `N` does not hold, where two copies of one store can hold
+    events that the other does not, every instant `t` and every policy:
+    let `O` be `fold::stores` over the union of the objects of the copies.
+    Then `view::stores_with(N, t, policy, O)` is `fold::stores` over the
+    union of `N` and the copies, so two copies of one store are one member,
+    their objects joined. And `view::entries_with(N, t, policy, O)` gives
+    each row of `N` the entry that `view::entries` gives the same node over
+    that union: the same value, the same refusal, the same path of a loop
+    and the same function. It lists no row of another store. With no other
+    store, `entries_with` is `entries`. A member of `O` whose genesis `N`
+    holds is not read: the set holds `N`'s own reading of it.
+    `sets.rs::entries_with_reads_each_row_as_the_union_does`,
+    `sets.rs::a_prodrome_of_the_nodes_shadows_its_other_copy`.
+
+Law 115 checks the lacks of a walk (§7.2) against the definition of a
+standing, over the set generator of law 94 with a store or an entity left
+out of the set.
+
+115. **A walk names the stores that its set lacks.** For every generated
+    set of stores, with the second store, one entity of it, or nothing
+    left out, every node `x` that the set holds and every instant `s`:
+    each lack among `steps(stores, F(x), x's prodrome, s)` is one of
+    `lacks(stores, x, s)`; and where `x` is on no loop at `s`, a set that
+    also holds each entity that `lacks` names, with a function that reads
+    a key that no store holds, gives `x` the standing of the definition
+    with exactly one more unknown node for each store that holds a lacked
+    entity, the lacked entities that were unknown nodes no longer unknown, and the
+    same calls that did not expand. Generator: `a_set_that_lacks()`.
+    `link_laws.rs::a_walk_names_the_stores_that_its_set_lacks`.
+
+Law 116 is the law of the bodies that a reading holds (§4, "The schema of
 definitions", and §7.5, "The bodies of a prodrome").
 
-114. **A reading calls exactly the bodies that it holds.** Over every script
+116. **A reading calls exactly the bodies that it holds.** Over every script
     of law 68's machine at `Both<todo, Definitions>`, with `Defined` events
     of three names and nine bodies and calls of each shape among the
     writes, faults among them, and syncs in any order: after every step,

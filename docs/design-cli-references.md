@@ -21,9 +21,10 @@ to the wire, for use after stage 0.
 Stage 0 has its design note:
 [`design-loops-heal.md`](design-loops-heal.md). For what the stages of
 this note become after stage 0, see section 9 of that note. Release 0.11.0
-holds stage 0. Stages 1 and 2 are built: `--as` within one store, and the
-lines `stated`, `waits on` and `waited on by` of `show`. For what they do,
-see `CHANGELOG.md`.
+holds stage 0. Stages 1 to 4 are built: `--as` within one store and
+across stores, the lines `stated`, `waits on` and `waited on by` of
+`show`, `--with` on `list` and `show`, and the library's `entries_with`.
+For what they do, see `CHANGELOG.md` and SPEC law 114.
 
 ## The result
 
