@@ -12,7 +12,7 @@ use crate::fpl::{
     Delta, Env, Instant, Linked, Node, Outcome, Standing, LAST, WITHIN_SAMPLES,
 };
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{normalize, Term, TermF};
+use prodrome_term::term::KernelF;
 
 /// How a value between two steps is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -142,7 +142,7 @@ pub fn next_change(term: &Closed, now: Instant, env: &Env, observation: Observat
     } else {
         // An enclosure over all time that is one value proves "never", which
         // is then the step itself.
-        let at = bounded(term.term(), now, env, observation);
+        let at = bounded(term, now, env, observation);
         NextChange {
             at,
             exact: at.is_none(),
@@ -164,10 +164,10 @@ pub fn observed(
     env: &Env,
     observation: Observation,
 ) -> Option<Schedule<Option<u32>>> {
-    let breaks = breakpoints(term.normalize().term());
+    let breaks = breakpoints(&term.normalize());
     breaks
         .exact
-        .then(|| steps(term.term(), from, env, observation, &breaks))
+        .then(|| steps(term, from, env, observation, &breaks))
 }
 
 /// What a view observes of a link at one instant: the observed step of its
@@ -289,7 +289,7 @@ const HORIZON: u32 = 55;
 /// bisection. Sound whatever the enclosure's tightness: the answer `t` is
 /// returned only where `[now, t − 1µs]` was proved one value, or `t` is the
 /// first microsecond after `now`.
-fn bounded(term: &Term, now: Instant, env: &Env, observation: Observation) -> Option<Instant> {
+fn bounded(term: &Closed, now: Instant, env: &Env, observation: Observation) -> Option<Instant> {
     let here = observation.observe(eval(term, now, env));
     let holds =
         |to: Option<Instant>| range(term, Span { from: now, to }, env).is(observation, here);
@@ -459,20 +459,20 @@ fn hull_of(ranges: impl IntoIterator<Item = Range>) -> Range {
 
 /// The enclosure of `term` over `span`: exact on the exact fragment, and
 /// composed from the children's enclosures above it.
-fn range(term: &Term, span: Span, env: &Env) -> Range {
-    let breaks = breakpoints(&normalize(term));
+fn range(term: &Closed, span: Span, env: &Env) -> Range {
+    let breaks = breakpoints(&term.normalize());
     if breaks.exact {
         return exact_range(term, span, env, &breaks);
     }
     match term.out() {
-        TermF::Conj { terms, p } => conj_range(terms.iter().map(|t| range(t, span, env)), *p),
-        TermF::Least { terms } => least_range(terms.iter().map(|t| range(t, span, env))),
-        TermF::Offset { delta, term } => range(term, span, env).map(|x| offset(x, *delta)),
-        TermF::Importance { w, term } => range(term, span, env).map(|x| x.powf(*w)),
-        TermF::Shift { delta, term } => range(term, span.shifted(*delta), env),
+        KernelF::Conj { terms, p } => conj_range(terms.iter().map(|t| range(t, span, env)), *p),
+        KernelF::Least { terms } => least_range(terms.iter().map(|t| range(t, span, env))),
+        KernelF::Offset { delta, term } => range(term, span, env).map(|x| offset(x, *delta)),
+        KernelF::Importance { w, term } => range(term, span, env).map(|x| x.powf(*w)),
+        KernelF::Shift { delta, term } => range(term, span.shifted(*delta), env),
         // An absent gate is no gate; otherwise `max(1 − gate, body)`,
         // antitone in the gate and monotone in the body.
-        TermF::Gate { gate, body } => modulated(
+        KernelF::Gate { gate, body } => modulated(
             range(gate, span, env),
             range(body, span, env),
             |(g_low, g_high), (b_low, b_high)| {
@@ -480,7 +480,7 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
             },
         ),
         // An absent delta is no offset; `offset` is monotone in both.
-        TermF::OffsetBy { delta, term } => modulated(
+        KernelF::OffsetBy { delta, term } => modulated(
             range(delta, span, env),
             range(term, span, env),
             |(d_low, d_high), (x_low, x_high)| (offset(x_low, d_low), offset(x_high, d_high)),
@@ -488,7 +488,7 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
         // Every sample of every instant of the span lies in the span widened
         // by the window, and a power mean lies between its least and greatest
         // member, each clamped up to 0.001.
-        TermF::Within { window, term, .. } => {
+        KernelF::Within { window, term, .. } => {
             let reach =
                 delta_of_us(us_of(div_delta(*window, WITHIN_SAMPLES)) * i128::from(WITHIN_SAMPLES));
             let widened = Span {
@@ -497,7 +497,7 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
             };
             range(term, widened, env).map_high(|high| high.max(0.001))
         }
-        TermF::After {
+        KernelF::After {
             event,
             anchor,
             term,
@@ -505,7 +505,7 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
             ..
         } => after_range(event, *anchor, term, pending, span, env),
         // `pending` until the first tending, and after each the term re-anchored to it.
-        TermF::Recur {
+        KernelF::Recur {
             todo,
             anchor,
             term,
@@ -523,7 +523,7 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
                     }),
             )
         }
-        TermF::Periodic {
+        KernelF::Periodic {
             period,
             anchor,
             term,
@@ -532,16 +532,15 @@ fn range(term: &Term, span: Span, env: &Env) -> Range {
                 .into_iter()
                 .map(|part| range(term, part, env)),
         ),
-        TermF::Piecewise(schedule) => hull_of(
+        KernelF::Piecewise(schedule) => hull_of(
             span.parts(schedule)
                 .into_iter()
                 .map(|(piece, part)| range(piece, part, env)),
         ),
         // Exact, and taken above.
-        TermF::Flat { .. } | TermF::Decay { .. } | TermF::Curve { .. } | TermF::Absent => {
+        KernelF::Flat { .. } | KernelF::Decay { .. } | KernelF::Curve { .. } | KernelF::Absent => {
             exact_range(term, span, env, &breaks)
         }
-        TermF::Ref { entity, .. } => unreachable!("Ref({entity:?}) inside a Closed term"),
     }
 }
 
@@ -565,8 +564,8 @@ fn modulated(by: Range, of: Range, f: impl Fn((f64, f64), (f64, f64)) -> (f64, f
 fn after_range(
     event: &str,
     anchor: Instant,
-    term: &Term,
-    pending: &Term,
+    term: &Closed,
+    pending: &Closed,
     span: Span,
     env: &Env,
 ) -> Range {
@@ -615,7 +614,7 @@ fn cycle(period: Delta, anchor: Instant, span: Span) -> Vec<Span> {
 /// An exact term over a stretch: affine between its breakpoints, so its
 /// least and greatest readings are at the stretch's ends and at, or a
 /// microsecond either side of, a breakpoint inside it.
-fn exact_range(term: &Term, span: Span, env: &Env, breaks: &Breaks) -> Range {
+fn exact_range(term: &Closed, span: Span, env: &Env, breaks: &Breaks) -> Range {
     let one = Duration::microseconds(1);
     let mut at: BTreeSet<Instant> = span.to.into_iter().chain([span.from]).collect();
     for cut in breaks.slopes.iter().chain(&breaks.jumps) {
@@ -686,7 +685,7 @@ fn least_range(members: impl Iterator<Item = Range>) -> Range {
 /// [`observed`] on the exact fragment: stretch by stretch between the
 /// breakpoints after `from`, every step in each.
 fn steps(
-    term: &Term,
+    term: &Closed,
     from: Instant,
     env: &Env,
     observation: Observation,
