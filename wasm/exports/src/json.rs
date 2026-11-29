@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use prodrome::event::Hash;
 use prodrome::fpl::{
-    delta_from_hours, explained, parse_iso, scalar, wire_key, Closed, Delta, Env, Explanation,
-    FplError, Instant, Note, Scalar,
+    delta_from_hours, explained, hours, iso, parse_iso, scalar, wire_key, Closed, Delta, Env,
+    Explanation, FplError, Instant, Note, Scalar,
 };
 use prodrome::term::schema::{build, fields, kernel_fields, Field, FieldSource, Fields, Slot};
-use prodrome::term::{Argument, Given, Term};
+use prodrome::term::{Argument, Given, Term, TermF};
 use serde_json::{Map, Value};
 
 fn scalar_json(s: &Scalar) -> Value {
@@ -63,9 +63,70 @@ pub fn explain(term: &Closed, now: Instant, env: &Env) -> Value {
 }
 
 pub fn to_json(term: &Term) -> Value {
-    let mut out = object(fields(term.out()).1);
+    let mut out = match term.out() {
+        TermF::Call { definition, args } => call_object(definition, args),
+        TermF::Kernel(_) | TermF::Ref { .. } => object(fields(term.out()).1),
+    };
     out.insert("kind".into(), Value::String(term.out().kind().to_owned()));
     Value::Object(out)
+}
+
+/// The fields of a call: the hash of its body, and each argument as an
+/// object with one key, the kind of the argument: `term`, `number`,
+/// `instant`, `spanHours` or `entity`. So a span and a number do not look
+/// alike.
+fn call_object(definition: &Hash, args: &[Argument<Term>]) -> Map<String, Value> {
+    let args = args
+        .iter()
+        .map(|arg| {
+            let (key, value) = match arg {
+                Argument::Term(term) => ("term", to_json(term)),
+                Argument::Number(number) => ("number", Value::from(*number)),
+                Argument::At(at) => ("instant", Value::String(iso(*at))),
+                Argument::Span(span) => ("spanHours", Value::from(hours(*span))),
+                Argument::Entity(entity) => ("entity", Value::String(entity.clone())),
+            };
+            let mut one = Map::new();
+            one.insert(key.to_owned(), value);
+            Value::Object(one)
+        })
+        .collect();
+    let mut out = Map::new();
+    out.insert(
+        "definition".into(),
+        Value::String(definition.as_str().to_owned()),
+    );
+    out.insert("args".into(), Value::Array(args));
+    out
+}
+
+/// One argument that [`call_object`] wrote.
+fn argument_from_json(value: &Value) -> Result<Argument<Term>, FplError> {
+    let malformed = || FplError(format!("a call's argument is malformed: {value}"));
+    let Some((key, inner)) = value.as_object().and_then(|one| match one.len() {
+        1 => one.iter().next(),
+        _ => None,
+    }) else {
+        return Err(malformed());
+    };
+    match key.as_str() {
+        "term" => from_json(inner).map(Argument::Term),
+        "number" => inner.as_f64().map(Argument::Number).ok_or_else(malformed),
+        "instant" => inner
+            .as_str()
+            .ok_or_else(malformed)
+            .and_then(parse_iso)
+            .map(Argument::At),
+        "spanHours" => inner
+            .as_f64()
+            .map(|hours| Argument::Span(delta_from_hours(hours)))
+            .ok_or_else(malformed),
+        "entity" => inner
+            .as_str()
+            .map(|entity| Argument::Entity(entity.to_owned()))
+            .ok_or_else(malformed),
+        _ => Err(malformed()),
+    }
 }
 
 /// Every field, its leaves as their notes are; an unset optional or empty text omitted.
@@ -167,13 +228,9 @@ impl FieldSource for JsonSource<'_> {
         self.read(name, false, Some).and_then(from_json)
     }
 
-    /// The JSON of a term holds no call in this version: its arguments
-    /// carry no kind, so a span and a number could not be told apart.
     fn arguments(&mut self, name: &'static str) -> Field<Vec<Argument<Term>>> {
-        Field::new(
-            name,
-            Err(FplError("the JSON of a term holds no call".to_owned())),
-        )
+        self.read(name, false, Value::as_array)
+            .and_then(|items| items.iter().map(argument_from_json).collect())
     }
 
     fn children(&mut self, name: &'static str) -> Field<Vec<Term>> {
@@ -274,6 +331,25 @@ mod tests {
 
     /// `Absent` crosses as its bare kind, and `∅` as `null` wherever a node
     /// has no value — never as a number.
+    /// The JSON of a call holds the hash of its body and each argument
+    /// with its kind, and reads back as the call: a span and a number do
+    /// not look alike.
+    #[test]
+    fn a_call_crosses_as_its_definition_and_its_arguments() {
+        let hash = "ab".repeat(32);
+        let term = parse_term(&format!(
+            "Call(definition='{hash}', args=(Flat(value=0.5), 0.25, \
+             datetime(2026, 9, 1, 12, 0, 0), timedelta(seconds=10800), 'alpha'))"
+        ))
+        .expect("a call in its literal form");
+        let json = to_json(&term);
+        assert_eq!(json["kind"], "call");
+        assert_eq!(json["definition"], hash.as_str());
+        assert_eq!(json["args"][1], serde_json::json!({"number": 0.25}));
+        assert_eq!(json["args"][3], serde_json::json!({"spanHours": 3.0}));
+        assert_eq!(from_json(&json), Ok(term));
+    }
+
     #[test]
     fn absent_crosses_as_its_kind_and_its_value_as_null() {
         let term = parse_term("Conj(terms=(Flat(value=0.25), Absent()), p=-4.0)").expect("a term");

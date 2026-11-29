@@ -10,13 +10,13 @@
 //! A node of the legacy chain is its key, and a node of a prodrome with a
 //! genesis is `genesis/key`. A key holds no `/`, so the text names one node.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use prodrome::event::Hash;
-use prodrome::fpl::{iso, parse_iso, Closed, Linked, Node, Prodrome, Standing, Unknown};
+use prodrome::fpl::{iso, parse_iso, Closed, Linked, Standing};
 use prodrome::schedule::Schedule;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
+use crate::findings::{unknown_from_json, unknown_keys};
 use crate::json::{from_json, to_json};
 
 /// The kind tag of the JSON of a link, which no term uses.
@@ -67,22 +67,13 @@ pub fn standing_json<T>(standing: &Standing<T>, term: impl Fn(&T) -> Value) -> V
             out
         }
         Standing::OnLoop => json!({"standing": "loop"}),
-        // The JSON of this version carries the unknown nodes, and not the
-        // findings of the calls that did not expand.
         Standing::Unknown(unknown) => {
-            json!({"standing": "unknown", "nodes": nodes_json(&unknown.nodes)})
+            let mut out = Map::new();
+            out.insert("standing".into(), Value::String("unknown".into()));
+            out.extend(unknown_keys(unknown));
+            Value::Object(out)
         }
     }
-}
-
-/// Each node as its text.
-pub fn nodes_json(nodes: &BTreeSet<Node>) -> Value {
-    Value::Array(
-        nodes
-            .iter()
-            .map(|node| Value::String(node.to_string()))
-            .collect(),
-    )
 }
 
 /// The link that `value` holds: the JSON of a link, or a closed term, which
@@ -128,43 +119,22 @@ fn standing_from_json(value: &Value) -> Result<Standing, String> {
                 .ok_or_else(|| "linked: a term stretch holds a ref".to_owned())
         }
         Some("loop") => Ok(Standing::OnLoop),
-        Some("unknown") => value
-            .get("nodes")
-            .and_then(Value::as_array)
-            .ok_or("linked: an unknown stretch has no nodes")?
-            .iter()
-            .map(|node| {
-                node.as_str()
-                    .ok_or("linked: a node is not text")
-                    .and_then(node_of)
-            })
-            .collect::<Result<BTreeSet<Node>, _>>()
-            .map(|nodes| {
-                Standing::Unknown(Unknown {
-                    nodes,
-                    calls: BTreeSet::new(),
-                })
-            })
+        Some("unknown") => unknown_from_json(value)
+            .map(Standing::Unknown)
             .map_err(str::to_owned),
         _ => Err("linked: a standing is \"term\", \"loop\" or \"unknown\"".to_owned()),
-    }
-}
-
-/// The node that `text` names: `genesis/key`, or a key of the legacy chain.
-fn node_of(text: &str) -> Result<Node, &'static str> {
-    match text.split_once('/') {
-        None => Ok(Node::new(Prodrome::Legacy, text)),
-        Some((genesis, key)) => Hash::new(genesis)
-            .map(|genesis| Node::new(Prodrome::Genesis(genesis), key))
-            .map_err(|_| "linked: a node's prodrome is not a genesis"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prodrome::fpl::{instant_of, mk_flat};
+    use std::collections::BTreeSet;
+
+    use prodrome::event::Hash;
+    use prodrome::fpl::{instant_of, mk_flat, Node, Prodrome, Unknown};
     use prodrome::literal::Datetime;
+    use prodrome::term::{Sort, Unexpanded, Unfit};
 
     /// The JSON of a link reads back as the link, each case of a standing
     /// with it, and a closed term reads as its own link.
@@ -182,9 +152,20 @@ mod tests {
                     Standing::Unknown(Unknown {
                         nodes: BTreeSet::from([
                             Node::new(Prodrome::Legacy, "zeta"),
-                            Node::new(Prodrome::Genesis(genesis), "eta"),
+                            Node::new(Prodrome::Genesis(genesis.clone()), "eta"),
                         ]),
-                        calls: BTreeSet::new(),
+                        calls: BTreeSet::from([
+                            Unexpanded::Undefined(genesis.clone()),
+                            Unexpanded::Unfit(
+                                genesis.clone(),
+                                Unfit::Sort {
+                                    index: 1,
+                                    sort: Sort::Unit,
+                                },
+                            ),
+                            Unexpanded::Unfit(genesis.clone(), Unfit::Bound("a bound".to_owned())),
+                            Unexpanded::TooLarge(genesis.clone(), u128::MAX),
+                        ]),
                     }),
                 ),
             ]),
