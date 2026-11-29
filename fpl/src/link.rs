@@ -56,18 +56,21 @@ use crate::walk::Read;
 /// before all else. Otherwise a node whose walk meets nodes that the set
 /// does not hold is `Unknown` with those nodes, and it does not link there.
 /// Otherwise it reads a closed term.
+///
+/// The type `T` is what a reader made of the closed term: a value, an
+/// explanation, a compiled term.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Standing {
-    Term(Closed),
+pub enum Standing<T = Closed> {
+    Term(T),
     OnLoop,
     Unknown(BTreeSet<Node>),
 }
 
-impl Standing {
+impl<T> Standing<T> {
     /// Whether two standings are of one case, with one set of unknown nodes
     /// where both are `Unknown`. Two terms are of one case.
     #[must_use]
-    pub fn same_case(&self, other: &Standing) -> bool {
+    pub fn same_case<U>(&self, other: &Standing<U>) -> bool {
         match (self, other) {
             (Standing::Term(_), Standing::Term(_)) | (Standing::OnLoop, Standing::OnLoop) => true,
             (Standing::Unknown(one), Standing::Unknown(other)) => one == other,
@@ -77,6 +80,17 @@ impl Standing {
         }
     }
 
+    /// The standing with `f` applied to its term, where it holds one.
+    pub fn map<U>(&self, f: impl FnOnce(&T) -> U) -> Standing<U> {
+        match self {
+            Standing::Term(term) => Standing::Term(f(term)),
+            Standing::OnLoop => Standing::OnLoop,
+            Standing::Unknown(nodes) => Standing::Unknown(nodes.clone()),
+        }
+    }
+}
+
+impl Standing {
     /// The standing as a term that another term holds: a loop reads `∅`, and
     /// an unknown node blocks the term.
     fn as_term(&self) -> Resolved {
@@ -94,30 +108,62 @@ impl Standing {
 /// The fields are private. A reader matches the standing at an instant
 /// ([`Linked::at`]) or the standing of each stretch ([`Linked::schedule`]),
 /// so it reaches a closed term only through the case that holds it.
+///
+/// [`link`] gives a `Linked` of closed terms. A reader that maps each term,
+/// such as the chain compiler, gives a `Linked` of what it made.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Linked(Schedule<Standing>);
+pub struct Linked<T = Closed>(Schedule<Standing<T>>);
 
-impl Linked {
+impl<T: PartialEq> Linked<T> {
     /// The schedule `standings`, with each knot that repeats the standing
     /// before it removed.
     #[must_use]
-    pub fn new(standings: Schedule<Standing>) -> Linked {
+    pub fn new(standings: Schedule<Standing<T>>) -> Linked<T> {
         Linked(standings.normal())
     }
 
+    /// The schedule with `f` applied to the term of each `Term` stretch.
+    #[must_use]
+    pub fn map<U: PartialEq>(&self, mut f: impl FnMut(&T) -> U) -> Linked<U> {
+        let head = self.0.head().map(&mut f);
+        Linked::new(Schedule::of(
+            head,
+            self.0
+                .knots()
+                .iter()
+                .map(|(at, standing)| (*at, standing.map(&mut f)))
+                .collect(),
+        ))
+    }
+}
+
+impl<T> Linked<T> {
     /// The standing in force at `at`.
     #[must_use]
-    pub fn at(&self, at: Instant) -> &Standing {
+    pub fn at(&self, at: Instant) -> &Standing<T> {
         self.0.at(at)
     }
 
     /// Every stretch of the schedule: the standing before the first knot,
     /// and the standing from each knot on.
     #[must_use]
-    pub fn schedule(&self) -> &Schedule<Standing> {
+    pub fn schedule(&self) -> &Schedule<Standing<T>> {
         &self.0
     }
 
+    /// The stretch in force at `at`: its standing, and the knot at which the
+    /// next stretch starts, `None` where it lasts for ever.
+    #[must_use]
+    pub fn stretch(&self, at: Instant) -> (&Standing<T>, Option<Instant>) {
+        let next = self.0.knots().partition_point(|(knot, _)| *knot <= at);
+        (
+            self.0.at(at),
+            self.0.knots().get(next).map(|(knot, _)| *knot),
+        )
+    }
+}
+
+impl Linked {
     /// The schedule from `from` until `until` (for ever where `None`) as one
     /// term: a loop reads `∅`, and an unknown node blocks the term.
     fn term_over(&self, from: Instant, until: Option<Instant>) -> Resolved {
@@ -413,11 +459,16 @@ impl Scope {
 
 /// The schedule whose stretch from `reps[i]` holds `standing(i)`. The first
 /// of `reps` is the first instant of the axis, so its standing is the head.
-fn schedule_of(reps: &[Instant], mut standing: impl FnMut(usize) -> Standing) -> Schedule<Standing> {
+fn schedule_of(
+    reps: &[Instant],
+    mut standing: impl FnMut(usize) -> Standing,
+) -> Schedule<Standing> {
     let head = standing(0);
     Schedule::of(
         head,
-        (1..reps.len()).map(|index| (reps[index], standing(index))).collect(),
+        (1..reps.len())
+            .map(|index| (reps[index], standing(index)))
+            .collect(),
     )
 }
 
@@ -478,7 +529,14 @@ impl<'s> Link<'s> {
                 continue;
             };
             let mut found = Vec::new();
-            steps(stores, function, &node.prodrome, Read::Moved, FIRST, &mut found);
+            steps(
+                stores,
+                function,
+                &node.prodrome,
+                Read::Moved,
+                FIRST,
+                &mut found,
+            );
             let mut targets = Vec::new();
             let mut unknown = BTreeSet::new();
             for (to, _) in found {
@@ -524,7 +582,12 @@ impl<'s> Link<'s> {
             let mut below_clean = true;
             for member in &members {
                 unknown.extend(direct.remove(member).unwrap_or_default());
-                for to in nodes.get(member).map(|info| &info.targets).into_iter().flatten() {
+                for to in nodes
+                    .get(member)
+                    .map(|info| &info.targets)
+                    .into_iter()
+                    .flatten()
+                {
                     match nodes.get(to).map(|info| info.component) {
                         Some(below) if below < index => {
                             unknown.extend(built[below].unknown.iter().cloned());
@@ -597,7 +660,13 @@ impl<'s> Link<'s> {
 
     /// The standing of `node`, a member of `component`, on its stretch
     /// `index`, read in `place`.
-    fn standing_on(&mut self, node: &Node, place: Place, component: usize, index: usize) -> Standing {
+    fn standing_on(
+        &mut self,
+        node: &Node,
+        place: Place,
+        component: usize,
+        index: usize,
+    ) -> Standing {
         let key = (node.clone(), place, index);
         if let Some(standing) = self.standings.get(&key) {
             return standing.clone();
@@ -646,10 +715,7 @@ impl<'s> Link<'s> {
             }
         }
         let reps: Vec<Instant> = knots.into_iter().collect();
-        let loops = reps
-            .iter()
-            .map(|at| self.loops(component, *at))
-            .collect();
+        let loops = reps.iter().map(|at| self.loops(component, *at)).collect();
         let stretches = Rc::new(Stretches { reps, loops });
         self.stretches.insert(component, Rc::clone(&stretches));
         stretches
@@ -745,7 +811,14 @@ impl<'s> Link<'s> {
     /// `place`, with each nested `Piecewise` at a same-instant position cut
     /// to its branch at `scope.from`, and each reference replaced (step 4 of
     /// the construction). A moved read cuts nothing.
-    fn cut(&mut self, term: &Term, home: &Prodrome, place: Place, read: Read, scope: Scope) -> Resolved {
+    fn cut(
+        &mut self,
+        term: &Term,
+        home: &Prodrome,
+        place: Place,
+        read: Read,
+        scope: Scope,
+    ) -> Resolved {
         match term.out() {
             TermF::Piecewise(schedule) => match read {
                 Read::SameInstant => self.cut(schedule.at(scope.from), home, place, read, scope),

@@ -184,6 +184,25 @@ pub fn fulfillment(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
     eval(term.term(), now, env)
 }
 
+impl Linked {
+    /// What the link reads at `now` against `env`: the fulfillment of the
+    /// closed term in force, `OnLoop` where the node is on a loop, and the
+    /// unknown nodes where it does not link. A reader of a value reads a
+    /// loop as `∅` (SPEC §7.2).
+    #[must_use]
+    pub fn fulfillment(&self, now: Instant, env: &Env) -> Standing<Option<f64>> {
+        self.at(now).map(|closed| fulfillment(closed, now, env))
+    }
+
+    /// The explanation of the link at `now` (SPEC §7, "Explain"): the
+    /// standing in force, with the explanation of the closed term where it
+    /// holds one.
+    #[must_use]
+    pub fn explained(&self, now: Instant, env: &Env) -> Standing<Explanation> {
+        self.at(now).map(|closed| explained(closed, now, env))
+    }
+}
+
 /// The evaluator proper, over the subterms of a [`Closed`], which holds no
 /// reference.
 pub(crate) fn eval(term: &Term, now: Instant, env: &Env) -> Option<f64> {
