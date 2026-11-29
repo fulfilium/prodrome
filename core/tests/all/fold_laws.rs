@@ -63,10 +63,8 @@ type State = Folded<TodoEvent<Todo>>;
 
 /// The random log generator (`TODOS`, `ACTORS`, `WINDOW`, `origin`, `moment`,
 /// `far`, `Draft`, `a_random_spec`, `a_draft`, `a_schedule`, `realise`,
-/// `a_log`, `chain_of`) lives in `tests/common/mod.rs` now: it is also what
-/// `examples/generate_view_vectors.rs` draws `conformance/view/*.py` from,
-/// over a fixed seed, and a generator a vector file was taken from and a
-/// property runs against had to be the same one.
+/// `a_log`, `chain_of`) lives in `tests/common/mod.rs`, where the other test
+/// files can read it.
 fn roster() -> Untrusted {
     Untrusted::of([Actor::new("triage").expect("valid")])
 }
