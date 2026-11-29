@@ -30,6 +30,7 @@ mod down_set;
 mod events;
 mod expansion;
 mod fields;
+mod finding_kinds;
 mod floored;
 mod fold_laws;
 mod folds;
