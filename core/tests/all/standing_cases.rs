@@ -133,7 +133,10 @@ fn value(v: f64) -> Standing {
 }
 
 fn unknown(nodes: &[Node]) -> Standing {
-    Standing::Unknown(nodes.iter().cloned().collect::<BTreeSet<_>>())
+    Standing::Unknown(fpl::Unknown {
+        nodes: nodes.iter().cloned().collect::<BTreeSet<_>>(),
+        calls: BTreeSet::new(),
+    })
 }
 
 /// The path from `node` at `at`, as `(node, kind)` for each step.

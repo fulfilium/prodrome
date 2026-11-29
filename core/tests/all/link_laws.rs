@@ -208,7 +208,8 @@ fn moves(term: &Term) -> bool {
         | TermF::Kernel(KernelF::Gate { .. })
         | TermF::Kernel(KernelF::OffsetBy { .. })
         | TermF::Kernel(KernelF::Piecewise(_))
-        | TermF::Ref { .. }) => layer.children().into_iter().any(moves),
+        | TermF::Ref { .. }
+        | TermF::Call { .. }) => layer.children().into_iter().any(moves),
     }
 }
 
@@ -233,7 +234,8 @@ fn unmoved(term: &Term) -> Term {
             | TermF::Kernel(KernelF::Periodic { .. })
             | TermF::Kernel(KernelF::After { .. })
             | TermF::Kernel(KernelF::Recur { .. })
-            | TermF::Kernel(KernelF::Piecewise(_))) => Term::new(layer),
+            | TermF::Kernel(KernelF::Piecewise(_))
+            | TermF::Call { .. }) => Term::new(layer),
         })
     };
     match term.out() {
@@ -292,7 +294,8 @@ fn unmoved(term: &Term) -> Term {
         | TermF::Kernel(KernelF::Gate { .. })
         | TermF::Kernel(KernelF::OffsetBy { .. })
         | TermF::Kernel(KernelF::Piecewise(_))
-        | TermF::Ref { .. }) => Term::new(layer.map(unmoved)),
+        | TermF::Ref { .. }
+        | TermF::Call { .. }) => Term::new(layer.map(unmoved)),
     }
 }
 
@@ -367,7 +370,8 @@ fn spliced(term: &Term, key: &str, at: Instant) -> Term {
         | TermF::Kernel(KernelF::Importance { .. })
         | TermF::Kernel(KernelF::Gate { .. })
         | TermF::Kernel(KernelF::OffsetBy { .. })
-        | TermF::Ref { .. }) => Term::new(layer.map(|child| spliced(child, key, at))),
+        | TermF::Ref { .. }
+        | TermF::Call { .. }) => Term::new(layer.map(|child| spliced(child, key, at))),
     }
 }
 
@@ -433,7 +437,8 @@ fn reads_at(
         | TermF::Kernel(KernelF::Offset { .. })
         | TermF::Kernel(KernelF::Importance { .. })
         | TermF::Kernel(KernelF::Gate { .. })
-        | TermF::Kernel(KernelF::OffsetBy { .. })) => {
+        | TermF::Kernel(KernelF::OffsetBy { .. })
+        | TermF::Call { .. }) => {
             for child in layer.children() {
                 reads_at(stores, child, home, at, same, shifted);
             }

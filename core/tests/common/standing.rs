@@ -152,7 +152,7 @@ pub fn row_value(
     stores: &Stores,
     node: &Node,
     at: Instant,
-) -> Result<Result<Option<f64>, std::collections::BTreeSet<Node>>, String> {
+) -> Result<Result<Option<f64>, fpl::Unknown>, String> {
     Ok(match law_94(stores, node, at)? {
         Standing::Value(value) => Ok(value),
         Standing::OnLoop => Ok(None),
@@ -252,6 +252,9 @@ fn linked_010(
             }
             None => Ok(fpl::mk_absent()),
         },
+        // Release 0.10 had no call, so the law of 0.10 reads no term that
+        // holds one.
+        TermF::Call { .. } => Err(()),
         // A layer of the kernel, with a `Piecewise` in its normal form.
         TermF::Kernel(layer) => Ok(match Term::layer(layer).into_schedule() {
             Ok(schedule) => fpl::piecewise(schedule),

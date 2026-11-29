@@ -38,7 +38,7 @@ fn absent() -> Standing {
 }
 
 fn unknown() -> Standing {
-    Standing::Unknown(BTreeSet::from([Node::new(Prodrome::Legacy, "zeta")]))
+    Standing::Unknown(fpl::Unknown::node(Node::new(Prodrome::Legacy, "zeta")))
 }
 
 fn percent() -> Observation {
@@ -108,7 +108,7 @@ fn a_link_is_seen_as_one_step_function() {
                 (day(7), Seen::Value(Some(50))),
                 (
                     day(9),
-                    Seen::Unknown(BTreeSet::from([Node::new(Prodrome::Legacy, "zeta")]))
+                    Seen::Unknown(fpl::Unknown::node(Node::new(Prodrome::Legacy, "zeta")))
                 ),
             ])
         )
@@ -152,7 +152,7 @@ fn a_series_of_a_link_marks_what_does_not_link() {
         vec![Unlinked {
             from: day(7),
             to: day(10),
-            nodes: BTreeSet::from([Node::new(Prodrome::Legacy, "zeta")]),
+            nodes: fpl::Unknown::node(Node::new(Prodrome::Legacy, "zeta")),
         }]
     );
     assert!(series.exact);

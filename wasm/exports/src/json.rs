@@ -3,12 +3,13 @@
 
 use std::collections::BTreeMap;
 
+use prodrome::event::Hash;
 use prodrome::fpl::{
     delta_from_hours, explained, parse_iso, scalar, wire_key, Closed, Delta, Env, Explanation,
     FplError, Instant, Note, Scalar,
 };
 use prodrome::term::schema::{build, fields, kernel_fields, Field, FieldSource, Fields, Slot};
-use prodrome::term::Term;
+use prodrome::term::{Argument, Given, Term};
 use serde_json::{Map, Value};
 
 fn scalar_json(s: &Scalar) -> Value {
@@ -133,6 +134,9 @@ impl<'a> JsonSource<'a> {
 }
 
 impl FieldSource for JsonSource<'_> {
+    type Scalars = Given;
+    type Child = Term;
+
     fn real(&mut self, name: &'static str) -> Field<f64> {
         self.read(name, false, Value::as_f64)
     }
@@ -149,8 +153,27 @@ impl FieldSource for JsonSource<'_> {
         self.read(name, false, |value| value.as_str().map(str::to_owned))
     }
 
+    fn entity(&mut self, name: &'static str) -> Result<String, FplError> {
+        self.text(name).or_default()
+    }
+
+    fn hash(&mut self, name: &'static str) -> Field<Hash> {
+        self.read(name, false, |value| {
+            value.as_str().and_then(|text| Hash::new(text).ok())
+        })
+    }
+
     fn child(&mut self, name: &'static str) -> Field<Term> {
         self.read(name, false, Some).and_then(from_json)
+    }
+
+    /// The JSON of a term holds no call in this version: its arguments
+    /// carry no kind, so a span and a number could not be told apart.
+    fn arguments(&mut self, name: &'static str) -> Field<Vec<Argument<Term>>> {
+        Field::new(
+            name,
+            Err(FplError("the JSON of a term holds no call".to_owned())),
+        )
     }
 
     fn children(&mut self, name: &'static str) -> Field<Vec<Term>> {

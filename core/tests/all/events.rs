@@ -195,7 +195,11 @@ fn the_vocabulary_is_exactly_the_spec_s() {
         [
             "Absent",
             "After",
+            // The parameter of a body and the call of one
+            // (`docs/design-kernel-definitions.md`, section 2).
+            "Arg",
             "Authored",
+            "Call",
             "Cancelled",
             "Change",
             "Completed",
