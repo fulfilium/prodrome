@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use prodrome::event::{canonical_envelope, mk_created, mk_sealed, seal_hash};
-use prodrome::fpl::mk_flat;
+use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised, seal_hash};
+use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::mk_authored;
@@ -284,6 +284,73 @@ fn an_item_made_by_content_records_alone_is_listed() {
     let shown = said(&root, &["show", "parser", "--at", "2026-11-06T12:00:00"]);
     assert!(shown.contains("state      open"), "{shown}");
     assert!(shown.contains("created    2026-11-04T09:00:00"), "{shown}");
+}
+
+/// A loop of two todos, written by a program, as `show` and `list` print it,
+/// and the revise that ends it. `core/tests/all/loop_vectors.rs` checks the
+/// text of the path on the seven cases of `docs/design-loops-heal.md`.
+#[test]
+fn show_prints_a_loop_and_the_revise_that_ends_it() {
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    for (id, body, priority) in [("a", "write a", "20"), ("b", "write b", "50")] {
+        said(
+            &root,
+            &[
+                "add",
+                id,
+                "--body",
+                body,
+                "--priority",
+                priority,
+                "--actor",
+                "ada",
+                "--at",
+                "2026-09-01T12:00:00",
+            ],
+        );
+    }
+    let store = Store::new(&root, Untrusted::none());
+    let at = Datetime::new(2026, 9, 2, 12, 0, 0, 0).expect("an instant");
+    for (id, to) in [("a", "b"), ("b", "a")] {
+        let spec = mk_ref(to.to_owned()).expect("a reference");
+        store
+            .append(mk_spec_revised(id, at, "ada", spec, "").expect("an event"))
+            .expect("writes");
+    }
+
+    let shown = said(&root, &["show", "a", "--at", "2026-09-03T12:00:00"]);
+    assert_eq!(
+        field(&shown, "price"),
+        "absent: on a loop: a → b → a; to end the loop, revise a or b to remove its reference"
+    );
+    let listed = said(&root, &["list", "--at", "2026-09-03T12:00:00"]);
+    assert_eq!(
+        listed.lines().skip(1).collect::<Vec<_>>(),
+        [
+            "  ∅    a  write a  [on a loop]",
+            "  ∅    b  write b  [on a loop]"
+        ],
+        "{listed}"
+    );
+
+    said(
+        &root,
+        &[
+            "revise",
+            "b",
+            "--priority",
+            "40",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-09-04T12:00:00",
+        ],
+    );
+    let shown = said(&root, &["show", "a", "--at", "2026-09-05T12:00:00"]);
+    assert_eq!(field(&shown, "price"), "0.400");
+    let listed = said(&root, &["list", "--at", "2026-09-05T12:00:00"]);
+    assert!(!listed.contains("[on a loop]"), "{listed}");
 }
 
 #[test]

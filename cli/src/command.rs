@@ -137,6 +137,11 @@ pub enum Command {
 
     /// The open todos at an instant, most urgent first.
     ///
+    /// A todo whose references lead back to itself is on a loop: it reads `∅`,
+    /// and its line ends with `[on a loop]`. A revise that removes a reference
+    /// of the loop from the current spec of its todo ends the loop, and `show`
+    /// names the todos to revise.
+    ///
     /// With `--json`, print one JSON object on one line, in the shape that the
     /// WebAssembly module's `entries` prints, with the open todos as its rows.
     /// The key `order` lists their ids, most urgent first. A program reads
@@ -163,6 +168,13 @@ pub enum Command {
     },
 
     /// One todo, as the folds see it at an instant.
+    ///
+    /// A todo whose references lead back to itself is on a loop: its price is
+    /// `absent` (`∅`), and the price line shows the loop and the todos to
+    /// revise. A revise that removes a reference of the loop from the current
+    /// spec of its todo ends the loop. A step `read at another time` reads
+    /// every spec that the next todo has had, so revise the todo before that
+    /// step, and not the next todo.
     ///
     /// With `--json`, print one JSON object on one line, in the shape that
     /// `list --json` prints, with this todo as its only row.
