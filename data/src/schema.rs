@@ -1,8 +1,10 @@
 //! A schema: the type of a store's events, and what each event writes
 //! (SPEC §4, `docs/design-register-types.md` §5).
 
+pub mod both;
 pub mod headed;
 pub mod reference;
+pub mod side;
 
 use std::fmt::Debug;
 

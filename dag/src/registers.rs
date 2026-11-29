@@ -21,6 +21,8 @@ use prodrome_data::bitset::BitSet;
 use prodrome_data::event::{Envelope, Hash};
 use prodrome_data::fold::Product;
 use prodrome_data::literal::ProdromeError;
+use prodrome_data::schema::both::{Both, Listed};
+use prodrome_data::schema::side::Side;
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::{Place, Scope};
 
@@ -126,6 +128,61 @@ impl<E> Node<E> {
     }
 }
 
+/// The nodes of one side of a composed schema (SPEC §4, "A composed
+/// schema"): a reader of one schema folds the nodes of its side, at the types
+/// of that schema.
+impl<A, B> Node<Both<A, B>>
+where
+    A: Schema<Vocabulary: Listed>,
+    B: Schema<Vocabulary: Listed>,
+{
+    /// The nodes of `A` among `nodes`, which must come parents first, as
+    /// [`crate::dag::Dag::nodes`] gives them.
+    ///
+    /// In a prodrome that a `Genesis` begins, an event of `B` is no object of
+    /// `A`, and neither is an object that rests on one, such as a signature
+    /// of it or a snapshot above it: a store of `A` alone would not hold them
+    /// in its history. In the legacy prodrome, an event of `B` is a node with
+    /// no event, which keeps its place in the prodrome's order, so that a
+    /// write of `A` above it still descends from the writes of `A` below it.
+    #[must_use]
+    pub fn left(nodes: Vec<Self>) -> Vec<Node<A>> {
+        Self::side(nodes, Side::left)
+    }
+
+    /// The nodes of `B` among `nodes`, as [`Node::left`] gives those of `A`.
+    #[must_use]
+    pub fn right(nodes: Vec<Self>) -> Vec<Node<B>> {
+        Self::side(nodes, Side::right)
+    }
+
+    fn side<S>(nodes: Vec<Self>, pick: fn(Side<A, B>) -> Option<S>) -> Vec<Node<S>> {
+        let mut dropped: BTreeSet<Hash> = BTreeSet::new();
+        let mut side = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            // `Some(None)`: the node holds an event of the other side.
+            let event = node.event.map(|event| pick(event.into_side()));
+            let keeps = match (&event, &node.genesis) {
+                // An event of the other side in a prodrome that a `Genesis` begins.
+                (Some(None), Some(_)) => false,
+                // Anything else, unless it rests on a dropped object.
+                (Some(_) | None, _) => !node.parents.iter().any(|parent| dropped.contains(parent)),
+            };
+            if keeps {
+                side.push(Node {
+                    name: node.name,
+                    parents: node.parents,
+                    event: event.flatten(),
+                    genesis: node.genesis,
+                });
+            } else {
+                dropped.insert(node.name);
+            }
+        }
+        side
+    }
+}
+
 impl<E: Schema> Folded<E> {
     pub fn empty() -> Folded<E> {
         Folded {
@@ -152,7 +209,7 @@ impl<E: Schema> Folded<E> {
                     .iter_mut()
                     .find(|stamp| stamp.name == *name && stamp.event.at() == event.at())
             }) {
-                stamp.event = Arc::new(event.clone());
+                stamp.rewrite(Arc::new(event.clone()));
                 return;
             }
         }
