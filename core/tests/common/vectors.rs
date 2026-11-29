@@ -49,6 +49,7 @@ pub const VECTORS: Table = Table(&[
     ("Loops", &["cases"]),
     ("Hashes", &["cases"]),
     ("Expansions", &["bodies", "calls", "gas"]),
+    ("Defines", &["untrusted", "cases"]),
     ("Findings", &["schema", "untrusted", "cases"]),
     // --- one case of each ---------------------------------------------------
     (
@@ -137,6 +138,9 @@ pub const VECTORS: Table = Table(&[
             "why", "term", "hash", "expanded", "nodes", "value", "finding",
         ],
     ),
+    // A store of todos with definitions: its writes, the rows that it reads,
+    // and the registers of its names (`define.py`).
+    ("DefineCase", &["why", "events", "reads", "names"]),
     // A tiny store broken in one way, the check that reads it (`verify` or
     // `prints`), and the findings that the check reports (law 111).
     (
@@ -177,6 +181,14 @@ pub const VECTORS: Table = Table(&[
     ("Step", &["op", "genesis", "event", "answer", "writes"]),
     // One todo's state and value, in its prodrome.
     ("Price", &["genesis", "todo", "state", "value"]),
+    // One append of a writer's replica, as the canonical print of its event.
+    ("Wrote", &["writer", "event"]),
+    // One row of a store at `at`: its value, or the finding of the call
+    // that keeps it from linking.
+    ("Priced", &["todo", "at", "value", "finding"]),
+    // The hashes of the bodies that a name's register reads, confirmed and
+    // claimed.
+    ("Named", &["name", "confirmed", "claimed"]),
     // One `fulfillment` sample: the moment and the number.
     ("Sample", &["now", "value"]),
     // One knot of a series (§7 breakpoints).
