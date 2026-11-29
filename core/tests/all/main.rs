@@ -29,6 +29,7 @@ mod digest_waters;
 mod down_set;
 mod events;
 mod fields;
+mod finding_kinds;
 mod floored;
 mod fold_laws;
 mod folds;

@@ -86,10 +86,12 @@ fuzzed.
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
-`Changes`, `Husks`, `Hashes`, `Loops`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
+`Changes`, `Husks`, `Hashes`, `Loops`, `Findings`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
-`HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`;
+`HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
+`FindingCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
+`File`, `Bytes`, `Directory`, `Found`,
 `Knot`, `Asked`, `Row`, `Layer`, `Normal`; and, for an explanation's
 decoration, `Node`, `NoteEntry`, `One`, `Many`, `Maps`, `Fields`, `Pair`. A
 STORE's parse admits none of these and a VECTOR's parse admits none of §4's
@@ -571,6 +573,61 @@ since this grammar has tuples and no mapping.
   There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
   another.
+- **A finding is a value.** Each finding of `verify` and of `verify_prints`
+  (below) has a KIND, the
+  NAMES of what it is about, and a DETAIL apart from those names
+  (`Finding`). A name is the name of an object, or the path within the
+  store of a file. The kinds, and what each finding names:
+
+  | kind | the finding names | the detail |
+  |---|---|---|
+  | `io` | nothing | the error of an input or output, with a path on the host |
+  | `unread-io` | the object | the error of the read |
+  | `tampered` | the object | the hash of the bytes |
+  | `not-text` | the object | nothing |
+  | `unparsed` | the object | the refusal of the parse, which can quote a field's value |
+  | `uncanonical` | the object | nothing |
+  | `garbage` | the file | nothing |
+  | `leftover` | `HEAD` or `refs/` | nothing |
+  | `quarantined` | the file in `quarantine/` | nothing |
+  | `unignored` | `.heads` or `.writes` | nothing |
+  | `broken` | the parent that no object is | why the parent is unread, which can quote a field's value |
+  | `cycle` | nothing | the refusal of the order, which names an object |
+  | `dated` | the object | the two instants |
+  | `stranger` | the object and the genesis that it names | nothing |
+  | `crossing` | the object and its parent | nothing |
+  | `foreign` | the change and its dep | nothing |
+  | `redundant` | the change, its dep, and the dep that rests on it | nothing |
+  | `incomplete` | the snapshot and the object that it lacks | nothing |
+  | `forged` | the signature | nothing |
+  | `unsigned` | the object | the actor |
+  | `below` | the write | the refusal of the append, which can quote the values of the register |
+  | `unmet` | the object and the name that its field holds | the field, and the constructor that it requires |
+  | `stale-heads` | `.heads` | the counts of the record and of the store |
+
+  The variants of `Unread` give the kinds `unread-io`, `tampered`,
+  `not-text` and `unparsed`. A host matches on the variant to learn what
+  happened, and never reads a sentence. `Display` prints the sentence of
+  `prodrome verify`, which holds the detail. The SHORT FORM
+  (`Finding::short`) prints the kind, then each name after a space, and
+  nothing else: `tampered 3c20…`, `garbage objects/stray.tmp`, `io`. A host
+  prints the short form where the content of a store must not appear, such
+  as the log of a build (law 111). `conformance/finding.py` holds a store
+  broken in each way, with its findings; a cycle has no case, because no
+  store on disk holds one without a collision of SHA-256.
+- **The check of law 1 over a directory**, `verify_prints(root)`, changes
+  nothing and names no schema. Each file of `root/objects/` must be named
+  `<name>.py` for a well-formed name, its bytes must hash to the name, they
+  must be UTF-8 text that parses as one literal of §2 in the open
+  vocabulary (any constructor name, keyword fields), and the canonical
+  print of that literal must be the bytes. It reports a file that breaks
+  the law with the kinds `garbage`, `unread-io`, `tampered`, `not-text`,
+  `unparsed` and `uncanonical`. It reads each file as a store reads it
+  (the hash, then the text, then the parse), with the open vocabulary in
+  place of the schema's, so it reads a husk as tampered. A store reads a
+  file that hashes to its name and is not canonical (a space or a comment
+  after the print) as the object that it parses to, and `verify` reports
+  nothing for it: only this check reports `uncanonical`.
 - **`fsck`** is `verify` after QUARANTINE: every file of `objects/` whose
   bytes do not hash to its name, and that the store does not read as a
   husk (§3, "A husk"), is moved, under the lock and durably, to
@@ -1709,6 +1766,8 @@ Against `conformance/*.py` and on generated inputs:
 1. `print ∘ parse` is the identity on every stored object, and `hash(print)`
    is its name. Records included: every `KIND(...)` print in the vectors
    round-trips byte for byte under the payload they were taken with.
+   `verify_prints` checks the law over the files of a directory (§3).
+   `finding_kinds.rs::a_print_that_is_not_canonical_is_read_and_breaks_law_1`.
 2. **Prefix.** Appending a later event changes no earlier moment's reading,
    except the head's unit (§6.4): a todo's first spec or first checklist,
    recorded late, re-heads its curve before it. With both halves recorded,
@@ -3222,6 +3281,18 @@ schema").
     todo side lists the same entries.
     `both.rs::a_reader_of_todos_reads_the_todo_side_of_a_composed_store`,
     `both.rs::a_store_of_todos_opened_at_a_composed_schema_reads_as_before`.
+
+111. **The short form holds no content.** A store whose every text field,
+    name of an entity, actor, number and instant, and the path of the
+    store, is a marker that appears nowhere else is broken in each way that
+    a finding reports (§3, "A finding is a value"), and a cycle is read as
+    a DAG. The short form of every finding holds no marker. It is a kind
+    followed by names of objects and of files of the store, and the
+    findings cover every kind. Against `conformance/finding.py`, each tiny
+    store has exactly its findings, each by its short form, and by its
+    sentence where the sentence names no path of the machine.
+    `finding_kinds.rs::the_short_form_holds_no_content`,
+    `finding_kinds.rs::the_finding_vectors_read_as_frozen`.
 
 ## 10. Non-goals
 
