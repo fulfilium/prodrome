@@ -924,8 +924,9 @@ fn steps(
 /// Adds to `knots` the knots of each `Piecewise` at a same-instant position
 /// of `term`: the instants at which the branch that the walk takes changes.
 fn same_instant_knots(term: &Term, knots: &mut BTreeSet<Instant>) {
-    let TermF::Kernel(layer) = term.out() else {
-        return;
+    let layer = match term.out() {
+        TermF::Kernel(layer) => layer,
+        TermF::Ref { .. } => return,
     };
     match Read::SameInstant.modes(layer) {
         Modes::Pieces(schedule) => {
