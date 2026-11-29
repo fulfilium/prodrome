@@ -368,33 +368,194 @@ fn spliced(term: &Term, key: &str, at: Instant) -> Term {
     }
 }
 
-/// The generator of law 94 draws links whose standing changes case over
-/// time: a loop that stands on some stretches and not on others, and a link
-/// that does not link on some stretches only. Over 256 sets drawn from a
-/// fixed seed, each kind of change occurs at least 20 times.
-#[test]
-fn the_set_generator_draws_links_whose_standing_changes() {
-    use proptest::strategy::ValueTree;
-    let mut runner = proptest::test_runner::TestRunner::deterministic();
-    let strategy = a_set_with_loops();
-    let (mut looped, mut unknown) = (0usize, 0usize);
-    for _ in 0..256 {
-        let drawn = strategy.new_tree(&mut runner).expect("a draw").current();
-        for node in drawn.nodes() {
-            let linked = fpl::link(&node, drawn.set());
-            let schedule = linked.schedule();
-            let cases: Vec<&Standing> = std::iter::once(schedule.head())
-                .chain(schedule.knots().iter().map(|(_, standing)| standing))
-                .collect();
-            let term = cases.iter().any(|s| matches!(s, Standing::Term(_)));
-            if term && cases.iter().any(|s| matches!(s, Standing::OnLoop)) {
-                looped += 1;
+/// What a census of the generator of law 94 counts, at a node and a probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Shape {
+    /// A link that holds a loop on some stretches and a term on others.
+    LoopOnSomeStretches,
+    /// A link that does not link on some stretches and links on others.
+    UnknownOnSomeStretches,
+    /// A node on a loop whose path holds a moved read.
+    LoopThroughAMovedRead,
+    /// A node on a loop whose path leaves the node's store.
+    LoopAcrossTheStores,
+    /// Two loops at one instant, of different nodes, that share a node.
+    TwoLoopsShareANode,
+    /// A shift in the piece in force whose instant falls in an interior
+    /// stretch of the schedule of the node that it reads.
+    MovedReadInAnInteriorStretch,
+    /// A same-instant read, in the piece in force, of a node that does not
+    /// link on some stretches only.
+    ReadOfANodeUnknownOnSomeStretches,
+}
+
+/// The references of `term`, read at `at` from a function of `home`: each
+/// same-instant reference with its node, and each reference directly beneath
+/// a `Shift` with its node and the instant at which the shift reads it.
+fn reads_at(
+    stores: &Stores,
+    term: &Term,
+    home: &fpl::Prodrome,
+    at: Instant,
+    same: &mut Vec<Node>,
+    shifted: &mut Vec<(Node, Instant)>,
+) {
+    match term.out() {
+        TermF::Piecewise(schedule) => reads_at(stores, schedule.at(at), home, at, same, shifted),
+        TermF::Ref { store, entity } => same.extend(stores.target(home, store.as_deref(), entity)),
+        TermF::Shift { delta, term } => {
+            if let TermF::Ref { store, entity } = term.out() {
+                if let (Some(node), Some(moved)) = (
+                    stores.target(home, store.as_deref(), entity),
+                    at.checked_add_signed(*delta),
+                ) {
+                    shifted.push((node, moved));
+                }
             }
-            if term && cases.iter().any(|s| matches!(s, Standing::Unknown(_))) {
-                unknown += 1;
+        }
+        TermF::After { pending, .. } | TermF::Recur { pending, .. } => {
+            reads_at(stores, pending, home, at, same, shifted);
+        }
+        // The census counts the moved reads of a shift only.
+        TermF::Within { .. } | TermF::Periodic { .. } => {}
+        layer @ (TermF::Flat { .. }
+        | TermF::Decay { .. }
+        | TermF::Curve { .. }
+        | TermF::Absent
+        | TermF::Conj { .. }
+        | TermF::Least { .. }
+        | TermF::Offset { .. }
+        | TermF::Importance { .. }
+        | TermF::Gate { .. }
+        | TermF::OffsetBy { .. }) => {
+            for child in layer.children() {
+                reads_at(stores, child, home, at, same, shifted);
             }
         }
     }
-    eprintln!("a loop on some stretches: {looped}, unknown on some stretches: {unknown}");
-    assert!(looped >= 20 && unknown >= 20, "{looped} {unknown}");
+}
+
+/// The shapes of `drawn`, at every probe.
+fn census(drawn: &Drawn) -> Vec<Shape> {
+    let stores = drawn.set();
+    let linked: Vec<(Node, Linked)> = drawn
+        .nodes()
+        .into_iter()
+        .map(|node| {
+            let linked = fpl::link(&node, stores);
+            (node, linked)
+        })
+        .collect();
+    let of = |node: &Node| linked.iter().find(|(n, _)| n == node).map(|(_, l)| l);
+    let mut shapes = Vec::new();
+    for (_, link) in &linked {
+        let cases: Vec<&Standing> = std::iter::once(link.schedule().head())
+            .chain(link.schedule().knots().iter().map(|(_, standing)| standing))
+            .collect();
+        let term = cases.iter().any(|s| matches!(s, Standing::Term(_)));
+        if term && cases.iter().any(|s| matches!(s, Standing::OnLoop)) {
+            shapes.push(Shape::LoopOnSomeStretches);
+        }
+        if term && cases.iter().any(|s| matches!(s, Standing::Unknown(_))) {
+            shapes.push(Shape::UnknownOnSomeStretches);
+        }
+    }
+    for at in &drawn.probes {
+        let mut loops: Vec<(Node, BTreeSet<Node>)> = Vec::new();
+        for (node, link) in &linked {
+            let Some((function, _)) = stores.function(node) else {
+                continue;
+            };
+            if link.at(*at) == &Standing::OnLoop {
+                let path = fpl::loop_path(stores, node, *at).expect("a loop has a path");
+                if path.steps.iter().any(|step| step.read == fpl::Read::Moved) {
+                    shapes.push(Shape::LoopThroughAMovedRead);
+                }
+                if path
+                    .steps
+                    .iter()
+                    .any(|step| step.to.prodrome != node.prodrome)
+                {
+                    shapes.push(Shape::LoopAcrossTheStores);
+                }
+                loops.push((
+                    node.clone(),
+                    path.steps.into_iter().map(|step| step.to).collect(),
+                ));
+            }
+            let (mut same, mut shifted) = (Vec::new(), Vec::new());
+            reads_at(
+                stores,
+                function,
+                &node.prodrome,
+                *at,
+                &mut same,
+                &mut shifted,
+            );
+            for (target, moved) in shifted {
+                let Some(target) = of(&target) else { continue };
+                let knots = target.schedule().knots();
+                let inside = knots
+                    .windows(2)
+                    .any(|pair| pair[0].0 <= moved && moved < pair[1].0);
+                if inside {
+                    shapes.push(Shape::MovedReadInAnInteriorStretch);
+                }
+            }
+            for target in same {
+                let Some(target) = of(&target) else { continue };
+                let schedule = target.schedule();
+                let all: Vec<&Standing> = std::iter::once(schedule.head())
+                    .chain(schedule.knots().iter().map(|(_, s)| s))
+                    .collect();
+                if all.iter().any(|s| matches!(s, Standing::Unknown(_)))
+                    && all.iter().any(|s| !matches!(s, Standing::Unknown(_)))
+                {
+                    shapes.push(Shape::ReadOfANodeUnknownOnSomeStretches);
+                }
+            }
+        }
+        let shared = loops.iter().enumerate().any(|(i, (_, one))| {
+            loops[i + 1..]
+                .iter()
+                .any(|(_, other)| one != other && !one.is_disjoint(other))
+        });
+        if shared {
+            shapes.push(Shape::TwoLoopsShareANode);
+        }
+    }
+    shapes
+}
+
+/// The generator of law 94 draws the shapes that the link is built for: a
+/// standing that changes case over time, loops through a moved read and
+/// across the two stores, two loops that share a node, a moved read that
+/// lands in an interior stretch of its target, and a same-instant read of a
+/// node that does not link on some stretches only. Over 256 sets drawn from
+/// a fixed seed, each occurs at least 20 times.
+#[test]
+fn the_set_generator_draws_the_shapes_of_the_link() {
+    use proptest::strategy::ValueTree;
+    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let strategy = a_set_with_loops();
+    let mut counts = std::collections::BTreeMap::new();
+    for _ in 0..256 {
+        let drawn = strategy.new_tree(&mut runner).expect("a draw").current();
+        for shape in census(&drawn) {
+            *counts.entry(shape).or_insert(0usize) += 1;
+        }
+    }
+    eprintln!("{counts:?}");
+    for shape in [
+        Shape::LoopOnSomeStretches,
+        Shape::UnknownOnSomeStretches,
+        Shape::LoopThroughAMovedRead,
+        Shape::LoopAcrossTheStores,
+        Shape::TwoLoopsShareANode,
+        Shape::MovedReadInAnInteriorStretch,
+        Shape::ReadOfANodeUnknownOnSomeStretches,
+    ] {
+        let count = counts.get(&shape).copied().unwrap_or(0);
+        assert!(count >= 20, "{shape:?} occurs {count} times: {counts:?}");
+    }
 }

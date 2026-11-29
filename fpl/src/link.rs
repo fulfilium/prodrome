@@ -863,11 +863,9 @@ impl<'s> Link<'s> {
             | TermF::Periodic { .. }
             | TermF::After { .. }
             | TermF::Recur { .. }) => {
-                let mut reads = read.children(layer).into_iter().map(|(_, read)| read);
                 let mut blocked = Blocks::default();
-                let rebuilt = layer.map(|child| {
-                    let read = reads.next().unwrap_or(read);
-                    let resolved = self.cut(child, home, place, read, scope);
+                let rebuilt = read.modes(layer).map(|(child, read)| {
+                    let resolved = self.cut(child, home, place, *read, scope);
                     blocked.take(resolved)
                 });
                 blocked.into_result(Term::new(rebuilt))
@@ -959,8 +957,8 @@ fn steps(
         | TermF::Periodic { .. }
         | TermF::After { .. }
         | TermF::Recur { .. }) => {
-            for (child, read) in read.children(layer) {
-                steps(stores, child, home, read, at, out);
+            for (child, read) in read.modes(layer).children() {
+                steps(stores, child, home, *read, at, out);
             }
         }
     }
@@ -994,7 +992,7 @@ fn same_instant_knots(term: &Term, knots: &mut BTreeSet<Instant>) {
         | TermF::Periodic { .. }
         | TermF::After { .. }
         | TermF::Recur { .. }) => {
-            for (child, read) in Read::SameInstant.children(layer) {
+            for (child, read) in Read::SameInstant.modes(layer).children() {
                 match read {
                     Read::SameInstant => same_instant_knots(child, knots),
                     Read::Moved => {}

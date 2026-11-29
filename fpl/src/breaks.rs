@@ -207,7 +207,8 @@ pub struct Series {
 /// The curve the graph draws for one term over `[from, to]`.
 ///
 /// Exact where the term is piecewise-linear: knots at the window edges, at
-/// every slope change inside it, and a second on either side of every jump.
+/// every slope change inside it, and a second before every jump inside it,
+/// where that second is still after `from`: every knot is in the window.
 /// Composite terms also get `SAMPLES` evenly spaced evaluations. Each knot
 /// is evaluated against `env_at(t)`, the environment as of that instant, so a
 /// dependency that an `After` reads is unbound before it completed and bound
@@ -228,8 +229,9 @@ pub fn series_knots(
         }
     }
     for j in &breaks.jumps {
-        if from < *j && *j <= to {
-            instants.insert(retreat(*j, Duration::seconds(1)));
+        let before = retreat(*j, Duration::seconds(1));
+        if from < before && *j <= to {
+            instants.insert(before);
         }
     }
     if !breaks.exact {

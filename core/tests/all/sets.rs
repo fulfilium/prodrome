@@ -304,6 +304,74 @@ fn through(stores: &Stores, store: &str, todo: &str) -> Vec<Option<f64>> {
     sampled(&linked, &Env::new())
 }
 
+/// Law 41 and §7.2 through the reading, the note's case 5 over a DAG: two
+/// prodromes begun by a `Genesis`, whose todos read each other by qualified
+/// references. `view::entries` links each row in `fold::stores`, so both rows
+/// are on a loop and read `∅`; each path starts at its own node, names the
+/// other as `genesis/key`, and returns. A revise of one todo to a number heals
+/// both rows.
+#[test]
+fn a_loop_across_two_genesis_prodromes_reads_absent_and_heals() {
+    let (one, two) = (
+        sub::<Event>(TodoVocabulary::default(), &label(1)),
+        sub::<Event>(TodoVocabulary::default(), &label(2)),
+    );
+    let (g1, g2) = (genesis(&one), genesis(&two));
+    let revise = |member: &Sub<Event>, todo: &str, hour: i64, spec: prodrome::term::Term| {
+        let event = common::ok(prodrome::event::mk_spec_revised(
+            todo,
+            common::moment(hour * 3600),
+            "ada",
+            spec,
+            "",
+        ));
+        member.store.append(event).expect("appends");
+    };
+    revise(&one, "p", 1, ok(fpl::mk_ref_in(g2.clone(), "c".to_owned())));
+    revise(&two, "c", 2, ok(fpl::mk_ref_in(g1.clone(), "p".to_owned())));
+    let rows = |members: &[&Sub<Event>], hour: i64| {
+        let replica = union(members);
+        view::entries(
+            &dag(&replica).nodes().expect("whole"),
+            common::moment(hour * 3600),
+            &Everything,
+        )
+        .expect("a view")
+    };
+    let row = |rows: &[view::Entry<Event>], genesis: &str, todo: &str| {
+        rows.iter()
+            .find(|row| row.key.as_str() == todo && row.genesis.as_ref() == Some(&name(genesis)))
+            .cloned()
+            .expect("a row")
+    };
+    let looped = rows(&[&one, &two], 3);
+    for (home, todo, other, theirs) in [(&g1, "p", &g2, "c"), (&g2, "c", &g1, "p")] {
+        let entry = row(&looped, home, todo);
+        assert_eq!(entry.value(), Ok(None), "{todo} reads ∅ on the loop");
+        let path = entry.loop_path().expect("a row on a loop holds its path");
+        let here = Prodrome::Genesis(name(home));
+        assert_eq!(path.from, Node::new(here.clone(), todo));
+        let shown: Vec<String> = path
+            .steps
+            .iter()
+            .map(|step| step.to.shown_from(&here))
+            .collect();
+        assert_eq!(
+            shown,
+            [format!("{other}/{theirs}"), todo.to_owned()],
+            "the path from {todo}"
+        );
+        assert!(path.steps.iter().all(|step| step.read == Read::SameInstant));
+    }
+    revise(&one, "p", 4, ok(fpl::mk_flat(0.4)));
+    let healed = rows(&[&one, &two], 5);
+    for (home, todo) in [(&g1, "p"), (&g2, "c")] {
+        let entry = row(&healed, home, todo);
+        assert_eq!(entry.value(), Ok(Some(0.4)), "{todo} heals");
+        assert_eq!(entry.loop_path(), None);
+    }
+}
+
 proptest! {
     #![proptest_config(crate::common::cases::cases(48))]
 

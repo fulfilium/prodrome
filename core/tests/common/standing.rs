@@ -310,10 +310,34 @@ pub fn half(half: i64) -> Instant {
     moment(0) + Duration::minutes(30 * half)
 }
 
-/// A spec of small size whose references are drawn by `refs`.
+/// A reference drawn by `refs`, read by a constructor that moves time by a
+/// span on the scale of the grid: a shift or a window of a few half hours, a
+/// period of a few hours anchored on the grid, or the `term` branch of an
+/// `After` or a `Recur` anchored on the grid. Spans of 15 and 45 minutes land
+/// between two knots of the target, and spans of whole half hours on one.
+fn on_the_grid(refs: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
+    let span = prop::sample::select(vec![-135i64, -90, -45, -30, -15, 15, 30, 45, 90, 135, 240]);
+    let leaf = a_closed_leaf();
+    prop_oneof![
+        3 => (span.clone(), refs.clone())
+            .prop_map(|(m, t)| ok(fpl::mk_shift(Duration::minutes(m), t))),
+        1 => (15i64..180, refs.clone())
+            .prop_map(|(m, t)| ok(fpl::mk_within(Duration::minutes(m), -1.0, t))),
+        1 => (2i64..12, 0i64..32, refs.clone())
+            .prop_map(|(h, a, t)| ok(fpl::mk_periodic(Duration::hours(h), half(a), t))),
+        1 => (prop::sample::select(super::terms::EVENTS.to_vec()), 0i64..32, refs.clone(), leaf.clone())
+            .prop_map(|(e, a, t, p)| ok(fpl::mk_after(e.to_string(), half(a), t, p, None))),
+        1 => (prop::sample::select(super::terms::EVENTS.to_vec()), 0i64..32, refs, leaf)
+            .prop_map(|(e, a, t, p)| ok(fpl::mk_recur(e.to_string(), half(a), t, p))),
+    ]
+    .boxed()
+}
+
+/// A spec of small size whose references are drawn by `refs`, some of them
+/// beneath a constructor that moves time on the scale of the grid.
 fn a_spec(refs: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
     let spec = grown_to(
-        prop_oneof![2 => a_closed_leaf(), 2 => refs].boxed(),
+        prop_oneof![2 => a_closed_leaf(), 2 => refs.clone(), 1 => on_the_grid(refs)].boxed(),
         3,
         10,
         false,

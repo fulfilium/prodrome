@@ -221,3 +221,38 @@ fn a_compiled_link_keeps_the_links_of_each_stretch() {
         Err(ChainError::Cycle(_))
     ));
 }
+
+/// Every knot of a series is in its window, and every knot of a stretch is
+/// in that stretch. A term that jumps half a second after its stretch
+/// starts has no knot a second before the jump, which would fall in the
+/// stretch before it, where the link is on a loop and reads `∅`. The same
+/// bound holds for a closed term over a window that starts half a second
+/// before a jump.
+#[test]
+fn every_knot_of_a_series_is_in_its_stretch() {
+    let start = day(5);
+    let jump = start + Duration::milliseconds(500);
+    let term = closed(fpl::mk_piecewise(
+        fpl::mk_flat(0.2).expect("a flat"),
+        vec![(jump, fpl::mk_flat(0.8).expect("a flat"))],
+    ));
+    let linked = Linked::new(Schedule::of(
+        Standing::OnLoop,
+        BTreeMap::from([(start, Standing::Term(term.clone()))]),
+    ));
+    let series = linked_series_knots(&linked, day(4), day(6), |_| Env::new());
+    for knot in &series.knots {
+        if knot.at < start {
+            assert_eq!(knot.value, None, "{knot:?}: on the loop, before {start}");
+        }
+    }
+    let closed_series = prodrome::breaks::series_knots(&term, start, day(6), |_| Env::new());
+    assert!(
+        closed_series
+            .knots
+            .iter()
+            .all(|knot| (start..=day(6)).contains(&knot.at)),
+        "{:?}",
+        closed_series.knots
+    );
+}
