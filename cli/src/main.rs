@@ -18,7 +18,7 @@ fn main() -> std::process::ExitCode {
     let run = run(&Cli::parse());
     match &run {
         Ok(outcome) => {
-            for line in &outcome.left_out {
+            for line in &outcome.warnings {
                 eprintln!("prodrome: {line}");
             }
             if !outcome.text.is_empty() {

@@ -555,7 +555,7 @@ fn weave_settles_a_legacy_store_s_two_heads_and_is_a_no_op_on_changes() {
 fn a_reading_says_what_it_left_out() {
     let root = seeded();
     let healthy = prodrome(&root, &["list", "--at", "2026-09-10T12:00:00"]).expect("answers");
-    assert!(healthy.left_out.is_empty(), "{:?}", healthy.left_out);
+    assert!(healthy.warnings.is_empty(), "{:?}", healthy.warnings);
     let completed = std::fs::read_dir(root.join("objects"))
         .expect("lists")
         .filter_map(Result::ok)
@@ -575,8 +575,8 @@ fn a_reading_says_what_it_left_out() {
     assert!(listed.text.contains("ship-the-cli"), "{}", listed.text);
     let shown = prodrome(&root, &["show", "ship-the-cli"]).expect("answers");
     for outcome in [&listed, &shown] {
-        assert_eq!(outcome.left_out.len(), 1, "{:?}", outcome.left_out);
-        let line = &outcome.left_out[0];
+        assert_eq!(outcome.warnings.len(), 1, "{:?}", outcome.warnings);
+        let line = &outcome.warnings[0];
         assert!(line.contains(&name), "{line}");
         assert!(line.contains("does not hash to its filename"), "{line}");
         assert!(line.contains("0 objects resting on it"), "{line}");
@@ -873,7 +873,10 @@ fn json_refuses_a_reading_that_leaves_an_object_out() {
     ] {
         let refusal = prodrome(&root, args).expect_err("an incomplete reading");
         assert!(
-            matches!(refusal, prodrome_cli::Error::Unverified(_)),
+            matches!(
+                refusal,
+                prodrome_cli::Error::Unverified(prodrome_cli::Of::Store, _)
+            ),
             "{refusal:?}"
         );
     }
@@ -1200,7 +1203,7 @@ fn show_states_words_that_write_the_same_spec() {
 fn as_refuses_what_it_can_prove_wrong_and_writes_nothing() {
     let root = store_of(&["a", "b"]);
     let before = objects(&root);
-    let cases: [(&[&str], &str); 7] = [
+    let cases: [(&[&str], &str); 6] = [
         (
             &["add", "p", "--body", "write p", "--as", "ghost"],
             "--as ghost: the store holds no todo ghost; add it first with `prodrome add ghost --body <text>`, or give --as a todo that the store holds",
@@ -1220,10 +1223,6 @@ fn as_refuses_what_it_can_prove_wrong_and_writes_nothing() {
         (
             &["revise", "a", "--as", "b", "--as", "b"],
             "--as b is given twice, and the second changes nothing; give --as b once",
-        ),
-        (
-            &["revise", "a", "--as", "../claims/claim-9"],
-            "--as ../claims/claim-9: --as takes the id of a todo of this store, and a todo of another store cannot be named yet; give the id of a todo that `prodrome list` shows",
         ),
         (
             &["revise", "a", "--as", "Claim 9"],
@@ -1507,15 +1506,71 @@ fn the_five_sequences_that_hid_a_loop() {
     assert_eq!(field(&shown(&root, "x", 5), "price"), "0.600");
     assert_eq!(field(&shown(&root, "p", 5), "price"), "0.600");
 
-    // 5. A loop across two stores. The command line names no todo of
-    //    another store yet, so the first reference of the loop is refused,
-    //    and nothing is written.
-    let root = store_of(&["p"]);
-    let before = objects(&root);
-    let (refusal, status) = refused(&root, &["add", "a", "--body", "as c", "--as", "../C/c"], 1);
-    assert_eq!(status, 2);
-    assert!(refusal.contains("cannot be named yet"), "{refusal}");
-    assert_eq!(objects(&root), before);
+    // 5. A loop across two stores. `c` in `C` reads `p` in `P`, and `a` in
+    //    `P` reads `c`, each written with the directory form, which the
+    //    check reads through. `revise p --as a` in `P` opens no other store,
+    //    so its check does not see `C/c → P/p`, and it is written. A reader
+    //    that gives `--with C` reads the loop across the two stores; a
+    //    reader that does not reads `∅` with no loop, and the mark names
+    //    the store that it did not read. A revise of `p` ends the loop.
+    let (store_p, store_c) = (store_of(&["p", "a"]), store_of(&["c"]));
+    let (gp, gc) = (genesis(&store_p), genesis(&store_c));
+    write(&store_c, &["revise", "c", "--as", &as_in(&store_p, "p")], 2);
+    write(&store_p, &["revise", "a", "--as", &as_in(&store_c, "c")], 2);
+    write(&store_p, &["revise", "p", "--as", "a"], 3);
+    let path = format!("p → a → {gc}/c → p");
+    let p = with_shown(&store_p, "p", 4, &[&store_c]);
+    assert_eq!(
+        field(&p, "price"),
+        loop_of(&path, &format!("p, a or {gc}/c"))
+    );
+    assert_eq!(
+        field_lines(&p, "waits on"),
+        [format!("a  {}", loop_of(&path, &format!("p, a or {gc}/c")))]
+    );
+    let listed = with_listed(&store_p, 4, &[&store_c]);
+    assert!(
+        listed.contains("  ∅    p  write p  [on a loop]"),
+        "{listed}"
+    );
+    let alone = shown(&store_p, "p", 4);
+    assert_eq!(field(&alone, "price"), "absent");
+    assert_eq!(
+        field_lines(&alone, "waits on"),
+        [format!(
+            "a  absent: waits on a store not read: {}…/c",
+            &gc[..8]
+        )]
+    );
+    assert!(said(&store_p, &["list", "--at", &day(4)])
+        .contains("  ∅    p  write p  [waits on a store not read]"));
+    let c = said(
+        &store_c,
+        &[
+            "show",
+            "c",
+            "--at",
+            &day(4),
+            "--with",
+            &store_p.display().to_string(),
+        ],
+    );
+    assert_eq!(
+        field(&c, "price"),
+        loop_of(
+            &format!("c → {gp}/p → {gp}/a → c"),
+            &format!("c, {gp}/p or {gp}/a")
+        )
+    );
+    write(&store_p, &["revise", "p", "--priority", "40"], 5);
+    assert_eq!(
+        field(&with_shown(&store_p, "p", 6, &[&store_c]), "price"),
+        "0.400"
+    );
+    assert_eq!(
+        field(&with_shown(&store_p, "a", 6, &[&store_c]), "price"),
+        "0.400"
+    );
 }
 
 /// The help of `add` and `revise` names `--as` and what it refuses.
@@ -1529,8 +1584,795 @@ fn the_help_of_a_price_names_as() {
             .clone()
             .render_long_help()
             .to_string();
-        assert!(help.contains("--as <TODO>"), "{verb}: {help}");
+        assert!(help.contains("--as <[STORE/]TODO>"), "{verb}: {help}");
+        assert!(help.contains("GENESIS/TODO"), "{verb}: {help}");
         assert!(help.contains("most urgent"), "{verb}: {help}");
         assert!(help.contains("loop"), "{verb}: {help}");
     }
+}
+
+// --- Another store: `--as STORE/TODO` and `--with` ----------------------------
+
+/// The one genesis of the store at `root`.
+fn genesis(root: &Path) -> String {
+    let dag = Store::new(root, Untrusted::none()).dag().expect("reads");
+    let (geneses, _) = prodrome_cli::others::geneses(&dag);
+    let [one] = &geneses.into_iter().collect::<Vec<_>>()[..] else {
+        panic!("one prodrome")
+    };
+    one.as_str().to_owned()
+}
+
+/// The value of `--as` for the todo `todo` of the store at `root`, in the
+/// directory form.
+fn as_in(root: &Path, todo: &str) -> String {
+    format!("{}/{todo}", root.display())
+}
+
+/// The arguments `--with DIR` for each store of `with`.
+fn with_args(with: &[&PathBuf]) -> Vec<String> {
+    with.iter()
+        .flat_map(|dir| ["--with".to_owned(), dir.display().to_string()])
+        .collect()
+}
+
+/// `show` of `id` on day `n`, with the stores `with`.
+fn with_shown(root: &Path, id: &str, n: u32, with: &[&PathBuf]) -> String {
+    let at = day(n);
+    let mut args = vec!["show".to_owned(), id.to_owned(), "--at".to_owned(), at];
+    args.extend(with_args(with));
+    said(root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// `list` on day `n`, with the stores `with`.
+fn with_listed(root: &Path, n: u32, with: &[&PathBuf]) -> String {
+    let at = day(n);
+    let mut args = vec!["list".to_owned(), "--at".to_owned(), at];
+    args.extend(with_args(with));
+    said(root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// A new directory that holds a copy of every object of each store of
+/// `from`: the union of their objects, as a sync would leave it.
+fn union_of(from: &[&PathBuf]) -> PathBuf {
+    let root = a_store();
+    std::fs::create_dir_all(root.join("objects")).expect("makes a directory");
+    for dir in from {
+        for entry in std::fs::read_dir(dir.join("objects")).expect("lists") {
+            let entry = entry.expect("an entry");
+            std::fs::copy(entry.path(), root.join("objects").join(entry.file_name()))
+                .expect("copies");
+        }
+    }
+    root
+}
+
+/// A store whose one object is the root of a legacy chain.
+fn legacy_store() -> PathBuf {
+    let root = a_store();
+    let store = Store::new(&root, Untrusted::none());
+    let object: prodrome::event::Envelope<prodrome::event::TodoEvent<prodrome::reference::Todo>> =
+        mk_sealed(
+            None,
+            mk_created("c", noon(1), "ada", "a todo of a chain", "").expect("an event"),
+        );
+    let name = seal_hash(&object);
+    store
+        .adopt_objects(
+            &[(name.clone(), canonical_envelope(&object))].into(),
+            &name,
+            Sender::Stranger,
+        )
+        .expect("writes");
+    root
+}
+
+/// The specs of the `SpecRevised` events of `todo` in the store at `root`,
+/// as they print.
+fn specs_of(root: &Path, todo: &str) -> Vec<String> {
+    Store::new(root, Untrusted::none())
+        .events()
+        .expect("the events")
+        .into_iter()
+        .filter_map(|event| {
+            let prodrome::event::TodoEvent::SpecRevised(e) = event else {
+                return None;
+            };
+            (e.todo.as_str() == todo).then(|| prodrome::fpl::print_term(&e.spec))
+        })
+        .collect()
+}
+
+/// `--as DIR/TODO` and `--as GENESIS/TODO` write one term, `RefIn` with the
+/// whole genesis, and never the directory. The genesis form is not checked,
+/// and the write says so on the standard error. A reader that is not given
+/// the other store reads `absent`, and its line says how to give it; a
+/// reader that is given it with `--with` reads the other todo, and no
+/// object of the store changed between the two readings.
+#[test]
+fn as_names_a_todo_of_another_store_and_with_reads_it() {
+    let claims = store_of(&[]);
+    write(
+        &claims,
+        &["add", "claim-9", "--body", "a claim", "--priority", "20"],
+        1,
+    );
+    let g = genesis(&claims);
+    let predictions = store_of(&["predict-1"]);
+    let by_dir = prodrome(
+        &predictions,
+        &[
+            "add",
+            "predict-3",
+            "--body",
+            "a prediction",
+            "--as",
+            &as_in(&claims, "claim-9"),
+            "--as",
+            "predict-1",
+            "--actor",
+            "ada",
+            "--at",
+            &day(2),
+        ],
+    )
+    .expect("writes");
+    assert!(by_dir.warnings.is_empty(), "{:?}", by_dir.warnings);
+    let by_genesis = prodrome(
+        &predictions,
+        &[
+            "add",
+            "predict-4",
+            "--body",
+            "a prediction",
+            "--as",
+            &format!("{g}/claim-9"),
+            "--actor",
+            "ada",
+            "--at",
+            &day(2),
+        ],
+    )
+    .expect("writes");
+    let short = &g[..8];
+    assert_eq!(
+        by_genesis.warnings,
+        [format!("--as {g}/claim-9: not checked: no store with the genesis {short}… was read; a reader that does not hold it reads absent, and a loop through that store cannot be found")]
+    );
+    assert_eq!(
+        specs_of(&predictions, "predict-3"),
+        [format!(
+            "Least(terms=(Ref(todo='predict-1'), RefIn(store='{g}', entity='claim-9')))"
+        )]
+    );
+    assert_eq!(
+        specs_of(&predictions, "predict-4"),
+        [format!("RefIn(store='{g}', entity='claim-9')")]
+    );
+    let stored: String = objects(&predictions)
+        .iter()
+        .map(|name| std::fs::read_to_string(predictions.join("objects").join(name)).expect("reads"))
+        .collect();
+    assert!(
+        !stored.contains(&claims.display().to_string()),
+        "no path is stored"
+    );
+
+    let before = objects(&predictions);
+    let alone = shown(&predictions, "predict-3", 3);
+    assert_eq!(field(&alone, "price"), "0.300");
+    assert_eq!(
+        field(&alone, "stated"),
+        format!("--as predict-1 --as {g}/claim-9")
+    );
+    assert_eq!(
+        field_lines(&alone, "waits on"),
+        [
+            "predict-1  0.300".to_owned(),
+            format!(
+                "{short}…/claim-9  absent: no store with the genesis {short}… was read (--with)"
+            ),
+        ]
+    );
+    let four = shown(&predictions, "predict-4", 3);
+    assert_eq!(field(&four, "price"), "absent");
+    assert_eq!(field(&four, "stated"), format!("--as {g}/claim-9"));
+    let listed = said(&predictions, &["list", "--at", &day(3)]);
+    assert!(
+        listed.contains("0.300  predict-3  a prediction  [waits on a store not read]"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("  ∅    predict-4  a prediction  [waits on a store not read]"),
+        "{listed}"
+    );
+
+    let with = with_shown(&predictions, "predict-3", 3, &[&claims]);
+    assert_eq!(field(&with, "price"), "0.200");
+    assert_eq!(
+        field_lines(&with, "waits on"),
+        [
+            "predict-1  0.300".to_owned(),
+            format!("{short}…/claim-9  0.200"),
+        ]
+    );
+    let listed = with_listed(&predictions, 3, &[&claims]);
+    assert!(
+        listed.contains("0.200  predict-3  a prediction\n"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("0.200  predict-4  a prediction\n"),
+        "{listed}"
+    );
+    assert!(
+        !listed.contains("claim-9"),
+        "the list holds the todos of --store only"
+    );
+    assert_eq!(objects(&predictions), before, "a reading writes nothing");
+
+    let claim = said(
+        &claims,
+        &[
+            "show",
+            "claim-9",
+            "--at",
+            &day(3),
+            "--with",
+            &predictions.display().to_string(),
+        ],
+    );
+    let gp = &genesis(&predictions)[..8];
+    assert_eq!(
+        field(&claim, "waited on by"),
+        format!("{gp}…/predict-3, {gp}…/predict-4 (of the stores read)")
+    );
+    assert!(!shown(&claims, "claim-9", 3).contains("waited on by"));
+}
+
+/// The round trip of the words across stores, end to end: after a write in
+/// the directory form, the genesis form, or both forms with a todo of this
+/// store, `show --with` prints the words `stated`, and a `revise` with those
+/// words stores a spec that prints, byte for byte, as the first one. The
+/// order of the words changes no byte.
+#[test]
+fn the_words_of_another_store_write_the_same_spec() {
+    let claims = store_of(&["c", "d"]);
+    let g = genesis(&claims);
+    let forms: [Vec<String>; 4] = [
+        vec!["--as".into(), as_in(&claims, "c")],
+        vec!["--as".into(), format!("{g}/c")],
+        vec![
+            "--as".into(),
+            as_in(&claims, "d"),
+            "--as".into(),
+            "a".into(),
+            "--as".into(),
+            format!("{g}/c"),
+        ],
+        vec![
+            "--as".into(),
+            "a".into(),
+            "--as".into(),
+            as_in(&claims, "c"),
+            "--as".into(),
+            "b".into(),
+        ],
+    ];
+    for form in &forms {
+        let root = store_of(&["a", "b"]);
+        let mut add = vec!["add", "p", "--body", "write p"];
+        add.extend(form.iter().map(String::as_str));
+        write(&root, &add, 2);
+        let stated = field(&with_shown(&root, "p", 3, &[&claims]), "stated");
+        let mut revise = vec!["revise", "p"];
+        revise.extend(stated.split(' '));
+        write(&root, &revise, 4);
+        let specs = specs_of(&root, "p");
+        assert_eq!(specs.len(), 2, "{form:?}");
+        assert_eq!(specs[0], specs[1], "{form:?} stated as {stated}");
+        // The same words in the reverse order write the same object.
+        let mut reversed: Vec<&str> = vec!["revise", "p"];
+        let pairs: Vec<&[String]> = form.chunks(2).collect();
+        for pair in pairs.into_iter().rev() {
+            reversed.extend(pair.iter().map(String::as_str));
+        }
+        let before = objects(&root);
+        let again = write(&root, &reversed, 4);
+        assert_eq!(objects(&root), before, "{form:?}: {again}");
+    }
+}
+
+/// Each refusal of `--as STORE/TODO`, with its words, its exit status 2, and
+/// no object written (`docs/design-cli-references.md`, section 3).
+#[test]
+fn as_refuses_a_store_that_it_can_prove_wrong_and_writes_nothing() {
+    let root = store_of(&["a"]);
+    let home = genesis(&root);
+    let claims = store_of(&["c"]);
+    let g = genesis(&claims);
+    let both = union_of(&[&claims, &store_of(&["c"])]);
+    let legacy = legacy_store();
+    let missing = a_store();
+    let cafe = root.join("cafe");
+    let damaged = store_of(&["c"]);
+    let victim = objects(&damaged)
+        .into_iter()
+        .next_back()
+        .expect("an object");
+    let mut bytes = std::fs::read(damaged.join("objects").join(&victim)).expect("reads");
+    bytes.push(b' ');
+    std::fs::write(damaged.join("objects").join(&victim), bytes).expect("damages");
+    let before = objects(&root);
+    let geneses: Vec<String> = {
+        let dag = Store::new(&both, Untrusted::none()).dag().expect("reads");
+        prodrome_cli::others::geneses(&dag)
+            .0
+            .into_iter()
+            .map(|g| g.as_str().to_owned())
+            .collect()
+    };
+    let cases: Vec<(Vec<String>, String)> = vec![
+        (
+            vec![as_in(&missing, "c")],
+            format!("--as {0}/c: {0} is not a store, because it holds no objects/ directory; give the directory of a store, as --store takes it", missing.display()),
+        ),
+        (
+            vec![as_in(&cafe, "c")],
+            format!("--as {0}/c: {0} is not a store, because it holds no objects/ directory; give the directory of a store, as --store takes it", cafe.display()),
+        ),
+        (
+            vec!["cafe/c".to_owned()],
+            "--as cafe/c: cafe is not a store, because it holds no objects/ directory; give the directory of a store, as --store takes it; to name a store by its genesis, type all 64 characters".to_owned(),
+        ),
+        (
+            vec![as_in(&legacy, "c")],
+            format!("--as {0}/c: the store at {0} is a legacy chain, and a reference names a store by its genesis, which a legacy chain does not have", legacy.display()),
+        ),
+        (
+            vec![as_in(&root, "a")],
+            format!("--as {}/a: this is the store you write to; write --as a", root.display()),
+        ),
+        (
+            vec![format!("{home}/a")],
+            format!("--as {home}/a: this is the store you write to; write --as a"),
+        ),
+        (
+            vec![as_in(&claims, "ghost")],
+            format!("--as {0}/ghost: the store at {0} holds no todo ghost; give --as a todo that `prodrome list --store {0}` shows", claims.display()),
+        ),
+        (
+            vec![as_in(&both, "c")],
+            format!("--as {0}/c: two stores at {0} hold a todo c, with the geneses {1} and {2}; name one by its genesis: --as {1}/c or --as {2}/c", both.display(), geneses[0], geneses[1]),
+        ),
+        (
+            vec![as_in(&claims, "c"), format!("{g}/c")],
+            format!("--as {g}/c is given twice, and the second changes nothing; give --as {g}/c once"),
+        ),
+    ];
+    for (values, message) in cases {
+        let mut args = vec!["revise", "a"];
+        for value in &values {
+            args.extend(["--as", value]);
+        }
+        assert_eq!(refused(&root, &args, 2), (message, 2), "{values:?}");
+        assert_eq!(objects(&root), before, "{values:?} wrote nothing");
+    }
+    let (refusal, status) = refused(&root, &["revise", "a", "--as", &as_in(&damaged, "c")], 2);
+    assert_eq!(status, 2);
+    assert!(
+        refusal.starts_with(&format!(
+            "--as {0}/c: the store at {0} leaves objects out, so it cannot say which todos it holds: left out object {victim}",
+            damaged.display(),
+            victim = victim.trim_end_matches(".py")
+        )),
+        "{refusal}"
+    );
+    assert_eq!(objects(&root), before);
+}
+
+/// The refusals of `--with`: a directory that is no store, a legacy chain,
+/// and a copy of the store of `--store`, each with the status 2. Two
+/// directories of one other store are not refused: they are one member.
+#[test]
+fn with_refuses_a_store_that_would_change_the_rows_of_store() {
+    let root = store_of(&["a"]);
+    let home = genesis(&root);
+    let copy = union_of(&[&root]);
+    let legacy = legacy_store();
+    let missing = a_store();
+    for (dir, message) in [
+        (
+            &missing,
+            format!("--with {0}: {0} is not a store, because it holds no objects/ directory; give the directory of a store, as --store takes it", missing.display()),
+        ),
+        (
+            &legacy,
+            format!("--with {0}: the store at {0} is a legacy chain, and a reference names a store by its genesis, which a legacy chain does not have", legacy.display()),
+        ),
+        (
+            &copy,
+            format!("--with {}: the directory holds a copy of the store {}… of --store, and a copy read beside --store would change its rows; to read the two copies together, sync them into one store first", copy.display(), &home[..8]),
+        ),
+    ] {
+        for verb in [&["list"][..], &["show", "a"][..], &["list", "--json"][..]] {
+            let mut args = verb.to_vec();
+            let shown = dir.display().to_string();
+            args.extend(["--with", &shown]);
+            let run = prodrome(&root, &args);
+            let status = prodrome_cli::exit::Exit::of(&run).code();
+            assert_eq!(
+                (run.expect_err("a refusal").to_string(), status),
+                (message.clone(), 2),
+                "{verb:?}"
+            );
+        }
+    }
+}
+
+/// Law 114 through the command line: `list --store P --with C` gives each
+/// row of `P` the value that `view::entries` gives it over the union of `P`
+/// and `C`; a todo id that both stores hold gives one row, of `P`; and a row
+/// with no qualified reference reads as without `--with`. A `--with` store
+/// that does not verify refuses `--json` with the status 4, and the refusal
+/// names its directory.
+#[test]
+fn a_reading_with_another_store_is_the_reading_of_the_union() {
+    use prodrome::view::entries;
+
+    let claims = store_of(&["shared", "c"]);
+    write(&claims, &["revise", "c", "--priority", "15"], 2);
+    let root = store_of(&["shared", "p"]);
+    write(
+        &root,
+        &[
+            "revise",
+            "p",
+            "--as",
+            &as_in(&claims, "c"),
+            "--as",
+            "shared",
+        ],
+        2,
+    );
+    let at = 3;
+    let listed = json(
+        &root,
+        &[
+            "list",
+            "--at",
+            &day(at),
+            "--with",
+            &claims.display().to_string(),
+        ],
+    );
+    let union = union_of(&[&root, &claims]);
+    let dag = Store::new(&union, Untrusted::none()).dag().expect("reads");
+    let home = Some(prodrome::event::Hash::new(genesis(&root)).expect("a genesis"));
+    let rows = entries(&dag.nodes().expect("whole"), noon(at), &Untrusted::none()).expect("reads");
+    let ours: Vec<_> = rows.iter().filter(|row| row.genesis == home).collect();
+    let listed_rows = listed["entries"].as_array().expect("rows");
+    assert_eq!(listed_rows.len(), ours.len(), "{listed}");
+    for row in &ours {
+        let json_row = listed_rows
+            .iter()
+            .find(|entry| entry["todo"] == row.key.as_str())
+            .expect("the row is listed");
+        let value = match row.value().expect("links") {
+            Some(value) => serde_json::json!(value),
+            None => serde_json::json!("absent"),
+        };
+        assert_eq!(json_row["value"], value, "{}", row.key.as_str());
+    }
+    let text = with_listed(&root, at, &[&claims]);
+    assert!(text.contains("0.150  p "), "{text}");
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.contains("  shared  "))
+            .count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(
+        field(&with_shown(&root, "shared", at, &[&claims]), "price"),
+        field(&shown(&root, "shared", at), "price"),
+    );
+
+    let victim = objects(&claims).into_iter().next_back().expect("an object");
+    let mut bytes = std::fs::read(claims.join("objects").join(&victim)).expect("reads");
+    bytes.push(b' ');
+    std::fs::write(claims.join("objects").join(&victim), bytes).expect("damages");
+    let run = prodrome(
+        &root,
+        &[
+            "list",
+            "--json",
+            "--at",
+            &day(at),
+            "--with",
+            &claims.display().to_string(),
+        ],
+    );
+    assert_eq!(prodrome_cli::exit::Exit::of(&run).code(), 4);
+    let refusal = run.expect_err("a store that does not verify").to_string();
+    assert!(
+        refusal.starts_with(&format!(
+            "the store at {} (--with) does not verify, so --json prints no answer: ",
+            claims.display()
+        )),
+        "{refusal}"
+    );
+    let text = prodrome(
+        &root,
+        &[
+            "list",
+            "--at",
+            &day(at),
+            "--with",
+            &claims.display().to_string(),
+        ],
+    )
+    .expect("the text is printed");
+    assert_eq!(text.warnings.len(), 1, "{:?}", text.warnings);
+    assert!(
+        text.warnings[0].starts_with(&format!("--with {}: left out ", claims.display())),
+        "{:?}",
+        text.warnings
+    );
+}
+
+/// Two directories of one store are one member, their objects joined, and
+/// not a member that the last directory replaces (issue 125). Two copies of
+/// `C` diverged and were not synced: each revised `c` to another number.
+/// The reading through both is the reading of their union, in either order:
+/// the revisions are in conflict, and the reference reads the more urgent.
+#[test]
+fn two_directories_of_one_store_are_one_member() {
+    let one = store_of(&["c", "d"]);
+    let two = union_of(&[&one]);
+    write(&one, &["revise", "c", "--priority", "20"], 2);
+    write(&two, &["revise", "c", "--priority", "60"], 3);
+    write(&two, &["revise", "d", "--priority", "10"], 3);
+    let union = union_of(&[&one, &two]);
+    let g = genesis(&one);
+    let root = store_of(&["p"]);
+    write(
+        &root,
+        &["add", "q", "--body", "as c", "--as", &format!("{g}/c")],
+        2,
+    );
+    write(
+        &root,
+        &["add", "r", "--body", "as d", "--as", &format!("{g}/d")],
+        2,
+    );
+    for id in ["q", "r"] {
+        let joined = with_shown(&root, id, 4, &[&union]);
+        for with in [[&one, &two], [&two, &one]] {
+            let both = with_shown(&root, id, 4, &with);
+            assert_eq!(field(&both, "price"), field(&joined, "price"), "{id}");
+            assert_eq!(
+                field_lines(&both, "waits on"),
+                field_lines(&joined, "waits on"),
+                "{id}"
+            );
+        }
+    }
+    assert_eq!(
+        field(&with_shown(&root, "q", 4, &[&one, &two]), "price"),
+        "0.200"
+    );
+    assert_eq!(
+        field(&with_shown(&root, "r", 4, &[&one, &two]), "price"),
+        "0.100"
+    );
+    assert_eq!(field(&with_shown(&root, "r", 4, &[&one]), "price"), "0.300");
+    let listed = |with: &[&PathBuf]| {
+        let mut args = vec!["list".to_owned(), "--at".to_owned(), day(4)];
+        args.extend(with_args(with));
+        json(&root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    assert_eq!(listed(&[&one, &two]), listed(&[&union]));
+    assert_eq!(listed(&[&two, &one]), listed(&[&union]));
+}
+
+/// The lines and the mark across stores. A wait on a store not read, at any
+/// depth, gives the mark and the reason `waits on a store not read`; a
+/// reference to a store that is read and holds no such todo reads `absent`
+/// with no mark; a completed todo and a reference revised away give no
+/// `waits on` line, no mark, and no `waited on by` entry; a todo of a
+/// `--with` store is named with its genesis in `waited on by`.
+#[test]
+fn the_waits_are_the_references_in_force_across_stores() {
+    let claims = store_of(&["c"]);
+    let g = genesis(&claims);
+    let short = &g[..8];
+    let root = store_of(&["x"]);
+    write(
+        &root,
+        &["add", "q", "--body", "as c", "--as", &format!("{g}/c")],
+        2,
+    );
+    write(&root, &["add", "p", "--body", "as q", "--as", "q"], 2);
+    write(
+        &root,
+        &[
+            "add",
+            "s",
+            "--body",
+            "as ghost",
+            "--as",
+            &format!("{g}/ghost"),
+        ],
+        2,
+    );
+    write(
+        &root,
+        &[
+            "add",
+            "t",
+            "--body",
+            "as c, then not",
+            "--as",
+            &as_in(&claims, "c"),
+        ],
+        2,
+    );
+    write(&root, &["revise", "t", "--priority", "40"], 3);
+    write(
+        &root,
+        &[
+            "add",
+            "u",
+            "--body",
+            "as c, then done",
+            "--as",
+            &as_in(&claims, "c"),
+        ],
+        2,
+    );
+    write(&root, &["done", "u"], 3);
+
+    let p = shown(&root, "p", 4);
+    assert_eq!(
+        field_lines(&p, "waits on"),
+        [format!("q  absent: waits on a store not read: {short}…/c")]
+    );
+    let listed = said(&root, &["list", "--at", &day(4)]);
+    assert!(
+        listed.contains("p  as q  [waits on a store not read]"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("q  as c  [waits on a store not read]"),
+        "{listed}"
+    );
+    assert!(
+        listed.contains("s  as ghost  [waits on a store not read]"),
+        "{listed}"
+    );
+    assert!(listed.contains("0.400  t  as c, then not\n"), "{listed}");
+
+    let with = with_listed(&root, 4, &[&claims]);
+    assert!(!with.contains("[waits on a store not read]"), "{with}");
+    let s = with_shown(&root, "s", 4, &[&claims]);
+    assert_eq!(field(&s, "price"), "absent");
+    assert_eq!(
+        field_lines(&s, "waits on"),
+        [format!(
+            "{short}…/ghost  absent: the store {short}… holds no todo ghost"
+        )]
+    );
+    for id in ["t", "u"] {
+        assert_eq!(
+            field_lines(&with_shown(&root, id, 4, &[&claims]), "waits on"),
+            Vec::<String>::new()
+        );
+    }
+    let gp = &genesis(&root)[..8];
+    let c = said(
+        &claims,
+        &[
+            "show",
+            "c",
+            "--at",
+            &day(4),
+            "--with",
+            &root.display().to_string(),
+        ],
+    );
+    assert_eq!(
+        field(&c, "waited on by"),
+        format!("{gp}…/q (of the stores read)")
+    );
+    let c = said(
+        &claims,
+        &[
+            "show",
+            "c",
+            "--at",
+            &day(2),
+            "--with",
+            &root.display().to_string(),
+        ],
+    );
+    assert_eq!(
+        field(&c, "waited on by"),
+        format!("{gp}…/q, {gp}…/t, {gp}…/u (of the stores read)")
+    );
+}
+
+/// A store that arrives later: a reference written with the genesis form
+/// before the other store is given reads `absent`. After the store is given
+/// with `--with`, it reads the other store's todo, and no object of the
+/// store changed. A revise of the other todo moves it, and writes no object
+/// of the store.
+#[test]
+fn a_reference_to_a_store_given_later_reads_it_then() {
+    let claims = store_of(&["c"]);
+    let g = genesis(&claims);
+    let root = store_of(&[]);
+    write(
+        &root,
+        &["add", "p", "--body", "as c", "--as", &format!("{g}/c")],
+        2,
+    );
+    let before = objects(&root);
+    assert_eq!(field(&shown(&root, "p", 3), "price"), "absent");
+    assert_eq!(
+        field(&with_shown(&root, "p", 3, &[&claims]), "price"),
+        "0.300"
+    );
+    write(&claims, &["revise", "c", "--priority", "70"], 3);
+    assert_eq!(
+        field(&with_shown(&root, "p", 4, &[&claims]), "price"),
+        "0.700"
+    );
+    assert_eq!(
+        field(&with_shown(&root, "p", 2, &[&claims]), "price"),
+        "0.300"
+    );
+    assert_eq!(objects(&root), before);
+}
+
+/// The loop check reads through the stores that the words open: a price
+/// whose other store's todo refers back is refused, with the path that the
+/// library prints, which names the other store's todo `genesis/key`. The
+/// genesis form opens no store, so the same price is written, with the line
+/// that says it was not checked, and a reader that gives the store reads
+/// the loop.
+#[test]
+fn as_refuses_a_loop_through_the_store_that_it_opens() {
+    let root = store_of(&["p"]);
+    let claims = store_of(&["c"]);
+    let g = genesis(&claims);
+    write(&claims, &["revise", "c", "--as", &as_in(&root, "p")], 2);
+    let before = objects(&root);
+    let looped = format!(
+        "--as {g}/c: nothing was written, because at 2026-09-03T12:00:00 the new price would put p on a loop: p → {g}/c → p; to end the loop, revise p or {g}/c to remove its reference"
+    );
+    assert_eq!(
+        refused(&root, &["revise", "p", "--as", &as_in(&claims, "c")], 3),
+        (looped, 2)
+    );
+    assert_eq!(objects(&root), before);
+    let written = prodrome(
+        &root,
+        &[
+            "revise",
+            "p",
+            "--as",
+            &format!("{g}/c"),
+            "--actor",
+            "ada",
+            "--at",
+            &day(3),
+        ],
+    )
+    .expect("an unchecked write");
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(
+        field(&with_shown(&root, "p", 4, &[&claims]), "price"),
+        format!("absent: on a loop: p → {g}/c → p; to end the loop, revise p or {g}/c to remove its reference")
+    );
 }

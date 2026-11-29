@@ -6,11 +6,11 @@
 //! claimed and the policy did not bind ([`Entry::claim`]).
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use prodrome_dag::policy::Policy;
-use prodrome_dag::registers::{self, Genesis, Node};
+use prodrome_dag::registers::{self, Folded, Genesis, Node};
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
@@ -416,6 +416,8 @@ fn lowered(candidates: &Candidates) -> String {
 /// prodrome included, under the confirmed environment (law 18 (c)). Where the
 /// row is on a loop at `t`, its standing holds the path of `loop_path`.
 ///
+/// `entries(nodes, t, policy)` is [`entries_with`] with no other store.
+///
 /// # Errors
 ///
 /// Returns an error where [`fold::flatten`] cannot build a function.
@@ -424,9 +426,116 @@ pub fn entries<E: Row + History + Bind>(
     t: Datetime,
     policy: &impl Policy<E>,
 ) -> Result<Vec<Entry<E>>, ProdromeError> {
+    entries_with(nodes, t, policy, &Stores::new())
+}
+
+/// The set of stores that the rows of `nodes` read at `t` under `policy`
+/// (SPEC §7.2, law 114): each prodrome of `nodes`, as [`fold::stores`] reads
+/// it, and each member of `others` whose prodrome `nodes` does not hold.
+///
+/// A member of `others` whose prodrome `nodes` holds is not used: the
+/// reading of that prodrome is the reading of `nodes`. This holds for a
+/// prodrome of `nodes` that holds only its `Genesis`, which
+/// [`fold::stores`] gives no member, too: in its place, the set holds an
+/// empty member. The names that `others` declares stay declared.
+///
+/// `others` is a set of stores of other DAGs, as [`fold::stores`] builds
+/// one. For two directories of one store, a host builds `others` from the
+/// union of their objects, so that the two copies are one member. Where the
+/// prodromes of `nodes` and of the objects of `others` have distinct
+/// geneses, the set is [`fold::stores`] over the union of those objects
+/// (law 114). With no other store, it is `fold::stores` over `nodes`.
+///
+/// # Errors
+///
+/// Returns an error where [`fold::flatten`] cannot build a function.
+pub fn stores_with<E: History + Bind>(
+    nodes: &[Node<E>],
+    t: Datetime,
+    policy: &impl Policy<E>,
+    others: &Stores,
+) -> Result<Stores, ProdromeError> {
+    set_of(
+        nodes,
+        &registers::fold(nodes),
+        fpl::instant_of(t),
+        policy,
+        others,
+    )
+}
+
+/// [`stores_with`], over the fold `state` of `nodes`.
+fn set_of<E: History + Bind>(
+    nodes: &[Node<E>],
+    state: &Folded<E>,
+    now: Instant,
+    policy: &impl Policy<E>,
+    others: &Stores,
+) -> Result<Stores, ProdromeError> {
+    let own = fold::stores(state, now, policy)?;
+    let held: BTreeSet<fpl::Prodrome> = nodes
+        .iter()
+        .map(|node| fold::prodrome_of(node.genesis().as_ref()))
+        .collect();
+    let mut set = others.clone();
+    for prodrome in held {
+        match own.member(&prodrome) {
+            Some(member) => set = set.with(prodrome, member.clone()),
+            None if others.member(&prodrome).is_some() => {
+                set = set.with(prodrome, fpl::Member::default());
+            }
+            None => {}
+        }
+    }
+    Ok(set)
+}
+
+/// The rows of `nodes`, as [`entries`] gives them, with prices that read the
+/// set of [`stores_with`]: the prodromes of `nodes`, and the members of
+/// `others` whose prodromes `nodes` does not hold.
+///
+/// Only the rows of `nodes` are listed. A row whose function holds no
+/// qualified reference reads as in [`entries`]. A qualified reference to a
+/// member of `others` reads that member. Where the geneses are distinct,
+/// each row reads as the row of its node in [`entries`] over the union of
+/// `nodes` and the objects of `others` (law 114).
+///
+/// # Errors
+///
+/// Returns an error where [`fold::flatten`] cannot build a function.
+pub fn entries_with<E: Row + History + Bind>(
+    nodes: &[Node<E>],
+    t: Datetime,
+    policy: &impl Policy<E>,
+    others: &Stores,
+) -> Result<Vec<Entry<E>>, ProdromeError> {
+    Ok(read_with(nodes, t, policy, others)?.entries)
+}
+
+/// The rows of [`entries_with`], and the set of [`stores_with`] that their
+/// prices read, built once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read<E: Row> {
+    /// The set of stores that every price of `entries` reads.
+    pub set: Stores,
+    pub entries: Vec<Entry<E>>,
+}
+
+/// The rows of `nodes` and the set that their prices read: [`entries_with`]
+/// and [`stores_with`], with the set built once.
+///
+/// # Errors
+///
+/// Returns an error where [`fold::flatten`] cannot build a function.
+pub fn read_with<E: Row + History + Bind>(
+    nodes: &[Node<E>],
+    t: Datetime,
+    policy: &impl Policy<E>,
+    others: &Stores,
+) -> Result<Read<E>, ProdromeError> {
     let state = registers::fold(nodes);
     let now = fpl::instant_of(t);
-    let set = fold::stores(&state, now, policy)?;
+    let set = set_of(nodes, &state, now, policy, others)?;
     let mut out = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let home = fold::prodrome_of(genesis.as_ref());
@@ -463,7 +572,7 @@ pub fn entries<E: Row + History + Bind>(
             });
         }
     }
-    Ok(out)
+    Ok(Read { set, entries: out })
 }
 
 #[cfg(test)]
