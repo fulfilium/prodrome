@@ -41,11 +41,15 @@ export interface ObjectIn {
  * The path of a loop of references (SPEC §7.2): from the todo, each step to
  * the todo that a reference names, the last step back to the todo. A step
  * is `same-instant`, or `moved` where a constructor that moves time holds
- * the reference.
+ * the reference. `text` is the path and the revise that ends the loop, in
+ * the words that `prodrome show` prints after `absent: `
+ * (`view::Loop` in `prodrome-reading`). The page shows `text`, and formats no step
+ * itself.
  */
 export interface LoopPath {
   from: string;
   steps: { to: string; read: "same-instant" | "moved" }[];
+  text: string;
 }
 
 /** An §6.7 row, as prodrome-wasm's `entries` puts it on the wire. */
@@ -94,8 +98,9 @@ export type ExplainAnswer =
 /**
  * The explanation tree that a page typesets, from `explain`'s answer: the
  * tree where the standing is a term, and none where the todo is on a loop or
- * does not link, whose rows already say what they read (`value`, `unlinked`).
- * This is the one place that decides it.
+ * does not link. For those two, the page says why from the row: the loop's
+ * `text`, or the unknown todos in `unlinked` (`typst/lib.typ`'s
+ * `_unexplained`). This is the one place that decides it.
  */
 export function treeOf(answer: ExplainAnswer): unknown | null {
   return "standing" in answer ? null : answer;

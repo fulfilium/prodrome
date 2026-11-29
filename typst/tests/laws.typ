@@ -117,3 +117,42 @@
   }
   explanation(node)
 }
+
+// A PAGE WITH NO EXPLANATION SAYS WHY. A todo on a loop has no tree, and its
+// page shows the loop's text from its entry, as `prodrome show` prints it. A
+// todo whose function does not link has no tree, and its page names the
+// unknown todos. A todo whose function holds a term has a tree instead.
+#let row(todo, value, unlinked: none, loop: none) = (
+  todo: todo,
+  state: "open",
+  at: "",
+  claimed: "",
+  value: value,
+  unlinked: unlinked,
+  loop: loop,
+  unconfirmed: false,
+  conflicts: (:),
+  content: none,
+  spec: "",
+  stream: (),
+  begun: "2026-09-01T12:00:00",
+)
+#let looped = (
+  from: "a",
+  steps: ((to: "b", read: "same-instant"), (to: "a", read: "same-instant")),
+  text: "on a loop: a → b → a; to end the loop, revise a or b to remove its reference",
+)
+#let ghost = "Ref(\"ghost\") names no known todo"
+#assert.eq(_unexplained(row("a", "absent", loop: looped)), looped.text)
+#assert.eq(_unexplained(row("g", none, unlinked: ghost)), "does not link: " + ghost)
+#assert.eq(_unexplained(row("c", 0.5)), none)
+#let reading = (
+  at: at,
+  entries: (row("a", "absent", loop: looped), row("g", none, unlinked: ghost), row("c", 0.5)),
+  order: ("c", "a", "g"),
+  records: (:),
+  created: (:),
+)
+#roadmap(reading)
+#item(reading, "a")
+#item(reading, "g")
