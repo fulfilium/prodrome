@@ -47,7 +47,8 @@ pub fn genesis(n: u8) -> Hash {
 pub struct Drawn {
     /// Both stores: the first is the legacy chain, which no `RefIn` names, or
     /// has a genesis, and the stores with a genesis have the names of
-    /// [`NAMES`].
+    /// [`NAMES`]. The first store holds every body of the library of
+    /// `calls.rs` but `shift`, and the second store holds every body.
     pub stores: Stores,
     /// The prodrome of each store.
     pub prodromes: [Prodrome; 2],
@@ -87,6 +88,7 @@ impl Drawn {
         if self.prodromes[0] != Prodrome::Legacy {
             stores = stores.named(NAMES[0], genesis(1));
         }
+        stores = defined(stores, &self.prodromes);
         for prodrome in &self.prodromes {
             let member = self
                 .stores
@@ -434,22 +436,43 @@ fn two_stores(
                 Prodrome::Genesis(genesis(1))
             };
             stores = stores.with(prodrome.clone(), first);
+            let prodromes = [prodrome, Prodrome::Genesis(genesis(2))];
+            let stores = defined(stores, &prodromes);
             Drawn {
                 stores,
-                prodromes: [prodrome, Prodrome::Genesis(genesis(2))],
+                prodromes,
                 probes: probes.into_iter().map(half).collect(),
             }
         })
 }
 
+/// `stores` with the bodies of the library: every body but `shift` in the
+/// first of `prodromes`, and every body in the second.
+fn defined(stores: Stores, prodromes: &[Prodrome; 2]) -> Stores {
+    let library = super::calls::library();
+    stores
+        .defining(prodromes[0].clone(), library.without_shift())
+        .defining(prodromes[1].clone(), library.all())
+}
+
 /// Two stores whose todos read each other, with loops of every kind, and
 /// references to unknown todos and to a store that the set does not hold.
+/// A reference also stands in a call of each shape of `calls::a_call`, so
+/// that a loop runs through a call, a finding spreads through a reference,
+/// and a `RefIn` reads the calls of the other store with its bodies.
 pub fn a_set_with_loops() -> impl Strategy<Value = Drawn> {
-    let refs = || {
+    let plain = || {
         prop_oneof![
             4 => refs_onto(KEYS.to_vec()),
             1 => refs_onto(vec![UNKNOWN]),
             3 => refs_in(NAMES.to_vec(), KEYS.to_vec()),
+        ]
+        .boxed()
+    };
+    let refs = move || {
+        prop_oneof![
+            4 => plain(),
+            2 => super::calls::a_call(plain(), vec![KEYS[0], KEYS[1], KEYS[2], UNKNOWN]),
         ]
         .boxed()
     };

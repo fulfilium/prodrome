@@ -22,7 +22,7 @@ use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::registers::fold;
 use prodrome::schedule::Schedule;
-use prodrome::term::Term;
+use prodrome::term::{Bodies, Term};
 use prodrome_fpl::standing::Standing;
 
 type Event = TodoEvent<Todo>;
@@ -992,4 +992,111 @@ fn case_7_a_loop_through_a_moved_read() {
     );
     assert_row(row(&log, day(8), &all, "a"), None, value(0.5));
     assert_row(row(&log, day(8), &all, "b"), None, value(0.5));
+}
+
+// --- Calls (`docs/design-kernel-definitions.md`, section 3) -------------------
+
+/// The standing that does not link with the finding of `calls`, and no
+/// node.
+fn unexpanded(calls: &[prodrome::term::Unexpanded]) -> Standing {
+    Standing::Unknown(fpl::Unknown {
+        nodes: BTreeSet::new(),
+        calls: calls.iter().cloned().collect(),
+    })
+}
+
+/// Law 94, a finding that spreads through a reference. `x` calls a body
+/// that the set does not hold from day 5. `y` reads `x` at the same
+/// instant, so it does not link where `x`'s piece in force holds the call.
+/// `w` reads `x` beneath a `Shift`, a moved read of every piece of `x`, so
+/// it does not link at any instant. The finding is the call's, as a
+/// reference to an unknown todo gives its node.
+#[test]
+fn a_finding_spreads_through_a_reference() {
+    let library = common::calls::library();
+    let unheld = common::calls::call_of(&library.unheld, &[common::calls::term(&flat(0.5))]);
+    let home = member(
+        &[
+            ("x", pieces(flat(0.4), vec![(day(5), unheld)])),
+            ("y", r("x")),
+            ("w", shift(days(-3), r("x"))),
+        ],
+        Env::new(),
+    );
+    let set = set_of(&Stores::new(), Some(&home)).defining(Prodrome::Legacy, library.all());
+    let finding = [prodrome::term::Unexpanded::Undefined(
+        library.unheld.clone(),
+    )];
+    assert_value(&read(&set, &legacy("x"), day(4)), 0.4);
+    assert_value(&read(&set, &legacy("y"), day(4)), 0.4);
+    assert_eq!(read(&set, &legacy("x"), day(6)), unexpanded(&finding));
+    assert_eq!(read(&set, &legacy("y"), day(6)), unexpanded(&finding));
+    assert_eq!(read(&set, &legacy("w"), day(4)), unexpanded(&finding));
+    assert_eq!(read(&set, &legacy("w"), day(9)), unexpanded(&finding));
+}
+
+/// Law 94, a call on a loop: the precedence is a loop first. `a` calls
+/// `identity` with a reference to itself, so it is on a loop; `b` also
+/// holds a call of no body, and it is on a loop all the same, because a
+/// loop comes before "does not link". `c` reads `a` and reads `∅` for it.
+/// A call of `shift` reads its argument at a moved instant, so `d`, which
+/// reads itself through `shift`, is on a loop through a moved read.
+#[test]
+fn a_call_on_a_loop_reads_as_a_loop() {
+    let library = common::calls::library();
+    let term = common::calls::term;
+    let identity = |inner: Term| common::calls::call(&library.identity, &[term(&inner)]);
+    let unheld = common::calls::call_of(&library.unheld, &[term(&flat(0.5))]);
+    let moved = common::calls::call(
+        &library.shift,
+        &["timedelta(days=1)".to_owned(), term(&r("d"))],
+    );
+    let home = member(
+        &[
+            ("a", identity(r("a"))),
+            ("b", conj(vec![identity(r("b")), unheld], -4.0)),
+            ("c", conj(vec![r("a"), flat(0.5)], -4.0)),
+            ("d", moved),
+        ],
+        Env::new(),
+    );
+    let set = set_of(&Stores::new(), Some(&home)).defining(Prodrome::Legacy, library.all());
+    let at = day(4);
+    assert_eq!(read(&set, &legacy("a"), at), Standing::OnLoop);
+    assert_eq!(path(&set, &legacy("a"), at), vec![(legacy("a"), Same)]);
+    assert_eq!(read(&set, &legacy("b"), at), Standing::OnLoop);
+    assert_value(&read(&set, &legacy("c"), at), 0.5);
+    assert_eq!(read(&set, &legacy("d"), at), Standing::OnLoop);
+    assert_eq!(path(&set, &legacy("d"), at), vec![(legacy("d"), Moved)]);
+}
+
+/// Law 94, the bodies of another prodrome through a `RefIn`. Only the store
+/// `two` holds `not`. Its todo `y` calls `not`, and the todo `x` of the
+/// store `one` reads `y` through a `RefIn`: the call expands with the
+/// bodies of `two`, so `x` reads `1 − 0.3`. The same call written in `one`
+/// names no body there, and `z` does not link.
+#[test]
+fn a_ref_in_reads_a_call_with_the_bodies_of_its_own_store() {
+    let library = common::calls::library();
+    let not = common::calls::call(&library.not, &[common::calls::term(&flat(0.3))]);
+    let one = member(&[("x", ref_in("two", "y")), ("z", not.clone())], Env::new());
+    let two = member(&[("y", not)], Env::new());
+    let set = Stores::new()
+        .named("one", genesis(1))
+        .named("two", genesis(2))
+        .with(Prodrome::Genesis(genesis(1)), one)
+        .with(Prodrome::Genesis(genesis(2)), two)
+        .defining(
+            Prodrome::Genesis(genesis(2)),
+            Bodies::new().with(library.not.clone()),
+        );
+    let at = day(4);
+    assert_value(&read(&set, &in_store(2, "y"), at), 0.7);
+    assert_value(&read(&set, &in_store(1, "x"), at), 0.7);
+    assert_eq!(
+        read(&set, &in_store(1, "z"), at),
+        unexpanded(&[prodrome::term::Unexpanded::Undefined(
+            library.not.hash().clone()
+        )])
+    );
 }
