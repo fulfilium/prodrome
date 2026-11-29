@@ -264,7 +264,6 @@ proptest! {
         prop_assert_eq!(parsed.hash(), hash);
         let closed = Closed::of(&term).expect("the generator builds no reference");
         let _ = closed.normalize().term().hash();
-        let _ = prodrome::term::normalize(&term).hash();
     }
 }
 

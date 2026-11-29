@@ -17,7 +17,6 @@ use prodrome::fpl::{
     explained, fulfillment, instant_of, parse_term, print_term, Closed, Env, Outcome,
 };
 use prodrome::literal::Value;
-use prodrome::term::normalize;
 
 fn env_of(bounds: &[Value]) -> Env {
     Env {
@@ -67,7 +66,7 @@ fn replay(file: &str, expected: usize) {
 
         // §7 normal form: an EXACT print, not a reading.
         assert_eq!(
-            print_term(&normalize(&term)),
+            print_term(&closed.normalize().term()),
             text_at(case, "normalized"),
             "seed {seed}: normalize"
         );

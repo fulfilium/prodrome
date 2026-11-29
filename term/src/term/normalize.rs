@@ -1,21 +1,13 @@
-use super::{KernelF, Stage, Term, TermF};
+use super::{Closed, KernelF, Stage};
 use crate::fpl::piecewise;
 use crate::schedule::Schedule;
 
-/// The term in Piecewise-outermost normal form (SPEC §7, "Normal form"). A
-/// reference is a leaf of the form.
+/// One step of the Piecewise-outermost normal form (SPEC §7, "Normal form"),
+/// over a layer whose children are in normal form. `Closed::normalize` folds
+/// it over a closed term.
 ///
-/// Law 5: `normalize` preserves every reading and is idempotent.
-pub fn normalize(term: &Term) -> Term {
-    term.cata(|layer| match layer {
-        TermF::Kernel(layer) => self::layer(layer),
-        layer @ TermF::Ref { .. } => Term::new(layer),
-    })
-}
-
-/// One step of the normal form, over a layer whose children are in normal
-/// form, at any stage.
-pub(crate) fn layer<T: Stage>(layer: KernelF<T>) -> T {
+/// Law 5: the normal form preserves every reading and is idempotent.
+pub(crate) fn layer(layer: KernelF<Closed>) -> Closed {
     match layer {
         KernelF::Piecewise(schedule) => piecewise(schedule),
         KernelF::Shift { delta, term } => match term.into_schedule() {
@@ -23,9 +15,9 @@ pub(crate) fn layer<T: Stage>(layer: KernelF<T>) -> T {
             Ok(schedule) => piecewise(
                 schedule
                     .shift(delta)
-                    .map(|term| T::layer(KernelF::Shift { delta, term })),
+                    .map(|term| Closed::new(KernelF::Shift { delta, term })),
             ),
-            Err(term) => T::layer(KernelF::Shift { delta, term }),
+            Err(term) => Closed::new(KernelF::Shift { delta, term }),
         },
         layer @ (KernelF::Conj { .. }
         | KernelF::Least { .. }
@@ -40,30 +32,39 @@ pub(crate) fn layer<T: Stage>(layer: KernelF<T>) -> T {
         | KernelF::After { .. }
         | KernelF::Recur { .. }
         | KernelF::Periodic { .. }
-        | KernelF::Absent) => T::layer(layer),
+        | KernelF::Absent) => Closed::new(layer),
     }
 }
 
 /// A pointwise layer over its children's schedules: the applicative's
 /// `sequence` of them, the layer applied at every instant one changes.
-fn pointwise<T: Stage>(layer: KernelF<T>) -> T {
+fn pointwise(layer: KernelF<Closed>) -> Closed {
     if !layer
         .children()
         .into_iter()
-        .any(|child| child.schedule().is_some())
+        .any(|child| schedule_of(child).is_some())
     {
-        return T::layer(layer);
+        return Closed::new(layer);
     }
     let children = layer
         .children()
         .into_iter()
-        .map(|child| match child.schedule() {
+        .map(|child| match schedule_of(child) {
             Some(schedule) => schedule.clone(),
             None => Schedule::constant(child.clone()),
         });
     piecewise(Schedule::sequence(children).map(|values| {
         // One value per child, in `children`'s order, which is `map`'s.
         let mut values = values.into_iter();
-        T::layer(layer.map(|child| values.next().unwrap_or_else(|| child.clone())))
+        Closed::new(layer.map(|child| values.next().unwrap_or_else(|| child.clone())))
     }))
+}
+
+/// The schedule of the `Piecewise` at the root of `term`, where the root is
+/// one.
+fn schedule_of(term: &Closed) -> Option<&Schedule<Closed>> {
+    let KernelF::Piecewise(schedule) = term.out() else {
+        return None;
+    };
+    Some(schedule)
 }

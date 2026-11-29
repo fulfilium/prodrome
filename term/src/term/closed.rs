@@ -25,7 +25,7 @@ impl Closed {
     }
 
     #[inline]
-    pub fn into_out(self) -> KernelF<Closed> {
+    pub(crate) fn into_out(self) -> KernelF<Closed> {
         *self.0
     }
 

@@ -931,7 +931,7 @@ fn same_instant_knots(term: &Term, knots: &mut BTreeSet<Instant>) {
     match Read::SameInstant.modes(layer) {
         Modes::Pieces(schedule) => {
             knots.extend(schedule.knots().iter().map(|(at, _)| *at));
-            for piece in Read::Moved.branches(schedule, FIRST) {
+            for piece in schedule.pieces() {
                 same_instant_knots(piece, knots);
             }
         }

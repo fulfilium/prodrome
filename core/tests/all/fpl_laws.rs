@@ -36,11 +36,17 @@ use prodrome::fpl::{
     Read, Standing, Stores,
 };
 use prodrome::schedule::Schedule;
-use prodrome::term::{normalize, KernelF, Term, TermF};
+use prodrome::term::{KernelF, Term, TermF};
 use proptest::prelude::*;
 
 fn closed(term: &Term) -> Closed {
     Closed::of(term).expect("a_term() builds no Ref")
+}
+
+/// The normal form of `term`, which holds no reference, as `Closed::normalize`
+/// gives it.
+fn normal(term: &Term) -> Term {
+    closed(term).normalize().term()
 }
 
 fn fulfillment(term: &Term, now: Instant, env: &Env) -> Option<f64> {
@@ -154,7 +160,7 @@ fn a_conjunction_of_schedules_lifts_to_the_root() {
         vec![(moment(20), ok(fpl::mk_flat(0.7)))],
     )
     .expect("ordered");
-    let normal = normalize(&ok(fpl::mk_conj(vec![left, right], -4.0)));
+    let normal = normal(&ok(fpl::mk_conj(vec![left, right], -4.0)));
     let TermF::Kernel(KernelF::Piecewise(schedule)) = normal.out() else {
         panic!(
             "the schedule should be at the root, got {}",
@@ -218,7 +224,7 @@ proptest! {
         env in an_env(),
         probes in prop::collection::vec(-500i64..500, 8),
     ) {
-        let normal = normalize(&term);
+        let normal = normal(&term);
         for h in probes {
             let now = moment(h);
             let (before, after) = (fulfillment(&term, now, &env), fulfillment(&normal, now, &env));
@@ -232,8 +238,8 @@ proptest! {
     /// Idempotent, and structurally so — not merely equal at every instant.
     #[test]
     fn normalize_is_idempotent(term in a_term()) {
-        let once = normalize(&term);
-        prop_assert_eq!(normalize(&once), once);
+        let once = normal(&term);
+        prop_assert_eq!(normal(&once), once);
     }
 
     /// Nothing buried: after `normalize` no schedule hides under an operator
@@ -242,7 +248,7 @@ proptest! {
     /// neither commutes with a partition.
     #[test]
     fn normalize_buries_no_schedule(term in a_term()) {
-        let normal = normalize(&term);
+        let normal = normal(&term);
         let mut all = vec![];
         nodes(&normal, &mut all);
         for node in &all {

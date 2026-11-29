@@ -109,9 +109,7 @@ impl Read {
     pub(crate) fn branches<A>(self, schedule: &Schedule<A>, at: Instant) -> Vec<&A> {
         match self {
             Read::SameInstant => vec![schedule.at(at)],
-            Read::Moved => std::iter::once(schedule.head())
-                .chain(schedule.knots().iter().map(|(_, piece)| piece))
-                .collect(),
+            Read::Moved => schedule.pieces().collect(),
         }
     }
 }
@@ -310,8 +308,8 @@ mod tests {
     /// of a `Piecewise`, in the parent's mode.
     fn modes(layer: &KernelF<Term>, parent: Read) -> Vec<(u8, Read)> {
         match parent.modes(layer) {
-            Modes::Pieces(schedule) => std::iter::once(schedule.head())
-                .chain(schedule.knots().iter().map(|(_, piece)| piece))
+            Modes::Pieces(schedule) => schedule
+                .pieces()
                 .map(|piece| (number(piece), parent))
                 .collect(),
             Modes::Children(layer) => layer
@@ -498,5 +496,28 @@ mod tests {
                 assert_eq!(modes(&layer, parent), expected, "{name} read in {parent:?}");
             }
         }
+    }
+
+    /// A walk at an instant reads the branch in force there, and a walk in
+    /// every piece reads every branch, head first.
+    #[test]
+    fn a_walk_reads_the_branches_of_its_mode() {
+        let at = |hours| {
+            NaiveDate::from_ymd_opt(2026, 9, 1)
+                .and_then(|day| day.and_hms_opt(hours, 0, 0))
+                .expect("an instant")
+        };
+        let schedule = Schedule::of(leaf(1), [(at(2), leaf(2)), (at(4), leaf(3))].into());
+        let read = |mode: Read, hours| -> Vec<u8> {
+            mode.branches(&schedule, at(hours))
+                .into_iter()
+                .map(number)
+                .collect()
+        };
+        assert_eq!(read(SameInstant, 1), vec![1]);
+        assert_eq!(read(SameInstant, 2), vec![2]);
+        assert_eq!(read(SameInstant, 5), vec![3]);
+        assert_eq!(read(Moved, 1), vec![1, 2, 3]);
+        assert_eq!(read(Moved, 5), vec![1, 2, 3]);
     }
 }

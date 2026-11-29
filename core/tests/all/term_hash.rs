@@ -12,7 +12,7 @@ use prodrome::fpl::{mk_conj, mk_least, parse_term, print_term};
 use prodrome::memo::{self, fold, Algebra, File, Holder, Memory, Outcome, Tree};
 use prodrome::schedule::Schedule;
 use prodrome::term::hash::{own, stored};
-use prodrome::term::{normalize, CurvePoint, Hashed, KernelF, Term, TermF};
+use prodrome::term::{Closed, CurvePoint, Hashed, KernelF, Term, TermF};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -45,7 +45,10 @@ fn term_of(value: &prodrome::literal::Value) -> Term {
         None => parse(text(value)),
         Some(_) => {
             call(value, "Normal");
-            normalize(&parse(text_at(value, "of")))
+            Closed::of(&parse(text_at(value, "of")))
+                .expect("a normal form of the vectors holds no reference")
+                .normalize()
+                .term()
         }
     }
 }

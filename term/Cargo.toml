@@ -26,3 +26,8 @@ prodrome-data.workspace = true
 prodrome-memo.workspace = true
 # The errors of a schedule.
 thiserror = "2"
+
+[dev-dependencies]
+# The unit test of the map over a layer's fields draws terms with every
+# construct of the kernel.
+proptest = "1"

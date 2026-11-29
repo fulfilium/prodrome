@@ -17,3 +17,8 @@
 pub mod fpl;
 pub mod schedule;
 pub mod term;
+
+// The property tests' case counts, one rule with the core's tests.
+#[cfg(test)]
+#[path = "../../core/tests/common/cases.rs"]
+mod cases;
