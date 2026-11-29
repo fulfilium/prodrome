@@ -16,7 +16,7 @@ constructor's fields never change, in any release.
   instant again for each append. The store now groups those objects by the
   digest of the print of their events (`event_id`) and prints each held
   event once. The names that `append_all` answers and the objects it writes
-  do not change, and no stored byte changes (SPEC law 114). On generated
+  do not change, and no stored byte changes (SPEC law 116). On generated
   data, 10,000 appends with one key and one instant made 50,015,000 prints
   in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
   `cargo run --release --example twin_run -p prodrome-core` for the table.
@@ -30,8 +30,7 @@ constructor's fields never change, in any release.
   a repeated `--as` writes `Least` of the references, sorted by id, so the
   order of the words changes no byte. The command refuses, with the exit
   status 2 and no object written: a todo that the store does not hold, the
-  todo itself, a todo named twice, a value that holds a `/` (a todo of
-  another store, which stage 4 adds), and a price that puts the todo on a
+  todo itself, a todo named twice, and a price that puts the todo on a
   loop of references at the write's own instant under the reader's policy.
   The loop check appends the write to an overlay of the store in memory and
   reads the library's `view::Entry::looped`. The check is a courtesy, and
@@ -42,11 +41,71 @@ constructor's fields never change, in any release.
   loop, the row's own loop); and `waited on by`, the todos of the store
   that read it. The JSON does not change. In `show`, a field name of eleven
   characters or more, such as `conflict:spec`, is followed by one space.
+- **The command line prices a todo as a todo of another store, and reads
+  other stores with `--with`** (`docs/design-cli-references.md`, stage 4;
+  issue 114). `--as DIR/TODO` and `--as GENESIS/TODO` write
+  `RefIn(genesis, todo)` with the whole genesis. The text before the last
+  `/` is a genesis where it is exactly 64 lowercase hex characters, and the
+  path of a store directory otherwise. No path is stored. The directory
+  form opens the store, and the command refuses, with the exit status 2
+  and no object written: a directory with no `objects/` (with a hint to
+  type all 64 characters where the name is a short hex text), a legacy
+  chain, a store that leaves objects out, the store of the write itself
+  (in either form), a store with no prodrome that holds the todo, a store
+  with two such prodromes, and a todo named twice in two forms. The
+  genesis form is not checked, and the write prints one line `not
+  checked: …` on the standard error. The loop check at write time reads
+  through the stores that the directory forms opened. `list` and `show`
+  take `--with DIR`, repeatable, and refuse a directory with no
+  `objects/`, a legacy chain, and a copy of the store of `--store`. Two
+  `--with` directories of one store are one store, their objects joined.
+  The rows are those of `--store` alone, and only their prices read the
+  other stores, through `Rows::with_stores`. `list` marks a row that waits,
+  at any depth, on a store that the reading does not hold: `[waits on a
+  store not read]`. `show`'s line `waits on` names a todo of another store
+  `GENESIS…/TODO` and gives one of `absent: no store with the genesis
+  GENESIS… was read (--with)`, `absent: the store GENESIS… holds no todo
+  TODO` and `absent: waits on a store not read: GENESIS…/TODO`; `waited on
+  by` names the todos of every store of the reading, `(of the stores
+  read)`. With `--json`, each `--with` store must verify, or the exit
+  status is 4 and the refusal names its directory; the JSON does not
+  change. In the library of the command line, `Outcome::left_out` is
+  `Outcome::warnings`, and `Error::Unverified` names its store.
+- **The rows of one store, priced through other stores**
+  (`docs/design-cli-references.md`, stage 3; SPEC §7.2, law 116).
+  `view::entries_with(nodes, t, policy, others)` in `prodrome-reading`
+  gives the rows of `nodes` alone, with prices that read the set
+  `view::stores_with(nodes, t, policy, others)`: each prodrome of `nodes`,
+  and each member of `others` whose prodrome `nodes` does not hold. So a
+  `RefIn` to a member of `others` links. `Rows::with_stores(dag, at,
+  policy, others)` in `prodrome-wire` folds with `entries_with`, and
+  `Rows::stores` gives the set that every price of the rows reads.
+  `view::read_with` gives the rows and that set together, so the set is
+  built once, and `Rows::with_stores` reads it.
+  `view::entries` is `entries_with` with no other store, and `Rows::of` is
+  `with_stores` with no other store, so their answers do not change. A host
+  builds `others` with `fold::stores` over the union of the objects of the
+  stores that it reads, so two copies of one store are one member, their
+  objects joined, and not a member that the last copy replaces (issue 125).
+  Over distinct geneses, the set is `fold::stores` over the union, and each
+  row reads as its node reads in the union (law 116).
 - **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
-  gives one step for each reference of the piece in force of a term at an
-  instant, and for each reference beneath a constructor that moves time,
-  with the kind of each read. The walk of `loop_path` and `returns` takes
-  its steps from the same function.
+  gives one `First` for each reference of the piece in force of a term at
+  an instant, and for each reference beneath a constructor that moves time:
+  a `First::Step` to the node that the reference names, with the kind of
+  its read, or a `First::Lack` for a qualified reference that the set of
+  stores does not hold. The walk of `loop_path` and `returns` takes its
+  steps from the same function.
+- **`fpl::lacks`, the stores that a walk lacks** (SPEC §7.2, law 115). For
+  a node at an instant, it gives each qualified reference that the walk of
+  the node's standing meets and that the set does not hold, as an
+  `fpl::Lack`: the set lacks the store (`Lack::Store`, with the qualifier
+  and the entity), or the member lacks the entity (`Lack::Entity`, with the
+  node). The walk is the one walk of `link`, with the goal of the
+  standing. `Stores::reach` gives the node that a reference names or its
+  `Lack`, and `Stores::target` is `reach` without the lack. The command
+  line's line `waits on` and its mark `[waits on a store not read]` read
+  these two functions.
 
 - **A finding has a short form, which holds no content of the store.**
   `Finding::short()` returns a `Short` that prints the kind of the finding
@@ -75,13 +134,13 @@ constructor's fields never change, in any release.
 
 ### Changed
 
-- **The law "A declared schema is its interpretation" is law 114.** SPEC
+- **The law "A declared schema is its interpretation" is law 116.** SPEC
   section 9 gave the number 40 to two laws. Law 40 stays "A store reads the
   largest down-set it holds", which the tests and the doc comments of the
   code cite by that number. The declared-schema law takes the next free
   number, 112, and moves to the end of section 9. Earlier releases
   call it law 40: read "law 40" in an entry about a declared schema (design
-  §5, stage 10) as law 114. No law changes its text. SPEC section 5
+  §5, stage 10) as law 116. No law changes its text. SPEC section 5
   cited law 41 for the proof of a history, and the cited law is law 42, "A
   proof is a reading of the history". Design-note numbers in the comments of
   some tests (for example "Law 2, ORDER") now name the SPEC law that they
