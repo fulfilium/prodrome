@@ -93,8 +93,9 @@ fn qualified(term: &Term) -> Vec<(String, String)> {
             store: Some(store),
             entity,
         } => vec![(store, entity)],
-        TermF::Ref { store: None, .. } => Vec::new(),
-        TermF::Kernel(kernel) => kernel.children().into_iter().flatten().cloned().collect(),
+        layer @ (TermF::Ref { store: None, .. } | TermF::Kernel(_) | TermF::Call { .. }) => {
+            layer.children().into_iter().flatten().cloned().collect()
+        }
     })
 }
 

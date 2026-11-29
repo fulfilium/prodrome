@@ -28,6 +28,7 @@ mod digest_reference;
 mod digest_waters;
 mod down_set;
 mod events;
+mod expansion;
 mod fields;
 mod finding_kinds;
 mod floored;

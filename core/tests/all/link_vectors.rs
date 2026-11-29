@@ -90,7 +90,8 @@ fn every_reference_links_to_its_standings_and_reads_its_samples() {
                 }
                 ("loop", Standing::OnLoop) => {}
                 ("unknown", Standing::Unknown(nodes)) => {
-                    let keys: Vec<String> = nodes.iter().map(|node| node.key.clone()).collect();
+                    let keys: Vec<String> =
+                        nodes.nodes.iter().map(|node| node.key.clone()).collect();
                     assert_eq!(keys, strings(stretch, "unknown"), "{print}: unknown");
                     assert_eq!(maybe_text(field(stretch, "linked")), None, "{print}");
                     unknown += 1;
