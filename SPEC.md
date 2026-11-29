@@ -86,10 +86,11 @@ fuzzed.
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
-`Changes`, `Husks`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
-`SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`;
+`Changes`, `Husks`, `Hashes`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
+`SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
+`HashCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Refused`, `Step`, `Price`, `Sample`,
-`Knot`, `Asked`, `Row`; and, for an explanation's
+`Knot`, `Asked`, `Row`, `Layer`, `Normal`; and, for an explanation's
 decoration, `Node`, `NoteEntry`, `One`, `Many`, `Maps`, `Fields`, `Pair`. A
 STORE's parse admits none of these and a VECTOR's parse admits none of §4's
 or §7's: two vocabularies, one grammar, one parser, and neither can widen the
@@ -1417,6 +1418,95 @@ looks past `now`; its body is a function of time like any other.
 
 No stored byte moves: `Tended`, `Recur` and `Periodic` are new constructors
 (§1), and a store without them reads exactly what it read before.
+
+### 7.4 The hash of a term
+
+A program identifies the syntax of a term by its HASH, a name of 32 bytes
+that it computes from the term alone. Two terms that mean the same function
+can have different hashes, for example `Least([t])` and `t`. The hash is not
+an object's name: an object's name is the SHA-256 of its print (§3), and no
+reader compares the two. The bytes that this section defines are hashed and
+never parsed, so they are not a second serialization of a term.
+
+The hash is a fold with one step for each layer:
+
+```
+hash(term) = name(own(layer), [hash(child) for each child, in declaration order])
+```
+
+**The name of a layer.** `name(own, children)` is the SHA-256 of these
+bytes, in order: the five ASCII bytes `memo ` (with the space), the length
+of `own` in decimal ASCII digits with no leading zero, the byte `:`, the
+bytes of `own`, and then, for each child, the byte 0x20 (a space) and the
+64 lowercase hex digits of the child's hash. A hash prints as 64 lowercase
+hex digits. The length prefix and the fixed width of a child's hash make the
+encoding injective. This is the content name of the memo crate,
+`memo::name`, so that `memo::fold` memoises a fold over terms by their
+hashes (§6, "A cache is a tabulation of a pure function").
+
+**The bytes of one layer.** `own(layer)` is the constructor's name, then
+each field of the constructor in its declared order (the order of the print,
+§2), as the field's name, a tag byte and a payload. A NAME is its length in
+one byte, then its ASCII bytes. Each count below is an unsigned number of 8
+bytes, big-endian. Each tag is one ASCII letter.
+
+| Field | Tag | Payload |
+|---|---|---|
+| a number `x` | `R` | the 8 bytes of `x` in IEEE 754 binary64, big-endian, with `-0.0` written as `0.0` |
+| an instant `t` | `I` | the whole nanoseconds from `0001-01-01T00:00:00` to `t`, each day 86,400 seconds, as 16 bytes of two's complement, big-endian |
+| an instant `t` inside a leap second | `J` | the payload of `I` for the instant one second before `t` |
+| a span `d` | `S` | the whole nanoseconds of `d`, negative for a span into the past, as 16 bytes of two's complement, big-endian |
+| a text `s` | `T` | the count of the bytes of the UTF-8 of `s`, then those bytes |
+| an optional field that is not set | `N` | none |
+| a child | `C` | none: the child's hash follows in the list of `name` |
+| a tuple of children | `L` | the count of the children |
+| a tuple of rows | `W` | the name of the row constructor (`CurvePoint` or `Piece`), the count of the rows, then each row's fields in this same encoding, with no constructor name before each row |
+
+`Ref(todo)` and `RefIn(store, entity)` are two constructors, and each text
+field is a `T`. `Absent` is its name alone. An optional field that is set is
+encoded as its kind: `Decay.start_date` as an instant, `After.needs` as a
+span.
+
+The body language of definitions will add two tags, which no construct
+holds yet: `A`, a parameter, and `H`, the 32 bytes of the hash that a call
+holds (`docs/design-kernel-definitions.md`, section 1).
+
+**The order of the children** is the order in which their `C` tags and the
+members of their `L` and `W` fields occur in `own`: depth first through the
+fields, the rows included. It is the order of `TermF::traverse`. For
+`Piecewise`, it is `head`, then the term of each piece in order.
+
+For example, `Flat(value=0.5)` has `own` of 20 bytes,
+`04 466c6174 05 76616c7565 52 3fe0000000000000` in hex, and no child. Its
+hash is the SHA-256 of the ASCII `memo 20:` and those 20 bytes:
+`be5c6a29a5d78a2afd3beef0051414f43fac7cf3bafb014379056a8e28eb29a0`.
+`conformance/hash.py` holds fourteen terms with `own` and the hash of each
+layer, one for each kind of field, one with an instant in the year 10000,
+and one with a `Piecewise`.
+
+**What is canonical.**
+
+- A number is encoded by its bits. Two numbers have one encoding exactly
+  when they are equal, because `-0.0` and `0.0` are equal and are written
+  alike. A smart constructor admits no `nan`, and a `nan` is encoded by its
+  own bits.
+- An instant and a span are encoded in nanoseconds, the resolution of their
+  types, so the encoding holds every instant and span that a program can
+  build, also those that the print refuses (§7, "The time axis"). A term
+  that the parse builds holds whole microseconds. Every number of
+  nanoseconds fits in 16 bytes: an instant of the reference's calendar is
+  less than 2⁷³ nanoseconds from the year 1, and a span of its type is
+  less than 2⁸³ nanoseconds long. The reference's instant type can hold an instant inside
+  a leap second (the second `23:59:60`), which no parse and no constructor
+  builds. Its own tag `J` keeps it apart from the first second of the next
+  day, which has the same count of nanoseconds.
+- The fields are in the declared order, and an unset optional field is `N`,
+  as a field that a literal leaves out reads.
+- The order of members is the term's own. `Least([a, b])` and `Least([b,
+  a])` read the same and hash differently. A writer that wants one hash for
+  one set of members sorts them.
+
+Law 99.
 
 ## 8. Types an implementation must have
 
@@ -2749,6 +2839,27 @@ after which a part other than the new line differs.
     `total.rs::a_series_over_any_window_is_in_the_unit_interval`,
     `total.rs::a_log_holding_any_such_spec_flattens`,
     `total.rs::a_shift_reads_its_body_at_the_sum_stopped_at_the_ends`.
+
+99. **The hash of a term identifies its syntax.** For all terms `a` and `b`
+    that a program can build, with the smart constructors or without them:
+    if `a == b`, then `hash(a) == hash(b)`, where `==` is the equality of
+    the reference's `Term`. For terms that hold no `nan`, if `hash(a) ==
+    hash(b)`, then `a == b`, except for a collision of SHA-256. `hash` is
+    total. `hash(parse(print(t))) == hash(t)` for every term `t` that
+    prints and whose instants and spans are whole microseconds, which is
+    every term that the parse builds. So `Flat(value=-0.0)` and
+    `Flat(value=0.0)` have one hash, although they are two prints and two
+    objects. Two orders of one list of members hash apart.
+    `conformance/hash.py` holds the bytes and the hashes of fourteen terms
+    (§7.4).
+    `term_hash.rs::every_layer_has_the_bytes_and_the_hash_that_the_spec_gives`,
+    `term_hash.rs::equal_terms_hash_alike`,
+    `term_hash.rs::terms_that_differ_in_one_field_hash_apart`,
+    `term_hash.rs::two_orders_of_one_member_list_hash_apart`,
+    `term_hash.rs::minus_zero_and_zero_hash_alike`,
+    `term_hash.rs::the_hash_holds_every_instant_and_span_of_its_types`,
+    `term_hash.rs::a_fold_over_a_hashed_term_is_memoised_by_its_hash`,
+    `total.rs::the_hash_is_total_over_every_constructible_term`.
 
 ## 10. Non-goals
 

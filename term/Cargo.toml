@@ -21,5 +21,8 @@ chrono = { version = "0.4", default-features = false, features = ["std"] }
 # The literal grammar in which a term prints, the instants, and the names
 # that a reference checks.
 prodrome-data.workspace = true
+# The hash of a term is a content name of the memo crate, so that its fold
+# memoises a fold over terms, and its holders cache a stored term's hash.
+prodrome-memo.workspace = true
 # The errors of a schedule.
 thiserror = "2"
