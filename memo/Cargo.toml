@@ -21,7 +21,8 @@ path = "src/lib.rs"
 memchr = "2"
 # `Hash` names an entry, and the literal codec prints a cache file's values.
 prodrome-data.workspace = true
-# Each record of a cache file ends with the SHA-256 of its bytes.
+# A content name is a SHA-256, and each record of a cache file ends with the
+# SHA-256 of its bytes.
 sha2 = "0.10"
 
 # `memo::File` takes an exclusive `flock` on its file, on Unix only.

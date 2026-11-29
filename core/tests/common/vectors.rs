@@ -35,7 +35,7 @@ use prodrome::literal::{parse_literal, Call, Datetime, Table, Value};
 /// crate, and `Signature::Fields` throughout, so a field order is checked
 /// rather than assumed.
 pub const VECTORS: Table = Table(&[
-    // --- the nine roots -----------------------------------------------------
+    // --- the roots ---------------------------------------------------------
     ("Folds", &["logs"]),
     ("Dags", &["dags"]),
     ("Fpl", &["terms"]),
@@ -47,6 +47,7 @@ pub const VECTORS: Table = Table(&[
     ("Changes", &["cases"]),
     ("Husks", &["cases"]),
     ("Loops", &["cases"]),
+    ("Hashes", &["cases"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -124,7 +125,14 @@ pub const VECTORS: Table = Table(&[
     // A print kept under a name, and how a schema with husks (the letter
     // schema of the tests) and one without (the todo schema) read it.
     ("HuskCase", &["why", "name", "print", "letter", "todo"]),
+    // A term, the encoding and the hash of each of its layers, and its hash
+    // (§7.4).
+    ("HashCase", &["why", "term", "layers", "hash"]),
     // --- what a case is made of ---------------------------------------------
+    // One layer of a term: its own bytes, as hex, and its hash.
+    ("Layer", &["own", "hash"]),
+    // The normal form (§7) of the term that the print `of` parses to.
+    ("Normal", &["of"]),
     // One todo's outcome: §6.1's environment as a tuple instead of a map.
     ("Bound", &["todo", "kind", "at"]),
     // An open candidate of a todo whose state is in conflict.

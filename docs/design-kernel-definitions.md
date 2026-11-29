@@ -113,12 +113,15 @@ payload:
 |---|---|---|
 | `Real(x)` | `R` | the 8 bytes of `x` in IEEE 754, big-endian, with `-0.0` written as `0.0` |
 | `At(t)` | `I` | the whole nanoseconds from `0001-01-01T00:00:00` to `t`, as 16 bytes of two's complement, big-endian |
+| `At(t)`, `t` inside a leap second | `J` | the payload of `I` for the instant one second before `t` |
 | `Span(d)` | `S` | the whole nanoseconds of `d`, as 16 bytes of two's complement, big-endian |
-| `Text(s)` | `T` | the length of the UTF-8 of `s` as 4 bytes, then the UTF-8 |
+| `Text(s)` | `T` | the length of the UTF-8 of `s` as 8 bytes, then the UTF-8 |
 | `Nothing` | `N` | none |
 | `Child(_)` | `C` | none: the child's hash follows in the list of `memo::name` |
-| `Children(v)` | `L` | the number of children as 4 bytes |
-| `Rows(name, rows)` | `W` | the row constructor's name, the number of rows as 4 bytes, then each row's fields in the same encoding |
+| `Children(v)` | `L` | the number of children as 8 bytes |
+| `Rows(name, rows)` | `W` | the row constructor's name, the number of rows as 8 bytes, then each row's fields in the same encoding |
+
+SPEC §7.4 is the statement of these bytes, and this section is its reasoning.
 
 A name is its length in one byte and its ASCII bytes. The body language of
 section 2 adds two tags: `A`, a parameter, with its index as 2 bytes and its
