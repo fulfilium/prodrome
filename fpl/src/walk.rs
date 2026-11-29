@@ -148,10 +148,12 @@ impl Walk<'_> {
                     .chain(schedule.knots().iter().map(|(_, piece)| piece))
                     .try_for_each(|piece| self.term(piece, home, read)),
             },
-            TermF::Ref { store, entity } => match self.stores.target(home, store.as_deref(), entity) {
-                Some(to) => self.step(Step { to, read }),
-                None => ControlFlow::Continue(()),
-            },
+            TermF::Ref { store, entity } => {
+                match self.stores.target(home, store.as_deref(), entity) {
+                    Some(to) => self.step(Step { to, read }),
+                    None => ControlFlow::Continue(()),
+                }
+            }
         }
     }
 
@@ -221,7 +223,12 @@ pub fn returns(stores: &Stores, node: &Node, at: Instant) -> bool {
 /// `function`, the function of a node of `home`, at `at`, which does not
 /// enter by a same-instant read a node on a loop at `at`.
 #[cfg(feature = "oracle")]
-pub(crate) fn met(stores: &Stores, function: &Term, home: &Prodrome, at: Instant) -> BTreeSet<Node> {
+pub(crate) fn met(
+    stores: &Stores,
+    function: &Term,
+    home: &Prodrome,
+    at: Instant,
+) -> BTreeSet<Node> {
     let mut walk = Walk::new(stores, at, Goal::Meet);
     // A walk that meets never breaks, so either answer leaves what it met.
     let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =

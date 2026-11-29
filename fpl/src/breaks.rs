@@ -6,6 +6,7 @@ use chrono::Duration;
 
 use crate::fpl::{
     advance, delta_of_us, div_delta, eval, fulfillment, retreat, us_of, Closed, Env, Instant,
+    Linked, Node, Standing,
 };
 use prodrome_term::term::{Term, TermF};
 
@@ -184,12 +185,23 @@ pub struct Knot {
     pub value: Option<f64>,
 }
 
+/// A span of a window, `[from, to]`, on which a link does not link: its walk
+/// meets `nodes`, which the set of stores does not hold. A reader draws no
+/// line over the span.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unlinked {
+    pub from: Instant,
+    pub to: Instant,
+    pub nodes: BTreeSet<Node>,
+}
+
 /// A term's fulfillment over a window, and whether the knots are the whole
-/// curve.
+/// curve. A closed term links everywhere, so `unlinked` is empty for it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Series {
     pub knots: Vec<Knot>,
     pub exact: bool,
+    pub unlinked: Vec<Unlinked>,
 }
 
 /// The curve the graph draws for one term over `[from, to]`.
@@ -238,5 +250,53 @@ pub fn series_knots(
             })
             .collect(),
         exact: breaks.exact,
+        unlinked: Vec::new(),
+    }
+}
+
+/// The curve the graph draws for a link over `[from, to]`: the knots of
+/// [`series_knots`] on each `Term` stretch, a knot `∅` at each end of each
+/// `OnLoop` stretch, and each `Unknown` stretch as a span of
+/// [`Series::unlinked`]. A stretch that a later one follows ends with a knot
+/// one second before the next stretch starts, so that a line is drawn up to
+/// the jump, as [`series_knots`] draws one up to a jump of a term.
+pub fn linked_series_knots(
+    linked: &Linked,
+    from: Instant,
+    to: Instant,
+    env_at: impl Fn(Instant) -> Env,
+) -> Series {
+    let mut series = Series {
+        knots: Vec::new(),
+        exact: true,
+        unlinked: Vec::new(),
+    };
+    let mut start = from;
+    loop {
+        let (standing, next) = linked.stretch(start);
+        let next = next.filter(|next| *next <= to);
+        let end = next.map_or(to, |next| retreat(next, Duration::seconds(1)).max(start));
+        match standing {
+            Standing::Term(closed) => {
+                let part = series_knots(closed, start, end, &env_at);
+                series.exact &= part.exact;
+                series.knots.extend(part.knots);
+            }
+            Standing::OnLoop => {
+                let ends = BTreeSet::from([start, end]);
+                series
+                    .knots
+                    .extend(ends.into_iter().map(|at| Knot { at, value: None }));
+            }
+            Standing::Unknown(nodes) => series.unlinked.push(Unlinked {
+                from: start,
+                to: end,
+                nodes: nodes.clone(),
+            }),
+        }
+        match next {
+            Some(next) => start = next,
+            None => return series,
+        }
     }
 }
