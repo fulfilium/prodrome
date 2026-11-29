@@ -8,8 +8,7 @@ use crate::common;
 
 use common::cases::cases;
 use common::standing::{a_set_with_loops, an_acyclic_set, Drawn, KEYS};
-use prodrome_fpl::standing::set::Node;
-use prodrome_fpl::standing::walk::{loop_path, Read};
+use prodrome::fpl::{loop_path, Node, Read};
 use prodrome_fpl::standing::{standing, Standing};
 use proptest::prelude::*;
 
@@ -34,7 +33,7 @@ fn agrees_with_today(drawn: &Drawn) -> Result<(), TestCaseError> {
     let set = drawn.set();
     for (n, key, node) in known(drawn) {
         for at in &drawn.probes {
-            let read = standing(&set, &node, *at);
+            let read = standing(set, &node, *at);
             prop_assert!(read.is_ok(), "{node} at {at}: {read:?}");
             match (drawn.today(n, key, *at), read.expect("checked")) {
                 (Some(today), Standing::Value(value)) => prop_assert!(
@@ -66,7 +65,7 @@ proptest! {
             for at in &drawn.probes {
                 let today = drawn.today(n, key, *at);
                 prop_assert!(today.is_some(), "{node}: the generator draws specs that link");
-                let read = standing(&set, &node, *at);
+                let read = standing(set, &node, *at);
                 match (today, &read) {
                     (Some(today), Ok(Standing::Value(value))) => prop_assert!(
                         near(today, *value),
@@ -102,7 +101,7 @@ proptest! {
         let set = drawn.set();
         for node in drawn.nodes() {
             for at in &drawn.probes {
-                let read = standing(&set, &node, *at);
+                let read = standing(set, &node, *at);
                 prop_assert!(read.is_ok(), "{node} at {at}: {read:?}");
             }
         }
@@ -118,8 +117,8 @@ proptest! {
         let set = drawn.set();
         for (_, _, node) in known(&drawn) {
             for at in &drawn.probes {
-                let path = loop_path(&set, &node, *at);
-                let read = standing(&set, &node, *at).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+                let path = loop_path(set, &node, *at);
+                let read = standing(set, &node, *at).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
                 prop_assert_eq!(path.is_some(), read == Standing::OnLoop, "{} at {}", node, at);
                 let Some(path) = path else { continue };
                 prop_assert_eq!(&path.from, &node);
@@ -134,7 +133,7 @@ proptest! {
                 }
                 if path.steps.iter().all(|step| step.read == Read::SameInstant) {
                     for step in chain {
-                        let on = standing(&set, &step.to, *at).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+                        let on = standing(set, &step.to, *at).map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
                         prop_assert_eq!(on, Standing::OnLoop, "{} on {:?}", step.to, path);
                     }
                 }
@@ -166,9 +165,9 @@ fn census(drawn: &Drawn) -> Vec<Kind> {
     let mut kinds = Vec::new();
     for (n, key, node) in known(drawn) {
         for at in &drawn.probes {
-            match standing(&set, &node, *at).expect("a standing ends") {
+            match standing(set, &node, *at).expect("a standing ends") {
                 Standing::OnLoop => {
-                    let path = loop_path(&set, &node, *at).expect("a loop has a path");
+                    let path = loop_path(set, &node, *at).expect("a loop has a path");
                     if path.steps.iter().any(|step| step.read == Read::Moved) {
                         kinds.push(Kind::MovedLoop);
                     } else {

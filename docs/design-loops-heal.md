@@ -1049,41 +1049,6 @@ Each stage is one pull request, and each leaves the tree releasable.
 - Its `waits on` lines show the row's own loop from the path that the
   `Entry` holds.
 
-## Known gaps for the implementation stages
-
-The reviews of pull request 128 left these points for the code. The first
-implementation pull request (stage 2) settles each with a test.
-
-- **The wasm `link_in` and the home member.** `link_in(term, specs,
-  stores)` must name which member of `stores` is the home prodrome, and
-  `specs` must not hold a second copy of that member's functions. Today
-  `parse_stores` (`wasm/exports/src/wire.rs`) skips a member whose genesis
-  is `null`, so a legacy chain cannot be a member. The stage gives the
-  export one argument that names the home member, and lets `parse_stores`
-  read a legacy chain.
-- **The return types of the wasm `fulfillment` and `compile`.**
-  `fulfillment` returns a number or nothing, and cannot tell `OnLoop`,
-  `Unknown` and `∅` apart. `compile` returns one print and its links, and
-  cannot hold a schedule with `OnLoop` and `Unknown` stretches. In Rust,
-  mapping `chain::compile` over the `Term` stretches of a `Linked` must keep
-  each stretch's `Compiled::links`, so that a moot link is still reported
-  (SPEC §7.1). The stage defines the answer of each for a `Linked`.
-- **The table of functions that take `&Closed`.** It omits
-  `observe::observed` (`fpl/src/observe.rs`) and `chain::compile_chain`
-  (`fpl/src/chain.rs`). `next_change` over a `Linked` must report only a
-  change that the observation can see, by law 38: a knot of the schedule at
-  which the standing changes but the observed value does not is not a
-  change. `series_knots` over a `Linked` must give a right-edge knot before
-  each jump to `∅` at a knot of the schedule, so that a line is drawn up to
-  it, and `breaks::Series` must gain a way to mark a span that does not link.
-- **The environment of a home node that another store reads.** Step 5 of
-  section 3 compiles a node of another member against that member's
-  environment and leaves a home node uncompiled. A home node that a node of
-  another store reads, such as `q = After(e, …)` read through `c =
-  RefIn(GP, q)`, must still read `env_P` and not `env_C`: the sketch must
-  compile each node's terms against its own member's environment before
-  another member substitutes them. Law 94 names this input.
-
 ## 10. What this design does not do
 
 Each item was weighed on issue 125 and is not chosen:

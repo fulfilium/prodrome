@@ -16,11 +16,14 @@ use crate::common;
 
 use std::collections::BTreeMap;
 
+use common::standing::link_in;
 use common::terms::{a_spec_onto, acyclic_specs, an_env, moment, ok, TODOS};
 use common::{a_log, far, Event};
 use prodrome::event::Hash;
 use prodrome::fold;
-use prodrome::fpl::{self, instant_of, link, link_in, Closed, Env, LinkError, Member, Stores};
+use prodrome::fpl::{
+    self, instant_of, loop_path, Closed, Env, Member, Node, Prodrome, Read, Standing, Stores,
+};
 use prodrome::nest::{History, Leaf, Level, Nest, Path, Segment, Set};
 use prodrome::policy::Everything;
 use prodrome::store::Sender;
@@ -37,6 +40,14 @@ const THERE: &str = "22222222222222222222222222222222222222222222222222222222222
 
 fn name(genesis: &str) -> Hash {
     Hash::new(genesis).expect("a genesis's name")
+}
+
+/// `term` linked against the legacy home `specs` and no other store.
+fn link(
+    term: &prodrome::term::Term,
+    specs: &BTreeMap<String, prodrome::term::Term>,
+) -> Option<Closed> {
+    link_in(term, specs, &Stores::new())
 }
 
 fn readings(linked: &Closed, env: &Env, probes: &[i64]) -> Vec<Option<f64>> {
@@ -70,7 +81,7 @@ fn a_qualified_ref_to_what_the_set_lacks_is_absent() {
         env: Env::new(),
     };
     let stores = Stores::new()
-        .with(name(THERE), member)
+        .with(Prodrome::Genesis(name(THERE)), member)
         .named("todos", name(THERE));
     for (store, entity) in [("todos", "b"), (HERE, "a"), ("elsewhere", "a")] {
         let reference = ok(fpl::mk_ref_in(store.to_owned(), entity.to_owned()));
@@ -87,10 +98,13 @@ fn a_qualified_ref_to_what_the_set_lacks_is_absent() {
     );
 }
 
-/// References that loop through two prodromes are refused as one loop, an
-/// entity of another prodrome named `genesis/entity`.
+/// Law 41 and §7.2, "A qualified reference": references that loop through
+/// two prodromes are one loop, as within one prodrome. A node is its
+/// prodrome and its key, so the loop returns to the node where it started,
+/// and both of its nodes read `∅` at every instant. An anonymous term of a
+/// third prodrome that reads the loop is on no loop, and reads `∅` for it.
 #[test]
-fn a_loop_across_prodromes_is_a_cycle() {
+fn a_loop_across_prodromes_reads_absent() {
     let back = ok(fpl::mk_offset(
         0.5,
         ok(fpl::mk_ref_in(HERE.to_owned(), "a".to_owned())),
@@ -105,17 +119,22 @@ fn a_loop_across_prodromes_is_a_cycle() {
         env: Env::new(),
     };
     let stores = Stores::new()
-        .with(name(HERE), here)
-        .with(name(THERE), there);
-    let refusal = link_in(&forth, &BTreeMap::new(), &stores).expect_err("a loop");
-    assert_eq!(
-        refusal,
-        LinkError::Cycle(vec![
-            format!("{THERE}/b"),
-            format!("{HERE}/a"),
-            format!("{THERE}/b"),
-        ])
-    );
+        .with(Prodrome::Genesis(name(HERE)), here)
+        .with(Prodrome::Genesis(name(THERE)), there);
+    let a = Node::new(Prodrome::Genesis(name(HERE)), "a");
+    let b = Node::new(Prodrome::Genesis(name(THERE)), "b");
+    for node in [&a, &b] {
+        assert_eq!(fpl::link(node, &stores).at(moment(0)), &Standing::OnLoop);
+    }
+    let path = loop_path(&stores, &a, moment(0)).expect("a loop");
+    let steps: Vec<(Node, Read)> = path
+        .steps
+        .into_iter()
+        .map(|step| (step.to, step.read))
+        .collect();
+    assert_eq!(steps, [(b, Read::SameInstant), (a, Read::SameInstant)]);
+    let reader = link_in(&forth, &BTreeMap::new(), &stores).expect("one term");
+    assert_eq!(reader.term(), &fpl::mk_absent());
 }
 
 proptest! {
@@ -131,7 +150,7 @@ proptest! {
         env in an_env(),
     ) {
         let stores = Stores::new()
-            .with(name(THERE), Member { specs: theirs, env })
+            .with(Prodrome::Genesis(name(THERE)), Member { specs: theirs, env })
             .named("todos", name(THERE));
         prop_assert_eq!(link_in(&term, &specs, &stores), link(&term, &specs));
     }
@@ -149,7 +168,7 @@ proptest! {
         probes in prop::collection::vec(-500i64..500, 6),
     ) {
         let member = Member { specs: specs.clone(), env: theirs.clone() };
-        let stores = Stores::new().with(name(THERE), member).named("todos", name(THERE));
+        let stores = Stores::new().with(Prodrome::Genesis(name(THERE)), member).named("todos", name(THERE));
         let at_home = readings(&link(&specs[todo], &specs).expect("acyclic"), &theirs, &probes);
         for store in ["todos", THERE] {
             let reference = ok(fpl::mk_ref_in(store.to_owned(), todo.to_owned()));
@@ -367,7 +386,7 @@ proptest! {
                 let priced = through_set[9];
                 match entry {
                     Some(entry) => {
-                        let value = entry.price.value.clone().expect("the generator's specs link");
+                        let value = entry.value().expect("the generator's specs link");
                         prop_assert!(agree(&[priced], &[value]), "{todo}: {priced:?} vs {value:?}");
                     }
                     None => prop_assert!(through_set.iter().all(Option::is_none)),
@@ -416,7 +435,7 @@ proptest! {
                 entries
                     .iter()
                     .find(|entry| entry.key.as_str() == todo && entry.genesis.as_ref() == genesis)
-                    .map(|entry| entry.price.value.clone().expect("links"))
+                    .map(|entry| entry.value().expect("links"))
             };
             let priced = value(&both, Some(&here_genesis)).expect("a spec revised");
             let at_home = value(&alone, alone.first().and_then(|entry| entry.genesis.as_ref()))
@@ -533,7 +552,7 @@ proptest! {
             .expect("a view");
             match entries.iter().find(|entry| entry.key.as_str() == "alpha") {
                 Some(entry) => {
-                    let value = entry.price.value.clone().expect("the generator's specs link");
+                    let value = entry.value().expect("the generator's specs link");
                     prop_assert!(agree(&[now[9]], &[value]), "{:?} vs {value:?}", now[9]);
                 }
                 None => prop_assert!(now.iter().all(Option::is_none)),
