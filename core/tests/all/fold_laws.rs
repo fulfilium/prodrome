@@ -74,7 +74,7 @@ fn roster() -> Untrusted {
 /// The generated logs carry no `Ref`, so every function they flatten to is
 /// closed as it stands.
 fn closed(term: &Term) -> fpl::Closed {
-    fpl::Closed::of(term.clone()).expect("the generators write no Ref")
+    fpl::Closed::of(term).expect("the generators write no Ref")
 }
 
 /// A draft the reference policy can only let CLAIM: a lifecycle write or a
@@ -1250,7 +1250,7 @@ proptest! {
                 ),
                 (true, None) => prop_assert_eq!(
                     linked,
-                    fpl::Linked::from(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
+                    fpl::Linked::from(fpl::Closed::of(&fpl::mk_absent()).expect("closed")),
                     "Ref({}) known, no function",
                     todo
                 ),
@@ -1348,7 +1348,9 @@ fn rows_read_their_standings(
 
 /// The piece of `function` in force at `at`.
 fn in_force(function: &Term, at: fpl::Instant) -> &Term {
-    if let prodrome::term::TermF::Piecewise(schedule) = function.out() {
+    if let prodrome::term::TermF::Kernel(prodrome::term::KernelF::Piecewise(schedule)) =
+        function.out()
+    {
         schedule.at(at)
     } else {
         function
@@ -1391,7 +1393,7 @@ proptest! {
                     prop_assert_eq!(Ok(mine), theirs, "{} reads {}", row.key, entity);
                 }
             }
-            if let prodrome::term::TermF::Least { terms } = piece.out() {
+            if let prodrome::term::TermF::Kernel(prodrome::term::KernelF::Least { terms }) = piece.out() {
                 {
                     let Some(keys) = terms.iter().map(read).collect::<Option<Vec<String>>>() else { continue };
                     let Some(values) = keys.iter().map(|key| value(key)).collect::<Option<Vec<_>>>() else { continue };

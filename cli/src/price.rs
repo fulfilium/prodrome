@@ -90,7 +90,7 @@ mod tests {
     use prodrome::term::Term;
 
     fn fulfillment(term: &Term, now: Instant, env: &Env) -> f64 {
-        prodrome::fpl::fulfillment(&Closed::of(term.clone()).expect("no Ref"), now, env)
+        prodrome::fpl::fulfillment(&Closed::of(term).expect("no Ref"), now, env)
             .expect("a price the command line writes has a value")
     }
 

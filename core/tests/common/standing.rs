@@ -18,7 +18,7 @@ use chrono::Duration;
 use prodrome::event::Hash;
 use prodrome::fpl::{self, Closed, Env, Instant, Linked, Member, Node, Prodrome, Stores};
 use prodrome::schedule::Schedule;
-use prodrome::term::{Term, TermF};
+use prodrome::term::{Stage, Term, TermF};
 use prodrome_fpl::standing::{standing, Standing};
 use proptest::prelude::*;
 
@@ -224,11 +224,11 @@ type Variable = (Option<Prodrome>, String);
 /// environment. `None` where 0.10 refuses: a reference to a key that `specs`
 /// does not hold, or a loop of variables. A closed term is its own link.
 pub fn link_010(term: &Term, specs: &BTreeMap<String, Term>, stores: &Stores) -> Option<Closed> {
-    if let Some(closed) = Closed::of(term.clone()) {
+    if let Some(closed) = Closed::of(term) {
         return Some(closed);
     }
     let mut state = (Vec::new(), BTreeMap::new());
-    linked_010(term, None, specs, stores, &mut state).and_then(Closed::of)
+    linked_010(term, None, specs, stores, &mut state).and_then(|term| Closed::of(&term))
 }
 
 fn linked_010(
@@ -252,22 +252,11 @@ fn linked_010(
             }
             None => Ok(fpl::mk_absent()),
         },
-        TermF::Piecewise(schedule) => Ok(fpl::piecewise(schedule)),
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
-        | TermF::Shift { .. }
-        | TermF::Within { .. }
-        | TermF::Periodic { .. }
-        | TermF::After { .. }
-        | TermF::Recur { .. }) => Ok(Term::new(layer)),
+        // A layer of the kernel, with a `Piecewise` in its normal form.
+        TermF::Kernel(layer) => Ok(match Term::layer(layer).into_schedule() {
+            Ok(schedule) => fpl::piecewise(schedule),
+            Err(term) => term,
+        }),
     })
     .ok()
 }
@@ -296,9 +285,9 @@ fn resolved_010(
     state.0.pop();
     let term = term?;
     let term = match env {
-        Some(env) => prodrome::chain::compile(&Closed::of(term)?, env)
+        Some(env) => prodrome::chain::compile(&Closed::of(&term)?, env)
             .into_term()
-            .into_term(),
+            .term(),
         None => term,
     };
     state.1.insert(variable, term.clone());

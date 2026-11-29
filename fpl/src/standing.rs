@@ -9,7 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use crate::fpl::{eval_with, Instant, Leaf};
+use prodrome_term::term::{Term, TermF};
+
+use crate::fpl::{eval_layer, Env, Instant};
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
 use crate::walk::{self, returns};
@@ -63,7 +65,7 @@ pub fn standing(set: &Stores, node: &Node, at: Instant) -> Result<Standing, Cont
         home: node.prodrome.clone(),
         chain: &mut chain,
     };
-    eval_with(function, at, env, &mut reader).map(Standing::Value)
+    reader.eval(function, at, env).map(Standing::Value)
 }
 
 /// The leaf rule of the evaluation, for a term of a function of `home`. A
@@ -78,9 +80,21 @@ struct Reader<'r> {
     chain: &'r mut Vec<Node>,
 }
 
-impl Leaf for Reader<'_> {
-    type Error = Contradiction;
+impl Reader<'_> {
+    /// The evaluation of SPEC §7 of `term`, a term of a function of
+    /// `self.home`, at `now` against `env`, with each reference read by
+    /// [`Reader::read`].
+    fn eval(&mut self, term: &Term, now: Instant, env: &Env) -> Result<Option<f64>, Contradiction> {
+        match term.out() {
+            TermF::Kernel(layer) => {
+                eval_layer(layer, now, env, &mut |child, at| self.eval(child, at, env))
+            }
+            TermF::Ref { store, entity } => self.read(store.as_deref(), entity, now),
+        }
+    }
 
+    /// The value at `now` of the entity `entity`, of the store `store`
+    /// (`None` for the term's own prodrome).
     fn read(
         &mut self,
         store: Option<&str>,
@@ -106,7 +120,7 @@ impl Leaf for Reader<'_> {
             home: node.prodrome,
             chain: &mut *self.chain,
         };
-        let value = eval_with(function, now, env, &mut reader);
+        let value = reader.eval(function, now, env);
         self.chain.pop();
         value
     }

@@ -1,8 +1,18 @@
+mod closed;
+mod fields_map;
+mod fix;
 pub mod functor;
 pub mod hash;
-pub mod normalize;
+mod normalize;
+#[cfg(test)]
+mod open;
+mod scalars;
 pub mod schema;
+mod stage;
 
-pub use functor::{CurvePoint, Term, TermF};
+pub use closed::Closed;
+pub use functor::{CurvePoint, KernelF, Term, TermF};
 pub use hash::Hashed;
-pub use normalize::normalize;
+pub use scalars::{Given, Scalars};
+#[doc(hidden)]
+pub use stage::Stage;

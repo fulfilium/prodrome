@@ -12,7 +12,7 @@ use prodrome::fpl::{mk_conj, mk_least, parse_term, print_term};
 use prodrome::memo::{self, fold, Algebra, File, Holder, Memory, Outcome, Tree};
 use prodrome::schedule::Schedule;
 use prodrome::term::hash::{own, stored};
-use prodrome::term::{normalize, CurvePoint, Hashed, Term, TermF};
+use prodrome::term::{Closed, CurvePoint, Hashed, KernelF, Term, TermF};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -45,7 +45,10 @@ fn term_of(value: &prodrome::literal::Value) -> Term {
         None => parse(text(value)),
         Some(_) => {
             call(value, "Normal");
-            normalize(&parse(text_at(value, "of")))
+            Closed::of(&parse(text_at(value, "of")))
+                .expect("a normal form of the vectors holds no reference")
+                .normalize()
+                .term()
         }
     }
 }
@@ -81,11 +84,11 @@ fn leaf(layer: TermF<Term>) -> Term {
 }
 
 fn flat(value: f64) -> Term {
-    leaf(TermF::Flat { value })
+    leaf(TermF::Kernel(KernelF::Flat { value }))
 }
 
 fn absent() -> Term {
-    leaf(TermF::Absent)
+    leaf(TermF::Kernel(KernelF::Absent))
 }
 
 fn instant(year: i32, nano: u32) -> NaiveDateTime {
@@ -95,19 +98,19 @@ fn instant(year: i32, nano: u32) -> NaiveDateTime {
 }
 
 fn recur(anchor: NaiveDateTime) -> Term {
-    leaf(TermF::Recur {
+    leaf(TermF::Kernel(KernelF::Recur {
         todo: String::new(),
         anchor,
         term: absent(),
         pending: absent(),
-    })
+    }))
 }
 
 fn shift(delta: Duration) -> Term {
-    leaf(TermF::Shift {
+    leaf(TermF::Kernel(KernelF::Shift {
         delta,
         term: absent(),
-    })
+    }))
 }
 
 /// Law 99, totality and the edges: the hash holds each end of the instants
@@ -153,21 +156,21 @@ fn the_hash_holds_every_instant_and_span_of_its_types() {
 /// Every real field of the layer, mapped through `f`.
 fn map_reals(layer: TermF<Term>, f: &impl Fn(f64) -> f64) -> TermF<Term> {
     match layer {
-        TermF::Flat { value } => TermF::Flat { value: f(value) },
-        TermF::Decay {
+        TermF::Kernel(KernelF::Flat { value }) => TermF::Kernel(KernelF::Flat { value: f(value) }),
+        TermF::Kernel(KernelF::Decay {
             start,
             end,
             end_date,
             lead_up,
             start_date,
-        } => TermF::Decay {
+        }) => TermF::Kernel(KernelF::Decay {
             start: f(start),
             end: f(end),
             end_date,
             lead_up,
             start_date,
-        },
-        TermF::Curve { points } => TermF::Curve {
+        }),
+        TermF::Kernel(KernelF::Curve { points }) => TermF::Kernel(KernelF::Curve {
             points: points
                 .into_iter()
                 .map(|point| CurvePoint {
@@ -175,28 +178,32 @@ fn map_reals(layer: TermF<Term>, f: &impl Fn(f64) -> f64) -> TermF<Term> {
                     ..point
                 })
                 .collect(),
-        },
-        TermF::Conj { terms, p } => TermF::Conj { terms, p: f(p) },
-        TermF::Offset { delta, term } => TermF::Offset {
+        }),
+        TermF::Kernel(KernelF::Conj { terms, p }) => {
+            TermF::Kernel(KernelF::Conj { terms, p: f(p) })
+        }
+        TermF::Kernel(KernelF::Offset { delta, term }) => TermF::Kernel(KernelF::Offset {
             delta: f(delta),
             term,
-        },
-        TermF::Within { window, p, term } => TermF::Within {
+        }),
+        TermF::Kernel(KernelF::Within { window, p, term }) => TermF::Kernel(KernelF::Within {
             window,
             p: f(p),
             term,
-        },
-        TermF::Importance { w, term } => TermF::Importance { w: f(w), term },
-        layer @ (TermF::Least { .. }
-        | TermF::Gate { .. }
-        | TermF::Shift { .. }
-        | TermF::After { .. }
-        | TermF::Recur { .. }
-        | TermF::Periodic { .. }
-        | TermF::Piecewise(_)
-        | TermF::OffsetBy { .. }
+        }),
+        TermF::Kernel(KernelF::Importance { w, term }) => {
+            TermF::Kernel(KernelF::Importance { w: f(w), term })
+        }
+        layer @ (TermF::Kernel(KernelF::Least { .. })
+        | TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::Shift { .. })
+        | TermF::Kernel(KernelF::After { .. })
+        | TermF::Kernel(KernelF::Recur { .. })
+        | TermF::Kernel(KernelF::Periodic { .. })
+        | TermF::Kernel(KernelF::Piecewise(_))
+        | TermF::Kernel(KernelF::OffsetBy { .. })
         | TermF::Ref { .. }
-        | TermF::Absent) => layer,
+        | TermF::Kernel(KernelF::Absent)) => layer,
     }
 }
 
@@ -223,22 +230,24 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
         terms
     };
     match layer {
-        TermF::Flat { value } => vec![TermF::Flat {
+        TermF::Kernel(KernelF::Flat { value }) => vec![TermF::Kernel(KernelF::Flat {
             value: beside(*value),
-        }],
-        TermF::Decay {
+        })],
+        TermF::Kernel(KernelF::Decay {
             start,
             end,
             end_date,
             lead_up,
             start_date,
-        } => {
-            let decay = |start, end, end_date, lead_up, start_date| TermF::Decay {
-                start,
-                end,
-                end_date,
-                lead_up,
-                start_date,
+        }) => {
+            let decay = |start, end, end_date, lead_up, start_date| {
+                TermF::Kernel(KernelF::Decay {
+                    start,
+                    end,
+                    end_date,
+                    lead_up,
+                    start_date,
+                })
             };
             vec![
                 decay(beside(*start), *end, *end_date, *lead_up, *start_date),
@@ -263,12 +272,12 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
                 ),
             ]
         }
-        TermF::Curve { points } => (0..points.len())
+        TermF::Kernel(KernelF::Curve { points }) => (0..points.len())
             .flat_map(|at| {
                 let with = |change: &dyn Fn(&mut CurvePoint)| {
                     let mut points = points.clone();
                     change(&mut points[at]);
-                    TermF::Curve { points }
+                    TermF::Kernel(KernelF::Curve { points })
                 };
                 [
                     with(&|point| point.at = later(point.at)),
@@ -277,56 +286,60 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
                 ]
             })
             .collect(),
-        TermF::Conj { terms, p } => vec![
-            TermF::Conj {
+        TermF::Kernel(KernelF::Conj { terms, p }) => vec![
+            TermF::Kernel(KernelF::Conj {
                 terms: terms.clone(),
                 p: beside(*p),
-            },
-            TermF::Conj {
+            }),
+            TermF::Kernel(KernelF::Conj {
                 terms: one_more(terms),
                 p: *p,
-            },
+            }),
         ],
-        TermF::Least { terms } => vec![TermF::Least {
+        TermF::Kernel(KernelF::Least { terms }) => vec![TermF::Kernel(KernelF::Least {
             terms: one_more(terms),
-        }],
-        TermF::Offset { delta, term } => vec![TermF::Offset {
+        })],
+        TermF::Kernel(KernelF::Offset { delta, term }) => vec![TermF::Kernel(KernelF::Offset {
             delta: beside(*delta),
             term: term.clone(),
-        }],
-        TermF::Shift { delta, term } => vec![TermF::Shift {
+        })],
+        TermF::Kernel(KernelF::Shift { delta, term }) => vec![TermF::Kernel(KernelF::Shift {
             delta: *delta + Duration::nanoseconds(1),
             term: term.clone(),
-        }],
-        TermF::Within { window, p, term } => vec![
-            TermF::Within {
+        })],
+        TermF::Kernel(KernelF::Within { window, p, term }) => vec![
+            TermF::Kernel(KernelF::Within {
                 window: *window + Duration::nanoseconds(1),
                 p: *p,
                 term: term.clone(),
-            },
-            TermF::Within {
+            }),
+            TermF::Kernel(KernelF::Within {
                 window: *window,
                 p: beside(*p),
                 term: term.clone(),
-            },
+            }),
         ],
-        TermF::Importance { w, term } => vec![TermF::Importance {
-            w: beside(*w),
-            term: term.clone(),
-        }],
-        TermF::After {
+        TermF::Kernel(KernelF::Importance { w, term }) => {
+            vec![TermF::Kernel(KernelF::Importance {
+                w: beside(*w),
+                term: term.clone(),
+            })]
+        }
+        TermF::Kernel(KernelF::After {
             event,
             anchor,
             term,
             pending,
             needs,
-        } => {
-            let after = |event: String, anchor, needs| TermF::After {
-                event,
-                anchor,
-                term: term.clone(),
-                pending: pending.clone(),
-                needs,
+        }) => {
+            let after = |event: String, anchor, needs| {
+                TermF::Kernel(KernelF::After {
+                    event,
+                    anchor,
+                    term: term.clone(),
+                    pending: pending.clone(),
+                    needs,
+                })
             };
             vec![
                 after(format!("{event}x"), *anchor, *needs),
@@ -341,46 +354,48 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
                 ),
             ]
         }
-        TermF::Recur {
+        TermF::Kernel(KernelF::Recur {
             todo,
             anchor,
             term,
             pending,
-        } => {
-            let recur = |todo: String, anchor| TermF::Recur {
-                todo,
-                anchor,
-                term: term.clone(),
-                pending: pending.clone(),
+        }) => {
+            let recur = |todo: String, anchor| {
+                TermF::Kernel(KernelF::Recur {
+                    todo,
+                    anchor,
+                    term: term.clone(),
+                    pending: pending.clone(),
+                })
             };
             vec![
                 recur(format!("{todo}x"), *anchor),
                 recur(todo.clone(), later(*anchor)),
             ]
         }
-        TermF::Periodic {
+        TermF::Kernel(KernelF::Periodic {
             period,
             anchor,
             term,
-        } => vec![
-            TermF::Periodic {
+        }) => vec![
+            TermF::Kernel(KernelF::Periodic {
                 period: *period + Duration::nanoseconds(1),
                 anchor: *anchor,
                 term: term.clone(),
-            },
-            TermF::Periodic {
+            }),
+            TermF::Kernel(KernelF::Periodic {
                 period: *period,
                 anchor: later(*anchor),
                 term: term.clone(),
-            },
+            }),
         ],
-        TermF::Piecewise(schedule) => (0..schedule.knots().len())
+        TermF::Kernel(KernelF::Piecewise(schedule)) => (0..schedule.knots().len())
             .map(|at| {
                 let (head, mut knots) = schedule.clone().into_parts();
                 knots[at].0 = later(knots[at].0);
-                TermF::Piecewise(
+                TermF::Kernel(KernelF::Piecewise(
                     Schedule::new(head, knots).expect("an hourly grid has room for a nanosecond"),
-                )
+                ))
             })
             .collect(),
         TermF::Ref { store, entity } => {
@@ -396,7 +411,9 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
             }
             nudges
         }
-        TermF::Gate { .. } | TermF::OffsetBy { .. } | TermF::Absent => Vec::new(),
+        TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::OffsetBy { .. })
+        | TermF::Kernel(KernelF::Absent) => Vec::new(),
     }
 }
 
@@ -530,16 +547,16 @@ fn minus_zero_and_zero_hash_alike() {
     };
     both(flat);
     both(|delta| {
-        leaf(TermF::Offset {
+        leaf(TermF::Kernel(KernelF::Offset {
             delta,
             term: absent(),
-        })
+        }))
     });
     both(|p| {
-        leaf(TermF::Conj {
+        leaf(TermF::Kernel(KernelF::Conj {
             terms: vec![absent()],
             p,
-        })
+        }))
     });
 }
 

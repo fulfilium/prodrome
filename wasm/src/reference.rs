@@ -523,7 +523,7 @@ pub fn compile(term: &str, env: &str) -> Result<String, JsError> {
     let compiled = prodrome::chain::compile_linked(&linked, &env);
     let print = |compiled: &prodrome::chain::Compiled| {
         object(vec![
-            ("term", Value::String(print_term(compiled.term().term()))),
+            ("term", Value::String(print_term(&compiled.term().term()))),
             (
                 "links",
                 Value::Array(
