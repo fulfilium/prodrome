@@ -25,13 +25,18 @@ use std::ops::Add;
 use thiserror::Error;
 
 use crate::fpl::{Delta, Instant};
+use crate::term::{Given, Scalars};
 
 /// A step function of time: `head` until the first knot, then each knot's
-/// value from its instant until the next. Knots strictly increase.
+/// value from its instant until the next. The instant of a knot is an
+/// `S::At`. For [`Given`], the instant is an [`Instant`], and
+/// [`Schedule::new`] checks that the knots strictly increase. A field of
+/// another `S` can be a hole, which has no order, so a schedule of another
+/// `S` is unchecked until a program fills it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Schedule<A> {
+pub struct Schedule<A, S: Scalars = Given> {
     head: A,
-    knots: Vec<(Instant, A)>,
+    knots: Vec<(S::At, A)>,
 }
 
 /// The refusal of [`Schedule::new`]: two knots whose instants do not strictly
@@ -41,6 +46,68 @@ pub struct Schedule<A> {
 pub struct Unordered {
     pub before: Instant,
     pub after: Instant,
+}
+
+impl<A, S: Scalars> Schedule<A, S> {
+    /// A schedule of `head` and `knots` with no check of their order: a
+    /// schedule of a stage whose instants a program fills later. Outside
+    /// the tests, the expansion of a call in stage 3 is its first user.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn unchecked(head: A, knots: Vec<(S::At, A)>) -> Schedule<A, S> {
+        Schedule { head, knots }
+    }
+
+    /// The value before the first knot.
+    pub fn head(&self) -> &A {
+        &self.head
+    }
+
+    /// Every knot, in order. For [`Given`], their instants strictly
+    /// increase.
+    pub fn knots(&self) -> &[(S::At, A)] {
+        &self.knots
+    }
+
+    /// Every piece: the head, then the value of each knot in order.
+    pub fn pieces(&self) -> impl Iterator<Item = &A> {
+        std::iter::once(&self.head).chain(self.knots.iter().map(|(_, value)| value))
+    }
+
+    pub fn into_parts(self) -> (A, Vec<(S::At, A)>) {
+        (self.head, self.knots)
+    }
+
+    /// `f` of the value at every instant.
+    #[must_use]
+    pub fn map<B>(self, mut f: impl FnMut(A) -> B) -> Schedule<B, S> {
+        Schedule {
+            head: f(self.head),
+            knots: self
+                .knots
+                .into_iter()
+                .map(|(at, value)| (at, f(value)))
+                .collect(),
+        }
+    }
+
+    /// `map` by reference, head first, stopping at the first error.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of `f`.
+    pub fn traverse<'a, B, E>(
+        &'a self,
+        mut f: impl FnMut(&'a A) -> Result<B, E>,
+    ) -> Result<Schedule<B, S>, E> {
+        Ok(Schedule {
+            head: f(&self.head)?,
+            knots: self
+                .knots
+                .iter()
+                .map(|(at, value)| Ok((at.clone(), f(value)?)))
+                .collect::<Result<_, _>>()?,
+        })
+    }
 }
 
 impl<A> Schedule<A> {
@@ -76,20 +143,6 @@ impl<A> Schedule<A> {
         }
     }
 
-    /// The value before the first knot.
-    pub fn head(&self) -> &A {
-        &self.head
-    }
-
-    /// Every knot, its instants strictly increasing.
-    pub fn knots(&self) -> &[(Instant, A)] {
-        &self.knots
-    }
-
-    pub fn into_parts(self) -> (A, Vec<(Instant, A)>) {
-        (self.head, self.knots)
-    }
-
     /// The value in force at `t`.
     pub fn at(&self, t: Instant) -> &A {
         self.since(t).1
@@ -110,38 +163,6 @@ impl<A> Schedule<A> {
     /// The value from the last knot on, for ever after.
     pub fn last(&self) -> &A {
         self.knots.last().map_or(&self.head, |(_, value)| value)
-    }
-
-    /// `f` of the value at every instant.
-    #[must_use]
-    pub fn map<B>(self, mut f: impl FnMut(A) -> B) -> Schedule<B> {
-        Schedule {
-            head: f(self.head),
-            knots: self
-                .knots
-                .into_iter()
-                .map(|(at, value)| (at, f(value)))
-                .collect(),
-        }
-    }
-
-    /// `map` by reference, head first, stopping at the first error.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first error of `f`.
-    pub fn traverse<'a, B, E>(
-        &'a self,
-        mut f: impl FnMut(&'a A) -> Result<B, E>,
-    ) -> Result<Schedule<B>, E> {
-        Ok(Schedule {
-            head: f(&self.head)?,
-            knots: self
-                .knots
-                .iter()
-                .map(|(at, value)| Ok((*at, f(value)?)))
-                .collect::<Result<_, _>>()?,
-        })
     }
 
     /// At `t`, the result is this schedule at `t + by`, so a knot at `τ`

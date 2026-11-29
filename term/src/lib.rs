@@ -3,6 +3,10 @@
 //! This crate evaluates nothing; `prodrome-fpl` holds the evaluator.
 //!
 //! - Build: the `mk_*` functions of [`fpl`] check the bounds of SPEC §7.
+//! - Stages: a store holds a [`term::Term`], whose layer
+//!   [`term::TermF`] is a layer of the kernel, [`term::KernelF`], or a
+//!   reference. `prodrome-fpl` links a term into a [`term::Closed`], a term
+//!   over the kernel alone.
 //! - Print and parse: [`fpl::print_term`] and [`fpl::parse_term`]. A term is
 //!   a [`literal::codec::Literal`](prodrome_data::literal::codec::Literal),
 //!   so a stored type can hold one in a field.
@@ -13,3 +17,8 @@
 pub mod fpl;
 pub mod schedule;
 pub mod term;
+
+// The property tests' case counts, one rule with the core's tests.
+#[cfg(test)]
+#[path = "../../core/tests/common/cases.rs"]
+mod cases;

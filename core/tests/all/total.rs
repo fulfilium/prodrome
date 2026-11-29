@@ -203,7 +203,7 @@ proptest! {
     ) {
         let printed = print_term(&term);
         prop_assert_eq!(parse_term(&printed).expect("a stored term parses"), term.clone());
-        let closed = Closed::of(term.clone()).expect("the generator builds no reference");
+        let closed = Closed::of(&term).expect("the generator builds no reference");
         let normal = closed.normalize();
         for now in readings {
             let value = fpl::fulfillment(&closed, now, &env);
@@ -228,7 +228,7 @@ proptest! {
         from in a_reading(),
         to in a_reading(),
     ) {
-        let closed = Closed::of(term).expect("the generator builds no reference");
+        let closed = Closed::of(&term).expect("the generator builds no reference");
         let series = series_knots(&closed, from, to, |_| env.clone());
         for knot in &series.knots {
             prop_assert!(unit(knot.value), "{knot:?}");
@@ -262,9 +262,8 @@ proptest! {
         let hash = term.hash();
         let parsed = parse_term(&print_term(&term)).expect("a stored term parses");
         prop_assert_eq!(parsed.hash(), hash);
-        let closed = Closed::of(term.clone()).expect("the generator builds no reference");
+        let closed = Closed::of(&term).expect("the generator builds no reference");
         let _ = closed.normalize().term().hash();
-        let _ = prodrome::term::normalize(&term).hash();
     }
 }
 
@@ -281,8 +280,8 @@ proptest! {
         delta in a_span(),
         now in a_reading(),
     ) {
-        let shifted = Closed::of(ok(mk_shift(delta, body.clone()))).expect("closed");
-        let body = Closed::of(body).expect("closed");
+        let shifted = Closed::of(&ok(mk_shift(delta, body.clone()))).expect("closed");
+        let body = Closed::of(&body).expect("closed");
         let end = match now.checked_add_signed(delta) {
             Some(sum) if sum <= LAST => sum,
             _ if delta < Duration::zero() => FIRST,

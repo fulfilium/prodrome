@@ -85,7 +85,7 @@ fn every_reference_links_to_its_standings_and_reads_its_samples() {
             match (text_at(stretch, "standing"), standing) {
                 ("term", Standing::Term(closed)) => {
                     let expected = maybe_text(field(stretch, "linked")).expect("a linked print");
-                    assert_eq!(print_term(closed.term()), expected, "{print}: linked");
+                    assert_eq!(print_term(&closed.term()), expected, "{print}: linked");
                     terms += 1;
                 }
                 ("loop", Standing::OnLoop) => {}

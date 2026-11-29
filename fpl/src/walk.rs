@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use prodrome_term::term::{Term, TermF};
+use prodrome_term::schedule::Schedule;
+use prodrome_term::term::{KernelF, Term, TermF};
 
 use crate::fpl::Instant;
 use crate::node::{Node, Prodrome};
@@ -25,71 +26,90 @@ pub enum Read {
     Moved,
 }
 
+/// A layer of the kernel as a walk reads it: the schedule of a `Piecewise`,
+/// whose branches the caller reads, or the layer with each child paired
+/// with its mode.
+pub(crate) enum Modes<'a, A> {
+    /// A `Piecewise`. The mode decides which of its branches count, so the
+    /// caller reads them, and each branch keeps the parent's mode.
+    Pieces(&'a Schedule<A>),
+    /// Any other layer, with each child paired with the mode in which the
+    /// walk reads it.
+    Children(KernelF<(&'a A, Read)>),
+}
+
 impl Read {
-    /// `layer` with each child paired with the mode in which a walk in mode
-    /// `self` reads it (`docs/design-loops-heal.md`, section 1.2). The child
-    /// of `Shift`, `Within` and `Periodic`, and the `term` branch of `After`
-    /// and `Recur`, are read in mode every piece. The `pending` branch of
-    /// `After` and `Recur` is read at the instant of its parent, so it keeps
-    /// the parent's mode, as every other child does. A `Piecewise` is the
-    /// caller's to read, because the mode decides which of its branches
-    /// count; here each branch keeps the parent's mode.
-    pub(crate) fn modes(self, layer: &TermF<Term>) -> TermF<(&Term, Read)> {
-        match layer {
-            TermF::Shift { delta, term } => TermF::Shift {
+    /// `layer` as a walk in mode `self` reads it
+    /// (`docs/design-loops-heal.md`, section 1.2). The child of `Shift`,
+    /// `Within` and `Periodic`, and the `term` branch of `After` and `Recur`,
+    /// are read in mode every piece. The `pending` branch of `After` and
+    /// `Recur` is read at the instant of its parent, so it keeps the parent's
+    /// mode, as every other child does. A `Piecewise` is the caller's to
+    /// read.
+    pub(crate) fn modes<A>(self, layer: &KernelF<A>) -> Modes<'_, A> {
+        Modes::Children(match layer {
+            KernelF::Piecewise(schedule) => return Modes::Pieces(schedule),
+            KernelF::Shift { delta, term } => KernelF::Shift {
                 delta: *delta,
                 term: (term, Read::Moved),
             },
-            TermF::Within { window, p, term } => TermF::Within {
+            KernelF::Within { window, p, term } => KernelF::Within {
                 window: *window,
                 p: *p,
                 term: (term, Read::Moved),
             },
-            TermF::Periodic {
+            KernelF::Periodic {
                 period,
                 anchor,
                 term,
-            } => TermF::Periodic {
+            } => KernelF::Periodic {
                 period: *period,
                 anchor: *anchor,
                 term: (term, Read::Moved),
             },
-            TermF::After {
+            KernelF::After {
                 event,
                 anchor,
                 term,
                 pending,
                 needs,
-            } => TermF::After {
+            } => KernelF::After {
                 event: event.clone(),
                 anchor: *anchor,
                 term: (term, Read::Moved),
                 pending: (pending, self),
                 needs: *needs,
             },
-            TermF::Recur {
+            KernelF::Recur {
                 todo,
                 anchor,
                 term,
                 pending,
-            } => TermF::Recur {
+            } => KernelF::Recur {
                 todo: todo.clone(),
                 anchor: *anchor,
                 term: (term, Read::Moved),
                 pending: (pending, self),
             },
-            layer @ (TermF::Flat { .. }
-            | TermF::Decay { .. }
-            | TermF::Curve { .. }
-            | TermF::Absent
-            | TermF::Conj { .. }
-            | TermF::Least { .. }
-            | TermF::Offset { .. }
-            | TermF::Importance { .. }
-            | TermF::Gate { .. }
-            | TermF::OffsetBy { .. }
-            | TermF::Piecewise(_)
-            | TermF::Ref { .. }) => layer.map(|child| (child, self)),
+            layer @ (KernelF::Flat { .. }
+            | KernelF::Decay { .. }
+            | KernelF::Curve { .. }
+            | KernelF::Absent
+            | KernelF::Conj { .. }
+            | KernelF::Least { .. }
+            | KernelF::Offset { .. }
+            | KernelF::Importance { .. }
+            | KernelF::Gate { .. }
+            | KernelF::OffsetBy { .. }) => layer.map(|child| (child, self)),
+        })
+    }
+
+    /// The branches of `schedule` that a walk in mode `self` at `at` reads:
+    /// the branch in force at `at`, or every branch.
+    pub(crate) fn branches<A>(self, schedule: &Schedule<A>, at: Instant) -> Vec<&A> {
+        match self {
+            Read::SameInstant => vec![schedule.at(at)],
+            Read::Moved => schedule.pieces().collect(),
         }
     }
 }
@@ -153,30 +173,15 @@ impl Walk<'_> {
     /// of the path where its goal is found.
     fn term(&mut self, term: &Term, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
         match term.out() {
-            layer @ (TermF::Flat { .. }
-            | TermF::Decay { .. }
-            | TermF::Curve { .. }
-            | TermF::Absent
-            | TermF::Conj { .. }
-            | TermF::Least { .. }
-            | TermF::Offset { .. }
-            | TermF::Importance { .. }
-            | TermF::Gate { .. }
-            | TermF::OffsetBy { .. }
-            | TermF::Shift { .. }
-            | TermF::Within { .. }
-            | TermF::Periodic { .. }
-            | TermF::After { .. }
-            | TermF::Recur { .. }) => read
-                .modes(layer)
-                .children()
-                .into_iter()
-                .try_for_each(|(child, read)| self.term(child, home, *read)),
-            TermF::Piecewise(schedule) => match read {
-                Read::SameInstant => self.term(schedule.at(self.at), home, read),
-                Read::Moved => std::iter::once(schedule.head())
-                    .chain(schedule.knots().iter().map(|(_, piece)| piece))
+            TermF::Kernel(layer) => match read.modes(layer) {
+                Modes::Pieces(schedule) => read
+                    .branches(schedule, self.at)
+                    .into_iter()
                     .try_for_each(|piece| self.term(piece, home, read)),
+                Modes::Children(layer) => layer
+                    .children()
+                    .into_iter()
+                    .try_for_each(|(child, read)| self.term(child, home, *read)),
             },
             TermF::Ref { store, entity } => {
                 match self.stores.target(home, store.as_deref(), entity) {
@@ -269,46 +274,56 @@ pub(crate) fn met(
 #[cfg(test)]
 mod tests {
     //! The mode rule of `docs/design-loops-heal.md`, section 1.2, written
-    //! from the note's text and not from the code: for each constructor of
-    //! `TermF`, the mode of each child under each mode of the parent. The walk
+    //! from the note's text and not from the code: for each construct of
+    //! `KernelF`, the mode of each child under each mode of the parent. The walk
     //! of the definition and the link both read the rule through
     //! `Read::modes`, so law 94 cannot see a wrong mode in it; this table can.
 
+    use super::Modes;
     use super::Read::{self, Moved, SameInstant};
     use chrono::NaiveDate;
     use prodrome_term::schedule::Schedule;
-    use prodrome_term::term::{CurvePoint, Term, TermF};
+    use prodrome_term::term::{CurvePoint, KernelF, Stage, Term, TermF};
 
     /// A leaf that names its place: `Flat(n / 10)`.
     fn leaf(n: u8) -> Term {
-        Term::new(TermF::Flat {
+        Term::layer(KernelF::Flat {
             value: f64::from(n) / 10.0,
         })
     }
 
+    /// The number of the leaf `child`.
+    fn number(child: &Term) -> u8 {
+        let TermF::Kernel(KernelF::Flat { value }) = child.out() else {
+            panic!("the table's children are leaves, not {child:?}");
+        };
+        // The leaves of this table are tenths from 0.1 to 0.9.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let n = (value * 10.0).round() as u8;
+        n
+    }
+
     /// The children of `layer`, each as the number of its leaf, with the
-    /// mode that `parent` gives it.
-    fn modes(layer: &TermF<Term>, parent: Read) -> Vec<(u8, Read)> {
-        parent
-            .modes(layer)
-            .children()
-            .into_iter()
-            .map(|(child, read)| {
-                let TermF::Flat { value } = child.out() else {
-                    panic!("the table's children are leaves, not {child:?}");
-                };
-                // The leaves of this table are tenths from 0.1 to 0.9.
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let n = (value * 10.0).round() as u8;
-                (n, *read)
-            })
-            .collect()
+    /// mode that `parent` gives it. The caller of `modes` reads each branch
+    /// of a `Piecewise`, in the parent's mode.
+    fn modes(layer: &KernelF<Term>, parent: Read) -> Vec<(u8, Read)> {
+        match parent.modes(layer) {
+            Modes::Pieces(schedule) => schedule
+                .pieces()
+                .map(|piece| (number(piece), parent))
+                .collect(),
+            Modes::Children(layer) => layer
+                .children()
+                .into_iter()
+                .map(|(child, read)| (number(child), *read))
+                .collect(),
+        }
     }
 
     /// A row of the table: the constructor, a layer of it, the leaves of
     /// its children, and their modes under a parent read at `s` and under a
     /// parent read in every piece.
-    type Row = (&'static str, TermF<Term>, Vec<u8>, Vec<Read>, Vec<Read>);
+    type Row = (&'static str, KernelF<Term>, Vec<u8>, Vec<Read>, Vec<Read>);
 
     #[test]
     fn each_child_has_the_mode_of_section_1_2() {
@@ -319,11 +334,11 @@ mod tests {
         // Each constructor, the mode of each child where the parent is read
         // at `s`, and where it is read in every piece.
         let table: Vec<Row> = vec![
-            ("Flat", TermF::Flat { value: 0.5 }, vec![], vec![], vec![]),
-            ("Absent", TermF::Absent, vec![], vec![], vec![]),
+            ("Flat", KernelF::Flat { value: 0.5 }, vec![], vec![], vec![]),
+            ("Absent", KernelF::Absent, vec![], vec![], vec![]),
             (
                 "Decay",
-                TermF::Decay {
+                KernelF::Decay {
                     start: 0.9,
                     end: 0.1,
                     end_date: at,
@@ -336,7 +351,7 @@ mod tests {
             ),
             (
                 "Curve",
-                TermF::Curve {
+                KernelF::Curve {
                     points: vec![CurvePoint {
                         at,
                         value: 0.5,
@@ -348,18 +363,8 @@ mod tests {
                 vec![],
             ),
             (
-                "Ref",
-                TermF::Ref {
-                    store: None,
-                    entity: "a".to_owned(),
-                },
-                vec![],
-                vec![],
-                vec![],
-            ),
-            (
                 "Conj",
-                TermF::Conj {
+                KernelF::Conj {
                     terms: vec![leaf(1), leaf(2)],
                     p: -1.0,
                 },
@@ -369,7 +374,7 @@ mod tests {
             ),
             (
                 "Least",
-                TermF::Least {
+                KernelF::Least {
                     terms: vec![leaf(1), leaf(2)],
                 },
                 vec![1, 2],
@@ -378,7 +383,7 @@ mod tests {
             ),
             (
                 "Offset",
-                TermF::Offset {
+                KernelF::Offset {
                     delta: 0.5,
                     term: leaf(1),
                 },
@@ -388,7 +393,7 @@ mod tests {
             ),
             (
                 "Importance",
-                TermF::Importance {
+                KernelF::Importance {
                     w: 2.0,
                     term: leaf(1),
                 },
@@ -398,7 +403,7 @@ mod tests {
             ),
             (
                 "Gate",
-                TermF::Gate {
+                KernelF::Gate {
                     gate: leaf(1),
                     body: leaf(2),
                 },
@@ -408,7 +413,7 @@ mod tests {
             ),
             (
                 "OffsetBy",
-                TermF::OffsetBy {
+                KernelF::OffsetBy {
                     delta: leaf(1),
                     term: leaf(2),
                 },
@@ -419,7 +424,7 @@ mod tests {
             // The constructors that move time: their child is a moved read.
             (
                 "Shift",
-                TermF::Shift {
+                KernelF::Shift {
                     delta: day,
                     term: leaf(1),
                 },
@@ -429,7 +434,7 @@ mod tests {
             ),
             (
                 "Within",
-                TermF::Within {
+                KernelF::Within {
                     window: day,
                     p: -1.0,
                     term: leaf(1),
@@ -440,7 +445,7 @@ mod tests {
             ),
             (
                 "Periodic",
-                TermF::Periodic {
+                KernelF::Periodic {
                     period: day,
                     anchor: at,
                     term: leaf(1),
@@ -452,7 +457,7 @@ mod tests {
             // `term` is moved; `pending` is read at the parent's instant.
             (
                 "After",
-                TermF::After {
+                KernelF::After {
                     event: "e".to_owned(),
                     anchor: at,
                     term: leaf(1),
@@ -465,7 +470,7 @@ mod tests {
             ),
             (
                 "Recur",
-                TermF::Recur {
+                KernelF::Recur {
                     todo: "e".to_owned(),
                     anchor: at,
                     term: leaf(1),
@@ -478,18 +483,41 @@ mod tests {
             // The caller decides which branches count; each keeps the mode.
             (
                 "Piecewise",
-                TermF::Piecewise(Schedule::of(leaf(1), [(at, leaf(2))].into())),
+                KernelF::Piecewise(Schedule::of(leaf(1), [(at, leaf(2))].into())),
                 vec![1, 2],
                 vec![SameInstant, SameInstant],
                 vec![Moved, Moved],
             ),
         ];
-        assert_eq!(table.len(), 17, "a row for each constructor of TermF");
+        assert_eq!(table.len(), 16, "a row for each construct of KernelF");
         for (name, layer, leaves, at_s, every_piece) in table {
             for (parent, expected) in [(SameInstant, at_s), (Moved, every_piece)] {
                 let expected: Vec<(u8, Read)> = leaves.iter().copied().zip(expected).collect();
                 assert_eq!(modes(&layer, parent), expected, "{name} read in {parent:?}");
             }
         }
+    }
+
+    /// A walk at an instant reads the branch in force there, and a walk in
+    /// every piece reads every branch, head first.
+    #[test]
+    fn a_walk_reads_the_branches_of_its_mode() {
+        let at = |hours| {
+            NaiveDate::from_ymd_opt(2026, 9, 1)
+                .and_then(|day| day.and_hms_opt(hours, 0, 0))
+                .expect("an instant")
+        };
+        let schedule = Schedule::of(leaf(1), [(at(2), leaf(2)), (at(4), leaf(3))].into());
+        let read = |mode: Read, hours| -> Vec<u8> {
+            mode.branches(&schedule, at(hours))
+                .into_iter()
+                .map(number)
+                .collect()
+        };
+        assert_eq!(read(SameInstant, 1), vec![1]);
+        assert_eq!(read(SameInstant, 2), vec![2]);
+        assert_eq!(read(SameInstant, 5), vec![3]);
+        assert_eq!(read(Moved, 1), vec![1, 2, 3]);
+        assert_eq!(read(Moved, 5), vec![1, 2, 3]);
     }
 }

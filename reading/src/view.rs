@@ -686,7 +686,7 @@ mod tests {
             panic!("the group links")
         };
         assert_eq!(
-            fpl::print_term(closed.term()),
+            fpl::print_term(&closed.term()),
             "Conj(terms=(Flat(value=0.25), Absent(), Absent()), p=-1.0)"
         );
     }

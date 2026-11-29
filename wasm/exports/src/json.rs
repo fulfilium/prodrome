@@ -7,7 +7,7 @@ use prodrome::fpl::{
     delta_from_hours, explained, parse_iso, scalar, wire_key, Closed, Delta, Env, Explanation,
     FplError, Instant, Note, Scalar,
 };
-use prodrome::term::schema::{build, fields, Field, FieldSource, Fields, Slot};
+use prodrome::term::schema::{build, fields, kernel_fields, Field, FieldSource, Fields, Slot};
 use prodrome::term::Term;
 use serde_json::{Map, Value};
 
@@ -31,7 +31,7 @@ fn note_json(n: &Note) -> Value {
 /// `to_json`'s shape with each node's `value` (`null` for `∅`) and notes, its
 /// scalars read from the notes.
 pub fn explanation_json(node: &Explanation) -> Value {
-    let (kind, fields) = fields(&*node.node);
+    let (kind, fields) = kernel_fields(&node.node);
     let mut out = Map::new();
     out.insert("kind".into(), Value::String(node.node.kind().to_owned()));
     out.insert("value".into(), Value::from(node.value));
@@ -263,7 +263,7 @@ mod tests {
         );
         assert_eq!(from_json(&json).expect("a term"), term);
         let at = parse_iso("2026-09-01T00:00:00").expect("an instant");
-        let tree = explain(&Closed::of(term).expect("closed"), at, &Env::new());
+        let tree = explain(&Closed::of(&term).expect("closed"), at, &Env::new());
         assert_eq!(tree["value"], 0.25);
         assert_eq!(tree["shares"], serde_json::json!([1.0, 0.0]));
         assert_eq!(
@@ -271,7 +271,7 @@ mod tests {
             serde_json::json!({"kind": "absent", "value": null})
         );
         let alone = explain(
-            &Closed::of(parse_term("Absent()").expect("a term")).expect("closed"),
+            &Closed::of(&parse_term("Absent()").expect("a term")).expect("closed"),
             at,
             &Env::new(),
         );
@@ -290,7 +290,7 @@ mod tests {
         );
         assert_eq!(from_json(&json).expect("a term"), term);
         let at = parse_iso("2026-09-01T00:00:00").expect("an instant");
-        let tree = explain(&Closed::of(term).expect("closed"), at, &Env::new());
+        let tree = explain(&Closed::of(&term).expect("closed"), at, &Env::new());
         assert_eq!(tree["value"], 0.25);
         assert_eq!(tree["terms"][0]["value"], 0.25);
     }
@@ -336,7 +336,7 @@ mod tests {
 
             let at = parse_iso(case["explain_at"].as_str().expect("an instant")).expect("valid");
             let env = env_of(&case["env"]);
-            let closed = Closed::of(term).expect("the frozen terms hold no ref");
+            let closed = Closed::of(&term).expect("the frozen terms hold no ref");
             agrees("explain", &explain(&closed, at, &env), &case["explain"])
                 .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
         }

@@ -7,7 +7,7 @@ use crate::fpl::{
 };
 use prodrome_data::literal::{Signature, Vocabulary};
 
-use super::{CurvePoint, Term, TermF};
+use super::{CurvePoint, KernelF, Term, TermF};
 
 /// One field of a layer. Every format renders and reads a term's fields
 /// through this type, so it is the one place where the fields are named.
@@ -39,10 +39,33 @@ impl<A> Slot<A> {
 
 /// The constructor's name and its fields, in declared order.
 pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
+    use Slot::Text;
+    match layer {
+        TermF::Kernel(layer) => kernel_fields(layer),
+        TermF::Ref {
+            store: None,
+            entity,
+        } => ("Ref", vec![("todo", Text(entity.clone()))]),
+        TermF::Ref {
+            store: Some(store),
+            entity,
+        } => (
+            "RefIn",
+            vec![
+                ("store", Text(store.clone())),
+                ("entity", Text(entity.clone())),
+            ],
+        ),
+    }
+}
+
+/// The constructor's name and its fields, in declared order, for a layer of
+/// the kernel.
+pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
     use Slot::*;
     match layer {
-        TermF::Flat { value } => ("Flat", vec![("value", Real(*value))]),
-        TermF::Decay {
+        KernelF::Flat { value } => ("Flat", vec![("value", Real(*value))]),
+        KernelF::Decay {
             start,
             end,
             end_date,
@@ -58,7 +81,7 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("start_date", start_date.map_or(Nothing, At)),
             ],
         ),
-        TermF::Curve { points } => (
+        KernelF::Curve { points } => (
             "Curve",
             vec![(
                 "points",
@@ -77,21 +100,23 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ),
             )],
         ),
-        TermF::Conj { terms, p } => (
+        KernelF::Conj { terms, p } => (
             "Conj",
             vec![("terms", Children(terms.iter().collect())), ("p", Real(*p))],
         ),
-        TermF::Least { terms } => ("Least", vec![("terms", Children(terms.iter().collect()))]),
-        TermF::Offset { delta, term } => (
+        KernelF::Least { terms } => ("Least", vec![("terms", Children(terms.iter().collect()))]),
+        KernelF::Offset { delta, term } => (
             "Offset",
             vec![("delta", Real(*delta)), ("term", Child(term))],
         ),
-        TermF::Gate { gate, body } => ("Gate", vec![("gate", Child(gate)), ("body", Child(body))]),
-        TermF::Shift { delta, term } => (
+        KernelF::Gate { gate, body } => {
+            ("Gate", vec![("gate", Child(gate)), ("body", Child(body))])
+        }
+        KernelF::Shift { delta, term } => (
             "Shift",
             vec![("delta", Span(*delta)), ("term", Child(term))],
         ),
-        TermF::Within { window, p, term } => (
+        KernelF::Within { window, p, term } => (
             "Within",
             vec![
                 ("window", Span(*window)),
@@ -99,10 +124,10 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("term", Child(term)),
             ],
         ),
-        TermF::Importance { w, term } => {
+        KernelF::Importance { w, term } => {
             ("Importance", vec![("w", Real(*w)), ("term", Child(term))])
         }
-        TermF::After {
+        KernelF::After {
             event,
             anchor,
             term,
@@ -118,7 +143,7 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("needs", needs.map_or(Nothing, Span)),
             ],
         ),
-        TermF::Recur {
+        KernelF::Recur {
             todo,
             anchor,
             term,
@@ -132,7 +157,7 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("pending", Child(pending)),
             ],
         ),
-        TermF::Periodic {
+        KernelF::Periodic {
             period,
             anchor,
             term,
@@ -144,7 +169,7 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("term", Child(term)),
             ],
         ),
-        TermF::Piecewise(schedule) => (
+        KernelF::Piecewise(schedule) => (
             "Piecewise",
             vec![
                 ("head", Child(schedule.head())),
@@ -161,25 +186,11 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ),
             ],
         ),
-        TermF::OffsetBy { delta, term } => (
+        KernelF::OffsetBy { delta, term } => (
             "OffsetBy",
             vec![("delta", Child(delta)), ("term", Child(term))],
         ),
-        TermF::Ref {
-            store: None,
-            entity,
-        } => ("Ref", vec![("todo", Text(entity.clone()))]),
-        TermF::Ref {
-            store: Some(store),
-            entity,
-        } => (
-            "RefIn",
-            vec![
-                ("store", Text(store.clone())),
-                ("entity", Text(entity.clone())),
-            ],
-        ),
-        TermF::Absent => ("Absent", vec![]),
+        KernelF::Absent => ("Absent", vec![]),
     }
 }
 

@@ -26,7 +26,7 @@ fn day(n: u32) -> Instant {
 }
 
 fn closed(term: Result<Term, fpl::FplError>) -> Closed {
-    Closed::of(term.expect("a term")).expect("no reference")
+    Closed::of(&term.expect("a term")).expect("no reference")
 }
 
 fn flat(value: f64) -> Standing {

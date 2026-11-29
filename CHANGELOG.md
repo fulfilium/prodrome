@@ -229,6 +229,50 @@ Each vector below was added or changed by hand. No vector was regenerated.
 - `wasm/snapshots/dag-1.txt` (#142): each row of `entries` gains
   `"loop": null`. No row of its store is on a loop.
 
+### Changed: the stages of a term, for 0.12.0
+
+A term has a type for each of its stages (`docs/design-kernel-definitions.md`,
+stage 2). `KernelF` holds the 16 constructs that are not references.
+`TermF`, the layer of a term that a store holds, is a layer of the kernel or
+a reference. `Closed`, the term that `link` builds and that every evaluator
+reads, is the fixed point of `KernelF`, so it cannot hold a reference. No
+stored byte, print, parse, hash, JSON or reading changes, and no vector
+moves. The API of `prodrome-term` and `prodrome-fpl` breaks:
+
+- **`TermF`** is `Kernel(KernelF<A>) | Ref { store, entity }`. A host that
+  matched `TermF::Flat { value }` matches `TermF::Kernel(KernelF::Flat {
+  value })`, and a host that built `Term::new(TermF::Flat { value })` builds
+  `Term::layer(KernelF::Flat { value })` (the trait `Stage`) or
+  `Term::new(TermF::Kernel(KernelF::Flat { value }))`.
+- **`KernelF<A, S: Scalars = Given>`** is new, with `traverse`, `map`,
+  `children` and `kind`. `Scalars` gives the type of the number, instant,
+  span and entity fields, and `Given` gives `f64`, `Instant`, `Delta` and
+  `String`. `CurvePoint` is `CurvePoint<S: Scalars = Given>`, and `Schedule`
+  is `Schedule<A, S: Scalars = Given>`, whose knots hold `S::At`.
+  `Schedule::new` and `Schedule::constant` stay over `Given`, and
+  `Schedule::new` checks the order of the knots as before. `Schedule::pieces`
+  is new: the head, then the value of each knot.
+- **`TermF::as_ref`** is removed, because no code calls it.
+- **`term::normalize`** is removed. The normal form is `Closed::normalize`:
+  a host writes `Closed::of(&term)?.normalize()`. A term that holds a
+  reference has no normal form that a reader reads.
+- **`Closed`** moves to `prodrome_term::term::Closed`, and
+  `prodrome_fpl::fpl::Closed` names the same type. It is
+  `Closed(Box<KernelF<Closed>>)`, with `new`, `out`, `cata`, `para`, `any`
+  and `normalize`. `Closed::of` takes `&Term` in place of
+  `Term`. `Closed::term` returns the `Term` that prints, by value, in place of
+  `&Term`, and `Closed::into_term` is removed: a host writes `closed.term()`.
+- **`Stage`** is new and hidden from the docs, as `fpl::piecewise` is: the
+  trait of `Term` and `Closed` that the constructors of a `Piecewise` read
+  (`layer`, `into_schedule`). `fpl::piecewise` and `fpl::least_of` take a
+  schedule or terms of either stage. `mk_least` stays over `Term`.
+- **`schema::kernel_fields`** is new: the fields of a layer of the kernel.
+  `schema::fields` is unchanged.
+- `fpl::holds_absent` takes `&Closed` in place of `&Term`.
+  `breaks::breakpoints` takes `&Closed` in place of `&Term`.
+  `Explanation::node` is a `Box<KernelF<Explanation>>` in place of a
+  `Box<TermF<Explanation>>`: an explanation has no reference.
+
 ## [0.10.2] - 2026-11-29
 
 Only `prodrome-cli` changes what it did: the exit statuses of the command
