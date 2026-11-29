@@ -8,8 +8,12 @@ and `CHANGELOG.md`. This note is stage 0 of
 
 ## Status
 
-This note proposes no code. Its stages (section 9) end with release 0.11.0.
-After them, the stages of `design-cli-references.md` can be built.
+This note proposes no code. Its stages (section 9) are merged: stage 1 in
+pull request 131, stage 2 in pull request 142 and stage 3 in pull request
+146. Stage 4 is release 0.11.0, which holds the three stages. The release
+before it is 0.10.2, so the check of section 8 compares 0.10.2 with 0.11.0,
+and section 14 of `docs/guide.md` holds the check as it was run. After
+these stages, the stages of `design-cli-references.md` can be built.
 
 Section 1 DEFINES the meaning: a function that gives the standing of one
 todo at one instant. Section 3 SKETCHES how a program can build a schedule
