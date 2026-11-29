@@ -15,7 +15,7 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
 use prodrome_fpl::fpl::{self, Candidates, Env, Instant, Linked, Outcome, Path, Stores};
-use prodrome_term::term::Term;
+use prodrome_term::term::{Bodies, Term};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
@@ -444,7 +444,9 @@ pub fn entries<E: Row + History + Bind>(
 /// reading of that prodrome is the reading of `nodes`. This holds for a
 /// prodrome of `nodes` that holds only its `Genesis`, which
 /// [`fold::stores`] gives no member, too: in its place, the set holds an
-/// empty member. The names that `others` declares stay declared.
+/// empty member. The names that `others` declares stay declared. Each
+/// prodrome of `nodes` calls the bodies that `bodies` holds for it, and the
+/// limit of the gas of one call is the policy's.
 ///
 /// `others` is a set of stores of other DAGs, as [`fold::stores`] builds
 /// one. For two directories of one store, a host builds `others` from the
@@ -487,15 +489,21 @@ fn set_of<E: History + Bind>(
         .iter()
         .map(|node| fold::prodrome_of(node.genesis().as_ref()))
         .collect();
-    let mut set = others.clone();
+    let mut set = others.clone().limited(policy.limit());
     for prodrome in held {
-        match own.member(&prodrome) {
-            Some(member) => set = set.with(prodrome, member.clone()),
-            None if others.member(&prodrome).is_some() => {
-                set = set.with(prodrome, fpl::Member::default());
-            }
-            None => {}
+        let member = match own.member(&prodrome) {
+            Some(member) => member.clone(),
+            None if others.member(&prodrome).is_some() => fpl::Member::default(),
+            None => continue,
+        };
+        // The prodrome reads its own bodies, also where `others` holds
+        // another copy of it.
+        match (bodies.get(&prodrome), others.member(&prodrome)) {
+            (Some(own), _) => set = set.defining(prodrome.clone(), own.clone()),
+            (None, Some(_)) => set = set.defining(prodrome.clone(), Bodies::new()),
+            (None, None) => {}
         }
+        set = set.with(prodrome, member);
     }
     Ok(set)
 }
