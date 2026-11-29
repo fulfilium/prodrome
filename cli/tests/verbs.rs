@@ -7,16 +7,24 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use prodrome::event::TodoEvent;
 use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised, seal_hash};
 use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::mk_authored;
-use prodrome::store::Sender;
+use prodrome::reference::Todo;
+use prodrome::store::{EventStore, Sender};
 use prodrome_cli::command::Cli;
-use prodrome_cli::{run, Outcome, Store};
+use prodrome_cli::{run, Outcome};
 
 use clap::Parser;
+
+/// A program that writes a store of todos at the todo schema alone. The
+/// command line opens each directory that it writes at the todo schema
+/// composed with definitions, and a directory that holds no `Defined` reads
+/// alike at both (SPEC law 110).
+type Store = EventStore<TodoEvent<Todo>, Untrusted>;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -915,8 +923,6 @@ fn json_refuses_a_todo_that_two_prodromes_hold() {
     use prodrome::change::mk_change;
     use prodrome::event::{mk_created, Envelope};
     use prodrome::genesis::mk_genesis;
-    use prodrome::reference::Todo;
-    use prodrome::store::Sender;
 
     let root = a_store();
     said(&root, &["init", &root.display().to_string()]);

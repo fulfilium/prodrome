@@ -265,10 +265,10 @@ proptest! {
         let whole = fold(&nodes(&united));
         prop_assert_eq!(whole.prodromes(), &apart);
         let t = moment(when);
-        let mut rows = view::entries(&nodes(&a), t, &roster()).expect("folds");
-        rows.extend(view::entries(&nodes(&b), t, &roster()).expect("folds"));
+        let mut rows = view::entries(&nodes(&a), &prodrome::fpl::Library::new(), t, &roster()).expect("folds");
+        rows.extend(view::entries(&nodes(&b), &prodrome::fpl::Library::new(), t, &roster()).expect("folds"));
         rows.sort_by(|x, y| (&x.genesis, &x.key).cmp(&(&y.genesis, &y.key)));
-        prop_assert_eq!(view::entries(&nodes(&united), t, &roster()).expect("folds"), rows);
+        prop_assert_eq!(view::entries(&nodes(&united), &prodrome::fpl::Library::new(), t, &roster()).expect("folds"), rows);
 
         prop_assert!(united.append(event.clone()).is_err(), "a writer names its genesis");
         let genesis = dag(&a).geneses().into_iter().next().expect("a genesis");

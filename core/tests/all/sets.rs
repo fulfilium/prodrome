@@ -333,6 +333,7 @@ fn a_loop_across_two_genesis_prodromes_reads_absent_and_heals() {
         let replica = union(members);
         view::entries(
             &dag(&replica).nodes().expect("whole"),
+            &prodrome::fpl::Library::new(),
             common::moment(hour * 3600),
             &Everything,
         )
@@ -432,14 +433,14 @@ proptest! {
             logs.iter().enumerate().map(|(n, log)| member(n, log)).collect();
         let now = instant_of(far());
         let replica = set_replica(&members);
-        let set = fold::stores(&folded(&replica), now, &Everything).expect("reads");
+        let set = fold::stores(&folded(&replica), &prodrome::fpl::Library::new(), now, &Everything).expect("reads");
         let first = genesis(&members[0]);
         let named = set.clone().named("todos", name(&first));
         for member in &members {
             let genesis = genesis(member);
-            let own = fold::stores(&folded(&member.store), now, &Everything).expect("reads");
+            let own = fold::stores(&folded(&member.store), &prodrome::fpl::Library::new(), now, &Everything).expect("reads");
             let entries = view::entries(
-                &dag(&member.store).nodes().expect("whole"),
+                &dag(&member.store).nodes().expect("whole"), &prodrome::fpl::Library::new(),
                 far(),
                 &Everything,
             )
@@ -493,7 +494,7 @@ proptest! {
         }
         let replica = union(&[&there, &here]);
         let view = |replica: &MemoryStore<Event>| {
-            view::entries(&dag(replica).nodes().expect("whole"), far(), &Everything)
+            view::entries(&dag(replica).nodes().expect("whole"), &prodrome::fpl::Library::new(), far(), &Everything)
                 .expect("a view")
         };
         let (both, alone) = (view(&replica), view(&there.store));
@@ -589,7 +590,7 @@ proptest! {
         let named = genesis(&served);
         let read = |served: &Sub<Event>, other: &Sub<Event>| {
             let todos = union(&[served, other]);
-            fold::stores(&folded(&todos), instant_of(far()), &Everything)
+            fold::stores(&folded(&todos), &prodrome::fpl::Library::new(), instant_of(far()), &Everything)
                 .expect("reads")
                 .named("todos", name(&named))
         };
@@ -613,7 +614,7 @@ proptest! {
             }
             let now = price_of(&inbox, "p1", &read(&served, &other)).expect("p1 serves");
             let entries = view::entries(
-                &dag(&served.store).nodes().expect("whole"),
+                &dag(&served.store).nodes().expect("whole"), &prodrome::fpl::Library::new(),
                 far(),
                 &Everything,
             )

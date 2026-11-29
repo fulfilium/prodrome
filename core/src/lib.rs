@@ -167,21 +167,21 @@ pub struct GuideAStoreYouCanShareLater;
 // The readings of a schema's history and their instances for the todo
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
-pub use prodrome_reading::{fold, schema, todo, view};
+pub use prodrome_reading::{fold, schema, sides, todo, view};
 
 // The terms of FPL, from `prodrome-term`, and the evaluator, from
 // `prodrome-fpl`, at the paths that a program has always named. `fpl`
 // re-exports the constructors, the print and the parse of a term with the
 // evaluator.
 pub use prodrome_fpl::{breaks, chain, fpl, observe};
-pub use prodrome_term::{schedule, term};
+pub use prodrome_term::{definitions, schedule, term};
 
 // The events and the payload of the todo schema, from `prodrome-todo`, at
 // the paths that a program has always named. `todo` and `fold` re-export
 // its vocabulary and its registers with the readings of a todo.
 #[cfg(feature = "reference")]
 pub use prodrome_todo::reference;
-pub use prodrome_todo::{event, payload};
+pub use prodrome_todo::{composed, event, payload};
 
 // The modules of `prodrome-data` that the core does not extend, at the
 // paths that a program has always named.

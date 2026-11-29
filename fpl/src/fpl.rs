@@ -10,7 +10,7 @@ use std::convert::Infallible;
 
 pub use crate::link::{link, link_term, Linked, Standing};
 pub use crate::node::{Node, Prodrome};
-pub use crate::stores::{Member, Stores};
+pub use crate::stores::{Library, Member, Stores};
 pub use crate::unknown::Unknown;
 pub use crate::walk::{loop_path, returns, steps, Path, Read, Step};
 pub use prodrome_term::fpl::*;
