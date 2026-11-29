@@ -852,9 +852,10 @@ no object carries it. Beside a schema written as code, one may arrive as
 TEXT, in the §2 grammar under the schema language's own closed vocabulary:
 `Schema(key, events, registers)`, each `Event(name, fields)` a constructor
 whose `Field(name, type)`s are in printed order, a type one of `Text()`,
-`Integer()`, `Instant()`, `Reference()` (a §3 name), `Enum(alternatives)`
-and `List(item)`, and each `Register(name, order, inflationary, writes)`
-ordered by one of `Discrete()`, `Total()` (over an integer),
+`Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
+`Enum(alternatives)` and `List(item)`, and each `Register(name, order,
+inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
+integer or a real),
 `Machine(covers)` (the reflexive and transitive closure of its `(lower,
 upper)` pairs over an enum's alternatives) and `Inclusion()` (a list read as
 a set), written by `Write(event, field)`s. It is ADMITTED only when, in this
@@ -871,6 +872,14 @@ registers are read as every register is (the maximal values of the
 frontier under the declared order), but an inflationary one is read as the
 maximal values of all its writes, and is held to §3's refusal. A declared
 schema carries no price.
+
+A `Real()` field holds a finite 64-bit float. Its literal is a float of §2,
+the print that a term's numbers have, so the grammar gains no spelling of
+a number. A real is never `-0.0`: a program that gives `-0.0` gets `0.0`,
+and the parse of an event refuses the literal `-0.0`, an integer literal
+such as `1`, and a literal that is not finite. So each real has exactly one
+print, and `Total()` over reals is the order of the numbers, in which no
+two distinct stored values compare equal (law 105).
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -2749,6 +2758,23 @@ after which a part other than the new line differs.
     `total.rs::a_series_over_any_window_is_in_the_unit_interval`,
     `total.rs::a_log_holding_any_such_spec_flattens`,
     `total.rs::a_shift_reads_its_body_at_the_sum_stopped_at_the_ends`.
+
+Laws 105 to 107 are the forms that the declared schema language (§6)
+gained after law 40. A schema that uses none of them keeps its text and
+its name.
+
+105. **A real is its print.** For every finite float, the real of that
+    float prints as a term's number prints (§2), and the parse of the print
+    gives the same bits; `-0.0` is the real `0.0`, which prints `0.0`. The
+    parse of a real field refuses an integer literal, `-0.0` and a literal
+    that is not finite. `Total()` over reals is the order of the numbers,
+    and two reals are equal under it exactly when their prints are equal.
+    A schema that declares none of the forms of laws 105 to 107 keeps its
+    name.
+    `declared_real.rs::a_real_prints_and_parses_back_to_its_bits`,
+    `declared_real.rs::a_literal_that_is_no_real_is_refused`,
+    `declared_real.rs::total_over_reals_is_the_order_of_the_numbers`,
+    `declared.rs::a_schema_without_the_new_forms_keeps_its_name`.
 
 ## 10. Non-goals
 

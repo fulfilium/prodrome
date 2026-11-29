@@ -8,6 +8,18 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **A `Real()` field type in a declared schema.** A field of this type holds
+  a finite 64-bit float, the new type `prodrome-declared::Real`, and the
+  value `Datum::Real`. The event prints the number as SPEC §2 prints a
+  term's number, so the grammar gains no spelling of a number. The parse
+  refuses an integer literal, `-0.0` and a literal that is not finite, and
+  `Real::new` gives `0.0` for `-0.0`, so each real has one print. A real
+  field can be read by `Discrete()` or by `Total()`, which compares reals
+  as numbers. A schema that declares no real field keeps its text and its
+  name (law 105). The WebAssembly module prints a real as a JSON number.
+
 ## [0.10.2] - 2026-11-29
 
 Only `prodrome-cli` changes what it did: the exit statuses of the command

@@ -307,6 +307,31 @@ store holds the event (SPEC §1). To store new data, declare a new event in
 a new text. That text has a new name, and it still parses every old event
 whose constructor it keeps unchanged.
 
+Each field of an event has one of these types:
+
+| Type | The field holds | Example literal |
+|---|---|---|
+| `Text()` | a string | `'moss'` |
+| `Integer()` | a signed 64-bit integer | `3` |
+| `Real()` | a finite 64-bit float, never `-0.0` | `0.8` |
+| `Instant()` | a `datetime` of SPEC §2 | `datetime(2026, 9, 8, 9, 0, 0)` |
+| `Reference()` | the name of an object: 64 lowercase hex digits | `'5f88…'` |
+| `Enum(alternatives=(…))` | one of the alternatives | `'reading'` |
+| `List(item=…)` | a tuple of values of the item type | `('a', 'b')` |
+
+Write a real as a float, so write `1.0` and not `1`. The parse refuses an
+integer literal in a real field, and it refuses `-0.0`, because the zero
+of the reals prints `0.0`.
+
+Each register has one of these orders:
+
+| Order | It reads | The reading |
+|---|---|---|
+| `Discrete()` | a field of any type | each value that no later write replaced; two such values are a conflict |
+| `Total()` | an `Integer()` or a `Real()` field | the greatest value |
+| `Machine(covers=(…))` | an `Enum()` field | the highest states, where each pair `(lower, upper)` puts `upper` above `lower` |
+| `Inclusion()` | a `List()` field, read as a set | the largest sets |
+
 This example declares a reading list. The key of each event is `book`.
 The register `stage` is INFLATIONARY: each write must be at or above the
 current reading, so a book moves from `unread` to `reading` to `finished`

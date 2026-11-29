@@ -3,14 +3,14 @@
 
 use prodrome_data::event::{Actor, Hash};
 use prodrome_data::fold::{grows, Climb, Frontier, Product, Register};
-use prodrome_data::literal::{Call, Datetime, ProdromeError, Value};
+use prodrome_data::literal::{print_literal, Call, Datetime, ProdromeError, Value};
 use prodrome_data::payload::required;
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::Stamp;
 
 use super::language::Type;
 use super::order::{Climbing, Valued};
-use super::{Declaration, Slot};
+use super::{Declaration, Real, Slot};
 
 /// A field's value, of one of the declared types.
 ///
@@ -20,6 +20,7 @@ use super::{Declaration, Slot};
 pub enum Datum {
     Text(String),
     Integer(i64),
+    Real(Real),
     Instant(Datetime),
     Reference(Hash),
     Alternative(String),
@@ -39,6 +40,14 @@ impl Datum {
             (Type::Integer, Value::Int(int)) => {
                 int.as_i64().map(Datum::Integer).ok_or_else(refused)
             }
+            (Type::Real, Value::Float(float)) => Real::of_literal(*float)
+                .map(Datum::Real)
+                .map_err(|why| why.within(&context)),
+            (Type::Real, Value::Int(int)) => Err(ProdromeError::invalid(format!(
+                "{context} is a real, so its literal is a float such as 1.0, not the \
+                 integer {}",
+                print_literal(&Value::Int(int.clone()))
+            ))),
             (Type::Instant, Value::Datetime(at)) => Ok(Datum::Instant(*at)),
             (Type::Reference, Value::Str(text)) => Ok(Datum::Reference(Hash::new(text.clone())?)),
             (Type::Enum(alternatives), Value::Str(text)) if alternatives.contains(text) => {
@@ -57,6 +66,7 @@ impl Datum {
         match self {
             Datum::Text(text) | Datum::Alternative(text) => Value::str(text.as_str()),
             Datum::Integer(int) => Value::int(*int),
+            Datum::Real(real) => real.to_value(),
             Datum::Instant(at) => Value::Datetime(*at),
             Datum::Reference(name) => Value::str(name.as_str()),
             Datum::List(items) => Value::Tuple(items.iter().map(Datum::to_value).collect()),

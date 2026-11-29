@@ -15,6 +15,7 @@ mod admit;
 mod event;
 mod language;
 mod order;
+mod real;
 
 use std::fmt;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ pub use admit::{Law, Refusal};
 pub use event::{Datum, Declared, Key, Registers};
 pub use language::{Event, Field, Form, Poset, Register, Type, Write};
 pub use order::Valued;
+pub use real::Real;
 
 use admit::{Admitted, Reg, Shape};
 use prodrome_data::event::Hash;

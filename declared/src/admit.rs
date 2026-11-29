@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use prodrome_data::event::{Hash, ENVELOPE_SIGNATURES};
+use prodrome_data::literal::print_literal;
 
 use super::language::{Event, Form, Poset, Type};
 use super::order::{Closure, Interpreted};
@@ -29,7 +30,8 @@ pub enum Law {
     /// Every event has `at`, an instant, and `actor`, a text.
     Stamp,
     /// Every register is written by fields that exist, all of the type that
-    /// its order reads: an integer for a total order, a list for inclusion,
+    /// its order reads: an integer or a real for a total order, a list for
+    /// inclusion,
     /// an enum naming every state of a machine.
     Typed,
     /// A machine's covering relation is acyclic, so its transitive closure
@@ -139,7 +141,7 @@ fn alternatives(ty: &Type) -> Vec<&[String]> {
     match ty {
         Type::Enum(alternatives) => vec![alternatives],
         Type::List(item) => alternatives(item),
-        Type::Text | Type::Integer | Type::Instant | Type::Reference => vec![],
+        Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Reference => vec![],
     }
 }
 
@@ -348,7 +350,7 @@ fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
         };
         let fits = match (&register.order, ty) {
             (Poset::Discrete, _)
-            | (Poset::Total, Type::Integer)
+            | (Poset::Total, Type::Integer | Type::Real)
             | (Poset::Inclusion, Type::List(_)) => true,
             (Poset::Machine(covers), Type::Enum(states)) => covers
                 .iter()
@@ -359,14 +361,27 @@ fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
             return refuse(
                 Law::Typed,
                 format!(
-                    "the register {} holds values its order does not read",
-                    register.name
+                    "the register {} holds values of the type {}, which its order does not \
+                     read; {}",
+                    register.name,
+                    print_literal(&ty.to_value()),
+                    reads(&register.order)
                 ),
             );
         }
         types.push(ty.clone());
     }
     Ok(types)
+}
+
+/// What `order` reads, for the refusal of the typing law.
+fn reads(order: &Poset) -> &'static str {
+    match order {
+        Poset::Discrete => "Discrete() reads a field of any type",
+        Poset::Total => "Total() reads an Integer() or a Real() field",
+        Poset::Machine(_) => "Machine() reads an Enum() field that has every state of its covers",
+        Poset::Inclusion => "Inclusion() reads a List() field",
+    }
 }
 
 /// The partial-order law, then the bottom law.
