@@ -323,12 +323,19 @@ Write a real as a float, so write `1.0` and not `1`. The parse refuses an
 integer literal in a real field, and it refuses `-0.0`, because the zero
 of the reals prints `0.0`.
 
+A register is INFLATIONARY when each write must be at or above the
+register's current reading. Such a register must have an order with a
+least value, because the register reads that value before any write.
+`Total()` has none, so declare a count that only grows with
+`Total(least=0)`.
+
 Each register has one of these orders:
 
 | Order | It reads | The reading |
 |---|---|---|
 | `Discrete()` | a field of any type | each value that no later write replaced; two such values are a conflict |
 | `Total()` | an `Integer()` or a `Real()` field | the greatest value |
+| `Total(least=0)` | an `Integer()` field, or a `Real()` field with a real least value such as `0.0` | the greatest value; the parse refuses a value below the least value |
 | `Machine(covers=(…))` | an `Enum()` field | the highest states, where each pair `(lower, upper)` puts `upper` above `lower` |
 | `Inclusion()` | a `List()` field, read as a set | the largest sets |
 

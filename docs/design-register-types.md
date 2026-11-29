@@ -216,7 +216,8 @@ this section's list, as data:
 - the key, a text field every event has, and the stamp (`at`, `actor`)
   every event has because every event says when and who;
 - the registers, each a name, an order from a closed vocabulary (discrete,
-  total over an integer or a real, a machine given by its covering relation, sets
+  total over an integer or a real, with or without a declared least value,
+  a machine given by its covering relation, sets
   under inclusion), whether it is inflationary, and the route: which field
   of which event writes it, the one combinator;
 - no valuation: a price stays Rust's (§4).

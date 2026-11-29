@@ -19,6 +19,15 @@ constructor's fields never change, in any release.
   field can be read by `Discrete()` or by `Total()`, which compares reals
   as numbers. A schema that declares no real field keeps its text and its
   name (law 105). The WebAssembly module prints a real as a JSON number.
+- **A total order with a least value, `Total(least=…)`.** The least value
+  is an integer over an integer field and a real over a real field. A
+  register under this order can be inflationary, so a count that only
+  grows can be declared with `Total(least=0)`. The parse of an event
+  refuses a value below the least value. `Total()` keeps its text, its
+  meaning and its name, and an inflationary register under it is still
+  refused, by a message that names `least` (law 106). The new variant
+  `Poset::TotalFrom` and the type `Least` hold the order, and
+  `Declaration::least` gives the least value of a register.
 
 ## [0.10.2] - 2026-11-29
 

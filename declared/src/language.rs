@@ -4,7 +4,7 @@
 use prodrome_data::literal::{parse_literal, print_literal, Call, Table, Value};
 use prodrome_data::payload::{bool_field, required, string_field, tuple_field};
 
-use super::{Law, Refusal};
+use super::{Law, Real, Refusal};
 
 /// The schema language's constructors, name and declared field order. A
 /// closed table, as every vocabulary is (§2): a form names nothing else.
@@ -21,7 +21,7 @@ const SIGNATURES: &[(&str, &[&str])] = &[
     ("List", &["item"]),
     ("Register", &["name", "order", "inflationary", "writes"]),
     ("Discrete", &[]),
-    ("Total", &[]),
+    ("Total", &["least"]),
     ("Machine", &["covers"]),
     ("Inclusion", &[]),
     ("Write", &["event", "field"]),
@@ -78,15 +78,63 @@ pub enum Poset {
     /// `a ≤ b` if and only if `a = b`, so every distinct value is a
     /// candidate.
     Discrete,
-    /// The order of the numbers, over an integer or a real field; the
-    /// reading is the greatest value.
+    /// `Total()`: the order of the numbers, over an integer or a real
+    /// field; the reading is the greatest value. The order has no least
+    /// value, so a register under it cannot be inflationary.
     Total,
+    /// `Total(least=…)`: the order of `Total`, over the numbers at or above
+    /// the least value. The least value is an integer over an integer field
+    /// and a real over a real field. A write below it is refused, and an
+    /// inflationary register under this order reads the least value before
+    /// any write.
+    TotalFrom(Least),
     /// A finite state machine over an enum's alternatives, given by its
     /// covering relation as `(lower, upper)` pairs; `≤` is the reflexive and
     /// transitive closure of the relation.
     Machine(Vec<(String, String)>),
     /// Lists read as sets, under inclusion.
     Inclusion,
+}
+
+/// The least value of a [`Poset::TotalFrom`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Least {
+    Integer(i64),
+    Real(Real),
+}
+
+impl Least {
+    fn from_value(value: &Value) -> Result<Least, Refusal> {
+        match value {
+            Value::Int(int) => int.as_i64().map(Least::Integer).ok_or_else(|| {
+                grammar(format!(
+                    "the least value {} is outside the 64-bit integers",
+                    print_literal(value)
+                ))
+            }),
+            Value::Float(float) => Real::of_literal(*float)
+                .map(Least::Real)
+                .map_err(|why| grammar(format!("the least value: {why}"))),
+            Value::None
+            | Value::Bool(_)
+            | Value::Str(_)
+            | Value::Datetime(_)
+            | Value::Timedelta(_)
+            | Value::Tuple(_)
+            | Value::Call(_) => Err(grammar(format!(
+                "the least value of Total(least=…) is a number, an integer such as 0 or a \
+                 real such as 0.0, not {}",
+                print_literal(value)
+            ))),
+        }
+    }
+
+    fn to_value(self) -> Value {
+        match self {
+            Least::Integer(int) => Value::int(int),
+            Least::Real(real) => real.to_value(),
+        }
+    }
 }
 
 /// A register. Where it is `inflationary`, a write must climb its order
@@ -304,7 +352,10 @@ impl Register {
             name: name(register, "name")?,
             order: match order.name.as_str() {
                 "Discrete" => Poset::Discrete,
-                "Total" => Poset::Total,
+                "Total" => match order.field("least") {
+                    None => Poset::Total,
+                    Some(least) => Poset::TotalFrom(Least::from_value(least)?),
+                },
                 "Inclusion" => Poset::Inclusion,
                 _ => Poset::Machine(each(order, "covers", |pair| match pair.as_tuple() {
                     Some([lower, upper]) => Ok((text(lower)?, text(upper)?)),
@@ -329,6 +380,9 @@ impl Register {
         let order = match &self.order {
             Poset::Discrete => Value::call("Discrete", vec![]),
             Poset::Total => Value::call("Total", vec![]),
+            Poset::TotalFrom(least) => {
+                Value::call("Total", vec![("least".to_owned(), least.to_value())])
+            }
             Poset::Inclusion => Value::call("Inclusion", vec![]),
             Poset::Machine(covers) => Value::call(
                 "Machine",

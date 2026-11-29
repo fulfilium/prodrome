@@ -13,6 +13,8 @@ use super::Datum;
 pub(crate) enum Interpreted {
     Discrete,
     Total,
+    /// `Total(least=…)`, with its least value.
+    TotalFrom(Datum),
     Machine(Closure),
     Inclusion,
 }
@@ -107,8 +109,14 @@ impl Order for Valued<'_> {
     fn le(&self, other: &Self) -> bool {
         match (self.order, self.datum, other.datum) {
             (Interpreted::Discrete, a, b) => Discrete(a).le(&Discrete(b)),
-            (Interpreted::Total, Datum::Integer(a), Datum::Integer(b)) => Total(a).le(&Total(b)),
-            (Interpreted::Total, Datum::Real(a), Datum::Real(b)) => Total(a).le(&Total(b)),
+            (
+                Interpreted::Total | Interpreted::TotalFrom(_),
+                Datum::Integer(a),
+                Datum::Integer(b),
+            ) => Total(a).le(&Total(b)),
+            (Interpreted::Total | Interpreted::TotalFrom(_), Datum::Real(a), Datum::Real(b)) => {
+                Total(a).le(&Total(b))
+            }
             (Interpreted::Machine(closure), Datum::Alternative(a), Datum::Alternative(b)) => {
                 closure.le(a, b)
             }
