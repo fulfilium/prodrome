@@ -3,18 +3,22 @@
 //! builds reads the definition of a standing at every instant (law 94), a
 //! node and its function as an anonymous term read alike off the loops
 //! (law 14), a piece that no walk reaches decides nothing (law 96), a set
-//! with no loop links as release 0.10 linked it (law 98), and a walk starts
-//! at the steps of the piece in force (law 113).
+//! with no loop links as release 0.10 linked it (law 98), a walk starts
+//! at the steps of the piece in force (law 113), and the qualified
+//! references that a walk meets and the set does not hold are what a set
+//! that holds them adds to the walk (law 115).
 
 use crate::common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::cases::cases;
 use common::standing::{
-    a_set_with_loops, agrees, an_acyclic_set, link_010, Drawn, KEYS, NAMES, UNKNOWN,
+    a_set_that_lacks, a_set_with_loops, agrees, an_acyclic_set, genesis, link_010, Drawn, KEYS,
+    NAMES, UNKNOWN,
 };
-use prodrome::fpl::{self, Instant, Linked, Node, Standing, Stores};
+use prodrome::event::Hash;
+use prodrome::fpl::{self, First, Instant, Lack, Linked, Member, Node, Prodrome, Standing, Stores};
 use prodrome::schedule::Schedule;
 use prodrome::term::{KernelF, Term, TermF, Unexpanded, Unfit};
 use prodrome_fpl::standing::standing;
@@ -87,7 +91,7 @@ proptest! {
                 let steps = fpl::steps(stores, function, &node.prodrome, *at);
                 if let Some(path) = fpl::loop_path(stores, &node, *at) {
                     prop_assert!(
-                        steps.contains(&path.steps[0]),
+                        steps.contains(&First::Step(path.steps[0].clone())),
                         "{} at {}: the path starts with {:?}, not one of {:?}", node, at, path.steps[0], steps
                     );
                 }
@@ -95,6 +99,46 @@ proptest! {
                     let piece = fpl::steps(stores, schedule.at(*at), &node.prodrome, *at);
                     prop_assert_eq!(&steps, &piece, "{} at {}", node, at);
                 }
+            }
+        }
+    }
+
+    /// Law 115: a walk names the stores that its set lacks. For every node
+    /// of a set of `a_set_with_loops()` with the second store, one key of
+    /// it, or nothing left out, and every probe: each `First::Lack` of the
+    /// first steps of the node's function is one of `fpl::lacks`; and where
+    /// the node is on no loop, a set that also holds each lacked entity,
+    /// with a function that reads a key that no store holds, gives the
+    /// node the standing of the definition with exactly one more unknown
+    /// node for each store that holds a lacked entity, the lacked entities
+    /// that were unknown nodes no longer unknown, and the same calls.
+    #[test]
+    fn a_walk_names_the_stores_that_its_set_lacks(drawn in a_set_that_lacks()) {
+        let stores = drawn.set();
+        for node in drawn.nodes() {
+            let Some((function, _)) = stores.function(&node) else { continue };
+            for at in &drawn.probes {
+                let lacks = fpl::lacks(stores, &node, *at);
+                for first in fpl::steps(stores, function, &node.prodrome, *at) {
+                    if let First::Lack(lack) = first {
+                        prop_assert!(lacks.contains(&lack), "{} at {}: {:?} not in {:?}", node, at, lack, lacks);
+                    }
+                }
+                if fpl::returns(stores, &node, *at) {
+                    continue;
+                }
+                let (held, probes, entities) = holding(stores, &lacks);
+                let unknown = |set: &Stores| match standing(set, &node, *at) {
+                    Ok(prodrome_fpl::standing::Standing::Unknown(unknown)) => Ok(unknown),
+                    Ok(_) => Ok(fpl::Unknown::default()),
+                    Err(e) => Err(TestCaseError::fail(format!("{node} at {at}: {e:?}"))),
+                };
+                let (before, after) = (unknown(stores)?, unknown(&held)?);
+                let mut expected: BTreeSet<Node> =
+                    before.nodes.difference(&entities).cloned().collect();
+                expected.extend(probes);
+                prop_assert_eq!(&after.nodes, &expected, "{} at {}: {:?}", node, at, lacks);
+                prop_assert_eq!(&after.calls, &before.calls, "{} at {}", node, at);
             }
         }
     }
@@ -696,4 +740,54 @@ fn the_set_generator_draws_the_shapes_of_the_link() {
         let count = counts.get(&shape).copied().unwrap_or(0);
         assert!(count >= 20, "{shape:?} occurs {count} times: {counts:?}");
     }
+}
+
+/// A key that no store of the generator holds.
+const PROBE: &str = "probe";
+
+/// `stores` with each lacked entity of `lacks` held, with the function
+/// `Ref(PROBE)`: in a new member for a store that the set does not hold,
+/// under the store's name, or in the member that lacks the entity. It also
+/// gives the node `PROBE` of each such member, which the set does not hold,
+/// and the lacked entities that the set now holds.
+fn holding(stores: &Stores, lacks: &[Lack]) -> (Stores, BTreeSet<Node>, BTreeSet<Node>) {
+    let probe = || fpl::mk_ref(PROBE.to_owned()).expect("a key");
+    let mut members: BTreeMap<Prodrome, Member> = BTreeMap::new();
+    let mut names: BTreeMap<String, Hash> = BTreeMap::new();
+    let mut entities = BTreeSet::new();
+    for lack in lacks {
+        let (prodrome, key) = match lack {
+            Lack::Store { store, entity } => {
+                let genesis = Hash::new(store.as_str()).unwrap_or_else(|_| {
+                    let fresh = u8::try_from(10 + names.len()).expect("few names");
+                    names
+                        .entry(store.clone())
+                        .or_insert_with(|| genesis(fresh))
+                        .clone()
+                });
+                (Prodrome::Genesis(genesis), entity.clone())
+            }
+            Lack::Entity(node) => {
+                entities.insert(node.clone());
+                (node.prodrome.clone(), node.key.clone())
+            }
+        };
+        members
+            .entry(prodrome.clone())
+            .or_insert_with(|| stores.member(&prodrome).cloned().unwrap_or_default())
+            .specs
+            .insert(key, probe());
+    }
+    let probes = members
+        .keys()
+        .map(|prodrome| Node::new(prodrome.clone(), PROBE))
+        .collect();
+    let mut held = stores.clone();
+    for (name, genesis) in names {
+        held = held.named(name, genesis);
+    }
+    for (prodrome, member) in members {
+        held = held.with(prodrome, member);
+    }
+    (held, probes, entities)
 }

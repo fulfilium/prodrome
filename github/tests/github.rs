@@ -22,6 +22,7 @@ use prodrome::genesis::mk_genesis;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome_cli::command::Cli;
+use prodrome_cli::others::Others;
 use prodrome_cli::{open, read, run, Outcome, Store};
 use prodrome_github::completes::{Merge, Pull};
 use prodrome_github::{
@@ -637,7 +638,7 @@ proptest! {
             pull_request: false,
         };
         let open = |store: &Store, minute| {
-            let reading = read(store, at(minute)).expect("a reading");
+            let reading = read(store, at(minute), Others::none()).expect("a reading");
             reading
                 .rows
                 .entries()
@@ -679,7 +680,7 @@ proptest! {
             .iter()
             .flat_map(|pull| pull.completes.iter().map(|id| id.as_str().to_owned()))
             .collect();
-        let reading = read(&store, at(8 * 24 * 60)).expect("a reading");
+        let reading = read(&store, at(8 * 24 * 60), Others::none()).expect("a reading");
         for entry in reading.rows.entries() {
             prop_assert_eq!(entry.is_open(), !named.contains(entry.key.as_str()), "{}", entry.key.as_str());
         }

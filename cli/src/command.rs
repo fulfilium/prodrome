@@ -61,9 +61,11 @@ pub enum Command {
     /// content record when there is a `--detail` to record.
     ///
     /// Give the price in one of three forms: a number (`--priority`), a
-    /// decay onto a day (`--deadline`), or the price of another todo of this
-    /// store (`--as`). With `--as`, the todo reads the other todo's price at
-    /// every instant, and nobody writes to it when that price changes.
+    /// decay onto a day (`--deadline`), or the price of another todo, of
+    /// this store or of another store (`--as`). With `--as`, the todo reads
+    /// the other todo's price at every instant, and nobody writes to it
+    /// when that price changes. A todo of another store is read only where
+    /// `list` and `show` are given that store with `--with`.
     ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
@@ -136,7 +138,8 @@ pub enum Command {
     /// Append a `SpecRevised`: a new price, in force from its instant on.
     ///
     /// With `--as`, the todo reads the other todo's price from the revise's
-    /// instant on, and its earlier price before it. A later revise with
+    /// instant on, and its earlier price before it. The other todo can be a
+    /// todo of another store (`--as DIR/TODO` or `--as GENESIS/TODO`). A later revise with
     /// `--priority` or `--deadline` ends the reference from its own instant
     /// on. A revise of the other todo changes the price of this todo, and
     /// writes nothing to it.
@@ -166,6 +169,12 @@ pub enum Command {
     /// of the loop from the current spec of its todo ends the loop, and `show`
     /// names the todos to revise.
     ///
+    /// With `--with DIR`, a todo priced as a todo of the store in DIR reads
+    /// that todo. The list holds the todos of `--store` only. A reference to
+    /// a store that no `--with` gives reads `∅`, and the line of a todo that
+    /// waits on such a store, at any depth, ends with `[waits on a store not
+    /// read]`.
+    ///
     /// With `--json`, print one JSON object on one line, in the shape that the
     /// WebAssembly module's `entries` prints, with the open todos as its rows.
     /// The key `order` lists their ids, most urgent first. A program reads
@@ -174,18 +183,21 @@ pub enum Command {
     /// Exit status:
     ///   0  the answer is on the standard output
     ///   2  the command refused: a bad argument, a store that cannot be
-    ///      read, or, with `--json`, a todo id that two prodromes of the store
-    ///      hold
-    ///   4  with `--json` only: the store does not verify (`prodrome verify`
-    ///      reports a finding), and nothing is printed. The standard error
-    ///      names the findings. Without `--json` the text is printed, and the
-    ///      status is 0.
+    ///      read, a directory that `--with` refuses, or, with `--json`, a
+    ///      todo id that two prodromes of the store hold
+    ///   4  with `--json` only: the store, or a store of `--with`, does not
+    ///      verify (`prodrome verify` reports a finding), and nothing is
+    ///      printed. The standard error names the findings and the
+    ///      directory. Without `--json` the text is printed, and the status
+    ///      is 0.
     #[command(verbatim_doc_comment)]
     List {
         /// The instant to fold at, ISO (`2026-09-09` or
         /// `2026-09-09T17:00:00`). Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        #[command(flatten)]
+        with: With,
         /// Print JSON for a program, and not text for a person.
         #[arg(long)]
         json: bool,
@@ -203,8 +215,14 @@ pub enum Command {
     /// The line `stated` gives the words that write the todo's price again
     /// with `add` or `revise`. The line `waits on` gives each todo whose
     /// price this todo reads at the instant, and what that todo reads. The
-    /// line `waited on by` names the todos of this store that read this
-    /// todo's price at the instant.
+    /// line `waited on by` names the todos that read this todo's price at
+    /// the instant, in this store and in each store of `--with`. A todo of
+    /// another store is named `GENESIS…/TODO`, with the first 8 characters
+    /// of its genesis.
+    ///
+    /// With `--with DIR`, a todo priced as a todo of the store in DIR reads
+    /// that todo. A reference to a store that no `--with` gives reads `∅`,
+    /// and its line `waits on` says which store to give.
     ///
     /// With `--json`, print one JSON object on one line, in the shape that
     /// `list --json` prints, with this todo as its only row.
@@ -212,13 +230,14 @@ pub enum Command {
     /// Exit status:
     ///   0  the answer is on the standard output
     ///   2  the command refused: a bad argument, a store that cannot be
-    ///      read, or, with `--json`, a todo id that two prodromes of the store
-    ///      hold
+    ///      read, a directory that `--with` refuses, or, with `--json`, a
+    ///      todo id that two prodromes of the store hold
     ///   3  the store holds no todo with this id
-    ///   4  with `--json` only: the store does not verify (`prodrome verify`
-    ///      reports a finding), and nothing is printed. The standard error
-    ///      names the findings. Without `--json` the text is printed, and the
-    ///      status is 0.
+    ///   4  with `--json` only: the store, or a store of `--with`, does not
+    ///      verify (`prodrome verify` reports a finding), and nothing is
+    ///      printed. The standard error names the findings and the
+    ///      directory. Without `--json` the text is printed, and the status
+    ///      is 0.
     #[command(verbatim_doc_comment)]
     Show {
         #[arg(value_name = "ID")]
@@ -226,6 +245,8 @@ pub enum Command {
         /// The instant to fold at, ISO. Defaults to the machine's clock.
         #[arg(long, value_name = "ISO")]
         at: Option<String>,
+        #[command(flatten)]
+        with: With,
         /// Print JSON for a program, and not text for a person.
         #[arg(long)]
         json: bool,
@@ -281,6 +302,19 @@ pub enum Command {
     Weave,
 }
 
+/// The other stores that a reading reads, for the prices of the todos of
+/// `--store` only.
+#[derive(Debug, Args)]
+pub struct With {
+    /// The directory of a store whose todos the todos of `--store` are
+    /// priced as. Give `--with` once for each store. Two directories of one
+    /// store are read as one store, with their objects joined. The command
+    /// refuses a directory that is no store, a legacy chain, and a copy of
+    /// the store of `--store`.
+    #[arg(long = "with", value_name = "DIR")]
+    pub dirs: Vec<PathBuf>,
+}
+
 /// The three fields every write shares beyond the verb's own.
 #[derive(Debug, Args)]
 pub struct Stamp {
@@ -323,13 +357,22 @@ pub struct Price {
     #[arg(long, group = "price", value_name = "YYYY-MM-DD")]
     pub deadline: Option<String>,
 
-    /// Priced as the todo TODO of this store: at every instant, this todo
-    /// reads what TODO reads, with no write to this todo. Give `--as`
-    /// several times to price the todo as the most urgent of those todos.
+    /// Priced as the todo TODO: at every instant, this todo reads what
+    /// TODO reads, with no write to this todo. TODO alone is a todo of this
+    /// store. DIR/TODO is a todo of the store in the directory DIR, and
+    /// GENESIS/TODO, with all 64 characters of the genesis, is a todo of the
+    /// store with that genesis. The command stores the genesis, and never
+    /// the directory. Give `--as` several times to price the todo as the
+    /// most urgent of those todos.
+    ///
     /// The command refuses a todo that the store does not hold, the todo
-    /// itself, a todo named twice, and a price that puts the todo on a
-    /// loop of references at the instant of the write.
-    #[arg(long = "as", group = "price", value_name = "TODO")]
+    /// itself, a todo named twice, this store named by a directory or a
+    /// genesis, a directory that is no store or that is a legacy chain, a
+    /// store in DIR that holds no TODO or holds it in two prodromes, and a
+    /// price that puts the todo on a loop of references at the instant of
+    /// the write, through this store and the stores that DIR names. It
+    /// does not check GENESIS/TODO, and it says so on the standard error.
+    #[arg(long = "as", group = "price", value_name = "[STORE/]TODO")]
     pub priced_as: Vec<String>,
 
     /// Fulfillment before the lead-up begins, 0–98. Only with `--deadline`.

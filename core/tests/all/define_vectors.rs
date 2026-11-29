@@ -1,6 +1,6 @@
 //! SPEC §4 and §7.5 over `conformance/define.py`: stores of todos with
 //! definitions, written by appends of one or two writers, and the rows that
-//! they read (laws 2 and 114). Written by hand from the laws, and frozen like
+//! they read (laws 2 and 116). Written by hand from the laws, and frozen like
 //! every other vector.
 
 use std::collections::BTreeMap;

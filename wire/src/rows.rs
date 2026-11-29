@@ -6,29 +6,29 @@ use prodrome_dag::dag::Dag;
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Node;
 use prodrome_data::literal::{Datetime, ProdromeError};
-use prodrome_fpl::fpl::Library;
+use prodrome_fpl::fpl::Stores;
 use prodrome_reading::schema::Row;
 use prodrome_reading::sides::Sided;
-use prodrome_reading::view::{entries, Entry};
+use prodrome_reading::view::{read_with, Entry, Read};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
 /// The rows (§6.7) of a DAG, as the folds see them at one instant under one
-/// policy.
+/// policy, with prices that read a set of stores.
 ///
-/// One value holds the DAG, the instant and the rows that were folded from
-/// them, so a printer cannot receive rows of one instant with another
-/// instant's name, or rows of one DAG with the objects of another. `D` is how
-/// the value holds the DAG: by reference, or by [`std::sync::Arc`]. `E` is
-/// the schema that the store was opened at: the todo schema alone, or the
-/// todo schema composed with definitions ([`Sided`]). The rows are the rows
-/// of the todo side, whose calls call the bodies of the store's `Defined`
-/// events.
+/// One value holds the DAG, the instant, the set of stores and the rows that
+/// were folded from them, so a printer cannot receive rows of one instant
+/// with another instant's name, or rows of one DAG with the objects of
+/// another. `D` is how the value holds the DAG: by reference, or by
+/// [`std::sync::Arc`]. `E` is the schema that the store was opened at: the
+/// todo schema alone, or the todo schema composed with definitions
+/// ([`Sided`]). The rows are the rows of the todo side, whose calls call the
+/// bodies of the store's `Defined` events.
 pub struct Rows<D, E: Sided<Side: Row>> {
     dag: D,
     nodes: Vec<Node<E::Side>>,
-    bodies: Library,
     at: Datetime,
+    stores: Stores,
     entries: Vec<Entry<E::Side>>,
 }
 
@@ -38,7 +38,8 @@ where
     E: Sided<Side = TodoEvent<P>>,
     P: Payload,
 {
-    /// Fold the DAG at `at` under `policy`.
+    /// Fold the DAG at `at` under `policy`. `Rows::of` is
+    /// [`Rows::with_stores`] with no other store.
     ///
     /// # Errors
     ///
@@ -49,13 +50,32 @@ where
         at: Datetime,
         policy: &impl Policy<TodoEvent<P>>,
     ) -> Result<Self, ProdromeError> {
+        Rows::with_stores(dag, at, policy, &Stores::new())
+    }
+
+    /// Fold the DAG at `at` under `policy`, with prices that read the
+    /// prodromes of the DAG and the members of `others`
+    /// ([`prodrome_reading::view::entries_with`]). The rows are the rows of
+    /// the DAG alone. A qualified reference to a member of `others` reads
+    /// that member, and a member whose prodrome the DAG holds is not used.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error where a function of a row cannot be built
+    /// ([`prodrome_reading::view::entries_with`]).
+    pub fn with_stores(
+        dag: D,
+        at: Datetime,
+        policy: &impl Policy<TodoEvent<P>>,
+        others: &Stores,
+    ) -> Result<Self, ProdromeError> {
         let (nodes, bodies) = E::sides(dag.borrow().nodes()?);
-        let entries = entries(&nodes, &bodies, at, policy)?;
+        let Read { set, entries } = read_with(&nodes, &bodies, at, policy, others)?;
         Ok(Rows {
             dag,
             nodes,
-            bodies,
             at,
+            stores: set,
             entries,
         })
     }
@@ -70,9 +90,12 @@ where
         &self.nodes
     }
 
-    /// The bodies of each prodrome of the DAG.
-    pub fn bodies(&self) -> &Library {
-        &self.bodies
+    /// The set of stores that every price of the rows reads
+    /// ([`prodrome_reading::view::read_with`]): the prodromes of the DAG,
+    /// and the members of the other stores that the DAG does not hold. Each
+    /// prodrome of the DAG holds the bodies of its `Defined` events.
+    pub fn stores(&self) -> &Stores {
+        &self.stores
     }
 
     /// The instant of the reading.

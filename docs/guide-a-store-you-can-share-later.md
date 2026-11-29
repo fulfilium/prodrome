@@ -211,14 +211,35 @@ the other way. A reference prints the genesis and the item's key in clear
 text. So a shared item that refers to a private item publishes the private
 store's genesis and the private item's key.
 
-The command-line tool writes a `Ref` within one store:
-`prodrome add p --body <text> --as x` prices the todo `p` as the todo `x`,
-and a repeated `--as` prices a todo as the most urgent of several todos. It
-cannot write a `RefIn` yet. Issue
-[#114](https://github.com/fulfilium/prodrome/issues/114) asks for this. A
-program writes one in Rust. The stores of this guide hold no `Defined`
-event (SPEC §4), so each reading gives `entries` the empty set of bodies,
-`Library::new()`:
+The command-line tool writes both. `--as x` prices a todo as the todo `x`
+of the same store, and writes a `Ref`. `--as DIR/x` prices it as the todo
+`x` of the store in the directory `DIR`, and writes a `RefIn` with that
+store's genesis. The directory is not stored. A reader on another machine
+gives its own copy of the store with `--with`:
+
+```console
+$ prodrome add --store private --actor ada bring-the-plates \
+    --body "bring the plates" --as shared/plan-the-picnic \
+    --at 2026-09-08T09:10:00
+$ prodrome list --store private --at 2026-09-08T10:00:00
+2 open at 2026-09-08T10:00:00 — standing behind every writer
+0.500  buy-the-bread     buy the bread
+  ∅    bring-the-plates  bring the plates  [waits on a store not read]
+$ prodrome list --store private --with shared --at 2026-09-08T10:00:00
+2 open at 2026-09-08T10:00:00 — standing behind every writer
+0.500  buy-the-bread     buy the bread
+0.600  bring-the-plates  bring the plates
+```
+
+Without `--with shared`, the reference reads `∅`, and the row says that it
+waits on a store that the reading did not read. `show` names that store by
+its genesis. `--as GENESIS/x`, with all 64 characters of the genesis,
+writes the same `RefIn` without a copy of the store. The tool cannot check
+that form, and it says so on the standard error. `list` and `show` read
+two directories of one store as one store, with their objects joined. A
+program writes a `RefIn` in Rust. The stores of this guide hold no
+`Defined` event (SPEC §4), so each reading gives `entries` the empty set of
+bodies, `Library::new()`:
 
 ```rust
 use prodrome::event::{mk_created, mk_spec_revised, TodoEvent};

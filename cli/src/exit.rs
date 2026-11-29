@@ -33,7 +33,7 @@ impl Exit {
                 Exit::Refused
             }
             Err(Error::NoSuchTodo(_)) => Exit::NoSuchTodo,
-            Err(Error::Unverified(_)) => Exit::Unverified,
+            Err(Error::Unverified(..)) => Exit::Unverified,
         }
     }
 
