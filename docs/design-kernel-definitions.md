@@ -29,6 +29,11 @@ The maintainer decided these points in the reviews of pull request #129:
   expanded term, unchanged.
 - **The size of an expansion is limited by the reading's gas**, a part of
   its policy, and not by a rule of the stored format.
+- **A call that cannot expand is an error, never a value.** A call whose
+  body is not held, that does not fit its body, or that costs more gas than
+  the reading's limit makes its row not link, as a reference to a todo that
+  the set does not hold does. It never reads `∅`. So no limit and no missing
+  body can change a number: a row reads its value, or it does not link.
 - **The hash is total**, also for a term whose instants the literal grammar
   cannot print.
 - **A body has its own type.** A parameter carries its sort in the type, an
@@ -37,7 +42,8 @@ The maintainer decided these points in the reviews of pull request #129:
 - **A todo's key stays `TodoId`.** A definition is outside the todos' key
   space, by type.
 - **The store refuses nothing.** A call to a body that the prodrome does not
-  hold reads `∅` with a finding, whoever wrote it.
+  hold is stored and synced as any event, whoever wrote it. The reading
+  reports it.
 
 One detail remains for the first stage, and it changes no choice of this
 note: **the claim's price inherits `Conj`'s floor of 0.001.** `claim(1.0,
@@ -178,8 +184,8 @@ A fold over a term caches its result under `(the fold's name, the term's
 hash)` only for a term with no call: a stored term with no call, or an
 expanded term. No memo is keyed by the hash of a body or of a term that
 holds a call, because the result of a fold over a call depends on which
-bodies the reading holds. So a call whose body arrives reads `∅` with its
-finding at one reading, and its value at the next.
+bodies the reading holds. So a row with a call whose body arrives does not
+link, with its finding, at one reading, and reads its value at the next.
 
 I measured what a memo by hash saves on generated data only (section 7, "How
 I measured"). A program generated `n` todos. Each function is a schedule of
@@ -266,9 +272,10 @@ holds the exact hash of the syntax that it calls, so neither the writer of
 the body nor the date of its event changes what the call means. A policy
 decides which body a name reads, and which events that write calls bind.
 
-**The store refuses nothing.** A call to a body that the set does not hold
-reads `∅` with the finding "definition not held" (section 3), whoever wrote
-it, as a reference to an unknown todo reads today. `receive`, a frontier
+**The store refuses nothing.** A row whose function calls a body that the
+set does not hold does not link, with the finding "definition not held"
+(section 3), whoever wrote the call, as a row with a reference to a todo
+that the prodrome does not hold does not link today. `receive`, a frontier
 pull and a selective `accept` do not change. The command line checks before
 it writes, as a courtesy, and refuses a call to a body that its store does
 not hold (section 8). To carry a definition into another store, a writer
@@ -276,9 +283,10 @@ writes the same body there in a `Defined` event; the body has one hash in
 both stores.
 
 **Law 2 gains one exception.** A `Defined` that arrives or is appended
-changes the earlier readings of a call that read "definition not held", from
-`∅` to the reading of its body, at every instant, also before the
-`Defined`'s `at`. It changes nothing else. This sits beside the exception
+changes the earlier readings of the rows that did not link for "definition
+not held", from "does not link" to their readings with the body, at every
+instant, also before the `Defined`'s `at`. It changes nothing else, and it
+changes no number into another number. This sits beside the exception
 that law 2 has for the head's unit.
 
 ### The body language
@@ -401,14 +409,33 @@ expand(term, bodies : hash → body, limit) : (Expanded, findings)
 place of its parameter, and rebuilds each layer through its smart
 constructor, so a `Piecewise` that a call brings into a piece is spliced by
 `mk_piecewise`. Its result is a term with no `Call`. Where a call cannot
-expand, `expand` writes `Absent` in its place and records a finding with the
-call's hash:
+expand, `expand` marks its place with a leaf that holds a finding with the
+call's hash, and that only linking reads:
 
 - `Undefined(hash)`, shown as "definition not held";
 - `Unfit(hash, why)`: a wrong count or sort, or a value that a field's smart
   constructor refuses;
 - `TooLarge(hash, cost)`: the call costs more gas than the reading's limit
   (below).
+
+**A call that cannot expand is an error, never a value.** Linking treats the
+leaf exactly as it treats a reference to a todo that the set does not hold
+(the loops note, section 1.2): the walk steps to it and stops there, and the
+standing of a row whose walk reaches it is the standing that does not link,
+which holds the finding beside the nodes that are not held. The precedence
+is the loops note's: on a loop first, then does not link, then the value.
+So the error spreads as an unknown reference does. A todo that reads the row
+at the same instant does not link where the piece in force holds the call,
+and a todo that reads it at a moved instant does not link where any piece
+holds it. No `Closed` term holds the leaf, so no reader after linking sees
+it.
+
+The leaf does not read `∅`, because `∅` is a value: `Least` and `Conj` pass
+over a member that reads it. With `Least([Call(h, …), Flat(0.5)])`, a reader
+that lacks the body of `h`, or whose limit is lower, would read 0.5 where
+another reader reads 0.2: two numbers for one row. With an error, to receive
+the body or to raise the limit can only turn "does not link" into a value.
+It never turns one number into another.
 
 The meaning of the stores is their linking after every function of every
 member is expanded, each with the bodies of its own prodrome:
@@ -419,11 +446,13 @@ member is expanded, each with the bodies of its own prodrome:
 
 A call in the prodrome `G` calls the bodies of `G`, also when another store
 reads `G` through a `RefIn`. `Closed` stays the kernel without `Call`, as
-today. `normalize`, the breakpoints, the series, `next_change`, linking,
+today. `normalize`, the breakpoints, the series, `next_change`,
 `chain::compile`, `explain` and the wasm exports read the expanded term and
-do not change. Nothing reads a call except `expand`, the gas fold below, the
-print and the wire. A row shows, beside its standing, the findings of the
-calls in the pieces that the reading reads at its instant.
+do not change. Linking reads the expanded term and gains one rule, for the
+leaf of a call that cannot expand (above). Nothing reads a call except
+`expand`, the gas fold below, the
+print and the wire. A row that does not link for a call shows the call's
+finding.
 
 **Recursion cannot be written.** A call holds the hash of a body, and a body
 cannot hold its own hash, because the hash covers the body's encoding and so
@@ -450,7 +479,7 @@ PLAIN expansion: the substitution of each call's body, with no smart
 constructor applied, so that no normal form, and no step of any program, is
 part of the count. It is a function of the term and of the bodies that the
 reading holds. A call whose body is not held, or that does not fit, costs
-one node, the `Absent` that replaces it.
+one node, the leaf that marks it.
 
 The gas is a fold that composes, so a program computes it over the calls
 without building the expansion. The gas of a body is an affine function of
@@ -480,8 +509,11 @@ of the same events at the same instant under the same policy read the same
 (law 97), and a later implementation that shares subterms reports the same
 gas, because the gas counts the plain expansion and not what a program
 builds. `expand` computes the gas of a call before it expands it. A call
-that costs more than the limit reads `∅` with `TooLarge(hash, cost)`.
-Nothing is refused at a write, and the stored bytes stay valid.
+that costs more than the limit does not expand: its finding is
+`TooLarge(hash, cost)`, and each row whose walk reaches it does not link.
+So the limit is not a part of any number: under a lower limit a row reads
+the same value or it does not link. Nothing is refused at a write, and the
+stored bytes stay valid.
 
 **The default limit is 49,150 nodes, measured.** On generated stores, in
 release builds, on the machine of this note:
@@ -515,8 +547,10 @@ every environment.
 
 **Law 101.** The gas of a term, computed over its calls, equals the number
 of nodes of its plain expansion. Two readings under policies that differ
-only in their limit read alike, except at the calls whose gas lies above the
-smaller limit, which the reading with that limit reads `∅` with `TooLarge`.
+only in their limit read the same value at every row that links under both.
+The rows that link under the larger limit and not under the smaller are the
+rows whose walk reaches a call whose gas lies between the two, and they show
+`TooLarge`. A limit never changes a number.
 
 ## 4. Names, and what `show` prints
 
@@ -536,7 +570,7 @@ it:
 | two names, `either` and `or` | `either(0.7, not(0.4))`, and the line `also named: or` |
 | one name in conflict | `or?(0.7, not(0.4))`, and the line `or: 2 definitions: 0d8901be…, 5e0c9b1d…` |
 | no name now | `#0d8901be(0.7, not(0.4))`, and the line `0d8901be… was or until 2027-02-01` |
-| no `Defined` of this body | `#0d8901be(0.7, 0.4)`, and the line `absent: definition not held: 0d8901be…` |
+| no `Defined` of this body | `#0d8901be(0.7, 0.4)`, and the line `does not link: definition not held: 0d8901be…` |
 
 ## 5. References and 0.11.0
 
@@ -849,7 +883,7 @@ The loops note adds laws 93 to 98, so this note's laws are 99 to 104.
 | 99, the hash | section 1 | `a_term()` of `core/tests/common/terms.rs`, extended to draw `-0.0`, a member list in two orders, and nanoseconds, and the terms of law 92 in `core/tests/all/total.rs` | one value: default count |
 | 100, expand | section 3 | a new `a_bodies()`: a DAG of bodies over `a_term()` with `Arg` leaves of fitting sorts, `Ref` of entity parameters, inner calls and `Piecewise`, and calls with fitting arguments | one value: default count |
 | 101, gas | section 3 | `a_bodies()`, whose plain expansion a test builds and counts, and the family `d0 … d6`, read under two limits | one value: default count |
-| 102, held bodies | a call whose body the reading does not hold reads `∅` with `Undefined`, whoever wrote it, and every other row reads as before; a later `Defined` of the body changes the earlier readings of that call and of nothing else; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and calls, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
+| 102, held bodies | a row whose walk reaches a call whose body the reading does not hold does not link, with `Undefined`, whoever wrote the call, and every other row reads as before; a later `Defined` of the body changes the earlier readings of those rows and of nothing else, and no row reads one number before it and another after; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and calls, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
 | 103, admission | `mk_body` admits exactly the bodies whose `Arg` indices are `0 … n − 1` with one sort each, at fields of their sorts, with no literal entity name | `a_bodies()` and a mutation of one field of a body | one value: default count |
 | 104, the snapshot | a snapshot's reading at every instant does not change under any later write to the entity that it was taken from, and it reads its value when the other store is absent | the view generator `a_log`, a snapshot at a drawn instant, then more writes | a sequence: 20,000 cases once, as law 102 |
 
@@ -857,8 +891,10 @@ The loops note adds laws 93 to 98, so this note's laws are 99 to 104.
 by hand from the laws, as `conformance/link.py` is: the three bodies of
 section 6 with their exact prints and hashes; the encoding and hash of a few
 terms, one with an instant in the year 10000; calls with their expanded
-prints and readings; a call whose body the vector does not hold, reading `∅`
-with `Undefined`; and a call of a wrong sort, reading `∅` with `Unfit`. The
+prints and readings; a call whose body the vector does not hold, whose row
+does not link with `Undefined`; a call of a wrong sort, whose row does not
+link with `Unfit`; and `Least` of such a call and a `Flat`, which does not
+link either. The
 vector vocabulary (§2) gains `Defines` and `DefineCase`. **No existing
 vector changes because of this note.**
 
@@ -870,7 +906,8 @@ vector changes because of this note.**
   calls itself would need a marker for "this body", so that its hash has no
   cycle. It would need no new rule of safety, because gas already makes
   every reading total: its meaning would be its unrolling up to the limit of
-  the reading, and a call past the limit reads `∅` with `TooLarge`. So a
+  the reading, and a row with a call past the limit does not link, with
+  `TooLarge`. So a
   recursion that is meant to stop at a depth would hold that depth as an
   argument. A group of mutually recursive bodies, guarded by a shift into
   the past as issue #125 describes, is the same case. This note does not
