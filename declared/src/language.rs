@@ -4,7 +4,7 @@
 use prodrome_data::literal::{parse_literal, print_literal, Call, Table, Value};
 use prodrome_data::payload::{bool_field, required, string_field, tuple_field};
 
-use super::{Law, Refusal};
+use super::{Law, Real, Refusal};
 
 /// The schema language's constructors, name and declared field order. A
 /// closed table, as every vocabulary is (§2): a form names nothing else.
@@ -14,13 +14,14 @@ const SIGNATURES: &[(&str, &[&str])] = &[
     ("Field", &["name", "type"]),
     ("Text", &[]),
     ("Integer", &[]),
+    ("Real", &[]),
     ("Instant", &[]),
-    ("Reference", &[]),
+    ("Reference", &["to"]),
     ("Enum", &["alternatives"]),
     ("List", &["item"]),
     ("Register", &["name", "order", "inflationary", "writes"]),
     ("Discrete", &[]),
-    ("Total", &[]),
+    ("Total", &["least"]),
     ("Machine", &["covers"]),
     ("Inclusion", &[]),
     ("Write", &["event", "field"]),
@@ -54,10 +55,24 @@ pub enum Type {
     Text,
     /// A signed 64-bit integer.
     Integer,
+    /// A finite 64-bit float, a [`Real`](crate::Real). Its literal is a float
+    /// of SPEC §2 in its canonical print, such as `0.8` or `1.0`. A field of
+    /// this type refuses an integer literal (`1`), `-0.0`, and a literal that
+    /// is not finite.
+    Real,
     /// A `datetime` of SPEC §2.
     Instant,
-    /// An object's name (SPEC §3): 64 lowercase hex digits.
+    /// `Reference()`: an object's name (SPEC §3), 64 lowercase hex digits.
+    /// The object may be of any kind, and of another store, so neither an
+    /// append nor `verify` checks it.
     Reference,
+    /// `Reference(to=…)`: the name of an event of the constructor `to`, which
+    /// is an event of this schema, and so of this store's history. An append
+    /// refuses a name that the store holds as an object of any other kind.
+    /// The append takes a name that the store does not hold, because the
+    /// event may arrive later, and `verify` reports each such name until it
+    /// does. To name an object of another store, declare `Reference()`.
+    ReferenceTo(String),
     /// A string that is one of the alternatives.
     Enum(Vec<String>),
     /// A tuple of values of one type.
@@ -72,14 +87,63 @@ pub enum Poset {
     /// `a ≤ b` if and only if `a = b`, so every distinct value is a
     /// candidate.
     Discrete,
-    /// The order of the integers; the reading is the greatest value.
+    /// `Total()`: the order of the numbers, over an integer or a real
+    /// field; the reading is the greatest value. The order has no least
+    /// value, so a register under it cannot be inflationary.
     Total,
+    /// `Total(least=…)`: the order of `Total`, over the numbers at or above
+    /// the least value. The least value is an integer over an integer field
+    /// and a real over a real field. A write below it is refused, and an
+    /// inflationary register under this order reads the least value before
+    /// any write.
+    TotalFrom(Least),
     /// A finite state machine over an enum's alternatives, given by its
     /// covering relation as `(lower, upper)` pairs; `≤` is the reflexive and
     /// transitive closure of the relation.
     Machine(Vec<(String, String)>),
     /// Lists read as sets, under inclusion.
     Inclusion,
+}
+
+/// The least value of a [`Poset::TotalFrom`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Least {
+    Integer(i64),
+    Real(Real),
+}
+
+impl Least {
+    fn from_value(value: &Value) -> Result<Least, Refusal> {
+        match value {
+            Value::Int(int) => int.as_i64().map(Least::Integer).ok_or_else(|| {
+                grammar(format!(
+                    "the least value {} is outside the 64-bit integers",
+                    print_literal(value)
+                ))
+            }),
+            Value::Float(float) => Real::of_literal(*float)
+                .map(Least::Real)
+                .map_err(|why| grammar(format!("the least value: {why}"))),
+            Value::None
+            | Value::Bool(_)
+            | Value::Str(_)
+            | Value::Datetime(_)
+            | Value::Timedelta(_)
+            | Value::Tuple(_)
+            | Value::Call(_) => Err(grammar(format!(
+                "the least value of Total(least=…) is a number, an integer such as 0 or a \
+                 real such as 0.0, not {}",
+                print_literal(value)
+            ))),
+        }
+    }
+
+    fn to_value(self) -> Value {
+        match self {
+            Least::Integer(int) => Value::int(int),
+            Least::Real(real) => real.to_value(),
+        }
+    }
 }
 
 /// A register. Where it is `inflationary`, a write must climb its order
@@ -236,13 +300,25 @@ impl Type {
     fn from_value(value: &Value) -> Result<Type, Refusal> {
         let ty = call(
             value,
-            &["Text", "Integer", "Instant", "Reference", "Enum", "List"],
+            &[
+                "Text",
+                "Integer",
+                "Real",
+                "Instant",
+                "Reference",
+                "Enum",
+                "List",
+            ],
         )?;
         Ok(match ty.name.as_str() {
             "Text" => Type::Text,
             "Integer" => Type::Integer,
+            "Real" => Type::Real,
             "Instant" => Type::Instant,
-            "Reference" => Type::Reference,
+            "Reference" => match ty.field("to") {
+                None => Type::Reference,
+                Some(to) => Type::ReferenceTo(text(to)?),
+            },
             "Enum" => Type::Enum(each(ty, "alternatives", text)?),
             _ => Type::List(Box::new(Type::from_value(
                 required(ty, "item").map_err(|e| grammar(e.to_string()))?,
@@ -254,16 +330,25 @@ impl Type {
         match self {
             Type::Enum(alternatives) => alternatives.sort(),
             Type::List(item) => item.normalize(),
-            Type::Text | Type::Integer | Type::Instant | Type::Reference => {}
+            Type::Text
+            | Type::Integer
+            | Type::Real
+            | Type::Instant
+            | Type::Reference
+            | Type::ReferenceTo(_) => {}
         }
     }
 
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         match self {
             Type::Text => Value::call("Text", vec![]),
             Type::Integer => Value::call("Integer", vec![]),
+            Type::Real => Value::call("Real", vec![]),
             Type::Instant => Value::call("Instant", vec![]),
             Type::Reference => Value::call("Reference", vec![]),
+            Type::ReferenceTo(to) => {
+                Value::call("Reference", vec![("to".to_owned(), Value::str(to))])
+            }
             Type::Enum(alternatives) => Value::call(
                 "Enum",
                 vec![(
@@ -287,7 +372,10 @@ impl Register {
             name: name(register, "name")?,
             order: match order.name.as_str() {
                 "Discrete" => Poset::Discrete,
-                "Total" => Poset::Total,
+                "Total" => match order.field("least") {
+                    None => Poset::Total,
+                    Some(least) => Poset::TotalFrom(Least::from_value(least)?),
+                },
                 "Inclusion" => Poset::Inclusion,
                 _ => Poset::Machine(each(order, "covers", |pair| match pair.as_tuple() {
                     Some([lower, upper]) => Ok((text(lower)?, text(upper)?)),
@@ -312,6 +400,9 @@ impl Register {
         let order = match &self.order {
             Poset::Discrete => Value::call("Discrete", vec![]),
             Poset::Total => Value::call("Total", vec![]),
+            Poset::TotalFrom(least) => {
+                Value::call("Total", vec![("least".to_owned(), least.to_value())])
+            }
             Poset::Inclusion => Value::call("Inclusion", vec![]),
             Poset::Machine(covers) => Value::call(
                 "Machine",

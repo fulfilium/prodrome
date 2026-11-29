@@ -65,6 +65,11 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   of references reads `absent` only at the instants at which the pieces in
   force form it, so that an ordinary `revise` repairs it. It lists the
   readings and the frozen vectors that change in release 0.11.0.
+- [`design-kernel-definitions.md`](design-kernel-definitions.md): a design
+  for the hash of a term, for definitions that events give a name and a
+  body, and for calls that hold the hash of a body. It measures the places
+  that match on the term type, reports a prototype of constructs as their
+  own types, and orders the work in stages.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
