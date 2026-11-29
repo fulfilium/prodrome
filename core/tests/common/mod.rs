@@ -23,6 +23,9 @@ pub mod cases;
 #[path = "draw.rs"]
 pub mod draw;
 
+#[path = "standing.rs"]
+pub mod standing;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
