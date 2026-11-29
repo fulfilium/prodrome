@@ -8,12 +8,13 @@ use prodrome_data::segment::Segment;
 
 use super::{admit_span, datetime_of, err, iso, Delta, FplError, Instant, PRIORITY_POWER};
 use crate::schedule::Schedule;
-use crate::term::{CurvePoint, KernelF, Stage, Term, TermF};
+use crate::term::schema::Written;
+use crate::term::{CurvePoint, Given, KernelF, Stage, Term, TermF};
 
 /// The instant, if the grammar can print it: a year in 1..=9999 (SPEC §2).
 /// The literal reader accepts an instant only under this rule, so a term never
 /// holds an instant that it cannot print.
-fn admit_instant(name: &str, at: Instant) -> Result<Instant, FplError> {
+pub(crate) fn admit_instant(name: &str, at: Instant) -> Result<Instant, FplError> {
     datetime_of(at).map(|_| at).map_err(|_| {
         FplError(format!(
             "{name} must be a year in 1..=9999, got {}",
@@ -30,9 +31,7 @@ fn unit(name: &str, v: f64) -> Result<f64, FplError> {
 }
 
 pub fn mk_flat(value: f64) -> Result<Term, FplError> {
-    Ok(Term::layer(KernelF::Flat {
-        value: unit("Flat.value", value)?,
-    }))
+    made(KernelF::Flat { value })
 }
 
 pub fn mk_decay(
@@ -42,71 +41,27 @@ pub fn mk_decay(
     lead_up: Delta,
     start_date: Option<Instant>,
 ) -> Result<Term, FplError> {
-    if lead_up <= Duration::zero() {
-        return err("Decay.lead_up must be positive");
-    }
-    let lead_up = admit_span("Decay.lead_up", lead_up)?;
-    let end_date = admit_instant("Decay.end_date", end_date)?;
-    let start_date = start_date
-        .map(|at| admit_instant("Decay.start_date", at))
-        .transpose()?;
-    if start > 0.98 {
-        // The pre-window value IS 0.98; a higher start would make urgency DROP
-        // on window entry, breaking slippage-monotonicity.
-        return err(format!(
-            "Decay.start must be ≤ 0.98 (pre-window value), got {start}"
-        ));
-    }
-    Ok(Term::layer(KernelF::Decay {
-        start: unit("Decay.start", start)?,
-        end: unit("Decay.end", end)?,
+    made(KernelF::Decay {
+        start,
+        end,
         end_date,
         lead_up,
         start_date,
-    }))
+    })
 }
 
 pub fn mk_curve(points: Vec<CurvePoint>) -> Result<Term, FplError> {
-    if points.is_empty() {
-        return err("Curve needs at least one point");
-    }
-    for pt in &points {
-        let name = if pt.label.is_empty() {
-            iso(pt.at)
-        } else {
-            pt.label.clone()
-        };
-        unit(&format!("Curve point {name}"), pt.value)?;
-        admit_instant(&format!("Curve point {name}"), pt.at)?;
-    }
-    for pair in points.windows(2) {
-        if pair[1].at <= pair[0].at {
-            return err("Curve points must be strictly increasing in time");
-        }
-    }
-    Ok(Term::layer(KernelF::Curve { points }))
+    made(KernelF::Curve { points })
 }
 
 pub fn mk_conj(terms: Vec<Term>, p: f64) -> Result<Term, FplError> {
-    // ≤ 0: FPL conjunctions only. ≥ −32: overflow guard under the 0.001 clamp.
-    if !(-32.0..=0.0).contains(&p) {
-        return err(format!("Conj.p must be in [-32, 0], got {p}"));
-    }
-    Ok(Term::layer(KernelF::Conj { terms, p }))
+    made(KernelF::Conj { terms, p })
 }
 
 /// It refuses an empty `terms`, so that a term reads `∅` only where it holds
 /// an `Absent`.
 pub fn mk_least(terms: Vec<Term>) -> Result<Term, FplError> {
-    least(terms)
-}
-
-/// `Least` of `terms` at any stage, which [`mk_least`] and [`least_of`] build.
-fn least<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
-    if terms.is_empty() {
-        return err("Least needs a member");
-    }
-    Ok(T::layer(KernelF::Least { terms }))
+    made(KernelF::Least { terms })
 }
 
 /// `Least` of the distinct `terms`, or the one term where all are equal, so
@@ -120,54 +75,35 @@ pub fn least_of<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
     }
     match <[T; 1]>::try_from(distinct) {
         Ok([one]) => Ok(one),
-        Err(many) => least(many),
+        Err(many) => made(KernelF::Least { terms: many }),
     }
 }
 
 pub fn mk_offset(delta: f64, term: Term) -> Result<Term, FplError> {
-    if !(-1.0..=1.0).contains(&delta) {
-        return err(format!("Offset.delta must be in [-1, 1], got {delta}"));
-    }
-    Ok(Term::layer(KernelF::Offset { delta, term }))
+    made(KernelF::Offset { delta, term })
 }
 
 pub fn mk_gate(gate: Term, body: Term) -> Result<Term, FplError> {
-    Ok(Term::layer(KernelF::Gate { gate, body }))
+    made(KernelF::Gate { gate, body })
 }
 
 /// `term` read `delta` later. It refuses a `delta` of more than 64 bits of
 /// microseconds, which the grammar cannot print. A shift that leaves the time
 /// axis when it is read stops at the axis's end (SPEC §7, "The time axis").
 pub fn mk_shift(delta: Delta, term: Term) -> Result<Term, FplError> {
-    let delta = admit_span("Shift.delta", delta)?;
-    Ok(Term::layer(KernelF::Shift { delta, term }))
+    made(KernelF::Shift { delta, term })
 }
 
 pub fn mk_within(window: Delta, p: f64, term: Term) -> Result<Term, FplError> {
-    if window <= Duration::zero() {
-        return err("Within.window must be positive");
-    }
-    let window = admit_span("Within.window", window)?;
-    if !(-32.0..=32.0).contains(&p) {
-        return err(format!(
-            "Within.p must be in [-32, 32] (overflow guard), got {p}"
-        ));
-    }
-    Ok(Term::layer(KernelF::Within { window, p, term }))
+    made(KernelF::Within { window, p, term })
 }
 
 pub fn mk_importance(w: f64, term: Term) -> Result<Term, FplError> {
-    // Stated as what `w` MUST be rather than what it must not: `w <= 0.0` is
-    // false for a NaN, which would have admitted the one unprintable float a
-    // term can hold (§2: `inf`/`nan` are not storable).
-    if !(w.is_finite() && w > 0.0) {
-        return err(format!("Importance.w must be positive, got {w}"));
-    }
-    Ok(Term::layer(KernelF::Importance { w, term }))
+    made(KernelF::Importance { w, term })
 }
 
 pub fn mk_offset_by(delta: Term, term: Term) -> Result<Term, FplError> {
-    Ok(Term::layer(KernelF::OffsetBy { delta, term }))
+    made(KernelF::OffsetBy { delta, term })
 }
 
 pub fn mk_after(
@@ -177,23 +113,13 @@ pub fn mk_after(
     pending: Term,
     needs: Option<Delta>,
 ) -> Result<Term, FplError> {
-    if event.is_empty() {
-        return err("After.event must name a completion event");
-    }
-    if let Some(n) = needs {
-        if n <= Duration::zero() {
-            return err("After.needs must be positive");
-        }
-        admit_span("After.needs", n)?;
-    }
-    let anchor = admit_instant("After.anchor", anchor)?;
-    Ok(Term::layer(KernelF::After {
+    made(KernelF::After {
         event,
         anchor,
         term,
         pending,
         needs,
-    }))
+    })
 }
 
 /// `term` re-anchored to the last tending of `todo`. It refuses a `todo` that
@@ -204,29 +130,229 @@ pub fn mk_recur(
     term: Term,
     pending: Term,
 ) -> Result<Term, FplError> {
-    TodoId::new(todo.as_str()).map_err(|e| FplError(format!("Recur.todo: {e}")))?;
-    let anchor = admit_instant("Recur.anchor", anchor)?;
-    Ok(Term::layer(KernelF::Recur {
+    made(KernelF::Recur {
         todo,
         anchor,
         term,
         pending,
-    }))
+    })
 }
 
 /// `term` repeated every `period` from `anchor`, both ways in time. It refuses
 /// a `period` that is not positive.
 pub fn mk_periodic(period: Delta, anchor: Instant, term: Term) -> Result<Term, FplError> {
-    if period <= Duration::zero() {
-        return err("Periodic.period must be positive");
-    }
-    let period = admit_span("Periodic.period", period)?;
-    let anchor = admit_instant("Periodic.anchor", anchor)?;
-    Ok(Term::layer(KernelF::Periodic {
+    made(KernelF::Periodic {
         period,
         anchor,
         term,
-    }))
+    })
+}
+
+/// The layer `layer` at any stage, if its fields keep the bounds of SPEC §7:
+/// the one smart constructor that every `mk_*` of the kernel calls, the
+/// parse of a term calls, and the expansion of a call calls on each layer
+/// that it fills. A `Piecewise` is in normal form.
+pub(crate) fn made<T: Stage>(layer: KernelF<T>) -> Result<T, FplError> {
+    admit(layer).map(rebuilt)
+}
+
+/// For this library's own code; no promise. A layer whose children are
+/// rebuilt and whose own fields were checked when it was built: a
+/// `Piecewise` in the normal form that `mk_piecewise` keeps, because a
+/// rebuilt piece can be a `Piecewise`, and any other layer as it is.
+#[doc(hidden)]
+pub fn rebuilt<T: Stage>(layer: KernelF<T>) -> T {
+    match layer {
+        KernelF::Piecewise(schedule) => piecewise(schedule),
+        layer => T::layer(layer),
+    }
+}
+
+/// The term that a literal writes, built by its smart constructor. A call
+/// is read in its literal form only, because the reader holds no body to
+/// check it against (`docs/design-kernel-definitions.md`, section 2).
+pub(crate) fn term_of(written: Written<Term, Given>) -> Result<Term, FplError> {
+    match written {
+        Written::Kernel(layer) => made(layer),
+        Written::Ref(todo) => mk_ref(todo),
+        Written::RefIn { store, entity } => mk_ref_in(store, entity),
+        Written::Call { definition, args } => Ok(Term::new(TermF::Call { definition, args })),
+    }
+}
+
+/// The layer, if its fields keep the bounds of SPEC §7. The children are not
+/// read, except to count the members of a `Least`.
+#[allow(clippy::too_many_lines)]
+fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
+    Ok(match layer {
+        KernelF::Flat { value } => KernelF::Flat {
+            value: unit("Flat.value", value)?,
+        },
+        KernelF::Decay {
+            start,
+            end,
+            end_date,
+            lead_up,
+            start_date,
+        } => {
+            if lead_up <= Duration::zero() {
+                return err("Decay.lead_up must be positive");
+            }
+            let lead_up = admit_span("Decay.lead_up", lead_up)?;
+            let end_date = admit_instant("Decay.end_date", end_date)?;
+            let start_date = start_date
+                .map(|at| admit_instant("Decay.start_date", at))
+                .transpose()?;
+            if start > 0.98 {
+                // The pre-window value IS 0.98; a higher start would make
+                // urgency DROP on window entry, breaking
+                // slippage-monotonicity.
+                return err(format!(
+                    "Decay.start must be ≤ 0.98 (pre-window value), got {start}"
+                ));
+            }
+            KernelF::Decay {
+                start: unit("Decay.start", start)?,
+                end: unit("Decay.end", end)?,
+                end_date,
+                lead_up,
+                start_date,
+            }
+        }
+        KernelF::Curve { points } => {
+            if points.is_empty() {
+                return err("Curve needs at least one point");
+            }
+            for pt in &points {
+                let name = if pt.label.is_empty() {
+                    iso(pt.at)
+                } else {
+                    pt.label.clone()
+                };
+                unit(&format!("Curve point {name}"), pt.value)?;
+                admit_instant(&format!("Curve point {name}"), pt.at)?;
+            }
+            for pair in points.windows(2) {
+                if pair[1].at <= pair[0].at {
+                    return err("Curve points must be strictly increasing in time");
+                }
+            }
+            KernelF::Curve { points }
+        }
+        KernelF::Conj { terms, p } => {
+            // ≤ 0: FPL conjunctions only. ≥ −32: overflow guard under the
+            // 0.001 clamp.
+            if !(-32.0..=0.0).contains(&p) {
+                return err(format!("Conj.p must be in [-32, 0], got {p}"));
+            }
+            KernelF::Conj { terms, p }
+        }
+        KernelF::Least { terms } => {
+            if terms.is_empty() {
+                return err("Least needs a member");
+            }
+            KernelF::Least { terms }
+        }
+        KernelF::Offset { delta, term } => {
+            if !(-1.0..=1.0).contains(&delta) {
+                return err(format!("Offset.delta must be in [-1, 1], got {delta}"));
+            }
+            KernelF::Offset { delta, term }
+        }
+        KernelF::Shift { delta, term } => KernelF::Shift {
+            delta: admit_span("Shift.delta", delta)?,
+            term,
+        },
+        KernelF::Within { window, p, term } => {
+            if window <= Duration::zero() {
+                return err("Within.window must be positive");
+            }
+            let window = admit_span("Within.window", window)?;
+            if !(-32.0..=32.0).contains(&p) {
+                return err(format!(
+                    "Within.p must be in [-32, 32] (overflow guard), got {p}"
+                ));
+            }
+            KernelF::Within { window, p, term }
+        }
+        KernelF::Importance { w, term } => {
+            // Stated as what `w` MUST be rather than what it must not: `w <=
+            // 0.0` is false for a NaN, which would have admitted the one
+            // unprintable float a term can hold (§2: `inf`/`nan` are not
+            // storable).
+            if !(w.is_finite() && w > 0.0) {
+                return err(format!("Importance.w must be positive, got {w}"));
+            }
+            KernelF::Importance { w, term }
+        }
+        KernelF::After {
+            event,
+            anchor,
+            term,
+            pending,
+            needs,
+        } => {
+            if event.is_empty() {
+                return err("After.event must name a completion event");
+            }
+            if let Some(n) = needs {
+                if n <= Duration::zero() {
+                    return err("After.needs must be positive");
+                }
+                admit_span("After.needs", n)?;
+            }
+            KernelF::After {
+                event,
+                anchor: admit_instant("After.anchor", anchor)?,
+                term,
+                pending,
+                needs,
+            }
+        }
+        KernelF::Recur {
+            todo,
+            anchor,
+            term,
+            pending,
+        } => {
+            TodoId::new(todo.as_str()).map_err(|e| FplError(format!("Recur.todo: {e}")))?;
+            KernelF::Recur {
+                todo,
+                anchor: admit_instant("Recur.anchor", anchor)?,
+                term,
+                pending,
+            }
+        }
+        KernelF::Periodic {
+            period,
+            anchor,
+            term,
+        } => {
+            if period <= Duration::zero() {
+                return err("Periodic.period must be positive");
+            }
+            let period = admit_span("Periodic.period", period)?;
+            KernelF::Periodic {
+                period,
+                anchor: admit_instant("Periodic.anchor", anchor)?,
+                term,
+            }
+        }
+        KernelF::Piecewise(schedule) => {
+            let (head, pieces) = schedule.into_parts();
+            for (at, _) in &pieces {
+                admit_instant("Piecewise instant", *at)?;
+            }
+            KernelF::Piecewise(Schedule::new(head, pieces).map_err(|unordered| {
+                FplError(format!(
+                    "piecewise instants must strictly increase: {} then {}",
+                    iso(unordered.before),
+                    iso(unordered.after)
+                ))
+            })?)
+        }
+        layer @ (KernelF::Gate { .. } | KernelF::OffsetBy { .. } | KernelF::Absent) => layer,
+    })
 }
 
 /// A reference to the fulfillment of todo `todo`. It refuses a `todo` that
@@ -291,18 +417,7 @@ pub fn checklist(own: Option<Term>, items: usize) -> Result<Option<Term>, FplErr
 /// It refuses two pieces whose instants do not strictly increase, and an
 /// instant that the grammar cannot print.
 pub fn mk_piecewise(head: Term, pieces: Vec<(Instant, Term)>) -> Result<Term, FplError> {
-    for (at, _) in &pieces {
-        admit_instant("Piecewise instant", *at)?;
-    }
-    Schedule::new(head, pieces)
-        .map(piecewise)
-        .map_err(|unordered| {
-            FplError(format!(
-                "piecewise instants must strictly increase: {} then {}",
-                iso(unordered.before),
-                iso(unordered.after)
-            ))
-        })
+    made(KernelF::Piecewise(Schedule::unchecked(head, pieces)))
 }
 
 /// For this library's own code; no promise. The normal-form term of a

@@ -1,18 +1,26 @@
+pub(crate) mod body;
 mod closed;
+mod expand;
+mod expanded;
 mod fields_map;
 mod fix;
 pub mod functor;
+mod gas;
 pub mod hash;
-mod normalize;
 #[cfg(test)]
-mod open;
+mod holed;
+mod normalize;
 mod scalars;
 pub mod schema;
 mod stage;
 
+pub use body::{mk_body, Body, BodyF, Draft, Inadmissible};
 pub use closed::Closed;
-pub use functor::{CurvePoint, KernelF, Term, TermF};
+pub use expand::{expand, mk_call, Bodies, LIMIT};
+pub use expanded::{Expanded, ExpandedF, Unexpanded, Unfit};
+pub use functor::{Argument, CurvePoint, KernelF, Term, TermF};
+pub use gas::gas;
 pub use hash::Hashed;
-pub use scalars::{Given, Scalars};
+pub use scalars::{At, Given, Hole, Holed, Number, Param, Scalars, Sort, Span};
 #[doc(hidden)]
 pub use stage::Stage;
