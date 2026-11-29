@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use super::judge;
 use super::kept::{Kept, Scratch};
 use super::keys::{root, roots, secret, Keys};
 use super::reading::{instant, Reading};
@@ -345,9 +346,12 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
     /// as §3 lets an append refuse, and then the replica holds what it
     /// held.
     fn appended(&mut self, by: Who, event: &E) -> Result<Option<Hash>, Broken> {
+        let judged = judge::judged(&self.held(by)?, &self.genesis, event);
         let replica = &self.replicas[by.index()];
         let before = names(replica)?;
-        let Ok(name) = replica.append(event.clone()) else {
+        let answer = replica.append(event.clone());
+        judge::agrees(&judged, &answer)?;
+        let Ok(name) = answer else {
             return if names(replica)? == before {
                 Ok(None)
             } else {
