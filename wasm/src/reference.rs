@@ -13,11 +13,14 @@ use prodrome_wasm_exports::{self as exports, json, name_of, Read, Replica, Sende
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
+use prodrome_wasm_exports::linked::{
+    linked_json, nodes_json, one_term, standing_json, standings_json,
+};
 use prodrome_wasm_exports::wire::{
     json_candidates, json_entries, json_env, json_marker, json_next_change, json_reading,
-    json_record, json_tended, json_terms, object, parse_closed, parse_env, parse_instant,
-    parse_moment, parse_names, parse_observation, parse_specs, parse_stores, parse_term,
-    parse_untrusted, strings, History, Refusal, Rows, Select,
+    json_record, json_tended, json_terms, object, parse_env, parse_instant, parse_linked,
+    parse_moment, parse_names, parse_observation, parse_prodrome, parse_specs, parse_stores,
+    parse_term, parse_untrusted, strings, History, Refusal, Rows, Select,
 };
 
 /// THE RECORD SHAPE THIS MODULE WAS BUILT WITH: `prodrome::reference::Todo`,
@@ -403,16 +406,28 @@ pub fn merge_object(parents: &str, event: Option<String>) -> Result<String, JsEr
 
 /// §7 — what a term is worth at an instant, under an environment.
 ///
+/// `term` is a closed term or the JSON of a link ([`link`]). A link reads its
+/// standing at `now`: the value of its term, `undefined` on a loop, which
+/// reads `∅` (SPEC §7.2), and the thrown refusal where it does not link,
+/// with the unknown nodes. A caller tells a loop from a term that reads `∅`
+/// by the link's own JSON.
+///
 /// A `f64` and not a printed number: this is the one answer a caller does
 /// arithmetic on (the graph page compares it with the server's knot to 1e-9),
 /// and a decimal string in between would be a rounding nobody asked for.
 /// `undefined` is `∅`: the term has no value there, which is not a number.
 #[wasm_bindgen]
 pub fn fulfillment(term: &str, now: &str, env: &str) -> Result<Option<f64>, JsError> {
-    let term = parse_closed("term", term).map_err(refused)?;
+    let linked = parse_linked("term", term).map_err(refused)?;
     let now = parse_instant("now", now).map_err(refused)?;
     let env = parse_env(env).map_err(refused)?;
-    Ok(prodrome::fpl::fulfillment(&term, now, &env))
+    match linked.fulfillment(now, &env) {
+        prodrome::fpl::Standing::Term(value) => Ok(value),
+        prodrome::fpl::Standing::OnLoop => Ok(None),
+        prodrome::fpl::Standing::Unknown(nodes) => {
+            Err(refused(format!("does not link: {}", nodes_json(&nodes))))
+        }
+    }
 }
 
 /// §7 — when `term`'s value, read through `observation` (`{levels,
@@ -422,18 +437,23 @@ pub fn fulfillment(term: &str, now: &str, env: &str) -> Result<Option<f64>, JsEr
 /// value's next step rather than a bound never later than it. A page
 /// schedules its next redraw at `at` instead of on a ticking clock.
 ///
+/// `term` is a closed term or the JSON of a link. A link changes where the
+/// value of its term changes, and at a knot of its schedule where what the
+/// observation sees changes: a loop is seen as `∅`, and a stretch that does
+/// not link as itself (law 38).
+///
 /// # Errors
 ///
 /// A term that is not closed, an instant, environment or observation that
 /// does not parse: the thrown refusal.
 #[wasm_bindgen]
 pub fn next_change(term: &str, now: &str, env: &str, observation: &str) -> Result<String, JsError> {
-    let term = parse_closed("term", term).map_err(refused)?;
+    let linked = parse_linked("term", term).map_err(refused)?;
     let now = parse_instant("now", now).map_err(refused)?;
     let env = parse_env(env).map_err(refused)?;
     let observation = parse_observation(observation).map_err(refused)?;
-    printed(&json_next_change(prodrome::observe::next_change(
-        &term,
+    printed(&json_next_change(prodrome::observe::linked_next_change(
+        &linked,
         now,
         &env,
         observation,
@@ -458,12 +478,24 @@ pub fn term_json(literal: &str) -> Result<String, JsError> {
 /// §7's explain tree — `Cofree TermF Annotation` as [`json::explain`] writes it: the
 /// term's own shape, each node carrying the value it had at the moment its
 /// parent used it. A DECORATION, never a second reading.
+///
+/// `term` is a closed term or the JSON of a link. A link explains its
+/// standing at `now`: the tree of its term, `{"standing": "loop", "value":
+/// null}` on a loop, and `{"standing": "unknown", "nodes": [...], "value":
+/// null}` where it does not link.
 #[wasm_bindgen]
 pub fn explain(term: &str, now: &str, env: &str) -> Result<String, JsError> {
-    let term = parse_closed("term", term).map_err(refused)?;
+    let linked = parse_linked("term", term).map_err(refused)?;
     let now = parse_instant("now", now).map_err(refused)?;
     let env = parse_env(env).map_err(refused)?;
-    printed(&json::explain(&term, now, &env))
+    printed(&match linked.at(now) {
+        prodrome::fpl::Standing::Term(closed) => json::explain(closed, now, &env),
+        standing => {
+            let mut tree = standing_json(standing, |_| Value::Null);
+            tree["value"] = Value::Null;
+            tree
+        }
+    })
 }
 
 /// §7.1 — a term with every `After` resolved against a snapshot, so a page
@@ -478,54 +510,90 @@ pub fn explain(term: &str, now: &str, env: &str) -> Result<String, JsError> {
 /// `links` is not decoration. A cancelled upstream compiles to a 1.0 that no
 /// reader could otherwise tell from a demand met (§7), and this is where the
 /// boundary is told which is which.
+///
+/// `term` is a closed term or the JSON of a link. A link of one `Term`
+/// stretch compiles as its term. Any other link compiles stretch by stretch
+/// ([`prodrome::chain::compile_linked`]), and the answer is the JSON of the
+/// link with `{"term": <print>, "links": [...]}` on each `Term` stretch, so
+/// that each stretch keeps its own links.
 #[wasm_bindgen]
 pub fn compile(term: &str, env: &str) -> Result<String, JsError> {
-    let term = parse_closed("term", term).map_err(refused)?;
+    let linked = parse_linked("term", term).map_err(refused)?;
     let env = parse_env(env).map_err(refused)?;
-    let compiled = prodrome::chain::compile(&term, &env);
-    printed(&object(vec![
-        ("term", Value::String(print_term(compiled.term().term()))),
-        (
-            "links",
-            Value::Array(
-                compiled
-                    .links()
-                    .iter()
-                    .map(|link| json::scalars_json(&scalars(&link.fields())))
-                    .collect(),
+    let compiled = prodrome::chain::compile_linked(&linked, &env);
+    let print = |compiled: &prodrome::chain::Compiled| {
+        object(vec![
+            ("term", Value::String(print_term(compiled.term().term()))),
+            (
+                "links",
+                Value::Array(
+                    compiled
+                        .links()
+                        .iter()
+                        .map(|link| json::scalars_json(&scalars(&link.fields())))
+                        .collect(),
+                ),
             ),
-        ),
-    ]))
+        ])
+    };
+    printed(&match one_term(&compiled) {
+        Some(one) => print(one),
+        None => standings_json(&compiled, print),
+    })
 }
 
-/// §7.2 — every `ref` in `term` bound to the todo it names, recursively.
-///
-/// `specs` is `{"<todo>": <term>}`, each todo's own function in the JSON shape
-/// (a `fold`'s `flatten`, for a chain). The answer is the linked term in that
-/// same shape, CLOSED, so it goes straight back into [`fulfillment`],
-/// [`explain`], [`compile`] and [`series_knots`], which refuse a term that
-/// still holds a `ref`. An unknown todo or a loop is the thrown refusal, the
-/// loop named.
+/// §7.2 — every `ref` in `term` bound to the todo it names, recursively:
+/// [`link_in`] with `specs` as the legacy home member, whose environment is
+/// empty, and no other store.
 #[wasm_bindgen]
 pub fn link(term: &str, specs: &str) -> Result<String, JsError> {
-    link_in(term, specs, "[]")
-}
-
-/// §7.2's `link_in`: [`link`], with `stores` the set of prodromes a
-/// qualified reference (`refIn`) reads, as the `prices` answer of the
-/// stores' objects puts them (`[{genesis, env, functions}]`, see
-/// [`parse_stores`]). A `refIn` to a member binds to that entity's function
-/// there, linked and compiled in that member, so the term reads what the
-/// entity reads in its own prodrome (law 41); one to a store or an entity
-/// the set does not hold reads `∅`. `link` is this with no stores.
-#[wasm_bindgen]
-pub fn link_in(term: &str, specs: &str, stores: &str) -> Result<String, JsError> {
     let term = parse_term("term", term).map_err(refused)?;
     let specs = parse_specs(specs).map_err(refused)?;
+    let stores = prodrome::fpl::Stores::new().with(
+        prodrome::fpl::Prodrome::Legacy,
+        prodrome::fpl::Member {
+            specs,
+            env: prodrome::fpl::Env::new(),
+        },
+    );
+    printed(&linked_json(&prodrome::fpl::link_term(
+        &term,
+        &prodrome::fpl::Prodrome::Legacy,
+        &stores,
+    )))
+}
+
+/// §7.2's `link_term`: `term`, a term that is no todo's function, linked as
+/// a function of the member `home` of `stores` (a genesis, or `null` for the
+/// legacy chain). `stores` is the set of prodromes that a link reads, home
+/// member included, as the `prices` answer of the stores' objects puts them
+/// (`[{genesis, env, functions}]`, see [`parse_stores`]).
+///
+/// The answer is the JSON of a link ([`prodrome_wasm_exports::linked`]): a
+/// closed term where the link is one `Term` stretch, and otherwise the
+/// schedule of its standings — a closed term, a loop, or the nodes that the
+/// set does not hold. It goes straight back into [`fulfillment`],
+/// [`explain`], [`compile`], [`next_change`] and [`series_knots`].
+#[wasm_bindgen]
+pub fn link_in(term: &str, home: Option<String>, stores: &str) -> Result<String, JsError> {
+    let term = parse_term("term", term).map_err(refused)?;
+    let home = parse_prodrome("home", home).map_err(refused)?;
     let stores = parse_stores(stores).map_err(refused)?;
-    let linked = prodrome::fpl::link_in(&term, &specs, &stores)
-        .map_err(|e| refused(format!("link: {e}")))?;
-    printed(&json::to_json(linked.term()))
+    printed(&linked_json(&prodrome::fpl::link_term(
+        &term, &home, &stores,
+    )))
+}
+
+/// §7.2's `link`: the function of the todo `key` of the member `genesis`
+/// (`null` for the legacy chain) of `stores`, linked, as the JSON of
+/// [`link_in`]. A todo on a loop reads `{"standing": "loop"}` where it is on
+/// the loop, and a todo that `stores` does not hold does not link.
+#[wasm_bindgen]
+pub fn link_node(genesis: Option<String>, key: &str, stores: &str) -> Result<String, JsError> {
+    let home = parse_prodrome("genesis", genesis).map_err(refused)?;
+    let stores = parse_stores(stores).map_err(refused)?;
+    let node = prodrome::fpl::Node::new(home, key);
+    printed(&linked_json(&prodrome::fpl::link(&node, &stores)))
 }
 
 /// §7's knots — the curve a graph draws over `[from, to]`, and whether the
@@ -535,14 +603,18 @@ pub fn link_in(term: &str, specs: &str, stores: &str) -> Result<String, JsError>
 /// name), because every knot is evaluated against the environment AS OF its own
 /// instant: a dependency an `After` reads is unbound before it completed and
 /// bound from then, exactly as `view.series_of` does it.
+///
+/// `term` is a closed term or the JSON of a link. A link draws each stretch:
+/// a loop as knots `∅`, and a stretch that does not link as a span of
+/// `unlinked` (`[{from, to, nodes}]`), over which a page draws no line.
 #[wasm_bindgen]
 pub fn series_knots(term: &str, from: &str, to: &str, history: &str) -> Result<String, JsError> {
-    let term = parse_closed("term", term).map_err(refused)?;
+    let linked = parse_linked("term", term).map_err(refused)?;
     let from = parse_instant("from", from).map_err(refused)?;
     let to = parse_instant("to", to).map_err(refused)?;
     let past = History::parse(history).map_err(refused)?;
-    let series = prodrome::breaks::series_knots(&term, from, to, |at| past.at(at));
-    printed(&object(vec![
+    let series = prodrome::breaks::linked_series_knots(&linked, from, to, |at| past.at(at));
+    let mut answer = vec![
         (
             "knots",
             Value::Array(
@@ -556,7 +628,28 @@ pub fn series_knots(term: &str, from: &str, to: &str, history: &str) -> Result<S
             ),
         ),
         ("exact", Value::Bool(series.exact)),
-    ]))
+    ];
+    // A link that links over the whole window answers as a closed term does,
+    // with no key `unlinked`.
+    if !series.unlinked.is_empty() {
+        answer.push((
+            "unlinked",
+            Value::Array(
+                series
+                    .unlinked
+                    .iter()
+                    .map(|span| {
+                        object(vec![
+                            ("from", Value::String(iso(span.from))),
+                            ("to", Value::String(iso(span.to))),
+                            ("nodes", nodes_json(&span.nodes)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ));
+    }
+    printed(&object(answer))
 }
 
 #[cfg(test)]
@@ -599,8 +692,9 @@ mod tests {
 
     /// Law 41 through the export: a qualified reference linked against a
     /// set of prodromes in `prices`'s shape reads the entity's function in
-    /// its member, and a store or an entity the set lacks reads `∅`. A
-    /// legacy member is no member, and a genesis named twice is refused.
+    /// its member, and a store or an entity the set lacks reads `∅`. The
+    /// legacy member, whose genesis is `null`, is the home of the term here,
+    /// and a prodrome named twice is refused.
     #[test]
     fn a_qualified_ref_links_through_the_stores_it_is_given() {
         let genesis = "ab".repeat(32);
@@ -612,7 +706,7 @@ mod tests {
         .to_string();
         let read = |store: &str, entity: &str| {
             let term = json!({"kind": "refIn", "store": store, "entity": entity}).to_string();
-            let closed = super::link_in(&term, "{}", &stores).unwrap_or_else(|_| panic!("links"));
+            let closed = super::link_in(&term, None, &stores).unwrap_or_else(|_| panic!("links"));
             super::fulfillment(&closed, "2026-11-01T00:00:00", "{}")
                 .unwrap_or_else(|_| panic!("reads"))
         };
@@ -632,6 +726,62 @@ mod tests {
             "a genesis named twice"
         );
         assert!(super::parse_stores(r#"[{"genesis": "x", "env": {}, "functions": {}}]"#).is_err());
+        let legacy_twice = json!([
+            {"genesis": null, "env": {}, "functions": {}},
+            {"genesis": null, "env": {}, "functions": {}},
+        ]);
+        assert!(super::parse_stores(&legacy_twice.to_string()).is_err());
+    }
+
+    /// The four points of the note's "Known gaps" that the exports settle: a
+    /// node links in the set that holds its home member, a loop links to
+    /// `{"standing": "loop"}`, which `fulfillment` reads as `∅` and `explain`
+    /// names, and an unknown todo is a refusal of `fulfillment` and a span
+    /// of `series_knots`.
+    #[test]
+    fn a_node_links_to_the_json_of_its_standings() {
+        let stores = json!([{"genesis": null, "env": {}, "functions": {
+            "a": {"kind": "ref", "todo": "a"},
+            "b": {"kind": "ref", "todo": "zeta"},
+            "c": {"kind": "offset", "delta": 0.5, "term": {"kind": "ref", "todo": "a"}},
+        }}])
+        .to_string();
+        let now = "2026-11-01T00:00:00";
+        let link =
+            |key: &str| super::link_node(None, key, &stores).unwrap_or_else(|_| panic!("links"));
+        let looped: Value = serde_json::from_str(&link("a")).expect("JSON");
+        assert_eq!(
+            looped,
+            json!({"kind": "linked", "head": {"standing": "loop"}, "knots": []})
+        );
+        assert_eq!(
+            super::fulfillment(&link("a"), now, "{}").unwrap_or_else(|_| panic!("reads")),
+            None
+        );
+        let explained: Value = serde_json::from_str(
+            &super::explain(&link("a"), now, "{}").unwrap_or_else(|_| panic!("explains")),
+        )
+        .expect("JSON");
+        assert_eq!(explained, json!({"standing": "loop", "value": null}));
+        assert!(super::parse_linked("term", &link("b")).is_ok());
+        let unknown: Value = serde_json::from_str(&link("b")).expect("JSON");
+        assert_eq!(
+            unknown["head"],
+            json!({"standing": "unknown", "nodes": ["zeta"]})
+        );
+        let series: Value = serde_json::from_str(
+            &super::series_knots(&link("b"), "2026-10-01T00:00:00", now, "{}")
+                .unwrap_or_else(|_| panic!("draws")),
+        )
+        .expect("JSON");
+        assert_eq!(series["knots"], json!([]));
+        assert_eq!(series["unlinked"][0]["nodes"], json!(["zeta"]));
+        // `c` reads `a`, which is on the loop, as `∅`: the offset of `∅`.
+        let reader: Value = serde_json::from_str(&link("c")).expect("JSON");
+        assert_eq!(
+            reader,
+            json!({"kind": "offset", "delta": 0.5, "term": {"kind": "absent"}})
+        );
     }
 
     /// A store of changes begins at its `Genesis`: a change with no deps

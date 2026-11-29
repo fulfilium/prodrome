@@ -623,7 +623,7 @@ fn list_json_is_the_reading_the_text_shows() {
     assert_eq!(answer["created"]["a-note"]["at"], "2026-09-09T10:00:00");
 }
 
-/// A row has the twelve keys that the wasm module prints, whatever the todo.
+/// A row has the thirteen keys that the wasm module prints, whatever the todo.
 #[test]
 fn a_json_row_has_the_keys_of_the_wasm_row() {
     let root = seeded_with_a_note();
@@ -644,6 +644,7 @@ fn a_json_row_has_the_keys_of_the_wasm_row() {
             "claimed",
             "conflicts",
             "content",
+            "loop",
             "spec",
             "state",
             "stream",

@@ -120,12 +120,7 @@ impl fmt::Display for Unlinked<'_> {
             if index > 0 {
                 f.write_str("; ")?;
             }
-            let shown = if node.prodrome == home {
-                node.key.clone()
-            } else {
-                node.to_string()
-            };
-            write!(f, "Ref({shown:?}) names no known todo")?;
+            write!(f, "Ref({:?}) names no known todo", node.shown_from(&home))?;
         }
         Ok(())
     }

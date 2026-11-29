@@ -190,17 +190,16 @@ fn specs_of(raw: BTreeMap<String, Value>) -> Result<BTreeMap<String, Term>, Refu
 }
 
 /// `[{"genesis": "<name>" | null, "env": <env>, "functions": <specs>}]`,
-/// the `prices` answer's `prices`: the set of prodromes a qualified
-/// reference reads (SPEC §7.2), each member by its genesis, its entities'
-/// functions and the environment its terms read. A legacy prodrome
-/// (`genesis` `null`) has no genesis for a qualifier to name, so no
-/// reference reaches it and it is not a member. A member named twice is
-/// refused, never merged.
+/// the `prices` answer's `prices`: the set of prodromes that a link reads
+/// (SPEC §7.2), each member by its genesis, its entities' functions and the
+/// environment its terms read. A member whose `genesis` is `null` is the
+/// legacy prodrome, which no qualifier names: only its own terms read it.
+/// A member named twice, the legacy one included, is refused, never merged.
 ///
 /// # Errors
 ///
 /// Text that is not that shape, a name that is not a genesis's, or one
-/// genesis named twice.
+/// prodrome named twice.
 pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
     let raw: Vec<MemberIn> = serde_json::from_str(json_text).map_err(|e| format!("stores: {e}"))?;
     let mut members = BTreeMap::new();
@@ -210,17 +209,44 @@ pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
         functions,
     } in raw
     {
-        let Some(genesis) = genesis else { continue };
-        let name = Hash::new(genesis.clone()).map_err(|e| format!("stores: {e}"))?;
+        let label = genesis.clone().unwrap_or_else(|| "legacy".to_owned());
+        let prodrome = parse_prodrome("stores", genesis)?;
         let member = fpl::Member {
-            specs: specs_of(functions).map_err(|e| format!("stores.{genesis}.{e}"))?,
-            env: env_of(env).map_err(|e| format!("stores.{genesis}.{e}"))?,
+            specs: specs_of(functions).map_err(|e| format!("stores.{label}.{e}"))?,
+            env: env_of(env).map_err(|e| format!("stores.{label}.{e}"))?,
         };
-        if members.insert(name, member).is_some() {
-            return Err(format!("stores: the genesis {genesis} is named twice"));
+        if members.insert(prodrome, member).is_some() {
+            return Err(format!("stores: the prodrome {label} is named twice"));
         }
     }
     Ok(members.into_iter().collect())
+}
+
+/// A prodrome as a member of [`parse_stores`] names it: a genesis, or `null`
+/// for the legacy chain.
+///
+/// # Errors
+///
+/// A name that is not a genesis's.
+pub fn parse_prodrome(field: &str, genesis: Option<String>) -> Result<fpl::Prodrome, Refusal> {
+    match genesis {
+        None => Ok(fpl::Prodrome::Legacy),
+        Some(genesis) => Hash::new(genesis)
+            .map(fpl::Prodrome::Genesis)
+            .map_err(|e| format!("{field}: {e}")),
+    }
+}
+
+/// A link that the evaluator can read: the JSON of a link
+/// ([`crate::linked`]), or a closed term, which links to itself.
+///
+/// # Errors
+///
+/// Text that is neither, or a term that holds a ref.
+pub fn parse_linked(field: &str, json_text: &str) -> Result<fpl::Linked, Refusal> {
+    let value: Value =
+        serde_json::from_str(json_text).map_err(|e| format!("{field}: not JSON ({e})"))?;
+    crate::linked::linked_from_json(&value).map_err(|e| format!("{field}: {e}"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -592,7 +618,17 @@ mod tests {
             r#"{"a": {"kind": "flat", "value": 0.25}, "b": {"kind": "ref", "todo": "a"}}"#,
         )
         .expect("specs");
-        let linked = fpl::link(&term, &specs).expect("links");
+        let stores = fpl::Stores::new().with(
+            fpl::Prodrome::Legacy,
+            fpl::Member {
+                specs,
+                env: Env::new(),
+            },
+        );
+        let linked = fpl::link_term(&term, &fpl::Prodrome::Legacy, &stores);
+        let fpl::Standing::Term(linked) = linked.at(instant_of(at(1))) else {
+            panic!("the term links")
+        };
         let json = crate::json::to_json(linked.term());
         assert_eq!(
             json,
@@ -710,11 +746,14 @@ mod tests {
             },
             claim: None,
             confidence: Confidence::Confirmed,
-            price: Price {
-                spec: fpl::mk_absent(),
-                value: Ok(None),
-                linked: Ok(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
-            },
+            price: Price::read(
+                fpl::mk_absent(),
+                fpl::Linked::from(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
+                &fpl::Node::new(fpl::Prodrome::Legacy, "alpha"),
+                &fpl::Stores::new(),
+                instant_of(at(9)),
+                &Env::new(),
+            ),
             conflicts: BTreeMap::new(),
             stream: vec![],
             begun: at(1),

@@ -74,6 +74,7 @@ mod declared;
 #[cfg(test)]
 mod husk;
 pub mod json;
+pub mod linked;
 #[cfg(test)]
 mod review;
 mod tags;
@@ -1284,7 +1285,19 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
                         Err(_) => Value::Null,
                     },
                 ),
-                ("unlinked", json!(entry.unlinked().map(ToString::to_string))),
+                (
+                    "unlinked",
+                    json!(entry.unlinked().map(|unlinked| unlinked.to_string())),
+                ),
+                (
+                    "loop",
+                    entry.loop_path().map_or(Value::Null, |path| {
+                        prodrome_wire::json_path(
+                            path,
+                            &prodrome::fold::prodrome_of(entry.genesis.as_ref()),
+                        )
+                    }),
+                ),
                 (
                     "conflicts",
                     Value::Object(
@@ -1376,10 +1389,12 @@ pub fn prices<E: History + Bind>(
 /// §7, per prodrome: when each entity's price, read through `observation`
 /// ([`wire::parse_observation`]), next changes after `at` under `untrusted`:
 /// `{at, changes: [{genesis, next: {<key>: {at, exact}}}]}`, a row's `at`
-/// `null` for never ([`wire::json_next_change`]), and a row `null` where its
-/// function does not link. The price is the one `entries` shows: the
-/// entity's function linked against its prodrome's, under the environment
-/// at `at`. A page redraws a row at its `at` and not on a ticking clock.
+/// `null` for never ([`wire::json_next_change`]). The price is the one
+/// `entries` shows: the link of the entity's node in the set of the
+/// replica's prodromes, under the environment at `at`
+/// ([`prodrome::observe::linked_next_change`]). A change is a change of the
+/// value that the observation sees, or a change between a value and "does
+/// not link". A page redraws a row at its `at` and not on a ticking clock.
 ///
 /// # Errors
 ///
@@ -1396,26 +1411,22 @@ pub fn next_changes<E: History + Bind>(
     let observation = parse_observation(observation)?;
     let now = instant_of(moment(&read, at)?);
     let state = prodrome::registers::fold(read.nodes);
+    let stores = prodrome::fold::stores(&state, now, &policy).map_err(|e| e.0)?;
     let mut changes = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
-        let functions = prodrome::fold::flatten(prodrome, now, &policy).map_err(|e| e.0)?;
-        let linkable = prodrome::fold::link_specs(&functions, prodrome.keys());
+        let home = prodrome::fold::prodrome_of(genesis.as_ref());
         let env = prodrome::fold::env(prodrome, now, &policy);
         let next = prodrome
             .keys()
             .map(|key| {
-                let spec = functions
-                    .get(key)
-                    .cloned()
-                    .unwrap_or_else(prodrome::fpl::mk_absent);
-                let next = prodrome::fpl::link(&spec, &linkable).map_or(Value::Null, |closed| {
-                    json_next_change(prodrome::observe::next_change(
-                        &closed,
-                        now,
-                        &env,
-                        observation,
-                    ))
-                });
+                let node = prodrome::fpl::Node::new(home.clone(), key.as_ref());
+                let linked = prodrome::fpl::link(&node, &stores);
+                let next = json_next_change(prodrome::observe::linked_next_change(
+                    &linked,
+                    now,
+                    &env,
+                    observation,
+                ));
                 (key.as_ref().to_owned(), next)
             })
             .collect();
