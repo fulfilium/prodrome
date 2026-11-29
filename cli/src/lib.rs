@@ -20,6 +20,12 @@ pub mod findings;
 pub mod json;
 pub mod price;
 pub mod render;
+pub mod waits;
+
+/// The one rule of the number of cases of a law (`core/tests/common/cases.rs`).
+#[cfg(test)]
+#[path = "../../core/tests/common/cases.rs"]
+mod cases;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,15 +40,21 @@ use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
-use prodrome::store::EventStore;
+use prodrome::store::{EventStore, Overlay, Replica};
+use prodrome::view::Entry;
 use prodrome_wire::{Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
+use price::Stated;
+use waits::Waits;
 
 /// The store this binary reads and writes: the reference payload, under the
 /// reference policy.
 pub type Store = EventStore<TodoEvent<Todo>, Untrusted>;
+
+/// A row of the todo schema, as this binary reads one.
+pub type Row = Entry<TodoEvent<Todo>>;
 
 /// A refusal, as a value. The three the core has, plus the one a command line
 /// adds: an argument that means nothing.
@@ -302,6 +314,71 @@ fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
     }
 }
 
+/// The checks at write time of a price that reads other todos
+/// (`docs/design-cli-references.md`, section 3). Each refusal writes
+/// nothing, and its exit status is 2.
+///
+/// The command refuses a todo priced as itself, and a todo that the
+/// prodrome of the write does not hold. It also refuses a price that puts
+/// the todo on a loop of references at the write's own instant `at`, under
+/// the reader's policy. For that check, it appends the events of the write
+/// (`before`, then `spec`) to an overlay of the store in memory, and reads
+/// the overlay with the library's reading: the row of the todo is on a loop
+/// exactly where `view::Entry::looped` gives the loop. The check is a
+/// courtesy, and it runs outside the store's decision. A loop that it does
+/// not see, for example one that a later write of another process closes,
+/// reads `∅` where it stands, and a revise ends it
+/// (`docs/design-loops-heal.md`).
+fn admit(
+    store: &Store,
+    todo: &TodoId,
+    stated: &Stated,
+    before: Vec<TodoEvent<Todo>>,
+    spec: TodoEvent<Todo>,
+    at: Datetime,
+) -> Result<(), Error> {
+    let references = stated.references();
+    if references.is_empty() {
+        return Ok(());
+    }
+    if references.contains(&todo) {
+        return Err(Error::usage(format!(
+            "--as {todo}: a todo cannot be priced as itself; price {todo} with --priority or --deadline, or give --as another todo"
+        )));
+    }
+    let overlay = Overlay::new(store);
+    for event in before {
+        overlay.append(event)?;
+    }
+    let name = overlay.append(spec)?;
+    let rows = Rows::of(overlay.held()?.dag, at, store.policy())?;
+    // The one row whose stream holds the write.
+    for entry in rows
+        .entries()
+        .iter()
+        .filter(|entry| entry.stream.contains(&name))
+    {
+        for id in &references {
+            let held = rows
+                .entries()
+                .iter()
+                .any(|other| other.genesis == entry.genesis && other.key == **id);
+            if !held {
+                return Err(Error::usage(format!(
+                    "--as {id}: the store holds no todo {id}; add it first with `prodrome add {id} --body <text>`, or give --as a todo that the store holds"
+                )));
+            }
+        }
+        if let Some(looped) = entry.looped() {
+            return Err(Error::usage(format!(
+                "{stated}: nothing was written, because at {} the new price would put {todo} {looped}",
+                price::iso(at)
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The shape `mk_completed`, `mk_cancelled` and `mk_reopened` share — §4's
 /// three lifecycle kinds are one record type in the core for the same reason.
 type MkLifecycle = fn(&str, Datetime, &str, &str) -> Result<TodoEvent<Todo>, ProdromeError>;
@@ -348,11 +425,14 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
         Command::Revise { id, price, stamp } => {
             let todo = TodoId::new(id)?;
             require_known(&store, &todo)?;
-            let spec = price::term_of(price)?
-                .ok_or_else(|| Error::usage("revise needs a new spec: --priority or --deadline"))?;
+            let stated = Stated::of(price)?.ok_or_else(|| {
+                Error::usage("revise needs a new price: give --priority, --deadline or --as")
+            })?;
             let at = price::instant(stamp.at.as_deref())?;
             let actor = actor_of(stamp)?;
-            let digest = store.append(mk_spec_revised(id, at, &actor, spec, &stamp.note)?)?;
+            let revised = mk_spec_revised(id, at, &actor, stated.term()?, &stamp.note)?;
+            admit(&store, &todo, &stated, Vec::new(), revised.clone(), at)?;
+            let digest = store.append(revised)?;
             Ok(Outcome::said(digest.as_str()))
         }
 
@@ -374,7 +454,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
-            render::show(&reading, &todo)
+            let waits = Waits::of(&reading, store.policy())?;
+            render::show(&reading, &waits, &todo)
                 .map(|text| Outcome::said(text).reading(reading.rows.dag()))
                 .ok_or(Error::NoSuchTodo(todo))
         }
@@ -471,9 +552,25 @@ fn add(
     let at = price::instant(stamp.at.as_deref())?;
     let actor = actor_of(stamp)?;
 
-    let mut written = vec![store.append(mk_created(id, at, &actor, body, &stamp.note)?)?];
-    if let Some(spec) = price::term_of(price_args)? {
-        written.push(store.append(mk_spec_revised(id, at, &actor, spec, "")?)?);
+    let created = mk_created(id, at, &actor, body, &stamp.note)?;
+    let priced = match Stated::of(price_args)? {
+        Some(stated) => {
+            let priced = mk_spec_revised(id, at, &actor, stated.term()?, "")?;
+            admit(
+                store,
+                &todo,
+                &stated,
+                vec![created.clone()],
+                priced.clone(),
+                at,
+            )?;
+            Some(priced)
+        }
+        None => None,
+    };
+    let mut written = vec![store.append(created)?];
+    if let Some(priced) = priced {
+        written.push(store.append(priced)?);
     }
     if !detail.is_empty() {
         let record = mk_authored(
