@@ -2,7 +2,7 @@
 
 use prodrome_fpl::fpl;
 use prodrome_reading::fold;
-use prodrome_reading::view::Entry;
+use prodrome_reading::view::{Entry, Loop};
 use prodrome_todo::event::{Hash, TodoEvent};
 use prodrome_todo::payload::Payload;
 use serde_json::{json, Value};
@@ -41,9 +41,7 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
             Err(_) => Value::Null,
         },
         "unlinked": entry.unlinked().map(|unlinked| unlinked.to_string()),
-        "loop": entry
-            .loop_path()
-            .map_or(Value::Null, |path| json_path(path, &fold::prodrome_of(entry.genesis.as_ref()))),
+        "loop": entry.looped().map_or(Value::Null, json_path),
         "unconfirmed": entry.confidence.is_provisional(),
         "conflicts": Value::Object(
             entry
@@ -69,10 +67,13 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
 }
 
 /// The path of a loop as JSON: `{"from": node, "steps": [{"to": node,
-/// "read": "same-instant" | "moved"}]}`. A node of `home` is its key, and a
-/// node of another prodrome is `genesis/key`. The last step returns to
-/// `from`.
-pub fn json_path(path: &fpl::Path, home: &fpl::Prodrome) -> Value {
+/// "read": "same-instant" | "moved"}], "text": text}`. A node of `home` is
+/// its key, and a node of another prodrome is `genesis/key`. The last step
+/// returns to `from`. `text` is the path and the revise that ends the loop,
+/// in the words that the command line's `show` prints after `absent: `
+/// ([`Loop`]'s `Display`).
+pub fn json_path(looped: Loop<'_>) -> Value {
+    let (path, home) = (looped.path, &fold::prodrome_of(looped.home.as_ref()));
     json!({
         "from": path.from.shown_from(home),
         "steps": path
@@ -86,6 +87,7 @@ pub fn json_path(path: &fpl::Path, home: &fpl::Prodrome) -> Value {
                 },
             }))
             .collect::<Vec<Value>>(),
+        "text": looped.to_string(),
     })
 }
 
@@ -204,20 +206,7 @@ mod tests {
     /// A function that does not link crosses with no value and the reason.
     #[test]
     fn an_unlinked_entry_crosses_with_its_reason() {
-        let entry: Row = Entry {
-            genesis: None,
-            key: TodoId::new("alpha").expect("valid"),
-            reading: Reading {
-                outcome: [None].into(),
-                content: vec![],
-            },
-            claim: None,
-            confidence: Confidence::Confirmed,
-            price: linked_price("alpha", "ghost"),
-            conflicts: BTreeMap::new(),
-            stream: vec![],
-            begun: at(1),
-        };
+        let entry = open_entry(None, "alpha", linked_price("alpha", "ghost"));
         let json = json_entry(&entry);
         assert_eq!(json["value"], Value::Null);
         assert_eq!(json["unlinked"], "Ref(\"ghost\") names no known todo");
@@ -229,27 +218,116 @@ mod tests {
     /// with the path of the loop from the row.
     #[test]
     fn a_row_on_a_loop_crosses_with_its_path() {
-        let entry: Row = Entry {
-            genesis: None,
-            key: TodoId::new("alpha").expect("valid"),
+        let entry = open_entry(None, "alpha", linked_price("alpha", "alpha"));
+        let json = json_entry(&entry);
+        assert_eq!(json["value"], "absent");
+        assert_eq!(json["unlinked"], Value::Null);
+        assert_eq!(
+            json["loop"],
+            json!({
+                "from": "alpha",
+                "steps": [{"to": "alpha", "read": "same-instant"}],
+                "text": "on a loop: alpha → alpha; to end the loop, revise alpha to remove its reference",
+            })
+        );
+    }
+
+    /// The `"loop"` of three loops: two todos, a loop through a moved step,
+    /// and a loop across two prodromes. `viewer/test/view.test.ts` reads
+    /// these three objects as the wire gives them.
+    #[test]
+    fn three_loops_cross_with_their_steps_and_their_text() {
+        let spec = |key: &str, term| (key.to_owned(), term);
+        let refer = |to: &str| fpl::mk_ref(to.to_owned()).expect("valid");
+        let legacy = |specs: Vec<_>| {
+            Stores::new().with(
+                Prodrome::Legacy,
+                Member {
+                    specs: specs.into_iter().collect(),
+                    env: Env::new(),
+                },
+            )
+        };
+
+        let two = legacy(vec![spec("a", refer("b")), spec("b", refer("a"))]);
+        assert_eq!(
+            loop_of(None, "a", &two),
+            json!({
+                "from": "a",
+                "steps": [{"to": "b", "read": "same-instant"}, {"to": "a", "read": "same-instant"}],
+                "text": "on a loop: a → b → a; to end the loop, revise a or b to remove its reference",
+            })
+        );
+
+        let shifted = fpl::mk_shift(fpl::Delta::days(-1), refer("b")).expect("valid");
+        let moved = legacy(vec![spec("a", shifted), spec("b", refer("a"))]);
+        assert_eq!(
+            loop_of(None, "b", &moved),
+            json!({
+                "from": "b",
+                "steps": [{"to": "a", "read": "same-instant"}, {"to": "b", "read": "moved"}],
+                "text": "on a loop: b → a → b (read at another time); \
+                         to end the loop, revise b or a to remove its reference",
+            })
+        );
+
+        let (home, other) = (name('1'), name('2'));
+        let member = |key: &str, store: &str, entity: &str| Member {
+            specs: [(
+                key.to_owned(),
+                fpl::mk_ref_in(store.to_owned(), entity.to_owned()).expect("valid"),
+            )]
+            .into(),
+            env: Env::new(),
+        };
+        let across = Stores::new()
+            .with(Prodrome::Genesis(home.clone()), member("p", "there", "c"))
+            .with(Prodrome::Genesis(other.clone()), member("c", "here", "p"))
+            .named("here", home.clone())
+            .named("there", other);
+        let c = format!("{}/c", "2".repeat(64));
+        assert_eq!(
+            loop_of(Some(home), "p", &across),
+            json!({
+                "from": "p",
+                "steps": [{"to": c, "read": "same-instant"}, {"to": "p", "read": "same-instant"}],
+                "text": format!("on a loop: p → {c} → p; to end the loop, revise p or {c} to remove its reference"),
+            })
+        );
+    }
+
+    /// The `"loop"` of the row of `key` in the prodrome `genesis`, read in
+    /// `stores` at day 9.
+    fn loop_of(genesis: Option<Hash>, key: &str, stores: &Stores) -> Value {
+        let node = Node::new(fold::prodrome_of(genesis.as_ref()), key);
+        let (spec, _) = stores.function(&node).expect("a todo of the set");
+        let price = Price::read(
+            spec.clone(),
+            fpl::link(&node, stores),
+            &node,
+            stores,
+            instant_of(at(9)),
+            &Env::new(),
+        );
+        json_entry(&open_entry(genesis, key, price))["loop"].clone()
+    }
+
+    /// An open, confirmed row of `key` in the prodrome `genesis`, with `price`.
+    fn open_entry(genesis: Option<Hash>, key: &str, price: Price) -> Row {
+        Entry {
+            genesis,
+            key: TodoId::new(key).expect("valid"),
             reading: Reading {
                 outcome: [None].into(),
                 content: vec![],
             },
             claim: None,
             confidence: Confidence::Confirmed,
-            price: linked_price("alpha", "alpha"),
+            price,
             conflicts: BTreeMap::new(),
             stream: vec![],
             begun: at(1),
-        };
-        let json = json_entry(&entry);
-        assert_eq!(json["value"], "absent");
-        assert_eq!(json["unlinked"], Value::Null);
-        assert_eq!(
-            json["loop"],
-            json!({"from": "alpha", "steps": [{"to": "alpha", "read": "same-instant"}]})
-        );
+        }
     }
 
     /// The price of a term with no reference, at day 9.
