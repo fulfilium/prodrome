@@ -13,7 +13,8 @@ use prodrome::store::{sync, MemoryStore, Replica, Sender};
 use proptest::prelude::*;
 
 /// Probes that are measured, and notes that cite measurements: `sources`
-/// must name `Measured` events, and `seen` may name any object.
+/// must name `Measured` events, and `seen` may name any object, also of
+/// another store.
 const CITATIONS: &str = "Schema(key='probe', events=(\
 Event(name='Cited', fields=(Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='sources', type=List(item=Reference(to='Measured'))), \
@@ -78,6 +79,17 @@ fn begun(schema: &Declaration) -> [MemoryStore<Declared>; 2] {
     replicas
 }
 
+/// A name that no object has.
+fn nowhere() -> Hash {
+    Hash::new("0".repeat(63) + "1").expect("a name")
+}
+
+/// Notes whose fields may name any object, also of another store.
+const NOTES: &str = "Schema(key='note', events=(\
+Event(name='Noted', fields=(Field(name='note', type=Text()), Field(name='at', type=Instant()), \
+Field(name='actor', type=Text()), Field(name='seen', type=Reference()), \
+Field(name='all', type=List(item=Reference())))),), registers=())";
+
 /// What a name is, as the script knows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -132,8 +144,8 @@ fn a_step() -> impl Strategy<Value = Step> {
 }
 
 /// What `verify` at `replica` must report: for each citation it holds, each
-/// reference that it does not hold, and each source that it holds as no
-/// `Measured`.
+/// source that it does not hold, and each source that it holds as no
+/// `Measured`. A `seen` is never reported, whatever it names.
 fn expected(
     replica: &MemoryStore<Declared>,
     kinds: &BTreeMap<Hash, Kind>,
@@ -141,29 +153,20 @@ fn expected(
 ) -> BTreeSet<(Hash, String, Hash, Unmet)> {
     let held = replica.held().expect("holds").dag;
     let mut out = BTreeSet::new();
-    for (citation, (source, seen)) in citations {
+    for (citation, (source, _seen)) in citations {
         if held.get(citation).is_none() {
             continue;
         }
-        for (field, named) in [("sources", source), ("seen", seen)] {
-            if held.get(named).is_none() {
-                out.insert((
-                    citation.clone(),
-                    field.to_owned(),
-                    named.clone(),
-                    Unmet::Unheld,
-                ));
-            } else if field == "sources" && kinds[named] != Kind::Measured {
-                out.insert((
-                    citation.clone(),
-                    field.to_owned(),
-                    named.clone(),
-                    Unmet::Mistyped {
-                        to: "Measured".to_owned(),
-                    },
-                ));
+        let why = if held.get(source).is_none() {
+            Unmet::Unheld
+        } else if kinds[source] != Kind::Measured {
+            Unmet::Mistyped {
+                to: "Measured".to_owned(),
             }
-        }
+        } else {
+            continue;
+        };
+        out.insert((citation.clone(), "sources".to_owned(), source.clone(), why));
     }
     out
 }
@@ -175,17 +178,19 @@ proptest! {
     /// an append refuses a citation whose source the replica holds as no
     /// `Measured` event, and takes every other citation, also one whose
     /// source it does not hold. `verify` at each replica reports exactly
-    /// each reference that it does not hold, and each source that it holds
-    /// as no `Measured` (a receipt takes such a citation, written where the
-    /// source was not held). Once the replicas have synced, they report no
-    /// reference to an object that one of them wrote.
+    /// each source that it does not hold, and each source that it holds as
+    /// no `Measured` (a receipt takes such a citation, written where the
+    /// source was not held). It reports no `seen`, a `Reference()`, whether
+    /// it names a held object, an object that is not held, or one of any
+    /// kind. Once the replicas have synced, they report no source that one
+    /// of them wrote.
     #[test]
     fn verify_reports_each_reference_that_a_store_does_not_meet(
         script in prop::collection::vec(a_step(), 0..20),
     ) {
         let schema = citations();
         let replicas = begun(&schema);
-        let nowhere = Hash::new("0".repeat(63) + "1").expect("a name");
+        let nowhere = nowhere();
         let mut kinds: BTreeMap<Hash, Kind> = BTreeMap::new();
         kinds.insert(seal_hash(&genesis()), Kind::Genesis);
         kinds.insert(nowhere.clone(), Kind::Nowhere);
@@ -245,7 +250,9 @@ proptest! {
 /// `Reference(to=…)` that names no event of the schema is refused. A store
 /// takes a citation of a measurement that it does not hold, and `verify`
 /// reports it until the measurement arrives; the store refuses a citation
-/// of an object that it holds and that is no measurement.
+/// of an object that it holds and that is no measurement. The `seen` of the
+/// citation names an object that no store holds, and the store verifies
+/// clean once the measurement has arrived.
 #[test]
 fn a_citation_names_a_measurement() {
     let schema = citations();
@@ -262,14 +269,15 @@ fn a_citation_names_a_measurement() {
         .append(measured(&schema, "bo", 1, 7))
         .expect("written");
     let citation = here
-        .append(cited(&schema, "ada", 2, &elsewhere, &elsewhere))
+        .append(cited(&schema, "ada", 2, &elsewhere, &nowhere()))
         .expect("a name that the store does not hold is taken");
     let found = here.held().expect("holds").dag.verify(&Everything);
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(found.iter().all(|finding| matches!(
-        finding,
-        Finding::Unmet { object, why: Unmet::Unheld, .. } if *object == citation
-    )));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(matches!(
+        &found[0],
+        Finding::Unmet { object, field, why: Unmet::Unheld, .. }
+            if *object == citation && field == "sources"
+    ));
     assert!(
         found[0].to_string().contains("does not hold"),
         "{}",
@@ -289,4 +297,51 @@ fn a_citation_names_a_measurement() {
 
     sync(&there, &here, Sender::Stranger).expect("syncs");
     assert_eq!(here.held().expect("holds").dag.verify(&Everything), vec![]);
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 107: a store whose schema declares only `Reference()` fields
+    /// reports no `Unmet`, and `verify` finds nothing, whatever its fields
+    /// name: the genesis, a held note, a note that only the other replica
+    /// holds, or a name that no object has; over every script of writes
+    /// and receipts by two replicas.
+    #[test]
+    fn a_plain_reference_is_never_a_finding(
+        script in prop::collection::vec(
+            prop::option::weighted(0.8, (0usize..2, any::<usize>(), any::<usize>())),
+            0..16,
+        ),
+    ) {
+        let schema = Declaration::admit(NOTES).expect("the schema of notes is lawful");
+        let replicas = begun(&schema);
+        let mut names = vec![seal_hash(&genesis()), nowhere()];
+        for (step, act) in script.into_iter().enumerate() {
+            match act {
+                Some((at, seen, all)) => {
+                    let (seen, all) = (&names[seen % names.len()], &names[all % names.len()]);
+                    let event = parse_event::<Declared>(
+                        &schema,
+                        &format!(
+                            "Noted(note='n{}', at={}, actor='ada', seen='{seen}', all=('{all}', '{}'))",
+                            step % 3,
+                            self::at(step),
+                            nowhere()
+                        ),
+                    )
+                    .expect("a note parses");
+                    let name = replicas[at].append(event).expect("a plain reference is taken");
+                    names.push(name);
+                }
+                None => {
+                    sync(&replicas[0], &replicas[1], Sender::Stranger).expect("syncs");
+                }
+            }
+            for replica in &replicas {
+                let found = replica.held().expect("holds").dag.verify(&Everything);
+                prop_assert!(found.is_empty(), "{:?}", found);
+            }
+        }
+    }
 }

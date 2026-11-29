@@ -57,8 +57,10 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// register that only accumulates is not among them (SPEC §6).
     fn writes(&self) -> impl Iterator<Item = Self::Register>;
 
-    /// The fields of this event that name objects, each with what the named
-    /// object must be (SPEC §3, "`verify`"). The default names none.
+    /// The fields of this event that name an event of this schema, each with
+    /// the constructor that the named event must have (SPEC §3, "`verify`").
+    /// A field that may name any object, also of another store, is not
+    /// among them. The default names none.
     fn references(&self) -> Vec<Reference<'_>> {
         Vec::new()
     }
