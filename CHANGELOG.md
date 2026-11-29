@@ -8,6 +8,42 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **A `Real()` field type in a declared schema.** A field of this type holds
+  a finite 64-bit float, the new type `prodrome-declared::Real`, and the
+  value `Datum::Real`. The event prints the number as SPEC §2 prints a
+  term's number, so the grammar gains no spelling of a number. The parse
+  refuses an integer literal, `-0.0` and a literal that is not finite, and
+  `Real::new` gives `0.0` for `-0.0`, so each real has one print. A real
+  field can be read by `Discrete()` or by `Total()`, which compares reals
+  as numbers. A schema that declares no real field keeps its text and its
+  name (law 105). The WebAssembly module prints a real as a JSON number.
+- **A total order with a least value, `Total(least=…)`.** The least value
+  is an integer over an integer field and a real over a real field. A
+  register under this order can be inflationary, so a count that only
+  grows can be declared with `Total(least=0)`. The parse of an event
+  refuses a value below the least value. `Total()` keeps its text, its
+  meaning and its name, and an inflationary register under it is still
+  refused, by a message that names `least` (law 106). The new variant
+  `Poset::TotalFrom` and the type `Least` hold the order, and
+  `Declaration::least` gives the least value of a register.
+- **A checked reference, `Reference(to=…)`, and `verify`'s report of each
+  reference that a store does not meet.** A `Reference(to='E')` field
+  names an event of the constructor `E`, which must be an event of the
+  schema, and so of the store's own history. An append refuses an event
+  whose such field names an object that the store holds and that is no `E`
+  event. The append takes a name that the store does not hold, because the
+  event may arrive later. `verify` reports, as the new finding
+  `Finding::Unmet`, each `Reference(to=…)` that names an object the store
+  does not hold, and each one that names a held object of another kind,
+  which only a receipt brings. `Reference()` may name an object of another
+  store, so neither an append nor `verify` checks it: its text, its name
+  and what `verify` reports do not change. Law 21 does not change: a
+  reference adds no edge to the DAG (law 107). A schema written as code
+  reports references through the new method `Schema::references`, whose
+  default names none, so the todo schema reports nothing new.
+
 ## [0.10.2] - 2026-11-29
 
 Only `prodrome-cli` changes what it did: the exit statuses of the command

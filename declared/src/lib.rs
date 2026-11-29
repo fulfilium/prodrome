@@ -15,16 +15,19 @@ mod admit;
 mod event;
 mod language;
 mod order;
+mod real;
 
 use std::fmt;
 use std::sync::Arc;
 
 pub use admit::{Law, Refusal};
 pub use event::{Datum, Declared, Key, Registers};
-pub use language::{Event, Field, Form, Poset, Register, Type, Write};
+pub use language::{Event, Field, Form, Least, Poset, Register, Type, Write};
 pub use order::Valued;
+pub use real::Real;
 
 use admit::{Admitted, Reg, Shape};
+use order::Interpreted;
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{Signature, Vocabulary};
 
@@ -117,6 +120,25 @@ impl Declaration {
         Valued {
             order: &self.reg(slot).order,
             datum,
+        }
+    }
+
+    /// The least value that the order of the register `slot` declares, as
+    /// in `Total(least=0)`. An inflationary register under such an order
+    /// reads this value before any write, and an event that writes a lower
+    /// value to the register does not parse.
+    ///
+    /// # Panics
+    ///
+    /// As [`Declaration::register_name`].
+    #[must_use]
+    pub fn least(&self, slot: Slot) -> Option<&Datum> {
+        match &self.reg(slot).order {
+            Interpreted::TotalFrom(least) => Some(least),
+            Interpreted::Discrete
+            | Interpreted::Total
+            | Interpreted::Machine(_)
+            | Interpreted::Inclusion => None,
         }
     }
 
