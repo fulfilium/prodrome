@@ -1,0 +1,34 @@
+# Conformance vectors
+
+Each `.py` file in this directory holds the vectors of one law or one
+function, in the literal grammar of SPEC section 2. A test under
+`core/tests/all/` reads each file and checks every row against the code.
+`cargo test` reads these files and never writes them.
+
+The rows are the contract. No program generates them. A person edits a row
+by hand, and the edit follows these rules:
+
+1. Change only the rows whose meaning changes. A diff of a vector file
+   shows no other byte.
+2. Give the reason for each changed row in the description of the pull
+   request, and in the `CHANGELOG.md` entry of the change. If a change moves
+   many values, list them in a table, as the entry for the loops change does.
+3. Change the law in `SPEC.md` in the same pull request, and name the test
+   that reads the file.
+4. Do not edit a row to make a failing test pass. A failing row shows a
+   change that the SPEC does not allow. Fix the code, or report the failure.
+
+## Where the rows came from
+
+The project took most vectors from an earlier reference implementation.
+Two sets are different. A person drew them once from this crate's own random
+generators under a fixed seed, because no reference implementation exists for
+them:
+
+- `view/*.py` (SPEC section 6.7), from `a_log` in `core/tests/common/mod.rs`.
+- `absent/*.py` (SPEC law 18), from the generators in
+  `core/tests/common/terms.rs` and from `a_log_with_absence`.
+
+The generators have changed since then, so a draw from them today gives
+different rows. The files do not depend on the generators, and a change to a
+generator does not change a row.
