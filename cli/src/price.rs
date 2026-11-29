@@ -1,9 +1,16 @@
-//! The command line's two shapes of price, as §7 terms, and the one place an
-//! instant is read.
+//! The forms in which a person states a price on the command line, as §7
+//! terms, and the one place an instant is read.
 
-use prodrome::fpl::{self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, Instant};
+use std::collections::BTreeSet;
+use std::fmt;
+
+use prodrome::event::TodoId;
+use prodrome::fpl::{
+    self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref, Delta,
+    Instant,
+};
 use prodrome::literal::Datetime;
-use prodrome::term::Term;
+use prodrome::term::{KernelF, Term, TermF};
 
 use crate::command::Price;
 use crate::Error;
@@ -18,52 +25,319 @@ const SCALE: f64 = 100.0;
 /// then wondering why a Tuesday deadline bit on Monday night.
 const DEADLINE_HOUR: u32 = 17;
 
-fn percent(name: &str, n: u8) -> Result<f64, Error> {
-    if n > 100 {
-        return Err(Error::Usage(format!("{name} must be 0–100, got {n}")));
-    }
-    Ok(f64::from(n) / SCALE)
-}
-
-/// A `--priority`/`--deadline` pair as the term it names, or `None` when the
-/// caller named neither.
+/// A price as a person states it: one of the forms of the group `price`.
 ///
-/// Clap has already refused both at once (the `price` group), so the shape
-/// here is a choice and not a precedence.
-pub fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-    match (price.priority, price.deadline.as_deref()) {
-        (Some(n), _) => Ok(Some(mk_flat(percent("--priority", n)?)?)),
-        (None, Some(day)) => {
-            let end_date = deadline_instant(day)?;
-            if !(price.lead_up_days.is_finite() && price.lead_up_days > 0.0) {
-                return Err(Error::Usage(format!(
-                    "--lead-up-days must be positive, got {}",
-                    price.lead_up_days
-                )));
-            }
-            Ok(Some(mk_decay(
-                percent("--start", price.start)?,
-                percent("--end", price.end)?,
-                end_date,
-                delta_from_hours(price.lead_up_days * 24.0),
-                None,
-            )?))
+/// The command line parses the group once into this sum, and a write reads
+/// the term from it ([`Stated::term`]). `show` prints the words of a stored
+/// spec ([`Stated::of_term`]), and the words write that spec again.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stated {
+    /// `--priority N`: a constant fulfillment.
+    Priority(Percent),
+    /// `--deadline DAY`, with its `--start`, `--end` and `--lead-up-days`:
+    /// a decay onto a date.
+    Deadline(Deadline),
+    /// `--as TODO`, once: the price of another todo of this store, at every
+    /// instant. It writes `Ref(todo)`.
+    As(TodoId),
+    /// `--as A --as B …`: the most urgent of two or more todos of this
+    /// store. It writes `Least` of their references, sorted by id.
+    MostUrgentOf(Several),
+}
+
+/// A whole percentage, 0–100.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Percent(u8);
+
+/// A decay onto 17:00 of a day, from `start` until `lead_up_days` before it,
+/// to `end` at the day and after it. `lead_up_days` is positive and finite.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deadline {
+    day: chrono::NaiveDate,
+    start: Percent,
+    end: Percent,
+    lead_up_days: f64,
+}
+
+/// Two or more distinct todos, in the order of their ids.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Several(BTreeSet<TodoId>);
+
+impl Percent {
+    /// `n` as a percentage. `flag` names the option in the refusal.
+    fn new(flag: &str, n: u8) -> Result<Percent, Error> {
+        if n > 100 {
+            return Err(Error::Usage(format!("{flag} must be 0–100, got {n}")));
         }
-        (None, None) => Ok(None),
+        Ok(Percent(n))
+    }
+
+    fn fulfillment(self) -> f64 {
+        f64::from(self.0) / SCALE
+    }
+
+    /// The whole percentage nearest to `fulfillment`, where it is in
+    /// [0, 100]. [`Stated::of_term`] compares the term that it writes with
+    /// the stored one, so the nearest percentage is enough.
+    fn nearest(fulfillment: f64) -> Option<Percent> {
+        let n = (fulfillment * SCALE).round();
+        // `n` is a whole number in [0, 100], so the cast is exact.
+        (0.0..=SCALE).contains(&n).then_some(Percent(n as u8))
     }
 }
 
-/// `YYYY-MM-DD` at [`DEADLINE_HOUR`]. A time of day in the argument is
-/// refused rather than honoured: `--deadline` takes a day, and admitting two
-/// spellings would make the hour above sometimes true.
-fn deadline_instant(day: &str) -> Result<Instant, Error> {
+impl Deadline {
+    fn end_date(&self) -> Instant {
+        self.day.and_time(chrono::NaiveTime::MIN) + delta_from_hours(f64::from(DEADLINE_HOUR))
+    }
+
+    /// The deadline whose term is nearest to a decay with these fields:
+    /// the day of `end_date`, and `lead_up` in days.
+    fn nearest(start: f64, end: f64, end_date: Instant, lead_up: Delta) -> Option<Deadline> {
+        let micros = lead_up.num_microseconds()?;
+        // A span of a term fits in 64 bits of microseconds. The division can
+        // round, and `Stated::of_term` compares the term written after.
+        let lead_up_days = micros as f64 / 86_400_000_000.0;
+        Some(Deadline {
+            day: end_date.date(),
+            start: Percent::nearest(start)?,
+            end: Percent::nearest(end)?,
+            lead_up_days,
+        })
+    }
+}
+
+impl Several {
+    fn ids(&self) -> impl Iterator<Item = &TodoId> {
+        self.0.iter()
+    }
+}
+
+impl Stated {
+    /// `--priority n`.
+    ///
+    /// # Errors
+    ///
+    /// A percentage above 100.
+    pub fn priority(n: u8) -> Result<Stated, Error> {
+        Ok(Stated::Priority(Percent::new("--priority", n)?))
+    }
+
+    /// `--deadline day --start start --end end --lead-up-days lead_up_days`.
+    ///
+    /// # Errors
+    ///
+    /// A day that is not `YYYY-MM-DD`, a percentage above 100, or a lead-up
+    /// that is not positive.
+    pub fn deadline(day: &str, start: u8, end: u8, lead_up_days: f64) -> Result<Stated, Error> {
+        if !(lead_up_days.is_finite() && lead_up_days > 0.0) {
+            return Err(Error::Usage(format!(
+                "--lead-up-days must be positive, got {lead_up_days}"
+            )));
+        }
+        Ok(Stated::Deadline(Deadline {
+            day: deadline_day(day)?,
+            start: Percent::new("--start", start)?,
+            end: Percent::new("--end", end)?,
+            lead_up_days,
+        }))
+    }
+
+    /// The price that the group `price` states, or `None` where it states
+    /// none.
+    ///
+    /// Clap has already refused two forms at once (the group `price`), so
+    /// the order of the arms is a choice and not a precedence. One `--as`
+    /// is [`Stated::As`], and two or more are [`Stated::MostUrgentOf`]. A
+    /// todo named twice is refused, because the second `--as` changes
+    /// nothing.
+    ///
+    /// # Errors
+    ///
+    /// A percentage above 100, a day that is not `YYYY-MM-DD`, a lead-up
+    /// that is not positive, a `--as` that is no todo id, or a todo named
+    /// twice.
+    pub fn of(price: &Price) -> Result<Option<Stated>, Error> {
+        match (
+            price.priority,
+            price.deadline.as_deref(),
+            &price.priced_as[..],
+        ) {
+            (Some(n), _, _) => Stated::priority(n).map(Some),
+            (None, Some(day), _) => {
+                Stated::deadline(day, price.start, price.end, price.lead_up_days).map(Some)
+            }
+            (None, None, []) => Ok(None),
+            (None, None, [one]) => Ok(Some(Stated::As(as_todo(one)?))),
+            (None, None, several) => {
+                let mut ids = BTreeSet::new();
+                for text in several {
+                    let id = as_todo(text)?;
+                    if ids.contains(&id) {
+                        return Err(Error::Usage(format!(
+                            "--as {id} is given twice, and the second changes nothing; give --as {id} once"
+                        )));
+                    }
+                    ids.insert(id);
+                }
+                Ok(Some(Stated::MostUrgentOf(Several(ids))))
+            }
+        }
+    }
+
+    /// The term that a write stores for this price.
+    ///
+    /// # Errors
+    ///
+    /// A term that its smart constructor refuses. The checks of
+    /// [`Stated::of`] admit only values that the constructors take.
+    pub fn term(&self) -> Result<Term, Error> {
+        Ok(match self {
+            Stated::Priority(n) => mk_flat(n.fulfillment())?,
+            Stated::Deadline(deadline) => mk_decay(
+                deadline.start.fulfillment(),
+                deadline.end.fulfillment(),
+                deadline.end_date(),
+                delta_from_hours(deadline.lead_up_days * 24.0),
+                None,
+            )?,
+            Stated::As(id) => reference(id)?,
+            Stated::MostUrgentOf(ids) => {
+                mk_least(ids.ids().map(reference).collect::<Result<_, _>>()?)?
+            }
+        })
+    }
+
+    /// The words that write `term` again, or `None` where no words write
+    /// exactly `term`: a term of another shape, a number that is not a
+    /// whole percentage, a decay that does not end at 17:00, or a `Least`
+    /// whose members are not distinct references in the order of their ids.
+    #[must_use]
+    pub fn of_term(term: &Term) -> Option<Stated> {
+        let stated = match term.out() {
+            TermF::Kernel(KernelF::Flat { value }) => Stated::Priority(Percent::nearest(*value)?),
+            TermF::Kernel(KernelF::Decay {
+                start,
+                end,
+                end_date,
+                lead_up,
+                start_date: None,
+            }) => Stated::Deadline(Deadline::nearest(*start, *end, *end_date, *lead_up)?),
+            TermF::Ref {
+                store: None,
+                entity,
+            } => Stated::As(TodoId::new(entity.as_str()).ok()?),
+            TermF::Kernel(KernelF::Least { terms }) => {
+                let mut ids = BTreeSet::new();
+                for member in terms {
+                    let TermF::Ref {
+                        store: None,
+                        entity,
+                    } = member.out()
+                    else {
+                        return None;
+                    };
+                    ids.insert(TodoId::new(entity.as_str()).ok()?);
+                }
+                // One `--as` writes the reference itself, so a `Least` of
+                // one member, or of a member twice, has no words.
+                if ids.len() < 2 || ids.len() != terms.len() {
+                    return None;
+                }
+                Stated::MostUrgentOf(Several(ids))
+            }
+            // No words write these constructs, nor a call of a body.
+            TermF::Kernel(
+                KernelF::Decay {
+                    start_date: Some(_),
+                    ..
+                }
+                | KernelF::Curve { .. }
+                | KernelF::Conj { .. }
+                | KernelF::Offset { .. }
+                | KernelF::Gate { .. }
+                | KernelF::Shift { .. }
+                | KernelF::Within { .. }
+                | KernelF::Importance { .. }
+                | KernelF::After { .. }
+                | KernelF::Recur { .. }
+                | KernelF::Periodic { .. }
+                | KernelF::Piecewise(_)
+                | KernelF::OffsetBy { .. }
+                | KernelF::Absent,
+            )
+            | TermF::Ref { store: Some(_), .. }
+            | TermF::Call { .. } => return None,
+        };
+        (stated.term().ok()? == *term).then_some(stated)
+    }
+
+    /// The todos of this store that the price reads, in the order of their
+    /// ids: none for a number or a decay.
+    pub fn references(&self) -> Vec<&TodoId> {
+        match self {
+            Stated::Priority(_) | Stated::Deadline(_) => Vec::new(),
+            Stated::As(id) => vec![id],
+            Stated::MostUrgentOf(ids) => ids.ids().collect(),
+        }
+    }
+}
+
+/// The words, as `add` and `revise` take them. An option whose value is its
+/// default is left out.
+impl fmt::Display for Stated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stated::Priority(n) => write!(f, "--priority {}", n.0),
+            Stated::Deadline(deadline) => {
+                write!(f, "--deadline {}", deadline.day.format("%Y-%m-%d"))?;
+                if deadline.start.0 != Price::DEFAULT_START {
+                    write!(f, " --start {}", deadline.start.0)?;
+                }
+                if deadline.end.0 != Price::DEFAULT_END {
+                    write!(f, " --end {}", deadline.end.0)?;
+                }
+                // Equal to the default exactly, or the words name the days.
+                if deadline.lead_up_days != Price::DEFAULT_LEAD_UP_DAYS {
+                    write!(f, " --lead-up-days {}", deadline.lead_up_days)?;
+                }
+                Ok(())
+            }
+            Stated::As(id) => write!(f, "--as {id}"),
+            Stated::MostUrgentOf(ids) => {
+                let words: Vec<String> = ids.ids().map(|id| format!("--as {id}")).collect();
+                f.write_str(&words.join(" "))
+            }
+        }
+    }
+}
+
+/// The value of one `--as`, as a todo id. A `/` names a todo of another
+/// store, which the command line cannot write yet, so the refusal says what
+/// to type instead.
+fn as_todo(text: &str) -> Result<TodoId, Error> {
+    if text.contains('/') {
+        return Err(Error::Usage(format!(
+            "--as {text}: --as takes the id of a todo of this store, and a todo of another store cannot be named yet; give the id of a todo that `prodrome list` shows"
+        )));
+    }
+    TodoId::new(text).map_err(|why| Error::Usage(format!("--as {text}: {why}")))
+}
+
+fn reference(id: &TodoId) -> Result<Term, Error> {
+    Ok(mk_ref(id.as_str().to_owned())?)
+}
+
+/// `YYYY-MM-DD`. A time of day in the argument is refused rather than
+/// honoured: `--deadline` takes a day, and admitting two spellings would
+/// make the hour of [`DEADLINE_HOUR`] sometimes true.
+fn deadline_day(day: &str) -> Result<chrono::NaiveDate, Error> {
     if day.len() != 10 || !day.is_char_boundary(10) {
         return Err(Error::Usage(format!(
             "--deadline takes a day, YYYY-MM-DD, got {day:?}"
         )));
     }
-    let midnight = fpl::parse_iso(day)?;
-    Ok(midnight + fpl::delta_from_hours(f64::from(DEADLINE_HOUR)))
+    Ok(fpl::parse_iso(day)?.date())
 }
 
 /// An ISO instant off the command line, or the machine's clock.
@@ -86,8 +360,10 @@ pub fn iso(at: Datetime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use prodrome::fpl::{print_term, Closed, Env, Instant};
     use prodrome::term::Term;
+    use proptest::prelude::*;
 
     fn fulfillment(term: &Term, now: Instant, env: &Env) -> f64 {
         prodrome::fpl::fulfillment(&Closed::of(term).expect("no Ref"), now, env)
@@ -98,10 +374,15 @@ mod tests {
         Price {
             priority: None,
             deadline: None,
+            priced_as: Vec::new(),
             start: 55,
             end: 5,
             lead_up_days: 3.0,
         }
+    }
+
+    fn term_of(price: &Price) -> Result<Option<Term>, Error> {
+        Stated::of(price)?.map(|stated| stated.term()).transpose()
     }
 
     #[test]
@@ -183,6 +464,150 @@ mod tests {
             ..price()
         })
         .is_err());
+    }
+
+    fn priced_as(ids: &[&str]) -> Price {
+        Price {
+            priced_as: ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..price()
+        }
+    }
+
+    /// One `--as` writes the reference itself, and not a `Least` of one.
+    #[test]
+    fn one_as_is_the_reference_itself() {
+        let term = term_of(&priced_as(&["predict-1"]))
+            .expect("an id")
+            .expect("a price");
+        assert_eq!(print_term(&term), "Ref(todo='predict-1')");
+    }
+
+    /// Several `--as` write a `Least` of their references, sorted by id, so
+    /// the order of the words changes no byte.
+    #[test]
+    fn several_as_are_the_least_of_their_references_in_the_order_of_their_ids() {
+        let term = term_of(&priced_as(&["predict-2", "predict-1"]))
+            .expect("ids")
+            .expect("a price");
+        assert_eq!(
+            print_term(&term),
+            "Least(terms=(Ref(todo='predict-1'), Ref(todo='predict-2')))"
+        );
+    }
+
+    #[test]
+    fn a_todo_named_twice_is_refused() {
+        let refusal = term_of(&priced_as(&["a", "b", "a"])).expect_err("a duplicate");
+        assert_eq!(
+            refusal.to_string(),
+            "--as a is given twice, and the second changes nothing; give --as a once"
+        );
+    }
+
+    #[test]
+    fn a_todo_of_another_store_cannot_be_named_yet() {
+        let refusal = term_of(&priced_as(&["../claims/claim-9"])).expect_err("a path");
+        assert!(
+            refusal.to_string().contains("cannot be named yet"),
+            "{refusal}"
+        );
+        assert!(term_of(&priced_as(&["Not-An-Id"])).is_err());
+    }
+
+    /// A term that no words write has no words: a number that is no whole
+    /// percentage, a `Least` out of order, and a qualified reference.
+    #[test]
+    fn a_term_that_no_words_write_has_no_words() {
+        let unsorted = mk_least(vec![
+            mk_ref("b".to_owned()).expect("an id"),
+            mk_ref("a".to_owned()).expect("an id"),
+        ])
+        .expect("two members");
+        let one = mk_least(vec![mk_ref("a".to_owned()).expect("an id")]).expect("a member");
+        let qualified = fpl::mk_ref_in("g".to_owned(), "a".to_owned()).expect("a reference");
+        for term in [
+            mk_flat(0.705).expect("a value"),
+            unsorted,
+            one,
+            qualified,
+            fpl::mk_absent(),
+        ] {
+            assert_eq!(Stated::of_term(&term), None, "{}", print_term(&term));
+        }
+    }
+
+    /// A value of the group, as clap would hand it over: one form, with any
+    /// value that its option takes.
+    fn a_price() -> impl Strategy<Value = Price> {
+        let id = "[a-d][a-d0-9_-]{0,3}";
+        prop_oneof![
+            any::<u8>().prop_map(|n| Price {
+                priority: Some(n),
+                ..price()
+            }),
+            (
+                (2000_i32..2100, 1_u32..13, 1_u32..29),
+                any::<u8>(),
+                any::<u8>(),
+                prop_oneof![
+                    Just(3.0),
+                    (1_u32..60).prop_map(f64::from),
+                    0.001_f64..400.0,
+                    (1_u32..10_000).prop_map(|n| f64::from(n) / 8.0),
+                ],
+            )
+                .prop_map(|((year, month, day), start, end, lead_up_days)| Price {
+                    deadline: Some(format!("{year:04}-{month:02}-{day:02}")),
+                    start,
+                    end,
+                    lead_up_days,
+                    ..price()
+                }),
+            prop::collection::vec(id, 1..5).prop_map(|ids| Price {
+                priced_as: ids,
+                ..price()
+            }),
+        ]
+    }
+
+    /// The group `price` alone, as `add` and `revise` parse it.
+    #[derive(clap::Parser)]
+    struct Words {
+        #[command(flatten)]
+        price: Price,
+    }
+
+    proptest! {
+        #![proptest_config(crate::cases::cases(256))]
+
+        /// The round trip of the words, for every value of the group that
+        /// the command line accepts: the words of the term that it writes
+        /// write the same term again, with the same print.
+        #[test]
+        fn the_words_write_the_term_that_they_state(price in a_price()) {
+            let Ok(Some(stated)) = Stated::of(&price) else {
+                // A refused value writes nothing, so it has no words.
+                return Ok(());
+            };
+            let Ok(term) = stated.term() else {
+                // A value that the term's constructor refuses, such as a
+                // `--start` above 98, writes nothing either.
+                return Ok(());
+            };
+            let words = Stated::of_term(&term)
+                .expect("a term the command line writes has words")
+                .to_string();
+            let mut argv = vec!["words".to_owned()];
+            argv.extend(words.split(' ').map(str::to_owned));
+            let parsed = Words::try_parse_from(argv).expect("the words parse");
+            let again = Stated::of(&parsed.price)
+                .expect("the words are admitted")
+                .expect("the words state a price")
+                .term()
+                .expect("the words write a term");
+            prop_assert_eq!(print_term(&again), print_term(&term), "{}", words);
+            prop_assert_eq!(again, term);
+        }
     }
 
     #[test]

@@ -881,7 +881,7 @@ reader's: EVERY one for `verify` (the structural reading, as deps are
 read), and under a policy that requires signatures, those a signature by
 one of its ROOT keys that verifies covers. The proof of a history is the
 set of objects it proves; it is a function of the object set, never of
-the order the objects arrived in (law 41).
+the order the objects arrived in (law 42).
 
 So a revocation keeps exactly the signatures its writer stood behind, those
 beneath its deps, and takes away every other signature by its key: one made
@@ -919,7 +919,7 @@ and "proven", so it composes with any policy, and under it the reading is
 objects arrived in. A history whose actors have no keys reads under any
 policy that does not require signatures exactly as it did, and adding
 signatures and keys to a history changes no reading under such a policy
-(law 41).
+(law 42).
 
 **Both readings stay in the database** (§6.7): the CONFIRMED one, under the
 host's policy, and the CLAIMED one, under the policy where everything binds. A
@@ -1520,7 +1520,13 @@ Otherwise the node reads the evaluation of its piece in force at `s`, with
 each reference to a node on a loop at the instant of the read reading `∅`.
 `loop_path(stores, node, s)` is the path of one loop through the node: the
 active chain of its walk when the walk first returns, each step marked
-same-instant or moved.
+same-instant or moved. `steps(stores, term, prodrome, s)` gives the first
+steps of the walk of `term`, a term of a function of `prodrome`, at `s`:
+one step for each reference of the piece in force at `s` and for each
+reference beneath a constructor that moves time, in declaration order, each
+marked same-instant or moved. A `RefIn` to a store or an entity that
+`stores` does not hold is no step. A reader names with these steps the
+todos that a todo reads at `s` (law 113).
 
 **Refusals are values.** A loop reads `∅` where and when it is reached: a
 todo whose walk at `s` returns to it reads `∅` at `s`, and a loop that the
@@ -1977,7 +1983,7 @@ say the parameter cannot do anything but select.
     position, folding under a policy equals folding the sub-log of the
     events it binds under the policy that binds everything — and that stays
     true under any permutation of the log, since filtering commutes with
-    reordering. Which events count is a function of the object SET (law 41
+    reordering. Which events count is a function of the object SET (law 42
     for a policy that reads the proof); law 25 is the other half, that no
     linear extension of the DAG reads differently.
 
@@ -2256,23 +2262,6 @@ The design's law 7 is law 35: replicas, wherever each is held.
     `replica.rs::sync_is_the_join` and `kit.rs::the_kit_holds_for_todos`
     run it.
 
-Law 40 is §3's reading of a store that is not closed under parents, over
-two writers' changes and over legacy chains, with any objects removed.
-
-40. **A store reads the largest down-set it holds.** The interior of a set
-    of objects is exactly the objects no removed object is beneath; it is
-    never more than the set, idempotent, monotone, meet-preserving and the
-    whole of a history. A store holding any subset of a history, read cold,
-    or by a handle that held more and that a hold of the lock passed since
-    the subset was laid out, reads its objects, its fold and its tips as a
-    store given only that subset's interior. And quarantine is that
-    reading: an object damaged on disk is set aside by `fsck`, named in its
-    report and kept byte for byte, and the store reads the history without
-    it and everything resting on it.
-    `down_set.rs::the_interior_is_the_largest_down_set`, and over every
-    store of record, `store_laws/reading.rs::a_store_reads_its_largest_down_set`,
-    `store_laws/reading.rs::quarantine_is_the_down_set_without_what_rests_on_it`.
-
 Laws 36 and 37 are §3's deps and §6.6's supersession, on two writers whose
 replicas in memory sync in between and whose events are dated anywhere.
 
@@ -2329,26 +2318,22 @@ two and three levels.
     `nest_histories.rs::concurrent_pointers_read_as_the_union_of_their_histories`,
     `nest_histories.rs::the_memoised_fold_recomputes_only_the_spine_a_write_moved`.
 
-Law 40 is a schema declared as data (§6), against its twin written as
-code and on generated declarations.
+Law 40 is §3's reading of a store that is not closed under parents, over
+two writers' changes and over legacy chains, with any objects removed.
 
-40. **A declared schema is its interpretation.** A declared schema
-    equivalent to one written as code prints every event alike, so holds
-    the same objects under the same names, and reads every register's
-    frontier and maximal writes alike, at every moment, over every
-    generated history; through a store it writes, refuses and answers as a
-    twin alike, and syncs as any replica. Each declared order is a partial
-    order over generated values. A lawful declaration is admitted in its
-    canonical print, which parses and prints back the same and is named by
-    its hash; a declaration with one defect is refused under exactly the
-    law the defect breaks.
-    `declared.rs::a_declared_schema_reads_every_history_as_its_rust_twin`,
-    `declared.rs::a_declared_store_appends_as_its_rust_twin`,
-    `declared.rs::a_declared_reading_is_a_function_of_the_object_set`,
-    `declared.rs::every_declared_order_is_a_partial_order`,
-    `declared.rs::a_lawful_schema_is_admitted_in_its_canonical_print`,
-    `declared.rs::a_broken_schema_is_refused_under_the_law_it_breaks`,
-    `nest_histories.rs::a_nest_of_declared_proposals_flattens_and_reads_as_its_parts`.
+40. **A store reads the largest down-set it holds.** The interior of a set
+    of objects is exactly the objects no removed object is beneath; it is
+    never more than the set, idempotent, monotone, meet-preserving and the
+    whole of a history. A store holding any subset of a history, read cold,
+    or by a handle that held more and that a hold of the lock passed since
+    the subset was laid out, reads its objects, its fold and its tips as a
+    store given only that subset's interior. And quarantine is that
+    reading: an object damaged on disk is set aside by `fsck`, named in its
+    report and kept byte for byte, and the store reads the history without
+    it and everything resting on it.
+    `down_set.rs::the_interior_is_the_largest_down_set`, and over every
+    store of record, `store_laws/reading.rs::a_store_reads_its_largest_down_set`,
+    `store_laws/reading.rs::quarantine_is_the_down_set_without_what_rests_on_it`.
 
 Law 41 is a set of prodromes (§3, §7.2), over generated sets of todo
 prodromes, each a replica of its own genesis.
@@ -3152,8 +3137,8 @@ Law 87 is §6.7's existence of a todo, read by every list.
     hosted build's `viewer/test/smoke.mjs`.
 
 Laws 88 to 91 are a digest's view under two waters (design §6.5, the
-replay above law 46), over the generated logs, summaries and costs of law
-46. They say what a reader that keeps the view's text as a cached prefix
+replay above law 46), over the generated logs, summaries and costs of
+law 46. They say what a reader that keeps the view's text as a cached prefix
 may rely on. An appended line is one that has seen every line, so it
 comes last in the tree's order. A MERGE, seen from outside, is an arrival
 after which a part other than the new line differs.
@@ -3393,9 +3378,9 @@ the substituted term.
     `conformance/bodies.py` holds seven bodies and eleven calls with their
     bytes, hashes, expansions, readings and findings.
 
-Laws 105 to 107 are the forms that the declared schema language (§6)
-gained after law 40. A schema that uses none of them keeps its text and
-its name.
+Laws 105 to 107 are the forms that the declared schema language (§6, law
+112) gained after it was first released. A schema that uses none of them
+keeps its text and its name.
 
 105. **A real is its print.** For every finite float, the real of that
     float prints as a term's number prints (§2), and the parse of the print
@@ -3524,6 +3509,38 @@ schema").
     sentence where the sentence names no path of the machine.
     `finding_kinds.rs::the_short_form_holds_no_content`,
     `finding_kinds.rs::the_finding_vectors_read_as_frozen`.
+
+Law 112 is a schema declared as data (§6), against its twin written as
+code and on generated declarations.
+
+112. **A declared schema is its interpretation.** A declared schema
+    equivalent to one written as code prints every event alike, so holds
+    the same objects under the same names, and reads every register's
+    frontier and maximal writes alike, at every moment, over every
+    generated history; through a store it writes, refuses and answers as a
+    twin alike, and syncs as any replica. Each declared order is a partial
+    order over generated values. A lawful declaration is admitted in its
+    canonical print, which parses and prints back the same and is named by
+    its hash; a declaration with one defect is refused under exactly the
+    law the defect breaks.
+    `declared.rs::a_declared_schema_reads_every_history_as_its_rust_twin`,
+    `declared.rs::a_declared_store_appends_as_its_rust_twin`,
+    `declared.rs::a_declared_reading_is_a_function_of_the_object_set`,
+    `declared.rs::every_declared_order_is_a_partial_order`,
+    `declared.rs::a_lawful_schema_is_admitted_in_its_canonical_print`,
+    `declared.rs::a_broken_schema_is_refused_under_the_law_it_breaks`,
+    `nest_histories.rs::a_nest_of_declared_proposals_flattens_and_reads_as_its_parts`.
+
+Law 113 checks the first steps of a walk (§7.2) against the path of a loop.
+
+113. **A walk starts at the steps of the piece in force.** For every
+    generated set of stores, every node `x` whose function `F(x)` the set
+    holds, and every instant `s`: where `x` is on a loop at `s`, the first
+    step of `loop_path(stores, x, s)` is one of `steps(stores, F(x), x's
+    prodrome, s)`, with the same node and the same kind of read; and where
+    `F(x)` is a schedule, its steps at `s` are the steps of its piece in
+    force at `s`. Generator: `a_set_with_loops()`.
+    `link_laws.rs::the_first_steps_of_a_walk_start_its_path`.
 
 ## 10. Non-goals
 

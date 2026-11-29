@@ -646,7 +646,7 @@ fn value_as_text(value: &serde_json::Value) -> String {
 /// The text of one field of `show`'s output.
 fn field(show: &str, name: &str) -> String {
     show.lines()
-        .find_map(|line| line.strip_prefix(&format!("{name:<11}")))
+        .find_map(|line| line.strip_prefix(&format!("{name:<10} ")))
         .unwrap_or_else(|| panic!("no {name} line in {show}"))
         .to_owned()
 }
@@ -968,5 +968,569 @@ fn json_refuses_a_todo_that_two_prodromes_hold() {
             "{refusal:?}"
         );
         assert_eq!(prodrome_cli::exit::Exit::of(&Err(refusal)).code(), 2);
+    }
+}
+
+// --- `--as` -------------------------------------------------------------------
+
+/// `dN` at noon, in September 2026, as `--at` takes it.
+fn day(n: u32) -> String {
+    format!("2026-09-{n:02}T12:00:00")
+}
+
+/// `dN` at noon, in September 2026, as an event's `at`.
+fn noon(n: u32) -> Datetime {
+    Datetime::new(2026, 9, n, 12, 0, 0, 0).expect("an instant")
+}
+
+/// A store with the todos `ids`, each priced `--priority 30`, written by
+/// `ada` on day 1.
+fn store_of(ids: &[&str]) -> PathBuf {
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    for id in ids {
+        write(
+            &root,
+            &[
+                "add",
+                id,
+                "--body",
+                &format!("write {id}"),
+                "--priority",
+                "30",
+            ],
+            1,
+        );
+    }
+    root
+}
+
+/// A write by `ada` on day `n`, answered by the names it wrote.
+fn write(root: &Path, args: &[&str], n: u32) -> String {
+    let at = day(n);
+    let mut argv = args.to_vec();
+    argv.extend(["--actor", "ada", "--at", &at]);
+    said(root, &argv)
+}
+
+/// The refusal of a write by `ada` on day `n`, with its exit status.
+fn refused(root: &Path, args: &[&str], n: u32) -> (String, u8) {
+    let at = day(n);
+    let mut argv = args.to_vec();
+    argv.extend(["--actor", "ada", "--at", &at]);
+    let run = prodrome(root, &argv);
+    let status = prodrome_cli::exit::Exit::of(&run).code();
+    (run.expect_err("a refusal").to_string(), status)
+}
+
+/// The names of the objects of the store.
+fn objects(root: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_dir(root.join("objects"))
+        .expect("the store has objects")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// `show` of `id` on day `n`.
+fn shown(root: &Path, id: &str, n: u32) -> String {
+    said(root, &["show", id, "--at", &day(n)])
+}
+
+/// The lines of the field `name` of `show`: its first line and the lines
+/// indented under it.
+fn field_lines(show: &str, name: &str) -> Vec<String> {
+    let mut lines = show
+        .lines()
+        .skip_while(|line| !line.starts_with(&format!("{name:<10} ")));
+    let Some(first) = lines.next() else {
+        return Vec::new();
+    };
+    std::iter::once(first[11..].to_owned())
+        .chain(
+            lines
+                .take_while(|line| line.starts_with("           "))
+                .map(|line| line[11..].to_owned()),
+        )
+        .collect()
+}
+
+/// A program's write of `spec` as the spec of `id`, by `ada` on day `n`: a
+/// write that the command line does not check.
+fn program_writes(root: &Path, id: &str, spec: prodrome::term::Term, n: u32) {
+    Store::new(root, Untrusted::none())
+        .append(mk_spec_revised(id, noon(n), "ada", spec, "").expect("an event"))
+        .expect("writes");
+}
+
+fn reference(id: &str) -> prodrome::term::Term {
+    mk_ref(id.to_owned()).expect("a reference")
+}
+
+/// One `--as` writes the reference itself, several write the `Least` of
+/// the references sorted by id, and `show` prints the words and what each
+/// todo reads: `docs/design-cli-references.md`, section 2.
+#[test]
+fn as_writes_a_reference_and_show_prints_what_it_waits_on() {
+    let root = store_of(&["a"]);
+    write(
+        &root,
+        &["add", "b", "--body", "write b", "--priority", "50"],
+        1,
+    );
+    write(&root, &["add", "n", "--body", "a note, with no price"], 1);
+    write(
+        &root,
+        &["add", "p", "--body", "as urgent as a", "--as", "a"],
+        2,
+    );
+    write(
+        &root,
+        &[
+            "add",
+            "q",
+            "--body",
+            "the most urgent of b and a",
+            "--as",
+            "b",
+            "--as",
+            "a",
+        ],
+        2,
+    );
+    write(&root, &["add", "r", "--body", "as n", "--as", "n"], 2);
+
+    let p = shown(&root, "p", 3);
+    assert_eq!(field(&p, "price"), "0.300");
+    assert_eq!(field(&p, "spec"), "Ref(todo='a')");
+    assert_eq!(field(&p, "stated"), "--as a");
+    assert_eq!(field_lines(&p, "waits on"), ["a  0.300"]);
+
+    let q = shown(&root, "q", 3);
+    assert_eq!(field(&q, "price"), "0.300");
+    assert_eq!(
+        field(&q, "spec"),
+        "Least(terms=(Ref(todo='a'), Ref(todo='b')))"
+    );
+    assert_eq!(field(&q, "stated"), "--as a --as b");
+    assert_eq!(field_lines(&q, "waits on"), ["a  0.300", "b  0.500"]);
+
+    let r = shown(&root, "r", 3);
+    assert_eq!(field(&r, "price"), "absent");
+    assert_eq!(field_lines(&r, "waits on"), ["n  absent: n has no price"]);
+
+    let a = shown(&root, "a", 3);
+    assert_eq!(field(&a, "stated"), "--priority 30");
+    assert_eq!(field_lines(&a, "waits on"), Vec::<String>::new());
+    assert_eq!(field(&a, "waited on by"), "p, q (of this store)");
+    assert_eq!(
+        field(&shown(&root, "b", 3), "waited on by"),
+        "q (of this store)"
+    );
+}
+
+/// The order of the words changes no byte: `--as a --as b` and `--as b
+/// --as a` write one object, so the second write answers its name and adds
+/// nothing.
+#[test]
+fn the_order_of_as_changes_no_byte() {
+    let root = store_of(&["a", "b", "p"]);
+    let first = write(&root, &["revise", "p", "--as", "a", "--as", "b"], 2);
+    let before = objects(&root);
+    let second = write(&root, &["revise", "p", "--as", "b", "--as", "a"], 2);
+    assert_eq!(first, second);
+    assert_eq!(objects(&root), before);
+}
+
+/// The round trip of the words, end to end: after a write of each form,
+/// `show` prints the words `stated`, and a `revise` with those words stores
+/// a spec that prints, byte for byte, as the first one. `show --json` prints
+/// the same function before and after, because the second piece repeats the
+/// first.
+#[test]
+fn show_states_words_that_write_the_same_spec() {
+    let forms: [&[&str]; 5] = [
+        &["--priority", "40"],
+        &["--deadline", "2026-09-20"],
+        &[
+            "--deadline",
+            "2026-09-20",
+            "--start",
+            "70",
+            "--end",
+            "0",
+            "--lead-up-days",
+            "2.5",
+        ],
+        &["--as", "a"],
+        &["--as", "b", "--as", "a"],
+    ];
+    for form in forms {
+        let root = store_of(&["a", "b"]);
+        let mut add = vec!["add", "p", "--body", "write p"];
+        add.extend(form);
+        write(&root, &add, 2);
+        let json = |n| json(&root, &["show", "p", "--at", &day(n)])["entries"][0]["spec"].clone();
+        let before = json(3);
+        let stated = field(&shown(&root, "p", 3), "stated");
+        let mut revise = vec!["revise", "p"];
+        revise.extend(stated.split(' '));
+        write(&root, &revise, 4);
+
+        let specs: Vec<String> = Store::new(&root, Untrusted::none())
+            .events()
+            .expect("the events")
+            .into_iter()
+            .filter_map(|event| {
+                let prodrome::event::TodoEvent::SpecRevised(e) = event else {
+                    return None;
+                };
+                (e.todo.as_str() == "p").then(|| prodrome::fpl::print_term(&e.spec))
+            })
+            .collect();
+        assert_eq!(specs.len(), 2, "{form:?}");
+        assert_eq!(specs[0], specs[1], "{form:?} stated as {stated}");
+        assert_eq!(json(5), before, "{form:?}");
+    }
+}
+
+/// Each refusal of a price with `--as`, with its words, its exit status 2,
+/// and no object written (`docs/design-cli-references.md`, section 3).
+#[test]
+fn as_refuses_what_it_can_prove_wrong_and_writes_nothing() {
+    let root = store_of(&["a", "b"]);
+    let before = objects(&root);
+    let cases: [(&[&str], &str); 7] = [
+        (
+            &["add", "p", "--body", "write p", "--as", "ghost"],
+            "--as ghost: the store holds no todo ghost; add it first with `prodrome add ghost --body <text>`, or give --as a todo that the store holds",
+        ),
+        (
+            &["revise", "a", "--as", "b", "--as", "ghost"],
+            "--as ghost: the store holds no todo ghost; add it first with `prodrome add ghost --body <text>`, or give --as a todo that the store holds",
+        ),
+        (
+            &["revise", "a", "--as", "a"],
+            "--as a: a todo cannot be priced as itself; price a with --priority or --deadline, or give --as another todo",
+        ),
+        (
+            &["add", "p", "--body", "write p", "--as", "b", "--as", "p"],
+            "--as p: a todo cannot be priced as itself; price p with --priority or --deadline, or give --as another todo",
+        ),
+        (
+            &["revise", "a", "--as", "b", "--as", "b"],
+            "--as b is given twice, and the second changes nothing; give --as b once",
+        ),
+        (
+            &["revise", "a", "--as", "../claims/claim-9"],
+            "--as ../claims/claim-9: --as takes the id of a todo of this store, and a todo of another store cannot be named yet; give the id of a todo that `prodrome list` shows",
+        ),
+        (
+            &["revise", "a", "--as", "Claim 9"],
+            "--as Claim 9: todo id must match ^[a-z0-9_-]+$ (nonempty), got \"Claim 9\"",
+        ),
+    ];
+    for (args, message) in cases {
+        assert_eq!(refused(&root, args, 2), (message.to_owned(), 2), "{args:?}");
+        assert_eq!(objects(&root), before, "{args:?} wrote nothing");
+    }
+    // The group holds one form: clap refuses two of them, and the status
+    // of a refusal of the words is 2 as well.
+    for args in [
+        &["prodrome", "revise", "a", "--as", "b", "--priority", "40"][..],
+        &[
+            "prodrome",
+            "revise",
+            "a",
+            "--deadline",
+            "2026-09-20",
+            "--as",
+            "b",
+        ][..],
+        &[
+            "prodrome",
+            "revise",
+            "a",
+            "--priority",
+            "40",
+            "--deadline",
+            "2026-09-20",
+        ][..],
+    ] {
+        let refusal = Cli::try_parse_from(args).expect_err("two forms");
+        assert_eq!(refusal.kind(), clap::error::ErrorKind::ArgumentConflict);
+        assert_eq!(refusal.exit_code(), 2);
+    }
+    assert!(Cli::try_parse_from([
+        "prodrome",
+        "revise",
+        "a",
+        "--deadline",
+        "2026-09-20",
+        "--start",
+        "40",
+        "--end",
+        "0",
+        "--lead-up-days",
+        "2"
+    ])
+    .is_ok());
+}
+
+/// The loop check, as a courtesy: a price that puts its todo on a loop at
+/// the write's own instant is refused, and nothing is written. The check
+/// reads no clock: the same command with the same `--at` gives the same
+/// answer at any time, and an instant at which the other todo does not yet
+/// refer back is no loop.
+#[test]
+fn as_refuses_a_loop_that_it_can_see() {
+    let root = store_of(&["a", "b", "c"]);
+    write(&root, &["revise", "b", "--as", "a"], 3);
+    write(&root, &["revise", "c", "--as", "b"], 3);
+    let before = objects(&root);
+    let looped = "--as c: nothing was written, because at 2026-09-04T12:00:00 the new price would put a on a loop: a → c → b → a; to end the loop, revise a, c or b to remove its reference";
+    for _ in 0..2 {
+        assert_eq!(
+            refused(&root, &["revise", "a", "--as", "c"], 4),
+            (looped.to_owned(), 2)
+        );
+        assert_eq!(objects(&root), before);
+    }
+    let several = "--as b --as c: nothing was written, because at 2026-09-04T12:00:00 the new price would put a on a loop: a → b → a; to end the loop, revise a or b to remove its reference";
+    assert_eq!(
+        refused(&root, &["revise", "a", "--as", "c", "--as", "b"], 4),
+        (several.to_owned(), 2)
+    );
+    assert_eq!(objects(&root), before);
+    // On day 2, `b` and `c` are still priced by number, so `a` reads `c`.
+    write(&root, &["revise", "a", "--as", "c"], 2);
+    assert_eq!(field(&shown(&root, "a", 2), "price"), "0.300");
+}
+
+/// `show` of a todo on a loop, of a todo that refers to a todo that was
+/// never written, and of a todo whose spec is in conflict, each written by a
+/// program, since the command line refuses the first two. On a loop, the
+/// line `waits on` shows the row's own loop, from the row.
+#[test]
+fn show_prints_the_waits_that_a_program_wrote() {
+    use prodrome::store::{Overlay, Replica};
+
+    let root = store_of(&["a", "b", "g", "c"]);
+    program_writes(&root, "a", reference("b"), 2);
+    program_writes(&root, "b", reference("a"), 2);
+    program_writes(&root, "g", reference("ghost"), 2);
+    // Two writes of `c` that do not see each other.
+    let store = Store::new(&root, Untrusted::none());
+    let (one, two) = (Overlay::new(&store), Overlay::new(&store));
+    one.append(mk_spec_revised("c", noon(2), "ada", reference("b"), "").expect("an event"))
+        .expect("writes");
+    two.append(
+        mk_spec_revised("c", noon(2), "bo", mk_flat(0.4).expect("a value"), "").expect("an event"),
+    )
+    .expect("writes");
+    one.flush().expect("flushes");
+    two.flush().expect("flushes");
+
+    let a = shown(&root, "a", 3);
+    let looped =
+        "absent: on a loop: a → b → a; to end the loop, revise a or b to remove its reference";
+    assert_eq!(field(&a, "price"), looped);
+    assert_eq!(field(&a, "stated"), "--as b");
+    assert_eq!(field_lines(&a, "waits on"), [format!("b  {looped}")]);
+    assert_eq!(field(&a, "waited on by"), "b (of this store)");
+    let b = shown(&root, "b", 3);
+    assert_eq!(
+        field_lines(&b, "waits on"),
+        ["a  absent: on a loop: b → a → b; to end the loop, revise b or a to remove its reference"]
+    );
+    assert_eq!(field(&b, "waited on by"), "a, c (of this store)");
+
+    let g = shown(&root, "g", 3);
+    let ghost = "does not link: Ref(\"ghost\") names no known todo";
+    assert_eq!(field(&g, "price"), ghost);
+    assert_eq!(field_lines(&g, "waits on"), [format!("ghost  {ghost}")]);
+
+    let c = shown(&root, "c", 3);
+    assert_eq!(field(&c, "price"), "0.400");
+    assert!(
+        !c.contains("\nstated "),
+        "two candidates have no words: {c}"
+    );
+    assert_eq!(
+        field_lines(&c, "waits on"),
+        ["b  absent: on a loop: b → a → b; to end the loop, revise b or a to remove its reference (from 1 of 2 specs in conflict)"]
+    );
+}
+
+/// `revise` with `--as`, as `docs/design-cli-references.md` section 5
+/// gives it: from the revise's instant on the todo reads the other todo,
+/// and before it the earlier spec; a revise to a number replaces the
+/// reference from its instant on; a revise of the other todo moves the
+/// referring todo with no write to it; and a completed todo, or a reference
+/// revised away, waits on nothing and is named by no `waited on by`.
+#[test]
+fn revise_as_reprices_from_its_instant_on() {
+    let root = store_of(&["x", "p", "q"]);
+    write(&root, &["revise", "x", "--priority", "60"], 1);
+    write(&root, &["revise", "p", "--as", "x"], 2);
+    write(&root, &["revise", "q", "--as", "x"], 2);
+    write(&root, &["revise", "p", "--priority", "40"], 4);
+    write(&root, &["done", "q"], 4);
+
+    assert_eq!(field(&shown(&root, "p", 1), "price"), "0.300");
+    assert_eq!(field(&shown(&root, "p", 3), "price"), "0.600");
+    assert_eq!(
+        field(&shown(&root, "x", 3), "waited on by"),
+        "p, q (of this store)"
+    );
+    let p = shown(&root, "p", 5);
+    assert_eq!(field(&p, "price"), "0.400");
+    assert_eq!(field(&p, "stated"), "--priority 40");
+    assert_eq!(field_lines(&p, "waits on"), Vec::<String>::new());
+    let q = shown(&root, "q", 5);
+    assert_eq!(field(&q, "price"), "1.000");
+    assert_eq!(field(&q, "stated"), "--as x", "a reopen restores it");
+    assert_eq!(field_lines(&q, "waits on"), Vec::<String>::new());
+    assert!(!shown(&root, "x", 5).contains("waited on by"));
+
+    // A revise of `x` moves `p` on day 3, and writes no object of `p`.
+    let stream = field_lines(&shown(&root, "p", 5), "stream");
+    write(&root, &["revise", "x", "--priority", "20"], 3);
+    assert_eq!(field(&shown(&root, "p", 3), "price"), "0.200");
+    assert_eq!(field_lines(&shown(&root, "p", 5), "stream"), stream);
+}
+
+/// The five sequences of `docs/design-cli-references.md`, "The result",
+/// each of which hid a loop from a check at write time. Each test says
+/// what the command line does now and what a reader reads after. A loop
+/// that the check does not see reads `absent` where it stands, and a revise
+/// ends it (`docs/design-loops-heal.md`, section 4).
+#[test]
+fn the_five_sequences_that_hid_a_loop() {
+    let loop_of = |path: &str, revise: &str| {
+        format!(
+            "absent: on a loop: {path}; to end the loop, revise {revise} to remove its reference"
+        )
+    };
+
+    // 1. A closed todo's piece is `Flat(1.0)`. `revise p --as p` is now
+    //    refused whatever the state of `p`, so a reopen reveals no loop.
+    let root = store_of(&["p"]);
+    write(&root, &["done", "p"], 2);
+    let (refusal, status) = refused(&root, &["revise", "p", "--as", "p"], 3);
+    assert_eq!(status, 2);
+    assert!(refusal.contains("cannot be priced as itself"), "{refusal}");
+    write(&root, &["reopen", "p"], 4);
+    assert_eq!(field(&shown(&root, "p", 5), "price"), "0.300");
+
+    // 2. Dates out of order. The check folds at the write's own instant, so
+    //    `revise a --as b --at d3` sees `b`'s piece of day 2 and is refused.
+    let root = store_of(&[]);
+    write(
+        &root,
+        &["add", "a", "--body", "write a", "--priority", "20"],
+        1,
+    );
+    write(
+        &root,
+        &["add", "b", "--body", "write b", "--priority", "50"],
+        1,
+    );
+    write(&root, &["revise", "b", "--as", "a"], 2);
+    write(&root, &["revise", "b", "--priority", "50"], 4);
+    assert_eq!(
+        refused(&root, &["revise", "a", "--as", "b"], 3),
+        ("--as b: nothing was written, because at 2026-09-03T12:00:00 the new price would put a on a loop: a → b → a; to end the loop, revise a or b to remove its reference".to_owned(), 2)
+    );
+    let at = "2026-09-03T18:00:00";
+    for (id, price) in [("a", "0.200"), ("b", "0.200")] {
+        assert_eq!(
+            field(&said(&root, &["show", id, "--at", at]), "price"),
+            price
+        );
+    }
+    assert_eq!(field(&shown(&root, "b", 5), "price"), "0.500");
+
+    // 3. A policy that binds more writes. Under the writer's policy, which
+    //    binds `bo`'s completion, `x` is closed and the check sees no loop.
+    //    A writer who does not trust `bo` sees it and is refused. A reader
+    //    who does not trust `bo` reads the loop, and a revise ends it.
+    let root = store_of(&["x"]);
+    write(&root, &["add", "p", "--body", "as x", "--as", "x"], 1);
+    said(&root, &["done", "x", "--actor", "bo", "--at", &day(2)]);
+    let (refusal, status) = refused(&root, &["revise", "x", "--as", "p", "--untrusted", "bo"], 3);
+    assert_eq!(status, 2);
+    assert!(
+        refusal.contains("would put x on a loop: x → p → x"),
+        "{refusal}"
+    );
+    write(&root, &["revise", "x", "--as", "p"], 3);
+    let untrusting = |id: &str, n| {
+        field(
+            &said(&root, &["show", id, "--at", &day(n), "--untrusted", "bo"]),
+            "price",
+        )
+    };
+    assert_eq!(field(&shown(&root, "x", 4), "price"), "1.000");
+    assert_eq!(field(&shown(&root, "p", 4), "price"), "1.000");
+    assert_eq!(untrusting("p", 4), loop_of("p → x → p", "p or x"));
+    assert_eq!(untrusting("x", 4), loop_of("x → p → x", "x or p"));
+    write(&root, &["revise", "p", "--priority", "40"], 5);
+    assert_eq!(untrusting("p", 6), "0.400");
+    assert_eq!(untrusting("x", 6), "0.400");
+    assert_eq!(field(&shown(&root, "p", 6), "price"), "0.400");
+
+    // 4. Two processes on one store. Process A writes `revise p --as x`.
+    //    Process B checked `revise x --as p` before A's append, so its
+    //    check passed, and its append lands after A's. A check after A's
+    //    append is refused. The reader reads the loop, and a revise ends it.
+    let root = store_of(&["p"]);
+    write(
+        &root,
+        &["add", "x", "--body", "write x", "--priority", "60"],
+        1,
+    );
+    write(&root, &["revise", "p", "--as", "x"], 2);
+    let (refusal, _) = refused(&root, &["revise", "x", "--as", "p"], 2);
+    assert!(
+        refusal.contains("would put x on a loop: x → p → x"),
+        "{refusal}"
+    );
+    program_writes(&root, "x", reference("p"), 2);
+    let p = shown(&root, "p", 3);
+    assert_eq!(field(&p, "price"), loop_of("p → x → p", "p or x"));
+    assert_eq!(
+        field_lines(&p, "waits on"),
+        [format!("x  {}", loop_of("p → x → p", "p or x"))]
+    );
+    write(&root, &["revise", "x", "--priority", "60"], 4);
+    assert_eq!(field(&shown(&root, "x", 5), "price"), "0.600");
+    assert_eq!(field(&shown(&root, "p", 5), "price"), "0.600");
+
+    // 5. A loop across two stores. The command line names no todo of
+    //    another store yet, so the first reference of the loop is refused,
+    //    and nothing is written.
+    let root = store_of(&["p"]);
+    let before = objects(&root);
+    let (refusal, status) = refused(&root, &["add", "a", "--body", "as c", "--as", "../C/c"], 1);
+    assert_eq!(status, 2);
+    assert!(refusal.contains("cannot be named yet"), "{refusal}");
+    assert_eq!(objects(&root), before);
+}
+
+/// The help of `add` and `revise` names `--as` and what it refuses.
+#[test]
+fn the_help_of_a_price_names_as() {
+    use clap::CommandFactory;
+    for verb in ["add", "revise"] {
+        let help = Cli::command()
+            .find_subcommand(verb)
+            .expect("a verb")
+            .clone()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("--as <TODO>"), "{verb}: {help}");
+        assert!(help.contains("most urgent"), "{verb}: {help}");
+        assert!(help.contains("loop"), "{verb}: {help}");
     }
 }
