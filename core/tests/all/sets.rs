@@ -86,15 +86,15 @@ fn a_qualified_ref_to_what_the_set_lacks_is_absent() {
     for (store, entity) in [("todos", "b"), (HERE, "a"), ("elsewhere", "a")] {
         let reference = ok(fpl::mk_ref_in(store.to_owned(), entity.to_owned()));
         let linked = link_in(&reference, &BTreeMap::new(), &stores).expect("links");
-        assert_eq!(linked.term(), &fpl::mk_absent(), "{store}/{entity}");
+        assert_eq!(linked.term(), fpl::mk_absent(), "{store}/{entity}");
     }
     let present = ok(fpl::mk_ref_in("todos".to_owned(), "a".to_owned()));
     let linked = link_in(&present, &BTreeMap::new(), &stores).expect("links");
-    assert_eq!(linked.term(), &ok(fpl::mk_flat(0.5)));
+    assert_eq!(linked.term(), ok(fpl::mk_flat(0.5)));
     // With no stores at all, `link` itself: every qualified reference is `∅`.
     assert_eq!(
         link(&present, &BTreeMap::new()).expect("links").term(),
-        &fpl::mk_absent()
+        fpl::mk_absent()
     );
 }
 
@@ -134,7 +134,7 @@ fn a_loop_across_prodromes_reads_absent() {
         .collect();
     assert_eq!(steps, [(b, Read::SameInstant), (a, Read::SameInstant)]);
     let reader = link_in(&forth, &BTreeMap::new(), &stores).expect("one term");
-    assert_eq!(reader.term(), &fpl::mk_absent());
+    assert_eq!(reader.term(), fpl::mk_absent());
 }
 
 proptest! {

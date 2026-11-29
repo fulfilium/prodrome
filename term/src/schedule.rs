@@ -46,21 +46,14 @@ pub struct Unordered<T = Instant> {
 }
 
 impl<A, S: Scalars> Schedule<A, S> {
-    /// `value` at every instant.
-    pub fn constant(value: A) -> Schedule<A, S> {
-        Schedule {
-            head: value,
-            knots: Vec::new(),
-        }
-    }
-
-    /// A schedule of `head` and `knots`.
+    /// A schedule of `head` and `knots`, whose instants have the type of
+    /// `S`. [`Schedule::new`] is this function for [`Given`].
     ///
     /// # Errors
     ///
     /// Returns [`Unordered`] where two knots' instants are ordered and do
     /// not strictly increase.
-    pub fn new(head: A, knots: Vec<(S::At, A)>) -> Result<Schedule<A, S>, Unordered<S::At>> {
+    pub fn ordered(head: A, knots: Vec<(S::At, A)>) -> Result<Schedule<A, S>, Unordered<S::At>> {
         if let Some(pair) = knots.windows(2).find(|pair| pair[0].0 >= pair[1].0) {
             return Err(Unordered {
                 before: pair[0].0.clone(),
@@ -118,6 +111,24 @@ impl<A, S: Scalars> Schedule<A, S> {
 }
 
 impl<A> Schedule<A> {
+    /// `value` at every instant.
+    pub fn constant(value: A) -> Schedule<A> {
+        Schedule {
+            head: value,
+            knots: Vec::new(),
+        }
+    }
+
+    /// A schedule of `head` and `knots`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Unordered`] where two knots' instants do not strictly
+    /// increase.
+    pub fn new(head: A, knots: Vec<(Instant, A)>) -> Result<Schedule<A>, Unordered> {
+        Schedule::ordered(head, knots)
+    }
+
     /// `head`, then each value of `knots` from its instant.
     pub fn of(head: A, knots: BTreeMap<Instant, A>) -> Schedule<A> {
         Schedule {

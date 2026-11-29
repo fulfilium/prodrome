@@ -36,11 +36,11 @@ use prodrome::fpl::{
     Read, Standing, Stores,
 };
 use prodrome::schedule::Schedule;
-use prodrome::term::{normalize, Term, TermF};
+use prodrome::term::{normalize, KernelF, Term, TermF};
 use proptest::prelude::*;
 
 fn closed(term: &Term) -> Closed {
-    Closed::of(term.clone()).expect("a_term() builds no Ref")
+    Closed::of(term).expect("a_term() builds no Ref")
 }
 
 fn fulfillment(term: &Term, now: Instant, env: &Env) -> Option<f64> {
@@ -85,13 +85,13 @@ fn nodes(term: &Term, out: &mut Vec<Term>) {
 }
 
 fn is_piecewise(t: &Term) -> bool {
-    matches!(t.out(), TermF::Piecewise(_))
+    matches!(t.out(), TermF::Kernel(KernelF::Piecewise(_)))
 }
 
 /// A schedule at this node is well formed: strictly increasing instants, no
 /// adjacent repeats, and nothing nested under it.
 fn schedule_is_normal(term: &Term) -> Result<(), String> {
-    let TermF::Piecewise(schedule) = term.out() else {
+    let TermF::Kernel(KernelF::Piecewise(schedule)) = term.out() else {
         return Ok(());
     };
     let (head, pieces) = (schedule.head(), schedule.knots());
@@ -155,7 +155,7 @@ fn a_conjunction_of_schedules_lifts_to_the_root() {
     )
     .expect("ordered");
     let normal = normalize(&ok(fpl::mk_conj(vec![left, right], -4.0)));
-    let TermF::Piecewise(schedule) = normal.out() else {
+    let TermF::Kernel(KernelF::Piecewise(schedule)) = normal.out() else {
         panic!(
             "the schedule should be at the root, got {}",
             normal.out().kind()
@@ -203,7 +203,7 @@ proptest! {
     /// Idempotent: re-splitting a normal form at its own instants changes nothing.
     #[test]
     fn mk_piecewise_is_idempotent(term in a_term()) {
-        if let TermF::Piecewise(schedule) = term.out() {
+        if let TermF::Kernel(KernelF::Piecewise(schedule)) = term.out() {
             let again = mk_piecewise(schedule.head().clone(), schedule.knots().to_vec())
                 .expect("already ordered");
             prop_assert_eq!(again, term.clone());
@@ -247,12 +247,12 @@ proptest! {
         nodes(&normal, &mut all);
         for node in &all {
             let buried = match node.out() {
-                TermF::Conj { terms, .. } | TermF::Least { terms } => terms.iter().any(is_piecewise),
-                TermF::Offset { term, .. }
-                | TermF::Importance { term, .. }
-                | TermF::Shift { term, .. } => is_piecewise(term),
-                TermF::Gate { gate, body } => is_piecewise(gate) || is_piecewise(body),
-                TermF::OffsetBy { delta, term } => is_piecewise(delta) || is_piecewise(term),
+                TermF::Kernel(KernelF::Conj { terms, .. }) | TermF::Kernel(KernelF::Least { terms }) => terms.iter().any(is_piecewise),
+                TermF::Kernel(KernelF::Offset { term, .. })
+                | TermF::Kernel(KernelF::Importance { term, .. })
+                | TermF::Kernel(KernelF::Shift { term, .. }) => is_piecewise(term),
+                TermF::Kernel(KernelF::Gate { gate, body }) => is_piecewise(gate) || is_piecewise(body),
+                TermF::Kernel(KernelF::OffsetBy { delta, term }) => is_piecewise(delta) || is_piecewise(term),
                 _ => false,
             };
             prop_assert!(!buried, "a schedule stayed under {}", node.out().kind());
@@ -301,10 +301,10 @@ proptest! {
     ) {
         let compiled = compile(&term, &env);
         let mut all = vec![];
-        nodes(compiled.term().term(), &mut all);
+        nodes(&compiled.term().term(), &mut all);
         for node in &all {
             prop_assert!(
-                !matches!(node.out(), TermF::After { .. } | TermF::Recur { .. }),
+                !matches!(node.out(), TermF::Kernel(KernelF::After { .. }) | TermF::Kernel(KernelF::Recur { .. })),
                 "an After or a Recur survived compilation",
             );
             prop_assert!(schedule_is_normal(node).is_ok(), "{:?}", schedule_is_normal(node));
@@ -323,7 +323,7 @@ proptest! {
             let now = moment(h);
             prop_assert_eq!(
                 compiled.fulfillment(now),
-                fulfillment(compiled.term().term(), now, &poisoned),
+                fulfillment(&compiled.term().term(), now, &poisoned),
                 "the compiled term consulted the environment",
             );
         }
@@ -475,7 +475,7 @@ fn a_todo_that_references_itself_is_a_loop_of_one() {
         (&alpha, Read::SameInstant)
     );
     let reader = linked_once(&ok(fpl::mk_ref("alpha".to_owned())), &specs).expect("one term");
-    assert_eq!(fpl::print_term(reader.term()), "Absent()");
+    assert_eq!(fpl::print_term(&reader.term()), "Absent()");
 }
 
 /// A reference whose spec is a schedule, in a piece of another schedule, is
@@ -495,11 +495,11 @@ fn a_linked_schedule_is_spliced_into_the_one_it_lands_in() {
     let specs: BTreeMap<String, Term> = [("alpha".to_owned(), inner)].into();
     let linked = linked_once(&outer, &specs).expect("links");
     assert_eq!(
-        fpl::print_term(linked.term()),
+        fpl::print_term(&linked.term()),
         "Piecewise(head=Flat(value=0.9), pieces=(Piece(at=datetime(2026, 9, 1, 20, 0, 0), \
          term=Flat(value=0.1)), Piece(at=datetime(2026, 9, 2, 6, 0, 0), term=Flat(value=0.3))))"
     );
-    assert_eq!(schedule_is_normal(linked.term()), Ok(()));
+    assert_eq!(schedule_is_normal(&linked.term()), Ok(()));
 }
 
 proptest! {
@@ -522,7 +522,7 @@ proptest! {
     ) {
         let linked = linked_once(&term, &specs).expect("acyclic");
         let mut all = vec![];
-        nodes(linked.term(), &mut all);
+        nodes(&linked.term(), &mut all);
         for node in &all {
             prop_assert!(schedule_is_normal(node).is_ok(), "{:?}", schedule_is_normal(node));
         }
@@ -556,7 +556,7 @@ proptest! {
         let inner_first: BTreeMap<String, Term> = specs
             .iter()
             .map(|(todo, spec)| {
-                (todo.clone(), linked_once(spec, &specs).expect("acyclic").into_term())
+                (todo.clone(), linked_once(spec, &specs).expect("acyclic").term())
             })
             .collect();
         prop_assert!(inner_first.values().all(|spec| refs_of(spec).is_empty()));
@@ -824,7 +824,7 @@ fn an_empty_conjunction_is_one_half_and_an_absent_one_is_empty() {
 /// edges, both `∅`.
 #[test]
 fn absent_is_exact_with_no_breakpoints() {
-    let breaks = prodrome::breaks::breakpoints(&absent());
+    let breaks = prodrome::breaks::breakpoints(&closed(&absent()));
     assert!(breaks.exact && breaks.slopes.is_empty() && breaks.jumps.is_empty());
     let series =
         prodrome::breaks::series_knots(&closed(&absent()), moment(0), moment(48), |_| Env::new());
@@ -926,10 +926,10 @@ proptest! {
         let mut all = vec![];
         explained_nodes(&tree, &mut all);
         for node in all {
-            if matches!(*node.node, TermF::Absent) {
+            if matches!(*node.node, KernelF::Absent) {
                 prop_assert_eq!(node.value, None);
             }
-            if let (TermF::Conj { terms, .. }, Some(_)) = (&*node.node, node.value) {
+            if let (KernelF::Conj { terms, .. }, Some(_)) = (&*node.node, node.value) {
                 let Some(fpl::Note::Many(shares)) = node.notes.get("shares") else {
                     return Err(TestCaseError::fail("a valued conjunction has shares"));
                 };
@@ -946,7 +946,7 @@ proptest! {
                 }
                 prop_assert!(terms.is_empty() || (sum - 1.0).abs() < 1e-9, "shares sum to {}", sum);
             }
-            if let (TermF::Conj { .. }, None) = (&*node.node, node.value) {
+            if let (KernelF::Conj { .. }, None) = (&*node.node, node.value) {
                 prop_assert!(!node.notes.contains_key("shares") && !node.notes.contains_key("certifies"));
             }
         }

@@ -61,7 +61,7 @@ fn entities<E: Schema>(draw: &Draw<E>) -> Folded<E> {
 
 /// A term's value at `t`, `∅` (`None`) where it has none.
 fn value(term: &Term, t: Datetime) -> Option<f64> {
-    let closed = Closed::of(term.clone()).expect("no Ref");
+    let closed = Closed::of(term).expect("no Ref");
     fpl::fulfillment(&closed, fpl::instant_of(t), &Env::new())
 }
 

@@ -52,7 +52,7 @@ fn replay(file: &str, expected: usize) {
         // §2: the print is the identity — parse then print is byte-identical.
         assert_eq!(print_term(&term), text, "seed {seed}: print ∘ parse");
 
-        let closed = Closed::of(term.clone()).expect("the vectors hold no Ref");
+        let closed = Closed::of(&term).expect("the vectors hold no Ref");
         let env = env_of(each(case, "env"));
         for sample in each(case, "samples") {
             let now = instant_of(moment(field(sample, "now")));

@@ -46,7 +46,7 @@ fn every_recurrence_reads_its_samples_against_the_tendings() {
         let print = text_at(case, "term");
         let term = parse_term(print).unwrap_or_else(|e| panic!("{print}: {e}"));
         assert_eq!(print_term(&term), print, "print ∘ parse");
-        let term = Closed::of(term).expect("no Ref");
+        let term = Closed::of(&term).expect("no Ref");
         let compiled = compile(&term, &env);
         for sample in each(case, "samples") {
             let now = instant_of(moment(field(sample, "now")));

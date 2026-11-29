@@ -34,12 +34,10 @@ use std::path::PathBuf;
 use common::terms::{a_term, an_env, an_exact_term, hours, moment};
 use prodrome::breaks::series_knots;
 use prodrome::event::{canonical, Actor};
-use prodrome::fpl::{
-    datetime_of, explained, fulfillment, holds_absent, print_term, Closed, Env, Outcome,
-};
+use prodrome::fpl::{datetime_of, explained, fulfillment, print_term, Closed, Env, Outcome};
 use prodrome::literal::{print_literal, Value};
 use prodrome::policy::Untrusted;
-use prodrome::term::{normalize, Term};
+use prodrome::term::{normalize, KernelF, Term, TermF};
 use prodrome::view;
 use proptest::strategy::{Strategy, ValueTree};
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -72,7 +70,7 @@ fn draw<S: Strategy>(run: &mut TestRunner, strategy: &S) -> S::Value {
 fn draw_absent<S: Strategy<Value = Term>>(run: &mut TestRunner, strategy: &S) -> Term {
     loop {
         let term = draw(run, strategy);
-        if holds_absent(&term) {
+        if term.any(|node| matches!(node, TermF::Kernel(KernelF::Absent))) {
             return term;
         }
     }
@@ -141,7 +139,7 @@ fn fpl_cases(run: &mut TestRunner) -> Value {
             let env = outcomes_only(draw(run, &envs));
             let mut at: Vec<i64> = draw(run, &instants);
             let explain_at = moment(at.pop().expect("one more than the samples"));
-            let closed = Closed::of(term.clone()).expect("a_term() builds no Ref");
+            let closed = Closed::of(&term).expect("a_term() builds no Ref");
             call(
                 "FplCase",
                 vec![
@@ -185,7 +183,7 @@ fn series_cases(run: &mut TestRunner) -> Value {
             let term = draw_absent(run, &terms);
             let from = draw(run, &from);
             let (from, to) = (moment(from), moment(from + draw(run, &span)));
-            let closed = Closed::of(term.clone()).expect("an_exact_term() builds no Ref");
+            let closed = Closed::of(&term).expect("an_exact_term() builds no Ref");
             let series = series_knots(&closed, from, to, |_| Env::new());
             call(
                 "SeriesCase",

@@ -97,7 +97,12 @@ pub fn mk_conj(terms: Vec<Term>, p: f64) -> Result<Term, FplError> {
 
 /// It refuses an empty `terms`, so that a term reads `∅` only where it holds
 /// an `Absent`.
-pub fn mk_least<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
+pub fn mk_least(terms: Vec<Term>) -> Result<Term, FplError> {
+    least(terms)
+}
+
+/// `Least` of `terms` at any stage, which [`mk_least`] and [`least_of`] build.
+fn least<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
     if terms.is_empty() {
         return err("Least needs a member");
     }
@@ -115,7 +120,7 @@ pub fn least_of<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
     }
     match <[T; 1]>::try_from(distinct) {
         Ok([one]) => Ok(one),
-        Err(many) => mk_least(many),
+        Err(many) => least(many),
     }
 }
 
