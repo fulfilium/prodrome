@@ -2,7 +2,7 @@
 
 use prodrome_fpl::fpl;
 use prodrome_reading::fold;
-use prodrome_reading::view::Entry;
+use prodrome_reading::view::{Entry, Loop};
 use prodrome_todo::event::{Hash, TodoEvent};
 use prodrome_todo::payload::Payload;
 use serde_json::{json, Value};
@@ -41,9 +41,7 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
             Err(_) => Value::Null,
         },
         "unlinked": entry.unlinked().map(|unlinked| unlinked.to_string()),
-        "loop": entry
-            .loop_path()
-            .map_or(Value::Null, |path| json_path(path, &fold::prodrome_of(entry.genesis.as_ref()))),
+        "loop": entry.looped().map_or(Value::Null, json_path),
         "unconfirmed": entry.confidence.is_provisional(),
         "conflicts": Value::Object(
             entry
@@ -73,8 +71,9 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
 /// its key, and a node of another prodrome is `genesis/key`. The last step
 /// returns to `from`. `text` is the path and the revise that ends the loop,
 /// in the words that the command line's `show` prints after `absent: `
-/// ([`fpl::Path::shown_from`]).
-pub fn json_path(path: &fpl::Path, home: &fpl::Prodrome) -> Value {
+/// ([`Loop`]'s `Display`).
+pub fn json_path(looped: Loop<'_>) -> Value {
+    let (path, home) = (looped.path, &fold::prodrome_of(looped.home.as_ref()));
     json!({
         "from": path.from.shown_from(home),
         "steps": path
@@ -88,7 +87,7 @@ pub fn json_path(path: &fpl::Path, home: &fpl::Prodrome) -> Value {
                 },
             }))
             .collect::<Vec<Value>>(),
-        "text": path.shown_from(home),
+        "text": looped.to_string(),
     })
 }
 

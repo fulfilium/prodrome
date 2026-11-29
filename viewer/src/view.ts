@@ -43,7 +43,7 @@ export interface ObjectIn {
  * is `same-instant`, or `moved` where a constructor that moves time holds
  * the reference. `text` is the path and the revise that ends the loop, in
  * the words that `prodrome show` prints after `absent: `
- * (`fpl::Path::shown_from`). The page shows `text`, and formats no step
+ * (`view::Loop` in `prodrome-reading`). The page shows `text`, and formats no step
  * itself.
  */
 export interface LoopPath {

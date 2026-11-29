@@ -1292,12 +1292,7 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
                 ),
                 (
                     "loop",
-                    entry.loop_path().map_or(Value::Null, |path| {
-                        prodrome_wire::json_path(
-                            path,
-                            &prodrome::fold::prodrome_of(entry.genesis.as_ref()),
-                        )
-                    }),
+                    entry.looped().map_or(Value::Null, prodrome_wire::json_path),
                 ),
                 (
                     "conflicts",
