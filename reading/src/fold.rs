@@ -348,8 +348,7 @@ mod tests {
             mk_completed("alpha", at(3), "ada", "").expect("valid"),
         ];
         let flat = flat(&log, at(9));
-        let term =
-            &fpl::Closed::of(flat[&TodoId::new("alpha").expect("valid")].clone()).expect("no Ref");
+        let term = &fpl::Closed::of(&flat[&TodoId::new("alpha").expect("valid")]).expect("no Ref");
         let env = env_at(&log, at(9), &roster());
         assert_eq!(fulfillment(term, fpl::instant_of(at(2)), &env), Some(0.2));
         assert_eq!(fulfillment(term, fpl::instant_of(at(4)), &env), Some(1.0));

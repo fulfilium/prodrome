@@ -109,7 +109,9 @@ fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
                 + transitions
         }
         // Affine in the child.
-        KernelF::Offset { term: (_, term), .. } => term,
+        KernelF::Offset {
+            term: (_, term), ..
+        } => term,
         KernelF::Shift {
             delta,
             term: (_, term),

@@ -436,9 +436,7 @@ pub fn compile_linked_chain(
 /// the cycle.
 pub fn chain_order(functions: &BTreeMap<String, Closed>) -> Result<Vec<String>, ChainError> {
     order(&upstreams(
-        functions
-            .iter()
-            .map(|(todo, term)| (todo, vec![term])),
+        functions.iter().map(|(todo, term)| (todo, vec![term])),
     ))
 }
 

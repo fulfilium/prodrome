@@ -118,7 +118,6 @@ impl<A, S: Scalars> Schedule<A, S> {
 }
 
 impl<A> Schedule<A> {
-
     /// `head`, then each value of `knots` from its instant.
     pub fn of(head: A, knots: BTreeMap<Instant, A>) -> Schedule<A> {
         Schedule {

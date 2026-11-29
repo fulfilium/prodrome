@@ -14,8 +14,8 @@ pub use crate::stores::{Member, Stores};
 pub use crate::walk::{loop_path, returns, Path, Read, Step};
 pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
-pub use prodrome_term::term::Closed;
 use prodrome_term::term::schema::{self, Fields, Slot};
+pub use prodrome_term::term::Closed;
 use prodrome_term::term::{CurvePoint, KernelF};
 
 use span::{ratio, rem_euclid, within_instants};
@@ -226,15 +226,11 @@ pub(crate) fn eval_layer<A, E>(
             conj(&vs, *p)
         }
         KernelF::Least { terms } => least(terms.iter().map(|t| read(t, now)))?,
-        KernelF::Offset { delta, term } => {
-            read(term, now)?.map(|x| offset(x, *delta))
-        }
+        KernelF::Offset { delta, term } => read(term, now)?.map(|x| offset(x, *delta)),
         // An absent gate is no gate; an absent body is `∅`.
         KernelF::Gate { gate, body } => match read(body, now)? {
             None => None,
-            Some(body) => {
-                Some(read(gate, now)?.map_or(body, |gate| (1.0 - gate).max(body)))
-            }
+            Some(body) => Some(read(gate, now)?.map_or(body, |gate| (1.0 - gate).max(body))),
         },
         KernelF::Shift { delta, term } => read(term, advance(now, *delta))?,
         KernelF::Within { window, p, term } => {
@@ -255,9 +251,7 @@ pub(crate) fn eval_layer<A, E>(
             None => read(pending, now),
             // The body slides by the slippage: authored against `anchor`,
             // re-anchored to the actual completion.
-            Some(Outcome::Completed(done)) => {
-                read(term, retreat(now, done - *anchor))
-            }
+            Some(Outcome::Completed(done)) => read(term, retreat(now, done - *anchor)),
             // Moot AS PRICING — reporting must surface it (§7, After).
             Some(Outcome::Cancelled(_)) => Ok(Some(1.0)),
         }))?,

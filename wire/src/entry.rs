@@ -132,7 +132,7 @@ mod tests {
             },
             claim: None,
             confidence: Confidence::Provisional(Provisional::Content),
-            price: closed_price(fpl::Closed::of(mk_flat(0.25).expect("valid")).expect("closed")),
+            price: closed_price(fpl::Closed::of(&mk_flat(0.25).expect("valid")).expect("closed")),
             conflicts: [(Kind::State, vec![name('b'), name('c')])]
                 .into_iter()
                 .collect(),
@@ -176,7 +176,7 @@ mod tests {
                 content: vec![],
             }),
             confidence: Confidence::Provisional(Provisional::Claimed),
-            price: closed_price(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
+            price: closed_price(fpl::Closed::of(&fpl::mk_absent()).expect("closed")),
             conflicts: BTreeMap::new(),
             stream: vec![],
             begun: at(1),
@@ -254,7 +254,7 @@ mod tests {
 
     /// The price of a term with no reference, at day 9.
     fn closed_price(closed: fpl::Closed) -> Price {
-        let spec = closed.term().clone();
+        let spec = closed.term();
         let node = Node::new(Prodrome::Legacy, "alpha");
         Price::read(
             spec,

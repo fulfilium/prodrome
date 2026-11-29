@@ -598,9 +598,7 @@ impl<'s> Link<'s> {
             components: built,
             linked: whole
                 .into_iter()
-                .map(|(key, term)| {
-                    (key, Rc::new(Linked::from(term)))
-                })
+                .map(|(key, term)| (key, Rc::new(Linked::from(term))))
                 .collect(),
             stretches: BTreeMap::new(),
             standings: BTreeMap::new(),
