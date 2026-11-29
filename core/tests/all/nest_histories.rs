@@ -1,4 +1,4 @@
-//! Law 10 (design §6.3, §7) over histories held in registers: nests of two
+//! Law 39 (design §6.3, §7) over histories held in registers: nests of two
 //! and three levels, generated over four inner schemas (reviews, todos,
 //! shelves of reviews, and proposals at a schema declared as data), each
 //! sub-history its own prodrome in its own replica
@@ -240,7 +240,7 @@ impl<I: Schema<Key: AsRef<str>>> Two<I> {
     }
 }
 
-/// Law 10 over two levels of the inner schema `I`.
+/// Law 39 over two levels of the inner schema `I`.
 fn two_levels<I: Schema<Key: AsRef<str>>>(two: &Two<I>) -> Result<(), TestCaseError> {
     let (nest, inner) = two.nest();
     let flat = nest.flatten();
@@ -597,7 +597,7 @@ fn names(nest: &Nest, into: &mut BTreeSet<Hash>) {
 proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
 
-    /// THE MEMOISED FOLD FOLDS A NEST (law 8 on law 10's trees). The
+    /// THE MEMOISED FOLD FOLDS A NEST (law 51 on law 39's trees). The
     /// memoised fold of the join's algebra is the join, cold and warm; and
     /// after a review is written two shelves deep and the pointers above it
     /// name it, a fold through the same cache computes exactly the nests

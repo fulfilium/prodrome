@@ -566,10 +566,10 @@ ambiguous intra-doc links), and the first pass fixed them by rewording.
 
 **Errors found in `SPEC.md`.** The passes found three, and did not change
 `SPEC.md`, because this pull request changes words of the code only. Issue
-#95 lists them. SPEC
-§9 has two items numbered 40. SPEC §5 cites law 41 for a proof that is a
-reading of the history, which is law 42. SPEC §3 cites law 39 for the
-restricted join of `accept`, but law 39 is about nests.
+#95 lists them. SPEC §9 had two items numbered 40. SPEC §5 cited law 41 for
+a proof that is a reading of the history, which is law 42. SPEC §3 cites
+law 39 for the restricted join of `accept`. The issue counts that citation
+as an error, but law 39 holds the restricted join, so it is correct.
 
 ## 8. Stage 3, as made
 

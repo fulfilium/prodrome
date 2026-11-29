@@ -29,7 +29,7 @@ constructor's fields never change, in any release.
   loop, the row's own loop); and `waited on by`, the todos of the store
   that read it. The JSON does not change. In `show`, a field name of eleven
   characters or more, such as `conflict:spec`, is followed by one space.
-- **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 112). It
+- **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
   gives one step for each reference of the piece in force of a term at an
   instant, and for each reference beneath a constructor that moves time,
   with the kind of each read. The walk of `loop_path` and `returns` takes
@@ -59,6 +59,24 @@ constructor's fields never change, in any release.
   one function, `dag::read_print`, and `dag::decode` is `read_print` at a
   schema. No function that returned a sentence returns another type: what
   `verify` accepts and refuses, and every stored byte, are as before.
+
+### Changed
+
+- **The law "A declared schema is its interpretation" is law 112.** SPEC
+  section 9 gave the number 40 to two laws. Law 40 stays "A store reads the
+  largest down-set it holds", which the tests and the doc comments of the
+  code cite by that number. The declared-schema law takes the next free
+  number, 112, and moves to the end of section 9. Earlier releases
+  call it law 40: read "law 40" in an entry about a declared schema (design
+  §5, stage 10) as law 112. No law changes its text. SPEC section 5
+  cited law 41 for the proof of a history, and the cited law is law 42, "A
+  proof is a reading of the history". Design-note numbers in the comments of
+  some tests (for example "Law 2, ORDER") now name the SPEC law that they
+  mean (law 30). `scripts/law_numbers.py` is new. It fails when SPEC
+  section 9 holds a number twice or out of order, when a list item renders
+  another number than the one written, or when a "law N" in a tracked file
+  names a number that section 9 does not hold. It cannot check that law N
+  says what the citing sentence needs.
 
 ### Fixed
 

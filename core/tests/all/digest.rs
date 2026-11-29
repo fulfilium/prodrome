@@ -319,7 +319,7 @@ fn lines_cost<M>(tree: &Tree<M>) -> u64 {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 1, tiling, and the view's own bookkeeping: its parts partition
+    /// Law 46, tiling, and the view's own bookkeeping: its parts partition
     /// the log in order, it costs what its parts cost, and each closed
     /// part has a summary.
     #[test]
@@ -338,7 +338,7 @@ proptest! {
         prop_assert_eq!(view.bytes, total);
     }
 
-    /// Law 2, budget: a view never costs more than its high water or its
+    /// Law 46, budget: a view never costs more than its high water or its
     /// lines, whichever is more; it fits its high water unless no closing
     /// it may make would lower its cost; and whatever waits is pending, and
     /// not under a part.
@@ -370,7 +370,7 @@ proptest! {
         prop_assert_eq!(whole.parts.len(), tree.lines());
     }
 
-    /// Law 2, followed: a summariser that writes what `waiting` names,
+    /// Law 46, followed: a summariser that writes what `waiting` names,
     /// round after round, never writes one twice, and stops with the view
     /// under its high water, or with every settled node the view could
     /// close summarised and no closing that lowers the cost.
@@ -409,7 +409,7 @@ proptest! {
         }
     }
 
-    /// Law 3, decay: toward the present, the parts' levels never rise.
+    /// Law 46, decay: toward the present, the parts' levels never rise.
     #[test]
     fn a_view_decays(log in a_log(400), summaries in summaries(), waters in some_waters()) {
         let tree = tree_of(&log);
@@ -422,7 +422,7 @@ proptest! {
         prop_assert!(levels.windows(2).all(|pair| pair[0] >= pair[1]), "levels {:?}", levels);
     }
 
-    /// Law 4, refinement: zooming every part down to the lines reads the
+    /// Law 46, refinement: zooming every part down to the lines reads the
     /// log back, line for line; a line does not open.
     #[test]
     fn zooming_every_part_reads_the_log(log in a_log(300), summaries in summaries(), waters in some_waters()) {
@@ -456,10 +456,10 @@ proptest! {
         prop_assert_eq!(zoom(&tree, &line_name(u16::MAX)), None);
     }
 
-    /// Law 5, free: the tree, `pending` and the view are functions of the
+    /// Law 46, free: the tree, `pending` and the view are functions of the
     /// set of lines: the same however the lines are ordered and however
     /// many times each is given, so two replicas that hold one log build
-    /// one tree. Law 90: the view is a function of the tree, the costs of
+    /// one tree. The view is a function of the tree, the costs of
     /// its lines and summaries, and the two waters.
     #[test]
     fn a_digest_is_a_function_of_the_set_of_lines(
@@ -524,7 +524,7 @@ proptest! {
         prop_assert!(nodes(&tree).into_iter().all(|node| node.is_leaf() || !tree.settled(node) || has(node.name())));
     }
 
-    /// Law 6, stability: appending a line only coarsens the past, every
+    /// Law 46, stability: appending a line only coarsens the past, every
     /// part of the view before it lying within a part of the view after;
     /// and with lines of one cost and summaries of one no longer, from a
     /// view that fitted with nothing waiting, the new parts are at most
@@ -583,7 +583,7 @@ proptest! {
         }
     }
 
-    /// Law 6, a line arriving late: a line concurrent with the rest lands
+    /// Law 46, a line arriving late: a line concurrent with the rest lands
     /// where its name puts it, and renames at most a logarithmic number of
     /// the tree's nodes.
     #[test]
@@ -600,7 +600,7 @@ proptest! {
         prop_assert!(renamed <= bound, "{} renamed of {}", renamed, log.len());
     }
 
-    /// Law 7, memo: the measure folded through `memo::fold` is every node's
+    /// Law 46, memo: the measure folded through `memo::fold` is every node's
     /// measure, and the fold of the lines' measures in causal order. And
     /// `digest::read` is a sound key for the view and `pending`: summaries
     /// that differ only off the tree read alike and answer alike, while a
