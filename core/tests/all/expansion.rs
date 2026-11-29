@@ -967,6 +967,65 @@ fn a_call_that_does_not_expand_builds_none_of_what_it_holds() {
     }
 }
 
+/// Law 101, the input of the CI (seed `a45270dd…` in the regressions
+/// file): the filled instants of a `Piecewise` do not increase, a bound
+/// across two fields that only the smart constructor of the layer sees. The
+/// call is `Unfit`, and the layers built before the refusal and the leaf
+/// that takes the call's place are at most the call's gas.
+#[test]
+fn a_schedule_whose_filled_instants_do_not_increase_is_unfit() {
+    let body = parse_body(
+        "Piecewise(head=Arg(index=0, sort='term'), pieces=(Piece(at=Arg(index=1, sort='instant'), \
+         term=Arg(index=2, sort='term')), Piece(at=datetime(2026, 9, 1, 0, 0, 0), term=Flat(value=0.5))))",
+    )
+    .expect("a body");
+    let bodies = Bodies::new().with(body.clone());
+    let term = parse_term(&format!(
+        "Call(definition='{}', args=(Flat(value=0.2), datetime(2026, 9, 4, 20, 0, 0), Flat(value=0.3)))",
+        body.hash()
+    ))
+    .expect("a call");
+    let (expanded, work) = expand_counted(&term, &bodies, LIMIT);
+    assert!(matches!(
+        expanded.finding(),
+        Some(Unexpanded::Unfit(_, Unfit::Bound(_)))
+    ));
+    assert!(work <= gas(&term, &bodies), "built {work}");
+}
+
+/// Law 100: a finding is never dropped by a normal form. The call `w` that
+/// does not fit (a negative window) stands in the piece of a schedule from
+/// 13 September, and that schedule is the head of a call of `o`, which
+/// holds a piece from 29 August. The normal form of `o`'s schedule cuts the
+/// head's knots after 29 August, but the expansion keeps the finding, so
+/// the call does not link: its plain substitution is refused.
+#[test]
+fn a_normal_form_drops_no_finding() {
+    let outer = parse_body(
+        "Piecewise(head=Arg(index=0, sort='term'), pieces=(Piece(at=datetime(2026, 8, 29, 0, 0, 0), term=Flat(value=0.1)),))",
+    )
+    .expect("a body");
+    let window =
+        parse_body("Within(window=Arg(index=0, sort='span'), p=-4.0, term=Flat(value=0.5))")
+            .expect("a body");
+    let bodies = Bodies::new().with(outer.clone()).with(window.clone());
+    let term = parse_term(&format!(
+        "Call(definition='{}', args=(Piecewise(head=Flat(value=0.2), pieces=(Piece(at=datetime(2026, 9, 13, 0, 0, 0), \
+         term=Call(definition='{}', args=(timedelta(days=-11),))),)),))",
+        outer.hash(),
+        window.hash()
+    ))
+    .expect("a call");
+    let expanded = expand(&term, &bodies, LIMIT);
+    assert!(
+        matches!(
+            expanded.finding(),
+            Some(Unexpanded::Unfit(_, Unfit::Bound(_)))
+        ),
+        "{expanded:?}"
+    );
+}
+
 // --- unit tests (the rules) --------------------------------------------------
 
 /// Recursion cannot be written, and no program checks for it. A call holds

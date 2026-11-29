@@ -1812,7 +1812,15 @@ does not expand where:
 
 A leaf with the finding takes the call's place. Only `link` reads it
 (§7.2), so a row whose walk reaches the leaf does not link, with the
-finding. The leaf never reads `∅`: `∅` is a value that `Least` and `Conj`
+finding. A call inside a body that names no body, or that has a wrong count
+or sort of arguments, is a leaf in its own place: the body's text alone
+decides it. A value that a sort or a smart constructor refuses inside a
+body depends on the arguments of the call of the term that reached it, so
+it makes that call `Unfit`, as the plain substitution of that call is
+refused. The normal form of a `Piecewise` drops the pieces of a nested
+schedule that are never in force, so a `Piecewise` that holds a finding in
+a piece is kept as it was built, its knots in order and not spliced: no
+normal form drops a finding. The leaf never reads `∅`: `∅` is a value that `Least` and `Conj`
 pass over, and so a missing body or a lower limit would turn one number
 into another. A call that cannot expand turns a number into "does not
 link", and nothing else. A call of the prodrome `G` calls the bodies of
@@ -1839,7 +1847,12 @@ callee of a call inside a body up, and checks the count and the sorts of
 the call's arguments, before it reads any of them. It builds a term
 argument only where the body reads its parameter, once for each place
 that the plain expansion counts, so it never builds an argument that a
-call that does not expand drops. A call inside a body is part of the plain
+call that does not expand drops. Some bounds hold across fields, such as
+the order of the instants of a `Piecewise`, so only the smart constructor
+of a layer finds them, once the layer's children are built. Such a layer
+is not built: the leaf of the call takes the call's place. The layers that
+were built before it are part of the plain expansion of the call, whose gas
+was compared, so the work stays within that gas. A call inside a body is part of the plain
 expansion of the call that reached it, so its gas is never more, and it is
 not compared again. Under a lower limit, a row reads the same value
 or does not link (law 101). **The default limit is 49,150 nodes**: the
@@ -3333,11 +3346,13 @@ the substituted term.
     sorts of `b`: `expand(Call(h, a))` equals the expansion of `b` with `a`
     in place of its parameters, each layer rebuilt by its smart
     constructor. Where a smart constructor or a sort refuses a value, the
-    call is `Unfit`. The links of `Call(h, a)` and of the substituted term
+    call is `Unfit`, or a call in one of its arguments is, and the
+    expansion keeps the finding. The links of `Call(h, a)` and of the substituted term
     read the same at every instant in every environment. A term with no
     call expands to itself.
     `expansion.rs::a_call_reads_as_its_body_with_its_arguments`,
     `expansion.rs::a_term_with_no_call_expands_to_itself`,
+    `expansion.rs::a_normal_form_drops_no_finding`,
     `expansion.rs::mk_call_refuses_what_the_parse_of_a_call_admits`, and,
     for every field of every construct, the crate's own
     `holed::a_term_whose_every_field_is_a_parameter_fills_back`.
@@ -3357,6 +3372,7 @@ the substituted term.
     one call of the plain expansion, inner calls included, or one less),
     `expansion.rs::the_work_of_expand_is_at_most_the_gas_that_it_compared`,
     `expansion.rs::a_call_that_does_not_expand_builds_none_of_what_it_holds`,
+    `expansion.rs::a_schedule_whose_filled_instants_do_not_increase_is_unfit`,
     `expansion.rs::the_bodies_and_calls_have_the_vectors_bytes_and_readings`.
 102. **Expansion is independent of the order of the bodies.** Two sets of
     bodies that hold the same bodies, given in any two orders, expand every
