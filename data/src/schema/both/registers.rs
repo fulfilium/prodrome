@@ -20,10 +20,10 @@ type Held<'a, A, B> = (Named<A, B>, Frontier<'a, Both<A, B>>);
 /// own schema, `A`'s for a key of `A` and `B`'s for a key of `B`.
 ///
 /// Each write of the entity lends the product a copy of itself at the
-/// schema of its side ([`Stamp::lend`]). The stamp makes the copy once and
-/// keeps it, so a write is copied once and not for each question. The side's
-/// product joins the copies and answers every question about a register, as
-/// it answers in a store of its schema alone. Beside it, this product keeps
+/// schema of its side. The stamp makes the copy once and keeps it, so a
+/// write is copied once and not for each question. The side's product joins
+/// the copies and answers every question about a register, as it answers in
+/// a store of its schema alone. Beside it, this product keeps
 /// each register's [`Frontier`] of the composed writes, and the entity's
 /// stream, in which it finds the composed write of each lent write that a
 /// reading names.
