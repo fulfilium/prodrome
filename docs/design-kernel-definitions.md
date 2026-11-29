@@ -198,7 +198,14 @@ I chose this form, and not `sha256(print(term))`, for four reasons:
 implies `hash(a) == hash(b)`, where `==` is the derived `PartialEq` of
 `Term`. For terms that hold no `nan`, `hash(a) == hash(b)` implies `a == b`,
 except for a collision of SHA-256. `hash` is total. `hash(parse(print(t)))
-== hash(t)` for every term `t` that prints.
+== hash(t)` for every term `t` that prints and whose instants and spans are
+whole microseconds, which is every term that the parse builds.
+
+The print writes whole microseconds, so it loses the nanoseconds of a term
+that a program built with them, and the round trip of such a term gives
+another term with another hash. This is a property of the print today, and
+not of the hash: such a term is also not equal under `PartialEq` to the term
+that its print parses to.
 
 The equality of the law is Rust's `PartialEq`, so `Flat(value=-0.0)` and
 `Flat(value=0.0)` have one hash, although they are two prints. Their
@@ -339,10 +346,16 @@ decides which body a name reads, and which events that write calls bind.
   pull (law 47) and a selective `accept` (law 39) are unchanged. A replica
   that holds the call and not the `Defined` reads the call as "definition
   not held" until the `Defined` arrives. Then the call reads its body at
-  every instant, also at instants before the `Defined`'s `at`. This is a
-  change of the reading by an arrival, which law 33 allows, and not by an
-  append: an append never writes a call whose body the store lacks, so the
-  prefix law (law 2) holds for every store that only appends wrote.
+  every instant, also at instants before the `Defined`'s `at`.
+- **The prefix law gains one exception.** A `Defined` can also make the body
+  held by an append: a writer that carries a definition into a store that
+  already received a call to it (below). That append changes the earlier
+  readings of the call. So law 2 gains one exception, beside the one that it
+  has for the head's unit: an appended `Defined` changes an earlier moment's
+  reading only of a call that read "definition not held", from `∅` to the
+  reading of its body, and it changes nothing else. In a store that only
+  appends wrote, no call ever reads "definition not held", because a writer
+  refuses one, so law 2 holds there as it is today.
 - **To carry a definition into another store**, a writer writes the same
   body there in a `Defined` event. The body has the same hash in both
   stores, so a call reads the same in both.
@@ -1190,7 +1203,7 @@ with them.
 | 99, the hash | `hash` is total; `a == b` implies equal hashes; equal hashes imply `a == b` for terms with no `nan`; `hash ∘ parse ∘ print = hash` | `a_term()` of `core/tests/common/terms.rs`, extended to draw `-0.0`, a member list in two orders, and instants and spans with nanoseconds, and the terms of law 92 in `core/tests/all/total.rs` whose instants leave the printable years | one value of a small shape: default count |
 | 100, expand | a call expands to its body with the arguments in place, rebuilt through the smart constructors; an expanded term is in normal form; `expand` is the identity on a term with no call that the smart constructors built, and on an expanded term; the readings and findings are equal | a new `a_bodies()`: a DAG of bodies over `a_term()` with `Arg` leaves of fitting sorts, `Ref` of entity parameters and inner calls, and calls with fitting arguments, among them bodies that hold a `Piecewise` | one value: default count |
 | 101, folds over calls | every fold over a term with its calls equals the fold over its expansion | `a_bodies()`, and the family `d0 … d4` | one value: default count |
-| 102, writers and readers | in a store that only appends and syncs wrote, every call's body is held; a receipt of a call whose body is not held reads `∅` with `Undefined`, and every other row reads as before; two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and with an append of a call, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
+| 102, writers and readers | in a store that only appends and syncs wrote, every call's body is held; a receipt of a call whose body is not held reads `∅` with `Undefined`, and every other row reads as before; a later `Defined` of that body changes the earlier readings of that call and of nothing else (the exception to law 2); two replicas that hold one object set read every call alike | the script law's machine (law 68), extended with `Defined` and with an append of a call, and two replicas that diverge and join | a sequence: run once at 20,000 cases before the code is ready, and keep a failing seed in the regressions file |
 | 103, admission | `mk_body` admits exactly the bodies whose `Arg` indices are `0 … n − 1` with one sort each, every `Arg` at a field of its sort, and no literal entity name | `a_bodies()` and a mutation of one field of a body | one value: default count |
 | 104, the snapshot | a snapshot's reading at every instant does not change under any later write to the entity that it was taken from, and it reads its value when the other store is absent | the view generator `a_log`, a snapshot taken at a drawn instant, then more writes | a sequence: 20,000 cases once, as law 102 |
 
@@ -1231,7 +1244,7 @@ comes after 0.11.0.
 |---|---|---|---|
 | 1. The hash | the encoding of section 1, `Term::hash`, cached by object name through `memo`; law 99 | no change | 0.12.0 |
 | 2. The stages | `KernelF` generic over its fields, `TermF` as the kernel plus `Ref`, `Closed` as the kernel's fixed point; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.12.0 |
-| 3. Definitions and calls | the event `Defined`, the todo schema's key as a sum, the body language and `Body`, `mk_body`, the term `Call`, `mk_call`, `expand` and `Expanded`, `Call` in `Closed`, every fold over calls with its memo, the writer's refusal, the findings `Undefined` and `Unfit`; laws 100 to 103; the vector define.py in `conformance/`; SPEC §4, §6, §7 and §9 | new constructors and a new event only; no existing byte or reading changes | 0.13.0 |
+| 3. Definitions and calls | the event `Defined`, the todo schema's key as a sum, the body language and `Body`, `mk_body`, the term `Call`, `mk_call`, `expand` and `Expanded`, `Call` in `Closed`, every fold over calls with its memo, the writer's refusal, the findings `Undefined` and `Unfit`; laws 100 to 103; the vector define.py in `conformance/`; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and a new event only; no existing byte or reading changes | 0.13.0 |
 | 4. The words | `define` and `--call`, `show`'s names, the keys `"calls"` and `"definitions"` of `prodrome-wire`, the findings in `"findings"` | no change | 0.14.0 |
 | 5. The snapshot | the call with no arguments to a compiled function, its words, law 104 | new events only | 0.14.0 or later |
 
