@@ -929,7 +929,7 @@ Each stage is one pull request that leaves the tree releasable, after
 
 | Stage | What it adds | Stored bytes and readings | Version |
 |---|---|---|---|
-| 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.12.0 |
+| 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.11.0 |
 | 2. The stages | `KernelF` generic over its fields, `Schedule` and `CurvePoint` with it, `TermF` as the kernel plus `Ref`, `Closed` over the kernel; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.12.0 |
 | 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | 0.13.0 |
 | 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | 0.14.0 |
