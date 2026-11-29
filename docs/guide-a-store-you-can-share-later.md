@@ -626,11 +626,11 @@ open, and this repository has no design for them yet:
   1.0.** Below 1.0, a new minor version (for example 0.10 after 0.9) may
   change the API. `CHANGELOG.md` lists each change, and says which changes
   affect the stored format.
-- **Pin one version.** The crates are on crates.io from version 0.10.1.
+- **Pin one version.** The crates are on crates.io from version 0.10.1 (`prodrome-wire` from 0.10.2).
   Depend on each crate at one exact version, and give every crate the same
   version, as the README's section "Installation" shows. Build the
   command-line tool at the same version (`cargo install prodrome-cli
-  --version 0.10.1 --locked`), so that the tool and your program read alike.
+  --version 0.10.2 --locked`), so that the tool and your program read alike.
 
 ## Checklist for the first day
 
