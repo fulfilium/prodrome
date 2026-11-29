@@ -1,4 +1,4 @@
-//! Law 10 (design §6.3, §7), the monad: histories keyed by path, over
+//! Law 39 (design §6.3, §7), the monad: histories keyed by path, over
 //! generated nests of two and three levels whose keys share prefixes.
 //! Unit and associativity, the functor's laws and join's naturality, bind as `join ∘ fmap`, reading at a path
 //! commuting with join, and the restricted join reading as the parent plus

@@ -3,7 +3,7 @@
 //! Review < Merged` and `Draft < Closed`, declared inflationary, with no
 //! valuation. It shows that a schema needs no FPL: it is stored, folded and verified through the same
 //! store and fold as the todo's, and the append path refuses a move back
-//! (design §3.1, law 4).
+//! (design §3.1, law 32).
 
 use std::collections::HashSet;
 use std::fs;
@@ -66,7 +66,7 @@ fn objects(store: &Store) -> usize {
     store.dag().expect("reads").objects().len()
 }
 
-/// Law 4 through the real append path: a move below, or beside, the phase
+/// Law 32 through the real append path: a move below, or beside, the phase
 /// it supersedes is refused before any object exists, and a move further
 /// along is written over it.
 #[test]
@@ -155,7 +155,7 @@ fn try_all(store: &Store, from: u32, phases: &[Phase]) {
 proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
 
-    /// Law 4, the homomorphism: two replicas that each only grew, merged by
+    /// Law 32, the homomorphism: two replicas that each only grew, merged by
     /// putting their objects in one directory, read the join of their
     /// readings, the maximal phases of both. The copy is a door the store
     /// does not own, so the store verifies clean once the host records its

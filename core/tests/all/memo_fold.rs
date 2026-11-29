@@ -1,4 +1,4 @@
-//! Law 8 (design §6.2, §7): the memoised fold is the fold.
+//! Law 51 (design §6.2, §7): the memoised fold is the fold.
 //!
 //! Over generated trees of three shapes (lists, binary trees, rose trees)
 //! and generated edits (a node relabelled, a subtree grafted in place of
