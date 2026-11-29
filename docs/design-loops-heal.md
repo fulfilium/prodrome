@@ -674,8 +674,8 @@ stay on the loop until a write that has seen both settles the conflict (law
 
 | `t` | Today | 0.11 |
 |---|---|---|
-| `d4` | `a`, `b` do not link | `a` absent, on the loop `a → b → a` (the first step moved); `b` absent, on the loop `b → a → b` (the first step same-instant, the second moved) |
-| `d6` | `a`, `b` do not link | `b` 0.5; `a` absent, on the loop `a → b → a` (the first step moved) |
+| `d4` | `a`, `b` do not link | `a` absent, on the loop `a → b → a` (both steps moved); `b` absent, on the loop `b → a → b` (the first step same-instant, the second moved) |
+| `d6` | `a`, `b` do not link | `b` 0.5; `a` absent, on the loop `a → b → a` (both steps moved) |
 | `d8` | `a`, `b` do not link | `a` 0.5, `b` 0.5 |
 
 At `d6`, `b`'s piece in force holds no reference, so `b` is on no loop.
@@ -684,8 +684,8 @@ reads `a`, so `a` stays on the loop. The exact walk would read `a` at `d6`
 as `b` at `d5`, 0.5: this is the cost of the rule of section 2. The
 `revise` of `b` at `d5` does not heal `a`; the `revise` of `a` at `d7`,
 which removes the moved read from `a`'s piece in force, heals it. `show a`
-at `d6` gives the path `a → b → a`, whose first step is moved and starts at
-`a`.
+at `d6` gives the path `a → b → a`, which starts at `a`. Both of its steps
+are moved, because the walk stays in mode every piece after the `Shift`.
 
 **What is left for a check at write time.** The check is a courtesy. It can
 refuse a write that puts the written todo on a loop at the write's own
