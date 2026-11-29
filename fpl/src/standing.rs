@@ -10,12 +10,9 @@
 use std::collections::BTreeSet;
 
 use crate::fpl::{eval_with, Instant, Leaf};
-
-pub mod set;
-pub mod walk;
-
-use set::{Node, Prodrome, Set};
-use walk::returns;
+use crate::node::{Node, Prodrome};
+use crate::stores::Stores;
+use crate::walk::{self, returns};
 
 /// What a todo reads at one instant. A node on a loop reads `OnLoop`, before
 /// all else. Otherwise a node whose walk meets a node that the set does not
@@ -49,7 +46,7 @@ pub enum Contradiction {
 ///
 /// Returns the [`Contradiction`] that the evaluation finds, where the proofs
 /// of sections 1.2 and 1.3 fail.
-pub fn standing(set: &Set<'_>, node: &Node, at: Instant) -> Result<Standing, Contradiction> {
+pub fn standing(set: &Stores, node: &Node, at: Instant) -> Result<Standing, Contradiction> {
     let Some((function, env)) = set.function(node) else {
         return Ok(Standing::Unknown(BTreeSet::from([node.clone()])));
     };
@@ -74,14 +71,14 @@ pub fn standing(set: &Set<'_>, node: &Node, at: Instant) -> Result<Standing, Con
 /// reads `∅` where `y` is on a loop at `s`, and otherwise the evaluation of
 /// `y`'s function at `s` in the environment of `y`'s prodrome. A `RefIn` to a
 /// store or a key that the set does not hold reads `∅`.
-struct Reader<'r, 'a> {
-    set: &'r Set<'a>,
+struct Reader<'r> {
+    set: &'r Stores,
     home: Prodrome,
     /// The nodes whose evaluations are in progress, from the first.
     chain: &'r mut Vec<Node>,
 }
 
-impl Leaf for Reader<'_, '_> {
+impl Leaf for Reader<'_> {
     type Error = Contradiction;
 
     fn read(
