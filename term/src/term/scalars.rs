@@ -10,12 +10,9 @@ use crate::fpl::{Delta, Instant};
 /// [`CurvePoint`](super::CurvePoint) and
 /// [`Schedule`](crate::schedule::Schedule) take the types from one value of
 /// this trait.
-///
-/// An instant is ordered where two instants can be compared, so that a
-/// schedule can refuse two knots out of order.
 pub trait Scalars: Clone + Debug + PartialEq {
     type Number: Clone + Debug + PartialEq;
-    type At: Clone + Debug + PartialEq + PartialOrd;
+    type At: Clone + Debug + PartialEq;
     type Span: Clone + Debug + PartialEq;
     type Entity: Clone + Debug + PartialEq;
 }

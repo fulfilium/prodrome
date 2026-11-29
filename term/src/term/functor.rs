@@ -208,10 +208,6 @@ impl<A, S: Scalars> KernelF<A, S> {
         infallible(self.traverse(|child| Ok(f(child))))
     }
 
-    pub fn as_ref(&self) -> KernelF<&A, S> {
-        self.map(|child| child)
-    }
-
     /// The child positions, in declaration order.
     pub fn children(&self) -> Vec<&A> {
         let mut children = Vec::new();
@@ -260,10 +256,6 @@ impl<A> TermF<A> {
 
     pub fn map<'a, B>(&'a self, mut f: impl FnMut(&'a A) -> B) -> TermF<B> {
         infallible(self.traverse(|child| Ok(f(child))))
-    }
-
-    pub fn as_ref(&self) -> TermF<&A> {
-        self.map(|child| child)
     }
 
     /// The child positions, in declaration order.

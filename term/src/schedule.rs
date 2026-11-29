@@ -28,8 +28,11 @@ use crate::fpl::{Delta, Instant};
 use crate::term::{Given, Scalars};
 
 /// A step function of time: `head` until the first knot, then each knot's
-/// value from its instant until the next. Knots strictly increase. The
-/// instant of a knot is an `S::At`, an [`Instant`] for [`Given`].
+/// value from its instant until the next. The instant of a knot is an
+/// `S::At`. For [`Given`], the instant is an [`Instant`], and
+/// [`Schedule::new`] checks that the knots strictly increase. A field of
+/// another `S` can be a hole, which has no order, so a schedule of another
+/// `S` is unchecked until a program fills it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Schedule<A, S: Scalars = Given> {
     head: A,
@@ -40,27 +43,18 @@ pub struct Schedule<A, S: Scalars = Given> {
 /// increase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("a schedule's instants must strictly increase: {before} then {after}")]
-pub struct Unordered<T = Instant> {
-    pub before: T,
-    pub after: T,
+pub struct Unordered {
+    pub before: Instant,
+    pub after: Instant,
 }
 
 impl<A, S: Scalars> Schedule<A, S> {
-    /// A schedule of `head` and `knots`, whose instants have the type of
-    /// `S`. [`Schedule::new`] is this function for [`Given`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Unordered`] where two knots' instants are ordered and do
-    /// not strictly increase.
-    pub fn ordered(head: A, knots: Vec<(S::At, A)>) -> Result<Schedule<A, S>, Unordered<S::At>> {
-        if let Some(pair) = knots.windows(2).find(|pair| pair[0].0 >= pair[1].0) {
-            return Err(Unordered {
-                before: pair[0].0.clone(),
-                after: pair[1].0.clone(),
-            });
-        }
-        Ok(Schedule { head, knots })
+    /// A schedule of `head` and `knots` with no check of their order: a
+    /// schedule of a stage whose instants a program fills later. Outside
+    /// the tests, the expansion of a call in stage 3 is its first user.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn unchecked(head: A, knots: Vec<(S::At, A)>) -> Schedule<A, S> {
+        Schedule { head, knots }
     }
 
     /// The value before the first knot.
@@ -68,9 +62,15 @@ impl<A, S: Scalars> Schedule<A, S> {
         &self.head
     }
 
-    /// Every knot, its instants strictly increasing.
+    /// Every knot, in order. For [`Given`], their instants strictly
+    /// increase.
     pub fn knots(&self) -> &[(S::At, A)] {
         &self.knots
+    }
+
+    /// Every piece: the head, then the value of each knot in order.
+    pub fn pieces(&self) -> impl Iterator<Item = &A> {
+        std::iter::once(&self.head).chain(self.knots.iter().map(|(_, value)| value))
     }
 
     pub fn into_parts(self) -> (A, Vec<(S::At, A)>) {
@@ -126,7 +126,13 @@ impl<A> Schedule<A> {
     /// Returns [`Unordered`] where two knots' instants do not strictly
     /// increase.
     pub fn new(head: A, knots: Vec<(Instant, A)>) -> Result<Schedule<A>, Unordered> {
-        Schedule::ordered(head, knots)
+        if let Some(pair) = knots.windows(2).find(|pair| pair[0].0 >= pair[1].0) {
+            return Err(Unordered {
+                before: pair[0].0,
+                after: pair[1].0,
+            });
+        }
+        Ok(Schedule { head, knots })
     }
 
     /// `head`, then each value of `knots` from its instant.

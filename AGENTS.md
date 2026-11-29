@@ -106,15 +106,16 @@ Do not call `unwrap`, `expect`, `panic!`, `unreachable!`, `todo!` or
 so that the state cannot occur, or return a `Result`.
 
 **Exception.** The production code has no `unwrap`, `panic!`, `todo!` or
-`unimplemented!`. It has about 45 calls to `expect` and 5 calls to
-`unreachable!`, mostly in `data/src/literal.rs`, `fpl/src/chain.rs`,
+`unimplemented!`. It has about 40 calls to `expect` and 3 calls to
+`unreachable!`, mostly in `data/src/literal.rs`, `term/src/fpl/printed.rs`,
 `fpl/src/observe.rs` and `declared/`. Each call has a message that names
-the invariant, for example:
+the invariant, for example in `term/src/fpl/printed.rs`:
 
 ```rust
-// `mk_shift` refuses nothing, so the `expect` is a proof and not a hope.
-fn mk_shift(delta: Delta, term: Term) -> Term {
-    fpl::mk_shift(delta, term).expect("Shift admits every span")
+fn float_value(value: f64) -> literal::Value {
+    literal::Value::Float(
+        Finite::new(value).expect("a Term's floats are finite: every mk_* refuses the rest"),
+    )
 }
 ```
 
@@ -127,12 +128,11 @@ Do not write a `_ =>` arm in a match on one of this workspace's own enums.
 Then a new variant forces every match to handle it. A `_ =>` arm is
 acceptable for a foreign type, such as `char`, `&str` or an integer.
 
-**Exception.** About 30 matches on our own enums have a `_ =>` arm. Some
+**Exception.** About 27 matches on our own enums have a `_ =>` arm. Some
 are single-variant projections, such as a function that returns `Some` for
 one variant of `Value` and `None` for the rest. Some are off-diagonal pairs
 in a match on a pair of enums, as in `declared/src/order.rs`. Others give
-a default behaviour, for example in `fpl/src/breaks.rs`, `fpl/src/chain.rs`,
-`term/src/term/normalize.rs`, and the matches on `Envelope` in
+a default behaviour, for example the matches on `Envelope` in
 `dag/src/dag.rs`, `dag/src/sign.rs` and `store/src/store/memory.rs`.
 Replace the default-behaviour arms when you change these functions.
 

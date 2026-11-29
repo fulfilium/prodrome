@@ -37,7 +37,7 @@ use prodrome::event::{canonical, Actor};
 use prodrome::fpl::{datetime_of, explained, fulfillment, print_term, Closed, Env, Outcome};
 use prodrome::literal::{print_literal, Value};
 use prodrome::policy::Untrusted;
-use prodrome::term::{normalize, KernelF, Term, TermF};
+use prodrome::term::{KernelF, Term, TermF};
 use prodrome::view;
 use proptest::strategy::{Strategy, ValueTree};
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -145,7 +145,10 @@ fn fpl_cases(run: &mut TestRunner) -> Value {
                 vec![
                     ("seed", Value::int(seed as i64)),
                     ("term", Value::Str(print_term(&term))),
-                    ("normalized", Value::Str(print_term(&normalize(&term)))),
+                    (
+                        "normalized",
+                        Value::Str(print_term(&closed.normalize().term())),
+                    ),
                     ("env", bounds(&env)),
                     (
                         "samples",
