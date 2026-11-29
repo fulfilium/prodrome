@@ -41,6 +41,7 @@ use prodrome::literal::Datetime;
 use prodrome::policy::{Everything, Policy, Untrusted};
 use prodrome::reference::{mk_authored, mk_subtodo, Todo};
 use prodrome::registers::{extend, fold, since, Folded, Node};
+use prodrome::schedule::Schedule;
 use prodrome::store::EventStore;
 use prodrome::store::Sender;
 use prodrome::term::Term;
@@ -48,8 +49,9 @@ use prodrome::view;
 use proptest::prelude::*;
 
 use common::{
-    a_draft, a_log, a_log_with_absence, a_schedule, authored_at, chain_of, env_at, far, flatten,
-    moment, realise, seal, specs_at, Draft, TODOS, WINDOW,
+    a_draft, a_log, a_log_with_absence, a_log_with_loops, a_repair, a_schedule, authored_at,
+    chain_of, env_at, far, flatten, moment, realise, seal, specs_at, two_writers_with_loops, Draft,
+    TODOS, WINDOW,
 };
 
 /// These laws are about the FOLDS, not about a record's fields, so the payload
@@ -897,8 +899,12 @@ proptest! {
             prop_assert_eq!(row.claim.as_ref().map(|claim| &claim.outcome), disputed.then_some(&claimed), "claim");
             let spec = functions.get(&row.key).cloned().unwrap_or_else(fpl::mk_absent);
             prop_assert_eq!(row.spec(), &spec, "spec");
-            let linked = fpl::link(&spec, &specs);
-            prop_assert_eq!(row.value(), linked.as_ref().map(|l| fpl::fulfillment(l, now, &env)));
+            // Law 18 (c): the row is the link of its node, read at `t`.
+            let stores = common::standing::legacy_store(specs.clone(), env.clone());
+            let node = fpl::Node::new(fpl::Prodrome::Legacy, row.key.as_str());
+            let expected = common::standing::row_value(&stores, &node, now).map_err(TestCaseError::fail)?;
+            prop_assert_eq!(row.value().map_err(|unlinked| unlinked.nodes.clone()), expected);
+            prop_assert_eq!(row.linked(), &fpl::link(&node, &stores));
             let names: Vec<Hash> = registers.content.candidates().iter().map(|s| s.name.clone()).collect();
             prop_assert_eq!(row.content(), &names, "content");
             prop_assert_eq!(&row.conflicts, &registers.conflicts(), "conflicts");
@@ -1212,50 +1218,69 @@ proptest! {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// §9.18: `link(Ref(x))` against a store's specs is `Absent` exactly when
-    /// the store knows `x` and it has no function, `x`'s own function linked
-    /// when it has one, and `Unknown(x)` for an id no event names.
+    /// §9.18 and law 14: the anonymous term `Ref(x)`, linked in a store, is
+    /// `Absent` exactly when the store knows `x` and it has no function, and
+    /// `Unknown(x)` for an id no event names, at every instant. Where `x` has
+    /// a function, it reads what `link(x)` reads at every instant at which
+    /// `x` is on no loop, and `∅` where `x` is on a loop.
     #[test]
     fn a_reference_links_to_absent_exactly_for_a_known_todo_with_no_function(
         log in a_log_with_absence(),
         asked in 0i64..WINDOW,
+        probes in prop::collection::vec(0i64..WINDOW, 3),
     ) {
         let (t, policy) = (moment(asked), roster());
         let functions = flatten(&log, t, &policy).expect("the log folds");
         let known: BTreeSet<&TodoId> = log.iter().map(TodoEvent::todo).collect();
         let specs = prodrome::fold::link_specs(&functions, known.iter().copied());
+        let stores = common::standing::legacy_store(specs, fpl::Env::new());
         for todo in TODOS.iter().chain(&["delta"]) {
             let id = TodoId::new(*todo).expect("a todo id");
-            let linked = fpl::link(&fpl::mk_ref((*todo).to_owned()).expect("a todo id"), &specs);
+            let node = fpl::Node::new(fpl::Prodrome::Legacy, *todo);
+            let reference = fpl::mk_ref((*todo).to_owned()).expect("a todo id");
+            let linked = fpl::link_term(&reference, &fpl::Prodrome::Legacy, &stores);
             match (known.contains(&id), functions.get(&id)) {
                 (false, _) => prop_assert_eq!(
                     linked,
-                    Err(fpl::LinkError::Unknown((*todo).to_owned())),
+                    fpl::Linked::new(Schedule::constant(fpl::Standing::Unknown(
+                        BTreeSet::from([node])
+                    ))),
                     "Ref({}) never seen",
                     todo
                 ),
                 (true, None) => prop_assert_eq!(
                     linked,
-                    Ok(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
+                    fpl::Linked::from(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
                     "Ref({}) known, no function",
                     todo
                 ),
-                // A loop is named from where it was entered, so only what it
-                // links to is compared.
-                (true, Some(function)) => prop_assert_eq!(
-                    linked.ok(),
-                    fpl::link(function, &specs).ok(),
-                    "Ref({}) with a function",
-                    todo
-                ),
+                (true, Some(_)) => {
+                    let own = fpl::link(&node, &stores);
+                    for at in probes.iter().map(|h| fpl::instant_of(moment(*h))) {
+                        let env = fpl::Env::new();
+                        match own.at(at) {
+                            fpl::Standing::OnLoop => prop_assert_eq!(
+                                linked.fulfillment(at, &env),
+                                fpl::Standing::Term(None),
+                                "Ref({}) of a todo on a loop", todo
+                            ),
+                            fpl::Standing::Term(_) | fpl::Standing::Unknown(_) => prop_assert_eq!(
+                                linked.fulfillment(at, &env),
+                                own.fulfillment(at, &env),
+                                "Ref({}) with a function", todo
+                            ),
+                        }
+                    }
+                }
             }
         }
     }
 
-    /// §9.9 over the same logs: every row's function is `flatten`'s, `Absent`
-    /// where there is none, and its value is that function linked against
-    /// every known todo's, read under the confirmed environment — a number,
-    /// `∅`, or the `LinkError`.
+    /// §9.9 and law 18 (c) over the same logs: every row's function is
+    /// `flatten`'s, `Absent` where there is none, and its value is the
+    /// standing of its node at the instant, in the set of the store's one
+    /// prodrome under the confirmed environment: a number, `∅` (also on a
+    /// loop), or the unknown todos that its walk meets.
     #[test]
     fn every_row_reads_its_function_linked_over_what_the_store_knows(
         log in a_log_with_absence(),
@@ -1269,11 +1294,241 @@ proptest! {
         for row in &rows {
             let spec = functions.get(&row.key).cloned().unwrap_or_else(fpl::mk_absent);
             prop_assert_eq!(row.spec(), &spec);
-            let linked = fpl::link(&spec, &specs);
-            prop_assert_eq!(
-                row.value(),
-                linked.as_ref().map(|linked| fpl::fulfillment(linked, fpl::instant_of(t), &env))
-            );
+            let stores = common::standing::legacy_store(specs.clone(), env.clone());
+            let node = fpl::Node::new(fpl::Prodrome::Legacy, row.key.as_str());
+            let expected = common::standing::row_value(&stores, &node, fpl::instant_of(t))
+                .map_err(TestCaseError::fail)?;
+            prop_assert_eq!(row.value().map_err(|unlinked| unlinked.nodes.clone()), expected);
         }
+    }
+}
+
+// --- Loops of references (docs/design-loops-heal.md, laws 93 to 98) ----------
+
+/// The set of stores that a reading of `nodes` at `t` under `policy` links
+/// in: each prodrome, the legacy one included (`fold::stores`).
+fn stores_at(nodes: &[Chain], t: Datetime, policy: &Untrusted) -> fpl::Stores {
+    prodrome::fold::stores(&fold(nodes), fpl::instant_of(t), policy).expect("the DAG folds")
+}
+
+/// The node of a row of the legacy chain.
+fn legacy(key: &TodoId) -> fpl::Node {
+    fpl::Node::new(fpl::Prodrome::Legacy, key.as_str())
+}
+
+/// Law 18 (c) and law 94 for every row of `nodes` at `t`: the row's value
+/// is the standing of its node in the definition, and its path is there
+/// exactly where the node is on a loop.
+fn rows_read_their_standings(
+    nodes: &[Chain],
+    t: Datetime,
+    policy: &Untrusted,
+) -> Result<(), TestCaseError> {
+    let stores = stores_at(nodes, t, policy);
+    let now = fpl::instant_of(t);
+    for row in view::entries(nodes, t, policy).expect("the DAG folds") {
+        let node = legacy(&row.key);
+        let expected =
+            common::standing::row_value(&stores, &node, now).map_err(TestCaseError::fail)?;
+        prop_assert_eq!(
+            row.value().map_err(|unlinked| unlinked.nodes.clone()),
+            expected,
+            "{}",
+            node
+        );
+        prop_assert_eq!(
+            row.loop_path().is_some(),
+            fpl::returns(&stores, &node, now),
+            "{}",
+            node
+        );
+    }
+    Ok(())
+}
+
+/// The piece of `function` in force at `at`.
+fn in_force(function: &Term, at: fpl::Instant) -> &Term {
+    if let prodrome::term::TermF::Piecewise(schedule) = function.out() {
+        schedule.at(at)
+    } else {
+        function
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(128))]
+
+    /// Law 93: a todo priced as another reads it at every instant. Where a
+    /// row's standing at `t` is a value and the piece in force of its
+    /// function is `Ref(x)`, it reads what `x` reads (`∅` where `x` is on a
+    /// loop); where the piece is a `Least` of references, the least of the
+    /// members' numbers. Its standing is `OnLoop` exactly where its walk
+    /// returns to it, and its path is there exactly then.
+    #[test]
+    fn a_todo_priced_as_another_reads_its_row(log in a_log_with_loops(), asked in 0i64..WINDOW) {
+        let (t, policy) = (moment(asked), roster());
+        let nodes = chain_of(&log);
+        rows_read_their_standings(&nodes, t, &policy)?;
+        let rows = view::entries(&nodes, t, &policy).expect("the log folds");
+        let value = |key: &str| {
+            rows.iter()
+                .find(|row| row.key.as_str() == key)
+                .map(|row| row.value().map_err(|unlinked| unlinked.nodes.clone()))
+        };
+        let now = fpl::instant_of(t);
+        for row in &rows {
+            let Ok(mine) = row.value() else { continue };
+            let read = |term: &Term| {
+                if let prodrome::term::TermF::Ref { store: None, entity } = term.out() {
+                    Some(entity.clone())
+                } else {
+                    None
+                }
+            };
+            let piece = in_force(row.spec(), now);
+            if let Some(entity) = read(piece) {
+                if let Some(theirs) = value(&entity) {
+                    prop_assert_eq!(Ok(mine), theirs, "{} reads {}", row.key, entity);
+                }
+            }
+            if let prodrome::term::TermF::Least { terms } = piece.out() {
+                {
+                    let Some(keys) = terms.iter().map(read).collect::<Option<Vec<String>>>() else { continue };
+                    let Some(values) = keys.iter().map(|key| value(key)).collect::<Option<Vec<_>>>() else { continue };
+                    let numbers: Vec<f64> = values.into_iter().filter_map(|v| v.ok().flatten()).collect();
+                    let least = numbers.into_iter().reduce(f64::min);
+                    prop_assert_eq!(mine, least, "{} reads the least of {:?}", row.key, keys);
+                }
+            }
+        }
+    }
+
+    /// Law 93 and law 96 over a store: a piece that the walk of a row at `t`
+    /// does not reach decides nothing. A revise that closes a loop on a todo,
+    /// followed by a revise to a number, leaves the todo's row at any later
+    /// instant as it is without the loop.
+    #[test]
+    fn an_earlier_piece_decides_nothing(
+        log in a_log_with_loops(),
+        repair in a_repair(),
+        loop_at in 0i64..WINDOW,
+        after in 0i64..WINDOW,
+    ) {
+        let policy = roster();
+        let key = repair.todo().clone();
+        let looped = mk_spec_revised(key.as_str(), moment(loop_at), "ada", fpl::mk_ref(key.as_str().to_owned()).expect("a key"), "loop")
+            .expect("valid");
+        let t = moment(3 * WINDOW + 86_400 + after);
+        let with = chain_of(&[log.clone(), vec![looped, repair.clone()]].concat());
+        let without = chain_of(&[log, vec![repair]].concat());
+        let row = |nodes: &[Chain]| {
+            view::entries(nodes, t, &policy)
+                .expect("the log folds")
+                .into_iter()
+                .find(|row| row.key == key)
+                .map(|row| (row.value().map_err(|unlinked| unlinked.nodes.clone()), row.loop_path().cloned()))
+        };
+        prop_assert_eq!(row(&with), row(&without));
+        rows_read_their_standings(&with, t, &policy)?;
+    }
+
+    /// Law 98: a store with no loop reads as before. Where the link of
+    /// release 0.10 links a row's function, the row's link is one `Term`
+    /// stretch with the same closed term, byte for byte, and the row reads
+    /// its value at `t`.
+    #[test]
+    fn a_store_with_no_loop_reads_as_before(
+        plain in a_log(),
+        absent in a_log_with_absence(),
+        asked in 0i64..WINDOW,
+    ) {
+        let (t, policy) = (moment(asked), roster());
+        for log in [&plain, &absent] {
+            let rows = view::entries(&chain_of(log), t, &policy).expect("the log folds");
+            let functions = flatten(log, t, &policy).expect("the log folds");
+            let specs = prodrome::fold::link_specs(&functions, rows.iter().map(|row| &row.key));
+            let env = env_at(log, t, &policy);
+            for row in &rows {
+                let Some(before) = common::standing::link_010(row.spec(), &specs, &fpl::Stores::new()) else {
+                    continue;
+                };
+                prop_assert_eq!(row.value().ok(), Some(fpl::fulfillment(&before, fpl::instant_of(t), &env)));
+                prop_assert_eq!(row.linked(), &fpl::Linked::from(before), "{}", row.key);
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(24))]
+
+    /// Law 95: a loop heals by a revise. (i) A revise of a todo to a spec with
+    /// no reference, which descends from every spec write of the todo, leaves
+    /// the todo on no loop at any instant from the revise on. (ii) Each row
+    /// then reads its standing (law 18 (c)). On one writer's chain, and on
+    /// two writers who wrote loops on both sides, synced, and repaired.
+    #[test]
+    fn a_revise_with_no_reference_leaves_no_loop(
+        log in a_log_with_loops(),
+        (shared, mine, theirs) in two_writers_with_loops(),
+        repair in a_repair(),
+        later in 0i64..WINDOW,
+    ) {
+        let policy = roster();
+        let r = fpl::instant_of(repair.at());
+        let node = legacy(repair.todo());
+        let check = |nodes: &[Chain]| -> Result<(), TestCaseError> {
+            for t in [repair.at(), moment(3 * WINDOW + 86_400 + later), far()] {
+                let stores = stores_at(nodes, t, &policy);
+                let linked = fpl::link(&node, &stores);
+                for s in [r, fpl::instant_of(t)] {
+                    prop_assert!(linked.at(s) != &fpl::Standing::OnLoop, "{} at {} in a reading at {:?}", node, s, t);
+                }
+                rows_read_their_standings(nodes, t, &policy)?;
+            }
+            Ok(())
+        };
+        check(&chain_of(&[log, vec![repair.clone()]].concat()))?;
+        let (_guard, store) = diverged(&shared, &mine, &theirs);
+        seal(&store, repair.clone());
+        check(&nodes_from(&store))?;
+    }
+
+    /// Law 97: readers agree. Two readers who hold the same objects read, at
+    /// the same instant under the same policy, the same rows, standings and
+    /// loop paths, whatever the order in which the objects arrived: the two
+    /// sides synced in either order, the union of two clones as files, and
+    /// any linear extension of the DAG (law 25).
+    #[test]
+    fn readers_of_one_object_set_read_one_loop(
+        (shared, mine, theirs) in two_writers_with_loops(),
+        keys in prop::collection::vec(any::<u32>(), 0..40),
+        when in 0i64..(2 * WINDOW),
+    ) {
+        let policy = roster();
+        let t = moment(when);
+        let (_one, here) = diverged(&shared, &mine, &theirs);
+        let (_two, there) = diverged(&shared, &theirs, &mine);
+        let nodes = nodes_from(&here);
+        let rows = view::entries(&nodes, t, &policy).expect("folds");
+        prop_assert_eq!(&view::entries(&nodes_from(&there), t, &policy).expect("folds"), &rows);
+        // Another linear extension lists a row's stream in its own order
+        // (law 25), so the law compares what the link gives.
+        let standings = |rows: &[view::Entry<Event>]| -> Vec<(TodoId, view::Price)> {
+            rows.iter().map(|row| (row.key.clone(), row.price.clone())).collect()
+        };
+        prop_assert_eq!(
+            standings(&view::entries(&relinearised(&nodes, &keys), t, &policy).expect("folds")),
+            standings(&rows)
+        );
+        // Two clones copy the shared objects as files, so they need one.
+        if !shared.is_empty() {
+            let (guard, left, right) = clones(&shared, &mine, &theirs);
+            let unioned = Store::new(guard.0.join("unioned"), roster());
+            copy_files(&left, unioned.root());
+            copy_files(&right, unioned.root());
+            prop_assert_eq!(&view::entries(&nodes_from(&unioned), t, &policy).expect("folds"), &rows);
+        }
+        rows_read_their_standings(&nodes, t, &policy)?;
     }
 }

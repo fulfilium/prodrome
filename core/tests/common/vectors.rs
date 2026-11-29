@@ -46,6 +46,7 @@ pub const VECTORS: Table = Table(&[
     ("Recurs", &["untrusted", "events", "at", "cases"]),
     ("Changes", &["cases"]),
     ("Husks", &["cases"]),
+    ("Loops", &["cases"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -93,8 +94,24 @@ pub const VECTORS: Table = Table(&[
         &["seed", "term", "from", "to", "exact", "knots"],
     ),
     ("ViewCase", &["seed", "events", "instants"]),
-    // A term, what it links to (None where refused), and its readings.
-    ("LinkCase", &["term", "linked", "samples", "refused"]),
+    // A term, the schedule of standings that it links to, its readings, and
+    // the loop path of the todo that it names where that todo is on a loop.
+    ("LinkCase", &["term", "standings", "samples", "path"]),
+    // One case of `docs/design-loops-heal.md`, section 4: its stores, and
+    // what each reading of them gives.
+    ("LoopCase", &["name", "stores", "readings"]),
+    // One store of a loop case: its label, its genesis (None for the legacy
+    // chain), the name that a qualified reference uses, and its events.
+    ("LoopStore", &["label", "genesis", "name", "events"]),
+    // One event of a store, as its canonical print, and the index of the
+    // event that it is sealed on (None for the first).
+    ("LoopEvent", &["event", "parent"]),
+    // One reading: its instant, the actors the policy does not bind, the
+    // labels of the stores it holds, and its rows.
+    ("LoopReading", &["at", "untrusted", "readers", "rows"]),
+    // One row of a reading: a number, 'absent' or None where it does not
+    // link, the unknown todos, and the loop path where it is on a loop.
+    ("LoopRow", &["store", "todo", "value", "unlinked", "path"]),
     // A term that reads the tendings, and its readings against them.
     ("RecurCase", &["term", "samples"]),
     // A store of changes: what it starts from, what is written, and what it reads.
@@ -124,9 +141,15 @@ pub const VECTORS: Table = Table(&[
     ("Conflict", &["todo", "kind", "writes"]),
     // The same, inside a view row, which already knows its todo.
     ("RowConflict", &["kind", "writes"]),
-    // Why a term does not link: `unknown` with the todo, or `cycle` with the
-    // loop, its first todo repeated at the end.
-    ("Refused", &["kind", "todos"]),
+    // One stretch of a link, from `at` (None for the head): its standing,
+    // `term`, `loop` or `unknown`, the print of its term (None for no term),
+    // and the unknown todos.
+    ("Stretch", &["at", "standing", "linked", "unknown"]),
+    // The loop path of `todo` at `at` (§7.2), and its steps.
+    ("LoopPath", &["todo", "at", "steps"]),
+    // One step of a loop path: the todo that a reference names, and the
+    // kind of the read, `same-instant` or `moved`.
+    ("LoopStep", &["to", "read"]),
     // One write to a store, as the handle writing into `genesis` does it.
     ("Step", &["op", "genesis", "event", "answer", "writes"]),
     // One todo's state and value, in its prodrome.
