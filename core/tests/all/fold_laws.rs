@@ -1241,7 +1241,7 @@ proptest! {
                 (false, _) => prop_assert_eq!(
                     linked,
                     fpl::Linked::new(Schedule::constant(fpl::Standing::Unknown(
-                        BTreeSet::from([node])
+                        fpl::Unknown::node(node)
                     ))),
                     "Ref({}) never seen",
                     todo

@@ -11,10 +11,6 @@ use crate::schedule::Schedule;
 /// can fail. The map also builds the schedule of a `Piecewise` from its
 /// mapped knots, because only it knows whether the instants of `T` are
 /// ordered and must be checked.
-///
-/// Outside the tests, no code maps the fields of a layer yet: the expansion
-/// of a call, in stage 3, is the first.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait FieldsMap<S: Scalars, T: Scalars> {
     type Error;
 
@@ -31,7 +27,6 @@ pub(crate) trait FieldsMap<S: Scalars, T: Scalars> {
     ) -> Result<Schedule<A, T>, Self::Error>;
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl<A, S: Scalars> KernelF<A, S> {
     /// The layer with each field that is not a child mapped by `map`, in
     /// declaration order; it stops at the first error. The children are

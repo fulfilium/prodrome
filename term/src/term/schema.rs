@@ -1,18 +1,22 @@
+use std::convert::Infallible;
 use std::sync::OnceLock;
 
-use crate::fpl::{
-    mk_absent, mk_after, mk_conj, mk_curve, mk_decay, mk_flat, mk_gate, mk_importance, mk_least,
-    mk_offset, mk_offset_by, mk_periodic, mk_piecewise, mk_recur, mk_ref, mk_ref_in, mk_shift,
-    mk_within, Delta, FplError, Instant, PRIORITY_POWER,
-};
+use prodrome_data::event::Hash;
 use prodrome_data::literal::{Signature, Vocabulary};
 
-use super::{CurvePoint, KernelF, Term, TermF};
+use crate::fpl::{Delta, FplError, Instant, PRIORITY_POWER};
+use crate::schedule::Schedule;
 
-/// One field of a layer. Every format renders and reads a term's fields
+use super::body::BodyF;
+use super::scalars::{Given, Hole, Holed, Scalars};
+use super::{Argument, CurvePoint, KernelF, Term, TermF};
+
+/// One field of a layer. Every format renders and reads a layer's fields
 /// through this type, so it is the one place where the fields are named.
+/// `H` is what a field that holds a parameter shows: a [`Hole`] in a body,
+/// and nothing in a term, whose `H` has no value.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Slot<A> {
+pub enum Slot<A, H = Infallible> {
     Real(f64),
     At(Instant),
     Span(Delta),
@@ -22,19 +26,36 @@ pub enum Slot<A> {
     Child(A),
     Children(Vec<A>),
     /// A tuple of records, each a `row` constructor with its own fields.
-    Rows(&'static str, Vec<Fields<A>>),
+    Rows(&'static str, Vec<Fields<A, H>>),
+    /// The hash of the body that a call names.
+    Hash(Hash),
+    /// The arguments of a call, each one leaf slot: a child, a number, an
+    /// instant, a span, a text or a parameter.
+    Arguments(Vec<Slot<A, H>>),
+    /// A parameter of a body, at a field of its sort.
+    Arg(H),
 }
 
-pub type Fields<A> = Vec<(&'static str, Slot<A>)>;
+pub type Fields<A, H = Infallible> = Vec<(&'static str, Slot<A, H>)>;
 
-impl<A> Slot<A> {
+impl<A, H> Slot<A, H> {
     pub fn holds_term(&self) -> bool {
         match self {
             Slot::Child(_) | Slot::Children(_) => true,
             Slot::Rows(_, rows) => rows.iter().flatten().any(|(_, slot)| slot.holds_term()),
+            Slot::Arguments(args) => args.iter().any(Slot::holds_term),
             _ => false,
         }
     }
+}
+
+/// The listing of one layer: a constructor's name and its fields, in
+/// declared order, or a parameter of sort `term`, which stands where a child
+/// stands and has no fields.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Listing<A, H> {
+    Construct(&'static str, Fields<A, H>),
+    Hole(H),
 }
 
 /// The constructor's name and its fields, in declared order.
@@ -56,15 +77,91 @@ pub fn fields<A>(layer: &TermF<A>) -> (&'static str, Fields<&A>) {
                 ("entity", Text(entity.clone())),
             ],
         ),
+        TermF::Call { definition, args } => call_fields::<A, Given>(definition, args),
+    }
+}
+
+/// The listing of a layer of a body: the fields of the same constructor of
+/// a term, with a [`Slot::Arg`] at each field that holds a parameter.
+pub fn body_fields<A>(layer: &BodyF<A>) -> Listing<&A, Hole> {
+    match layer {
+        BodyF::Kernel(layer) => {
+            let (name, fields) = kernel_fields(layer);
+            Listing::Construct(name, fields)
+        }
+        BodyF::Ref { todo } => Listing::Construct("Ref", vec![("todo", Holed::entity_slot(todo))]),
+        BodyF::Call { definition, args } => {
+            let (name, fields) = call_fields::<A, Holed>(definition, args);
+            Listing::Construct(name, fields)
+        }
+        BodyF::Arg(index) => Listing::Hole(Hole {
+            index: *index,
+            sort: super::Sort::Term,
+        }),
+    }
+}
+
+/// The fields of a call: the hash of its body and its arguments.
+fn call_fields<'a, A, S: Scalars>(
+    definition: &Hash,
+    args: &'a [Argument<A, S>],
+) -> (&'static str, Fields<&'a A, S::Hole>) {
+    (
+        "Call",
+        vec![
+            ("definition", Slot::Hash(definition.clone())),
+            (
+                "args",
+                Slot::Arguments(
+                    args.iter()
+                        .map(|arg| match arg {
+                            Argument::Term(term) => Slot::Child(term),
+                            Argument::Number(number) => S::number_slot(number),
+                            Argument::At(at) => S::at_slot(at),
+                            Argument::Span(span) => S::span_slot(span),
+                            Argument::Entity(entity) => S::entity_slot(entity),
+                        })
+                        .collect(),
+                ),
+            ),
+        ],
+    )
+}
+
+/// Each parameter of `listing`, in declaration order.
+pub(crate) fn each_hole<A, H>(listing: &Listing<A, H>, visit: &mut impl FnMut(&H)) {
+    fn slots<A, H>(fields: &Fields<A, H>, visit: &mut impl FnMut(&H)) {
+        for (_, slot) in fields {
+            slot_holes(slot, visit);
+        }
+    }
+    fn slot_holes<A, H>(slot: &Slot<A, H>, visit: &mut impl FnMut(&H)) {
+        match slot {
+            Slot::Arg(hole) => visit(hole),
+            Slot::Rows(_, rows) => rows.iter().for_each(|row| slots(row, visit)),
+            Slot::Arguments(args) => args.iter().for_each(|arg| slot_holes(arg, visit)),
+            Slot::Real(_)
+            | Slot::At(_)
+            | Slot::Span(_)
+            | Slot::Text(_)
+            | Slot::Nothing
+            | Slot::Child(_)
+            | Slot::Children(_)
+            | Slot::Hash(_) => {}
+        }
+    }
+    match listing {
+        Listing::Construct(_, fields) => slots(fields, visit),
+        Listing::Hole(hole) => visit(hole),
     }
 }
 
 /// The constructor's name and its fields, in declared order, for a layer of
-/// the kernel.
-pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
+/// the kernel at any stage.
+pub fn kernel_fields<A, S: Scalars>(layer: &KernelF<A, S>) -> (&'static str, Fields<&A, S::Hole>) {
     use Slot::*;
     match layer {
-        KernelF::Flat { value } => ("Flat", vec![("value", Real(*value))]),
+        KernelF::Flat { value } => ("Flat", vec![("value", S::number_slot(value))]),
         KernelF::Decay {
             start,
             end,
@@ -74,11 +171,14 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
         } => (
             "Decay",
             vec![
-                ("start", Real(*start)),
-                ("end", Real(*end)),
-                ("end_date", At(*end_date)),
-                ("lead_up", Span(*lead_up)),
-                ("start_date", start_date.map_or(Nothing, At)),
+                ("start", S::number_slot(start)),
+                ("end", S::number_slot(end)),
+                ("end_date", S::at_slot(end_date)),
+                ("lead_up", S::span_slot(lead_up)),
+                (
+                    "start_date",
+                    start_date.as_ref().map_or(Nothing, S::at_slot),
+                ),
             ],
         ),
         KernelF::Curve { points } => (
@@ -91,8 +191,8 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
                         .iter()
                         .map(|point| {
                             vec![
-                                ("at", At(point.at)),
-                                ("value", Real(point.value)),
+                                ("at", S::at_slot(&point.at)),
+                                ("value", S::number_slot(&point.value)),
                                 ("label", Text(point.label.clone())),
                             ]
                         })
@@ -102,31 +202,35 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
         ),
         KernelF::Conj { terms, p } => (
             "Conj",
-            vec![("terms", Children(terms.iter().collect())), ("p", Real(*p))],
+            vec![
+                ("terms", Children(terms.iter().collect())),
+                ("p", S::number_slot(p)),
+            ],
         ),
         KernelF::Least { terms } => ("Least", vec![("terms", Children(terms.iter().collect()))]),
         KernelF::Offset { delta, term } => (
             "Offset",
-            vec![("delta", Real(*delta)), ("term", Child(term))],
+            vec![("delta", S::number_slot(delta)), ("term", Child(term))],
         ),
         KernelF::Gate { gate, body } => {
             ("Gate", vec![("gate", Child(gate)), ("body", Child(body))])
         }
         KernelF::Shift { delta, term } => (
             "Shift",
-            vec![("delta", Span(*delta)), ("term", Child(term))],
+            vec![("delta", S::span_slot(delta)), ("term", Child(term))],
         ),
         KernelF::Within { window, p, term } => (
             "Within",
             vec![
-                ("window", Span(*window)),
-                ("p", Real(*p)),
+                ("window", S::span_slot(window)),
+                ("p", S::number_slot(p)),
                 ("term", Child(term)),
             ],
         ),
-        KernelF::Importance { w, term } => {
-            ("Importance", vec![("w", Real(*w)), ("term", Child(term))])
-        }
+        KernelF::Importance { w, term } => (
+            "Importance",
+            vec![("w", S::number_slot(w)), ("term", Child(term))],
+        ),
         KernelF::After {
             event,
             anchor,
@@ -136,11 +240,11 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
         } => (
             "After",
             vec![
-                ("event", Text(event.clone())),
-                ("anchor", At(*anchor)),
+                ("event", S::entity_slot(event)),
+                ("anchor", S::at_slot(anchor)),
                 ("term", Child(term)),
                 ("pending", Child(pending)),
-                ("needs", needs.map_or(Nothing, Span)),
+                ("needs", needs.as_ref().map_or(Nothing, S::span_slot)),
             ],
         ),
         KernelF::Recur {
@@ -151,8 +255,8 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
         } => (
             "Recur",
             vec![
-                ("todo", Text(todo.clone())),
-                ("anchor", At(*anchor)),
+                ("todo", S::entity_slot(todo)),
+                ("anchor", S::at_slot(anchor)),
                 ("term", Child(term)),
                 ("pending", Child(pending)),
             ],
@@ -164,8 +268,8 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
         } => (
             "Periodic",
             vec![
-                ("period", Span(*period)),
-                ("anchor", At(*anchor)),
+                ("period", S::span_slot(period)),
+                ("anchor", S::at_slot(anchor)),
                 ("term", Child(term)),
             ],
         ),
@@ -180,7 +284,7 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
                         schedule
                             .knots()
                             .iter()
-                            .map(|(at, term)| vec![("at", At(*at)), ("term", Child(term))])
+                            .map(|(at, term)| vec![("at", S::at_slot(at)), ("term", Child(term))])
                             .collect(),
                     ),
                 ),
@@ -194,14 +298,34 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
     }
 }
 
-/// A format's reader of the fields of one constructor.
+/// A format's reader of the fields of one constructor, at one stage: a
+/// term's reader reads values, and a body's reader reads a literal or a
+/// parameter at each field.
 pub trait FieldSource: Sized {
-    fn real(&mut self, name: &'static str) -> Field<f64>;
-    fn at(&mut self, name: &'static str) -> Field<Instant>;
-    fn span(&mut self, name: &'static str) -> Field<Delta>;
+    /// The stage's fields.
+    type Scalars: Scalars;
+    /// The type of a child that the reader builds.
+    type Child;
+
+    fn real(&mut self, name: &'static str) -> Field<<Self::Scalars as Scalars>::Number>;
+    fn at(&mut self, name: &'static str) -> Field<<Self::Scalars as Scalars>::At>;
+    fn span(&mut self, name: &'static str) -> Field<<Self::Scalars as Scalars>::Span>;
+    /// The name of an entity. A term's reader reads a missing name as the
+    /// empty text, which every smart constructor of a named field refuses.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reader's refusal of the field.
+    fn entity(
+        &mut self,
+        name: &'static str,
+    ) -> Result<<Self::Scalars as Scalars>::Entity, FplError>;
     fn text(&mut self, name: &'static str) -> Field<String>;
-    fn child(&mut self, name: &'static str) -> Field<Term>;
-    fn children(&mut self, name: &'static str) -> Field<Vec<Term>>;
+    fn hash(&mut self, name: &'static str) -> Field<Hash>;
+    fn child(&mut self, name: &'static str) -> Field<Self::Child>;
+    fn children(&mut self, name: &'static str) -> Field<Vec<Self::Child>>;
+    fn arguments(&mut self, name: &'static str)
+        -> Field<Vec<Argument<Self::Child, Self::Scalars>>>;
     fn rows<T>(
         &mut self,
         name: &'static str,
@@ -228,132 +352,215 @@ impl<T> Field<T> {
         )
     }
 
-    fn need(self) -> Result<T, FplError> {
+    pub(crate) fn need(self) -> Result<T, FplError> {
         self.read?
             .ok_or_else(|| FplError(format!("missing field {:?}", self.name)))
     }
 
-    fn or(self, default: T) -> Result<T, FplError> {
+    pub(crate) fn or(self, default: T) -> Result<T, FplError> {
         Ok(self.read?.unwrap_or(default))
     }
 
-    fn maybe(self) -> Result<Option<T>, FplError> {
+    pub(crate) fn maybe(self) -> Result<Option<T>, FplError> {
         self.read
     }
 }
 
 impl Field<String> {
-    fn or_default(self) -> Result<String, FplError> {
+    /// The text, or the empty text where the field is absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns the reader's refusal of the field.
+    pub fn or_default(self) -> Result<String, FplError> {
         self.or(String::new())
     }
 }
 
-type Builder<S> = fn(&mut S) -> Result<Term, FplError>;
+/// One constructor as a literal writes it, with its fields read and not yet
+/// checked: a layer of the kernel, a reference, a qualified reference or a
+/// call. Each stage builds its own layer from it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Written<C, S: Scalars> {
+    Kernel(KernelF<C, S>),
+    Ref(S::Entity),
+    RefIn {
+        store: String,
+        entity: String,
+    },
+    Call {
+        definition: Hash,
+        args: Vec<Argument<C, S>>,
+    },
+}
 
-/// Each constructor read in declared order; the defaults are what a hand-written
-/// literal may leave out.
-fn builders<S: FieldSource>() -> [(&'static str, Builder<S>); 18] {
+type Builder<F> =
+    fn(&mut F) -> Result<Written<<F as FieldSource>::Child, <F as FieldSource>::Scalars>, FplError>;
+
+/// Each constructor read in declared order; the defaults are what a
+/// hand-written literal may leave out.
+fn builders<F: FieldSource>() -> [(&'static str, Builder<F>); 19] {
+    fn kernel<C, S: Scalars>(layer: KernelF<C, S>) -> Result<Written<C, S>, FplError> {
+        Ok(Written::Kernel(layer))
+    }
     [
-        ("Flat", |s| mk_flat(s.real("value").need()?)),
+        ("Flat", |s| {
+            kernel(KernelF::Flat {
+                value: s.real("value").need()?,
+            })
+        }),
         ("Decay", |s| {
-            mk_decay(
-                s.real("start").need()?,
-                s.real("end").need()?,
-                s.at("end_date").need()?,
-                s.span("lead_up").or(Delta::weeks(1))?,
-                s.at("start_date").maybe()?,
-            )
+            kernel(KernelF::Decay {
+                start: s.real("start").need()?,
+                end: s.real("end").need()?,
+                end_date: s.at("end_date").need()?,
+                lead_up: s
+                    .span("lead_up")
+                    .or(F::Scalars::literal_span(Delta::weeks(1)))?,
+                start_date: s.at("start_date").maybe()?,
+            })
         }),
         ("Curve", |s| {
-            mk_curve(
-                s.rows("points", "CurvePoint", |point| {
-                    Ok(CurvePoint {
-                        at: point.at("at").need()?,
-                        value: point.real("value").need()?,
-                        label: point.text("label").or_default()?,
+            kernel(KernelF::Curve {
+                points: s
+                    .rows("points", "CurvePoint", |point| {
+                        Ok(CurvePoint {
+                            at: point.at("at").need()?,
+                            value: point.real("value").need()?,
+                            label: point.text("label").or_default()?,
+                        })
                     })
-                })
-                .need()?,
-            )
+                    .need()?,
+            })
         }),
         ("Conj", |s| {
-            mk_conj(s.children("terms").need()?, s.real("p").or(PRIORITY_POWER)?)
+            kernel(KernelF::Conj {
+                terms: s.children("terms").need()?,
+                p: s.real("p").or(F::Scalars::literal_number(PRIORITY_POWER))?,
+            })
         }),
-        ("Least", |s| mk_least(s.children("terms").need()?)),
+        ("Least", |s| {
+            kernel(KernelF::Least {
+                terms: s.children("terms").need()?,
+            })
+        }),
         ("Offset", |s| {
-            mk_offset(s.real("delta").need()?, s.child("term").need()?)
+            kernel(KernelF::Offset {
+                delta: s.real("delta").need()?,
+                term: s.child("term").need()?,
+            })
         }),
         ("Gate", |s| {
-            mk_gate(s.child("gate").need()?, s.child("body").need()?)
+            kernel(KernelF::Gate {
+                gate: s.child("gate").need()?,
+                body: s.child("body").need()?,
+            })
         }),
         ("Shift", |s| {
-            mk_shift(s.span("delta").need()?, s.child("term").need()?)
+            kernel(KernelF::Shift {
+                delta: s.span("delta").need()?,
+                term: s.child("term").need()?,
+            })
         }),
         ("Within", |s| {
-            mk_within(
-                s.span("window").need()?,
-                s.real("p").need()?,
-                s.child("term").need()?,
-            )
+            kernel(KernelF::Within {
+                window: s.span("window").need()?,
+                p: s.real("p").need()?,
+                term: s.child("term").need()?,
+            })
         }),
         ("Importance", |s| {
-            mk_importance(s.real("w").need()?, s.child("term").need()?)
+            kernel(KernelF::Importance {
+                w: s.real("w").need()?,
+                term: s.child("term").need()?,
+            })
         }),
         ("After", |s| {
-            mk_after(
-                s.text("event").or_default()?,
-                s.at("anchor").need()?,
-                s.child("term").need()?,
-                s.child("pending").need()?,
-                s.span("needs").maybe()?,
-            )
+            kernel(KernelF::After {
+                event: s.entity("event")?,
+                anchor: s.at("anchor").need()?,
+                term: s.child("term").need()?,
+                pending: s.child("pending").need()?,
+                needs: s.span("needs").maybe()?,
+            })
         }),
         ("Recur", |s| {
-            mk_recur(
-                s.text("todo").or_default()?,
-                s.at("anchor").need()?,
-                s.child("term").need()?,
-                s.child("pending").need()?,
-            )
+            kernel(KernelF::Recur {
+                todo: s.entity("todo")?,
+                anchor: s.at("anchor").need()?,
+                term: s.child("term").need()?,
+                pending: s.child("pending").need()?,
+            })
         }),
         ("Periodic", |s| {
-            mk_periodic(
-                s.span("period").need()?,
-                s.at("anchor").need()?,
-                s.child("term").need()?,
-            )
+            kernel(KernelF::Periodic {
+                period: s.span("period").need()?,
+                anchor: s.at("anchor").need()?,
+                term: s.child("term").need()?,
+            })
         }),
         ("Piecewise", |s| {
-            mk_piecewise(
-                s.child("head").need()?,
-                s.rows("pieces", "Piece", |piece| {
+            let head = s.child("head").need()?;
+            let pieces = s
+                .rows("pieces", "Piece", |piece| {
                     Ok((piece.at("at").need()?, piece.child("term").need()?))
                 })
-                .need()?,
-            )
+                .need()?;
+            kernel(KernelF::Piecewise(Schedule::unchecked(head, pieces)))
         }),
         ("OffsetBy", |s| {
-            mk_offset_by(s.child("delta").need()?, s.child("term").need()?)
+            kernel(KernelF::OffsetBy {
+                delta: s.child("delta").need()?,
+                term: s.child("term").need()?,
+            })
         }),
-        ("Ref", |s| mk_ref(s.text("todo").or_default()?)),
+        ("Ref", |s| Ok(Written::Ref(s.entity("todo")?))),
         ("RefIn", |s| {
-            mk_ref_in(
-                s.text("store").or_default()?,
-                s.text("entity").or_default()?,
-            )
+            Ok(Written::RefIn {
+                store: s.text("store").or_default()?,
+                entity: s.text("entity").or_default()?,
+            })
         }),
-        ("Absent", |_| Ok(mk_absent())),
+        ("Call", |s| {
+            Ok(Written::Call {
+                definition: s.hash("definition").need()?,
+                args: s.arguments("args").need()?,
+            })
+        }),
+        ("Absent", |_| kernel(KernelF::Absent)),
     ]
 }
 
-/// The constructor `kind`, built by its `mk_*` function from the fields that
-/// `source` reads.
-pub fn build(kind: &str, source: &mut impl FieldSource) -> Result<Term, FplError> {
-    let (_, builder) = builders()
+/// The constructor `kind`, with the fields that `source` reads, as it is
+/// written and not yet checked.
+///
+/// # Errors
+///
+/// Refuses a `kind` that is not a constructor of SPEC §7, and a field that
+/// `source` refuses.
+pub fn written<F: FieldSource>(
+    kind: &str,
+    source: &mut F,
+) -> Result<Written<F::Child, F::Scalars>, FplError> {
+    let (_, builder) = builders::<F>()
         .into_iter()
         .find(|(name, _)| *name == kind)
         .ok_or_else(|| FplError(format!("{kind:?} is not one of SPEC §7's terms")))?;
     builder(source)
+}
+
+/// The constructor `kind`, built by its smart constructor from the fields
+/// that `source` reads.
+///
+/// # Errors
+///
+/// Refuses what [`written`] refuses, and a term that its smart constructor
+/// refuses.
+pub fn build(
+    kind: &str,
+    source: &mut impl FieldSource<Scalars = Given, Child = Term>,
+) -> Result<Term, FplError> {
+    crate::fpl::term_of(written(kind, source)?)
 }
 
 /// The constructor names of SPEC §7 and their declared field order, as a
@@ -376,16 +583,17 @@ impl Vocabulary for Signatures {
 }
 
 /// The signatures, which the first call records from the fields that each
-/// builder reads.
+/// builder reads, and the parameter `Arg(index, sort)` of a body.
 pub fn signatures() -> &'static Signatures {
     static SIGNATURES: OnceLock<Signatures> = OnceLock::new();
     SIGNATURES.get_or_init(|| {
         let mut recorder = Recorder::default();
         for (kind, builder) in builders::<Recorder>() {
             recorder.open(kind);
-            // Placeholders may be refused by `mk_*`; every field was read first.
+            // Every field is read before a builder returns.
             let _ = builder(&mut recorder);
         }
+        recorder.table.push(("Arg", vec!["index", "sort"]));
         Signatures(recorder.table)
     })
 }
@@ -415,6 +623,9 @@ impl Recorder {
 }
 
 impl FieldSource for Recorder {
+    type Scalars = Given;
+    type Child = ();
+
     fn real(&mut self, name: &'static str) -> Field<f64> {
         self.note(name, 0.0)
     }
@@ -427,15 +638,27 @@ impl FieldSource for Recorder {
         self.note(name, Delta::zero())
     }
 
+    fn entity(&mut self, name: &'static str) -> Result<String, FplError> {
+        self.note(name, String::new()).need()
+    }
+
     fn text(&mut self, name: &'static str) -> Field<String> {
         self.note(name, String::new())
     }
 
-    fn child(&mut self, name: &'static str) -> Field<Term> {
-        self.note(name, mk_absent())
+    fn hash(&mut self, name: &'static str) -> Field<Hash> {
+        self.note(name, prodrome_memo::name(b"", []))
     }
 
-    fn children(&mut self, name: &'static str) -> Field<Vec<Term>> {
+    fn child(&mut self, name: &'static str) -> Field<()> {
+        self.note(name, ())
+    }
+
+    fn children(&mut self, name: &'static str) -> Field<Vec<()>> {
+        self.note(name, Vec::new())
+    }
+
+    fn arguments(&mut self, name: &'static str) -> Field<Vec<Argument<()>>> {
         self.note(name, Vec::new())
     }
 
@@ -493,6 +716,6 @@ mod tests {
                 "{kind}"
             );
         }
-        assert_eq!(signatures().0.len(), 20);
+        assert_eq!(signatures().0.len(), 22);
     }
 }

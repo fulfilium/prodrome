@@ -225,9 +225,11 @@ fn the_seven_cases_read_as_section_4_gives() {
                 common::agrees("value", &value_of(&standing), field(row, "value"))
                     .unwrap_or_else(|e| panic!("{at}: {e}"));
                 let unknown: Vec<String> = match &standing {
-                    Standing::Unknown(nodes) => {
-                        nodes.iter().map(|node| node.shown_from(home)).collect()
-                    }
+                    Standing::Unknown(nodes) => nodes
+                        .nodes
+                        .iter()
+                        .map(|node| node.shown_from(home))
+                        .collect(),
                     Standing::Term(_) | Standing::OnLoop => Vec::new(),
                 };
                 assert_eq!(unknown, strings(row, "unlinked"), "{at}: unlinked");

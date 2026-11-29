@@ -12,7 +12,7 @@ use prodrome::fpl::{mk_conj, mk_least, parse_term, print_term};
 use prodrome::memo::{self, fold, Algebra, File, Holder, Memory, Outcome, Tree};
 use prodrome::schedule::Schedule;
 use prodrome::term::hash::{own, stored};
-use prodrome::term::{Closed, CurvePoint, Hashed, KernelF, Term, TermF};
+use prodrome::term::{Argument, Closed, CurvePoint, Hashed, KernelF, Term, TermF};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -203,6 +203,7 @@ fn map_reals(layer: TermF<Term>, f: &impl Fn(f64) -> f64) -> TermF<Term> {
         | TermF::Kernel(KernelF::Piecewise(_))
         | TermF::Kernel(KernelF::OffsetBy { .. })
         | TermF::Ref { .. }
+        | TermF::Call { .. }
         | TermF::Kernel(KernelF::Absent)) => layer,
     }
 }
@@ -408,6 +409,28 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
                     store: Some(format!("{store}x")),
                     entity: entity.clone(),
                 });
+            }
+            nudges
+        }
+        // A call: its hash, or the value of one argument that is not a
+        // term.
+        TermF::Call { definition, args } => {
+            let mut nudges = vec![TermF::Call {
+                definition: absent().hash(),
+                args: args.clone(),
+            }];
+            if *definition == absent().hash() {
+                nudges.clear();
+            }
+            for (index, arg) in args.iter().enumerate() {
+                if let Argument::Number(number) = arg {
+                    let mut args = args.clone();
+                    args[index] = Argument::Number(beside(*number));
+                    nudges.push(TermF::Call {
+                        definition: definition.clone(),
+                        args,
+                    });
+                }
             }
             nudges
         }

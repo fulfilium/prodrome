@@ -50,9 +50,8 @@ pub struct Unordered {
 
 impl<A, S: Scalars> Schedule<A, S> {
     /// A schedule of `head` and `knots` with no check of their order: a
-    /// schedule of a stage whose instants a program fills later. Outside
-    /// the tests, the expansion of a call in stage 3 is its first user.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// schedule of a body, whose instants the expansion of a call fills, or
+    /// a schedule that the smart constructor of a `Piecewise` checks next.
     pub(crate) fn unchecked(head: A, knots: Vec<(S::At, A)>) -> Schedule<A, S> {
         Schedule { head, knots }
     }

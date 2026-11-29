@@ -169,7 +169,7 @@ impl Target {
                 Hash::new(store.as_str()).ok()?,
                 TodoId::new(entity.as_str()).ok()?,
             )),
-            TermF::Kernel(_) => None,
+            TermF::Kernel(_) | TermF::Call { .. } => None,
         }
     }
 }
@@ -352,7 +352,7 @@ impl Stated {
                 }
                 Stated::MostUrgentOf(Several(targets))
             }
-            // No words write these constructs.
+            // No words write these constructs, nor a call of a body.
             TermF::Kernel(
                 KernelF::Decay {
                     start_date: Some(_),
@@ -371,7 +371,8 @@ impl Stated {
                 | KernelF::Piecewise(_)
                 | KernelF::OffsetBy { .. }
                 | KernelF::Absent,
-            ) => return None,
+            )
+            | TermF::Call { .. } => return None,
         };
         (stated.term().ok()? == *term).then_some(stated)
     }

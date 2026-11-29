@@ -19,6 +19,7 @@ mod link;
 mod node;
 pub mod observe;
 mod stores;
+mod unknown;
 mod walk;
 
 /// The standing of a todo at an instant, as `docs/design-loops-heal.md`

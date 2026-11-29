@@ -6,7 +6,7 @@ use chrono::Duration;
 
 use crate::fpl::{
     advance, delta_of_us, div_delta, eval, fulfillment, retreat, us_of, Closed, Env, Instant,
-    Linked, Node, Standing,
+    Linked, Standing, Unknown,
 };
 use prodrome_term::term::KernelF;
 
@@ -210,13 +210,13 @@ pub struct Knot {
 }
 
 /// A span of a window, `[from, to]`, on which a link does not link: its walk
-/// meets `nodes`, which the set of stores does not hold. A reader draws no
-/// line over the span.
+/// meets `nodes`, nodes that the set of stores does not hold, or calls that
+/// did not expand. A reader draws no line over the span.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unlinked {
     pub from: Instant,
     pub to: Instant,
-    pub nodes: BTreeSet<Node>,
+    pub nodes: Unknown,
 }
 
 /// A term's fulfillment over a window, and whether the knots are the whole
