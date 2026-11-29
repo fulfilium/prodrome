@@ -1525,8 +1525,13 @@ steps of the walk of `term`, a term of a function of `prodrome`, at `s`:
 one step for each reference of the piece in force at `s` and for each
 reference beneath a constructor that moves time, in declaration order, each
 marked same-instant or moved. A `RefIn` to a store or an entity that
-`stores` does not hold is no step. A reader names with these steps the
-todos that a todo reads at `s` (law 113).
+`stores` does not hold is no step: it is a LACK in its place among the
+steps, which names the store and the entity, and says whether the set lacks
+the store or only the entity. A reader names with these steps the todos
+that a todo reads at `s` (law 113). `lacks(stores, node, s)` gives each lack
+that the walk of the standing of `node` at `s` meets, in the order of the
+walk, each once (law 115). A lack reads `∅` (law 41), and a reader names it
+so that a person can give the store.
 
 **Refusals are values.** A loop reads `∅` where and when it is reached: a
 todo whose walk at `s` returns to it reads `∅` at `s`, and a loop that the
@@ -3576,6 +3581,22 @@ diverged.
     holds is not read: the set holds `N`'s own reading of it.
     `sets.rs::entries_with_reads_each_row_as_the_union_does`,
     `sets.rs::a_prodrome_of_the_nodes_shadows_its_other_copy`.
+
+Law 115 checks the lacks of a walk (§7.2) against the definition of a
+standing, over the set generator of law 94 with a store or an entity left
+out of the set.
+
+115. **A walk names the stores that its set lacks.** For every generated
+    set of stores, with the second store, one entity of it, or nothing
+    left out, every node `x` that the set holds and every instant `s`:
+    each lack among `steps(stores, F(x), x's prodrome, s)` is one of
+    `lacks(stores, x, s)`; and where `x` is on no loop at `s`, a set that
+    also holds each entity that `lacks` names, with a function that reads
+    a key that no store holds, gives `x` the standing of the definition
+    with exactly one more unknown node for each store that holds a lacked
+    entity, the lacked entities that were unknown nodes no longer unknown, and the
+    same calls that did not expand. Generator: `a_set_that_lacks()`.
+    `link_laws.rs::a_walk_names_the_stores_that_its_set_lacks`.
 
 ## 10. Non-goals
 

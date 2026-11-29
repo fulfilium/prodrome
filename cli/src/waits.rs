@@ -7,16 +7,19 @@
 //! the piece in force at `t`, and every reference beneath a constructor that
 //! moves time. A completed or cancelled todo reads `Flat(1.0)`, so it waits
 //! on nothing. A reference that a revise replaced is in an earlier piece,
-//! and it is not in force.
+//! and it is not in force. A qualified reference that the set of stores does
+//! not hold is a reference in force too, and the library names it
+//! ([`fpl::Lack`]): the command line reads the library's walk, and it walks
+//! no term of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::Hash;
 use prodrome::fold;
-use prodrome::fpl::{self, instant_of, Instant, Member, Node, Prodrome, Stores};
+use prodrome::fpl::{self, instant_of, First, Instant, Lack, Node, Prodrome, Stores};
 use prodrome::policy::Untrusted;
 use prodrome::registers;
-use prodrome::term::{Term, TermF};
+use prodrome::term::Term;
 use prodrome::view::Price;
 
 use crate::others::short;
@@ -29,20 +32,25 @@ pub struct Waits<'r> {
     at: Instant,
     /// The set that every price of the reading reads.
     stores: &'r Stores,
-    /// The set, with an empty function for each todo that a qualified
-    /// reference of the set names and that the set does not hold, so that
-    /// [`fpl::steps`] gives a step for that reference too.
-    named: Stores,
-    /// The geneses of every store of the reading.
+    /// The geneses of every store of the reading. A store that holds only
+    /// its `Genesis` is no member of the set, and it is read.
     held: BTreeSet<Hash>,
     specs: BTreeMap<Node, Vec<Term>>,
 }
 
-/// One reference in force of a row: the node that it names, and the number
-/// of the row's candidate specs that hold it where the row's spec is in
-/// conflict and only some of them hold it.
+/// What a reference in force names: a todo that the set holds a step to,
+/// or a qualified reference that the set does not hold ([`fpl::steps`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum On {
+    Todo(Node),
+    Lacked(Lack),
+}
+
+/// One reference in force of a row: what it names, and the number of the
+/// row's candidate specs that hold it where the row's spec is in conflict
+/// and only some of them hold it.
 pub struct Wait {
-    pub on: Node,
+    pub on: On,
     pub in_conflict: Option<Share>,
 }
 
@@ -51,17 +59,6 @@ pub struct Wait {
 pub struct Share {
     pub held: usize,
     pub of: usize,
-}
-
-/// What a node that a reference names reads in the reading.
-pub enum Source<'w> {
-    /// A todo that the set holds, with its function and its price.
-    Held(Price),
-    /// A todo of a store that the reading does not hold: its genesis.
-    NotRead(&'w Hash),
-    /// A todo that the store of its prodrome does not hold, which the
-    /// reading holds.
-    NoTodo,
 }
 
 /// The node of a row: its prodrome and its key.
@@ -86,17 +83,34 @@ pub fn name(node: &Node, home: &Prodrome) -> String {
     }
 }
 
-/// The qualified references of `term`, each as its store and its key.
-fn qualified(term: &Term) -> Vec<(String, String)> {
-    term.cata(|layer| match layer {
-        TermF::Ref {
-            store: Some(store),
-            entity,
-        } => vec![(store, entity)],
-        layer @ (TermF::Ref { store: None, .. } | TermF::Kernel(_) | TermF::Call { .. }) => {
-            layer.children().into_iter().flatten().cloned().collect()
-        }
-    })
+/// A store that a `RefIn` names, as a reader prints it: a genesis by its
+/// first 8 characters, and a declared name as it is.
+pub fn store_name(store: &str) -> String {
+    Hash::new(store).map_or_else(|_| store.to_owned(), |genesis| short(&genesis))
+}
+
+/// What a todo of `home` names, as a reader prints it.
+pub fn named(on: &On, home: &Prodrome) -> String {
+    match on {
+        On::Todo(node) | On::Lacked(Lack::Entity(node)) => name(node, home),
+        On::Lacked(Lack::Store { store, entity }) => format!("{}/{entity}", store_name(store)),
+    }
+}
+
+/// The order of the references of a todo of `home`, as `Least`'s members
+/// are sorted: the todos of `home` first, then by store and by key.
+fn order(on: &On, home: &Prodrome) -> (bool, String, String) {
+    let of_node = |node: &Node| {
+        let store = match &node.prodrome {
+            Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+            Prodrome::Legacy => String::new(),
+        };
+        (node.prodrome != *home, store, node.key.clone())
+    };
+    match on {
+        On::Todo(node) | On::Lacked(Lack::Entity(node)) => of_node(node),
+        On::Lacked(Lack::Store { store, entity }) => (true, store.clone(), entity.clone()),
+    }
 }
 
 impl<'r> Waits<'r> {
@@ -108,7 +122,6 @@ impl<'r> Waits<'r> {
     /// Where a function of a todo cannot be built ([`fold::specs`]).
     pub fn of(reading: &'r Reading, policy: &Untrusted) -> Result<Waits<'r>, Error> {
         let at = instant_of(reading.rows.at());
-        let stores = reading.rows.stores();
         let state = registers::fold(reading.rows.nodes());
         let mut specs = BTreeMap::new();
         for (genesis, prodrome) in state.prodromes() {
@@ -117,35 +130,9 @@ impl<'r> Waits<'r> {
                 specs.insert(Node::new(home.clone(), todo.as_str()), candidates);
             }
         }
-        // Each todo that a qualified reference names, and that the set does
-        // not hold, as a todo with no function.
-        let mut missing: BTreeMap<Prodrome, Member> = BTreeMap::new();
-        for (_, member) in stores.members() {
-            for (store, key) in member.specs.values().flat_map(qualified) {
-                let Ok(genesis) = Hash::new(store) else {
-                    continue;
-                };
-                let prodrome = Prodrome::Genesis(genesis);
-                let held = stores.member(&prodrome);
-                if held.is_some_and(|member| member.specs.contains_key(&key)) {
-                    continue;
-                }
-                missing
-                    .entry(prodrome)
-                    .or_insert_with(|| held.cloned().unwrap_or_default())
-                    .specs
-                    .insert(key, fpl::mk_absent());
-            }
-        }
-        let named = missing
-            .into_iter()
-            .fold(stores.clone(), |set, (prodrome, member)| {
-                set.with(prodrome, member)
-            });
         Ok(Waits {
             at,
-            stores,
-            named,
+            stores: reading.rows.stores(),
             held: reading.held(),
             specs,
         })
@@ -161,14 +148,13 @@ impl<'r> Waits<'r> {
         }
     }
 
-    /// The references in force of the row, each node once: the nodes of the
-    /// row's own prodrome first, then by node, as `Least`'s members are
-    /// sorted.
+    /// The references in force of the row, each once: the todos of the
+    /// row's own prodrome first, then by store and by key, as `Least`'s
+    /// members are sorted.
     pub fn on(&self, row: &Row) -> Vec<Wait> {
         let home = home_of(row);
-        let nodes = self.reads(row.spec(), &home);
         let candidates = self.specs.get(&node_of(row)).map_or(&[][..], Vec::as_slice);
-        nodes
+        self.reads(row.spec(), &home)
             .into_iter()
             .map(|on| {
                 let held = candidates
@@ -185,63 +171,36 @@ impl<'r> Waits<'r> {
             .collect()
     }
 
-    /// What `node` reads in the reading.
-    pub fn source<'n>(&self, node: &'n Node) -> Source<'n> {
-        if let Some(genesis) = self.not_held(node) {
-            return Source::NotRead(genesis);
-        }
-        match self.stores.function(node) {
-            Some((function, env)) => Source::Held(Price::read(
-                function.clone(),
-                fpl::link(node, self.stores),
-                node,
-                self.stores,
-                self.at,
-                env,
-            )),
-            None => Source::NoTodo,
-        }
+    /// The price of `node` in the reading, where the set holds it.
+    pub fn price(&self, node: &Node) -> Option<Price> {
+        let (function, env) = self.stores.function(node)?;
+        Some(Price::read(
+            function.clone(),
+            fpl::link(node, self.stores),
+            node,
+            self.stores,
+            self.at,
+            env,
+        ))
     }
 
-    /// The genesis of the store of `node`, where the reading does not hold
-    /// that store.
-    fn not_held<'n>(&self, node: &'n Node) -> Option<&'n Hash> {
-        match &node.prodrome {
-            Prodrome::Genesis(genesis) => (!self.held.contains(genesis)).then_some(genesis),
-            Prodrome::Legacy => None,
-        }
+    /// Whether the reading holds the store that `store` names, as a
+    /// genesis. A store that holds only its `Genesis` is held, and no
+    /// member of the set.
+    pub fn holds(&self, store: &str) -> bool {
+        Hash::new(store).is_ok_and(|genesis| self.held.contains(&genesis))
     }
 
-    /// The first todo of a store that the reading does not hold, that a
-    /// walk from the references in force of `term`, a term of a function of
-    /// `home`, reaches. The walk goes depth first, in the order of
-    /// [`Waits::on`], through the references in force of each todo that the
-    /// reading holds.
-    pub fn not_read(&self, term: &Term, home: &Prodrome) -> Option<Node> {
-        self.first_not_read(term, home, &mut BTreeSet::new())
-    }
-
-    fn first_not_read(
-        &self,
-        term: &Term,
-        home: &Prodrome,
-        seen: &mut BTreeSet<Node>,
-    ) -> Option<Node> {
-        for node in self.reads(term, home) {
-            if self.not_held(&node).is_some() {
-                return Some(node);
-            }
-            if !seen.insert(node.clone()) {
-                continue;
-            }
-            // A todo that its store does not hold reads nothing further.
-            if let Some((function, _)) = self.stores.function(&node) {
-                if let Some(found) = self.first_not_read(function, &node.prodrome, seen) {
-                    return Some(found);
-                }
-            }
-        }
-        None
+    /// The first qualified reference that the walk of `node` at the
+    /// reading's instant meets, to a store that the reading does not hold
+    /// ([`fpl::lacks`]).
+    pub fn not_read(&self, node: &Node) -> Option<Lack> {
+        fpl::lacks(self.stores, node, self.at)
+            .into_iter()
+            .find(|lack| match lack {
+                Lack::Store { store, .. } => !self.holds(store),
+                Lack::Entity(_) => false,
+            })
     }
 
     /// The todos of every store of the reading whose references in force
@@ -257,7 +216,10 @@ impl<'r> Waits<'r> {
                 member
                     .specs
                     .iter()
-                    .filter(move |(_, function)| self.reads(function, prodrome).contains(node))
+                    .filter(move |(_, function)| {
+                        self.reads(function, prodrome)
+                            .contains(&On::Todo(node.clone()))
+                    })
                     .map(move |(key, _)| Node::new(prodrome.clone(), key))
             })
             .collect();
@@ -265,17 +227,19 @@ impl<'r> Waits<'r> {
         by
     }
 
-    /// The nodes that `term`, a term of a function of `home`, reads at the
-    /// reading's instant, each once: the nodes of `home` first, then by
-    /// node. A qualified reference to a todo that the set does not hold is
-    /// one of them.
-    fn reads(&self, term: &Term, home: &Prodrome) -> Vec<Node> {
-        let mut nodes: Vec<Node> = fpl::steps(&self.named, term, home, self.at)
+    /// What the references in force of `term`, a term of a function of
+    /// `home`, name at the reading's instant, each once, in the order of
+    /// [`order`].
+    fn reads(&self, term: &Term, home: &Prodrome) -> Vec<On> {
+        let mut ons: Vec<On> = fpl::steps(self.stores, term, home, self.at)
             .into_iter()
-            .map(|step| step.to)
+            .map(|first| match first {
+                First::Step(step) => On::Todo(step.to),
+                First::Lack(lack) => On::Lacked(lack),
+            })
             .collect();
-        nodes.sort_by_key(|node| (node.prodrome != *home, node.clone()));
-        nodes.dedup();
-        nodes
+        ons.sort_by_key(|on| order(on, home));
+        ons.dedup();
+        ons
     }
 }

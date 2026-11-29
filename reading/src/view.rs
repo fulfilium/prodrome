@@ -509,6 +509,30 @@ pub fn entries_with<E: Row + History + Bind>(
     policy: &impl Policy<E>,
     others: &Stores,
 ) -> Result<Vec<Entry<E>>, ProdromeError> {
+    Ok(read_with(nodes, t, policy, others)?.entries)
+}
+
+/// The rows of [`entries_with`], and the set of [`stores_with`] that their
+/// prices read, built once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read<E: Row> {
+    /// The set of stores that every price of `entries` reads.
+    pub set: Stores,
+    pub entries: Vec<Entry<E>>,
+}
+
+/// The rows of `nodes` and the set that their prices read: [`entries_with`]
+/// and [`stores_with`], with the set built once.
+///
+/// # Errors
+///
+/// Returns an error where [`fold::flatten`] cannot build a function.
+pub fn read_with<E: Row + History + Bind>(
+    nodes: &[Node<E>],
+    t: Datetime,
+    policy: &impl Policy<E>,
+    others: &Stores,
+) -> Result<Read<E>, ProdromeError> {
     let state = registers::fold(nodes);
     let now = fpl::instant_of(t);
     let set = set_of(nodes, &state, now, policy, others)?;
@@ -548,7 +572,7 @@ pub fn entries_with<E: Row + History + Bind>(
             });
         }
     }
-    Ok(out)
+    Ok(Read { set, entries: out })
 }
 
 #[cfg(test)]

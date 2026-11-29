@@ -7,7 +7,7 @@ use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Node;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_fpl::fpl::Stores;
-use prodrome_reading::view::{entries_with, stores_with, Entry};
+use prodrome_reading::view::{read_with, Entry, Read};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
@@ -60,15 +60,12 @@ impl<D: Borrow<Dag<TodoEvent<P>>>, P: Payload> Rows<D, P> {
         others: &Stores,
     ) -> Result<Self, ProdromeError> {
         let nodes = dag.borrow().nodes()?;
-        let stores = stores_with(&nodes, at, policy, others)?;
-        // The set holds the DAG's own prodromes, which `entries_with` reads
-        // from the nodes again, so the rows read exactly this set.
-        let entries = entries_with(&nodes, at, policy, &stores)?;
+        let Read { set, entries } = read_with(&nodes, at, policy, others)?;
         Ok(Rows {
             dag,
             nodes,
             at,
-            stores,
+            stores: set,
             entries,
         })
     }
@@ -84,7 +81,7 @@ impl<D: Borrow<Dag<TodoEvent<P>>>, P: Payload> Rows<D, P> {
     }
 
     /// The set of stores that every price of the rows reads
-    /// ([`prodrome_reading::view::stores_with`]): the prodromes of the DAG,
+    /// ([`prodrome_reading::view::read_with`]): the prodromes of the DAG,
     /// and the members of the other stores that the DAG does not hold.
     pub fn stores(&self) -> &Stores {
         &self.stores
