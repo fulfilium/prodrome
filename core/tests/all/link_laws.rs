@@ -2,8 +2,9 @@
 //! (`docs/design-loops-heal.md`, section 5): the schedule that `link`
 //! builds reads the definition of a standing at every instant (law 94), a
 //! node and its function as an anonymous term read alike off the loops
-//! (law 14), a piece that no walk reaches decides nothing (law 96), and a
-//! set with no loop links as release 0.10 linked it (law 98).
+//! (law 14), a piece that no walk reaches decides nothing (law 96), a set
+//! with no loop links as release 0.10 linked it (law 98), and a walk starts
+//! at the steps of the piece in force (law 112).
 
 use crate::common;
 
@@ -68,6 +69,32 @@ proptest! {
     #[test]
     fn a_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
         law_94(&drawn)?;
+    }
+
+    /// Law 112: a walk starts at the steps of the piece in force. Where a
+    /// node is on a loop at an instant, the first step of its path is one of
+    /// the first steps of its function, with the same kind of read. Where
+    /// the function is a schedule, its first steps are the first steps of
+    /// its piece in force.
+    #[test]
+    fn the_first_steps_of_a_walk_start_its_path(drawn in a_set_with_loops()) {
+        let stores = drawn.set();
+        for node in drawn.nodes() {
+            let Some((function, _)) = stores.function(&node) else { continue };
+            for at in &drawn.probes {
+                let steps = fpl::steps(stores, function, &node.prodrome, *at);
+                if let Some(path) = fpl::loop_path(stores, &node, *at) {
+                    prop_assert!(
+                        steps.contains(&path.steps[0]),
+                        "{} at {}: the path starts with {:?}, not one of {:?}", node, at, path.steps[0], steps
+                    );
+                }
+                if let TermF::Kernel(KernelF::Piecewise(schedule)) = function.out() {
+                    let piece = fpl::steps(stores, schedule.at(*at), &node.prodrome, *at);
+                    prop_assert_eq!(&steps, &piece, "{} at {}", node, at);
+                }
+            }
+        }
     }
 
     /// Law 14: linking is total, and a node and its function read alike off

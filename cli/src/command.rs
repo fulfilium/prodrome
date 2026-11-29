@@ -51,10 +51,16 @@ pub enum Command {
     /// Append a todo: a `Created`, the `SpecRevised` that prices it, and a
     /// content record when there is a `--detail` to record.
     ///
+    /// Give the price in one of three forms: a number (`--priority`), a
+    /// decay onto a day (`--deadline`), or the price of another todo of this
+    /// store (`--as`). With `--as`, the todo reads the other todo's price at
+    /// every instant, and nobody writes to it when that price changes.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
     ///   2  the command refused: a bad argument, a todo that the store
-    ///      already holds, or a store that cannot be read or written
+    ///      already holds, a price that `--as` refuses, or a store that
+    ///      cannot be read or written
     #[command(verbatim_doc_comment)]
     Add {
         #[arg(value_name = "ID")]
@@ -120,10 +126,19 @@ pub enum Command {
 
     /// Append a `SpecRevised`: a new price, in force from its instant on.
     ///
+    /// With `--as`, the todo reads the other todo's price from the revise's
+    /// instant on, and its earlier price before it. A later revise with
+    /// `--priority` or `--deadline` ends the reference from its own instant
+    /// on. A revise of the other todo changes the price of this todo, and
+    /// writes nothing to it.
+    ///
+    /// A revise that removes a reference of a loop from the current price of
+    /// its todo ends the loop.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
-    ///   2  the command refused: a bad argument, or a store that cannot be
-    ///      read or written
+    ///   2  the command refused: a bad argument, a price that `--as`
+    ///      refuses, or a store that cannot be read or written
     ///   3  the store holds no todo with this id
     #[command(verbatim_doc_comment)]
     Revise {
@@ -175,6 +190,12 @@ pub enum Command {
     /// spec of its todo ends the loop. A step `read at another time` reads
     /// every spec that the next todo has had, so revise the todo before that
     /// step, and not the next todo.
+    ///
+    /// The line `stated` gives the words that write the todo's price again
+    /// with `add` or `revise`. The line `waits on` gives each todo whose
+    /// price this todo reads at the instant, and what that todo reads. The
+    /// line `waited on by` names the todos of this store that read this
+    /// todo's price at the instant.
     ///
     /// With `--json`, print one JSON object on one line, in the shape that
     /// `list --json` prints, with this todo as its only row.
@@ -267,14 +288,21 @@ pub struct Stamp {
     pub note: String,
 }
 
-/// What a todo is worth as a function of time, in the two shapes a command
-/// line can state: a constant, or a decay onto a date.
+/// What a todo is worth as a function of time, in the three forms a command
+/// line can state: a constant, a decay onto a date, or the price of other
+/// todos of this store.
 ///
-/// A GROUP AND NOT TWO OPTIONS: `--priority` and `--deadline` are two ways to
-/// say one thing, and clap refuses both at once rather than this code choosing
-/// a winner.
+/// A GROUP AND NOT THREE OPTIONS: `--priority`, `--deadline` and `--as` are
+/// three ways to say one thing, and clap refuses two of them at once rather
+/// than this code choosing a winner. [`crate::price::Stated::of`] parses the
+/// group once into one sum.
+///
+/// The group holds the three forms and not `--start`, `--end` and
+/// `--lead-up-days`, which only refine `--deadline`: each option names the
+/// group itself, and the group that clap makes from those names takes at
+/// most one of them.
 #[derive(Debug, Args)]
-#[group(id = "price", required = false, multiple = false)]
+#[group(skip)]
 pub struct Price {
     /// A constant fulfillment, 0–100, where LOW IS URGENT: 10 is
     /// life-threatening, 35–45 a real consequence within weeks, 70–85 a
@@ -285,6 +313,15 @@ pub struct Price {
     /// A date to decay onto, `YYYY-MM-DD`. The instant is 17:00 on that day.
     #[arg(long, group = "price", value_name = "YYYY-MM-DD")]
     pub deadline: Option<String>,
+
+    /// Priced as the todo TODO of this store: at every instant, this todo
+    /// reads what TODO reads, with no write to this todo. Give `--as`
+    /// several times to price the todo as the most urgent of those todos.
+    /// The command refuses a todo that the store does not hold, the todo
+    /// itself, a todo named twice, and a price that puts the todo on a
+    /// loop of references at the instant of the write.
+    #[arg(long = "as", group = "price", value_name = "TODO")]
+    pub priced_as: Vec<String>,
 
     /// Fulfillment before the lead-up begins, 0–98. Only with `--deadline`.
     #[arg(long, default_value_t = Price::DEFAULT_START, value_name = "N")]
