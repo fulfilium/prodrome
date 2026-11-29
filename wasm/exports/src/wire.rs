@@ -259,7 +259,7 @@ struct MemberIn {
 
 /// A term the evaluator can read: one with no `ref` in it (SPEC §7).
 pub fn parse_closed(field: &str, json_text: &str) -> Result<Closed, Refusal> {
-    Closed::of(parse_term(field, json_text)?)
+    Closed::of(&parse_term(field, json_text)?)
         .ok_or_else(|| format!("{field}: holds a ref; link it first"))
 }
 
@@ -629,7 +629,7 @@ mod tests {
         let fpl::Standing::Term(linked) = linked.at(instant_of(at(1))) else {
             panic!("the term links")
         };
-        let json = crate::json::to_json(linked.term());
+        let json = crate::json::to_json(&linked.term());
         assert_eq!(
             json,
             json!({"kind": "conj", "p": -1.0, "terms": [
@@ -748,7 +748,7 @@ mod tests {
             confidence: Confidence::Confirmed,
             price: Price::read(
                 fpl::mk_absent(),
-                fpl::Linked::from(fpl::Closed::of(fpl::mk_absent()).expect("closed")),
+                fpl::Linked::from(fpl::Closed::of(&fpl::mk_absent()).expect("closed")),
                 &fpl::Node::new(fpl::Prodrome::Legacy, "alpha"),
                 &fpl::Stores::new(),
                 instant_of(at(9)),

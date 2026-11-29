@@ -19,7 +19,7 @@ fn every_reading_past_an_end_of_the_axis_is_the_rules() {
         let why = text_at(case, "why");
         let term = parse_term(text_at(case, "term"))
             .unwrap_or_else(|e| panic!("{why}: cannot parse: {e}"));
-        let closed = Closed::of(term).expect("the vectors hold no Ref");
+        let closed = Closed::of(&term).expect("the vectors hold no Ref");
         let normal = closed.normalize();
         for sample in each(case, "samples") {
             let now = instant_of(moment(field(sample, "now")));

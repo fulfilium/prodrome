@@ -93,7 +93,7 @@ fn an_instant() -> impl Strategy<Value = Instant> {
 }
 
 fn closed(term: &Term) -> Closed {
-    Closed::of(term.clone()).expect("the generators build no Ref")
+    Closed::of(term).expect("the generators build no Ref")
 }
 
 fn seen(term: &Closed, at: Instant, env: &Env, observation: Observation) -> Option<u32> {

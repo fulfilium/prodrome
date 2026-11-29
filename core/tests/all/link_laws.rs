@@ -13,7 +13,7 @@ use common::cases::cases;
 use common::standing::{a_set_with_loops, agrees, an_acyclic_set, link_010, Drawn, KEYS, UNKNOWN};
 use prodrome::fpl::{self, Instant, Linked, Node, Standing, Stores};
 use prodrome::schedule::Schedule;
-use prodrome::term::{Term, TermF};
+use prodrome::term::{KernelF, Term, TermF};
 use prodrome_fpl::standing::standing;
 use proptest::prelude::*;
 
@@ -192,23 +192,22 @@ fn same(mine: &Standing<Option<f64>>, theirs: &Standing<Option<f64>>) -> bool {
 fn moves(term: &Term) -> bool {
     let holds_ref = |below: &Term| below.any(|node| matches!(node, TermF::Ref { .. }));
     match term.out() {
-        TermF::Shift { term, .. } | TermF::Within { term, .. } | TermF::Periodic { term, .. } => {
-            holds_ref(term)
-        }
-        TermF::After { term, pending, .. } | TermF::Recur { term, pending, .. } => {
-            holds_ref(term) || moves(pending)
-        }
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
-        | TermF::Piecewise(_)
+        TermF::Kernel(KernelF::Shift { term, .. })
+        | TermF::Kernel(KernelF::Within { term, .. })
+        | TermF::Kernel(KernelF::Periodic { term, .. }) => holds_ref(term),
+        TermF::Kernel(KernelF::After { term, pending, .. })
+        | TermF::Kernel(KernelF::Recur { term, pending, .. }) => holds_ref(term) || moves(pending),
+        layer @ (TermF::Kernel(KernelF::Flat { .. })
+        | TermF::Kernel(KernelF::Decay { .. })
+        | TermF::Kernel(KernelF::Curve { .. })
+        | TermF::Kernel(KernelF::Absent)
+        | TermF::Kernel(KernelF::Conj { .. })
+        | TermF::Kernel(KernelF::Least { .. })
+        | TermF::Kernel(KernelF::Offset { .. })
+        | TermF::Kernel(KernelF::Importance { .. })
+        | TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::OffsetBy { .. })
+        | TermF::Kernel(KernelF::Piecewise(_))
         | TermF::Ref { .. }) => layer.children().into_iter().any(moves),
     }
 }
@@ -219,78 +218,80 @@ fn unmoved(term: &Term) -> Term {
     let absent = |below: &Term| {
         below.cata(|layer| match layer {
             TermF::Ref { .. } => fpl::mk_absent(),
-            layer @ (TermF::Flat { .. }
-            | TermF::Decay { .. }
-            | TermF::Curve { .. }
-            | TermF::Absent
-            | TermF::Conj { .. }
-            | TermF::Least { .. }
-            | TermF::Offset { .. }
-            | TermF::Importance { .. }
-            | TermF::Gate { .. }
-            | TermF::OffsetBy { .. }
-            | TermF::Shift { .. }
-            | TermF::Within { .. }
-            | TermF::Periodic { .. }
-            | TermF::After { .. }
-            | TermF::Recur { .. }
-            | TermF::Piecewise(_)) => Term::new(layer),
+            layer @ (TermF::Kernel(KernelF::Flat { .. })
+            | TermF::Kernel(KernelF::Decay { .. })
+            | TermF::Kernel(KernelF::Curve { .. })
+            | TermF::Kernel(KernelF::Absent)
+            | TermF::Kernel(KernelF::Conj { .. })
+            | TermF::Kernel(KernelF::Least { .. })
+            | TermF::Kernel(KernelF::Offset { .. })
+            | TermF::Kernel(KernelF::Importance { .. })
+            | TermF::Kernel(KernelF::Gate { .. })
+            | TermF::Kernel(KernelF::OffsetBy { .. })
+            | TermF::Kernel(KernelF::Shift { .. })
+            | TermF::Kernel(KernelF::Within { .. })
+            | TermF::Kernel(KernelF::Periodic { .. })
+            | TermF::Kernel(KernelF::After { .. })
+            | TermF::Kernel(KernelF::Recur { .. })
+            | TermF::Kernel(KernelF::Piecewise(_))) => Term::new(layer),
         })
     };
     match term.out() {
-        TermF::Shift { delta, term } => Term::new(TermF::Shift {
+        TermF::Kernel(KernelF::Shift { delta, term }) => Term::new(TermF::Kernel(KernelF::Shift {
             delta: *delta,
             term: absent(term),
-        }),
-        TermF::Within { window, p, term } => Term::new(TermF::Within {
-            window: *window,
-            p: *p,
-            term: absent(term),
-        }),
-        TermF::Periodic {
+        })),
+        TermF::Kernel(KernelF::Within { window, p, term }) => {
+            Term::new(TermF::Kernel(KernelF::Within {
+                window: *window,
+                p: *p,
+                term: absent(term),
+            }))
+        }
+        TermF::Kernel(KernelF::Periodic {
             period,
             anchor,
             term,
-        } => Term::new(TermF::Periodic {
+        }) => Term::new(TermF::Kernel(KernelF::Periodic {
             period: *period,
             anchor: *anchor,
             term: absent(term),
-        }),
-        TermF::After {
+        })),
+        TermF::Kernel(KernelF::After {
             event,
             anchor,
             term: body,
             pending,
             needs,
-        } => Term::new(TermF::After {
+        }) => Term::new(TermF::Kernel(KernelF::After {
             event: event.clone(),
             anchor: *anchor,
             term: absent(body),
             pending: unmoved(pending),
             needs: *needs,
-        }),
-        TermF::Recur {
+        })),
+        TermF::Kernel(KernelF::Recur {
             todo,
             anchor,
             term: body,
             pending,
-        } => Term::new(TermF::Recur {
+        }) => Term::new(TermF::Kernel(KernelF::Recur {
             todo: todo.clone(),
             anchor: *anchor,
             term: absent(body),
             pending: unmoved(pending),
-        }),
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
-        | TermF::Piecewise(_)
+        })),
+        layer @ (TermF::Kernel(KernelF::Flat { .. })
+        | TermF::Kernel(KernelF::Decay { .. })
+        | TermF::Kernel(KernelF::Curve { .. })
+        | TermF::Kernel(KernelF::Absent)
+        | TermF::Kernel(KernelF::Conj { .. })
+        | TermF::Kernel(KernelF::Least { .. })
+        | TermF::Kernel(KernelF::Offset { .. })
+        | TermF::Kernel(KernelF::Importance { .. })
+        | TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::OffsetBy { .. })
+        | TermF::Kernel(KernelF::Piecewise(_))
         | TermF::Ref { .. }) => Term::new(layer.map(unmoved)),
     }
 }
@@ -312,7 +313,7 @@ fn spliced(term: &Term, key: &str, at: Instant) -> Term {
         .expect("a conjunction")
     };
     match term.out() {
-        TermF::Piecewise(schedule) => {
+        TermF::Kernel(KernelF::Piecewise(schedule)) => {
             let (since, _) = schedule.since(at);
             let keep = |from: Option<Instant>, piece: &Term| {
                 if from == since {
@@ -327,43 +328,45 @@ fn spliced(term: &Term, key: &str, at: Instant) -> Term {
                 .iter()
                 .map(|(knot, piece)| (*knot, keep(Some(*knot), piece)))
                 .collect();
-            Term::new(TermF::Piecewise(Schedule::of(head, knots)))
+            Term::new(TermF::Kernel(KernelF::Piecewise(Schedule::of(head, knots))))
         }
-        TermF::Shift { .. } | TermF::Within { .. } | TermF::Periodic { .. } => term.clone(),
-        TermF::After {
+        TermF::Kernel(KernelF::Shift { .. })
+        | TermF::Kernel(KernelF::Within { .. })
+        | TermF::Kernel(KernelF::Periodic { .. }) => term.clone(),
+        TermF::Kernel(KernelF::After {
             event,
             anchor,
             term: body,
             pending,
             needs,
-        } => Term::new(TermF::After {
+        }) => Term::new(TermF::Kernel(KernelF::After {
             event: event.clone(),
             anchor: *anchor,
             term: body.clone(),
             pending: spliced(pending, key, at),
             needs: *needs,
-        }),
-        TermF::Recur {
+        })),
+        TermF::Kernel(KernelF::Recur {
             todo,
             anchor,
             term: body,
             pending,
-        } => Term::new(TermF::Recur {
+        }) => Term::new(TermF::Kernel(KernelF::Recur {
             todo: todo.clone(),
             anchor: *anchor,
             term: body.clone(),
             pending: spliced(pending, key, at),
-        }),
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
+        })),
+        layer @ (TermF::Kernel(KernelF::Flat { .. })
+        | TermF::Kernel(KernelF::Decay { .. })
+        | TermF::Kernel(KernelF::Curve { .. })
+        | TermF::Kernel(KernelF::Absent)
+        | TermF::Kernel(KernelF::Conj { .. })
+        | TermF::Kernel(KernelF::Least { .. })
+        | TermF::Kernel(KernelF::Offset { .. })
+        | TermF::Kernel(KernelF::Importance { .. })
+        | TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::OffsetBy { .. })
         | TermF::Ref { .. }) => Term::new(layer.map(|child| spliced(child, key, at))),
     }
 }
@@ -401,9 +404,11 @@ fn reads_at(
     shifted: &mut Vec<(Node, Instant)>,
 ) {
     match term.out() {
-        TermF::Piecewise(schedule) => reads_at(stores, schedule.at(at), home, at, same, shifted),
+        TermF::Kernel(KernelF::Piecewise(schedule)) => {
+            reads_at(stores, schedule.at(at), home, at, same, shifted)
+        }
         TermF::Ref { store, entity } => same.extend(stores.target(home, store.as_deref(), entity)),
-        TermF::Shift { delta, term } => {
+        TermF::Kernel(KernelF::Shift { delta, term }) => {
             if let TermF::Ref { store, entity } = term.out() {
                 if let (Some(node), Some(moved)) = (
                     stores.target(home, store.as_deref(), entity),
@@ -413,21 +418,22 @@ fn reads_at(
                 }
             }
         }
-        TermF::After { pending, .. } | TermF::Recur { pending, .. } => {
+        TermF::Kernel(KernelF::After { pending, .. })
+        | TermF::Kernel(KernelF::Recur { pending, .. }) => {
             reads_at(stores, pending, home, at, same, shifted);
         }
         // The census counts the moved reads of a shift only.
-        TermF::Within { .. } | TermF::Periodic { .. } => {}
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }) => {
+        TermF::Kernel(KernelF::Within { .. }) | TermF::Kernel(KernelF::Periodic { .. }) => {}
+        layer @ (TermF::Kernel(KernelF::Flat { .. })
+        | TermF::Kernel(KernelF::Decay { .. })
+        | TermF::Kernel(KernelF::Curve { .. })
+        | TermF::Kernel(KernelF::Absent)
+        | TermF::Kernel(KernelF::Conj { .. })
+        | TermF::Kernel(KernelF::Least { .. })
+        | TermF::Kernel(KernelF::Offset { .. })
+        | TermF::Kernel(KernelF::Importance { .. })
+        | TermF::Kernel(KernelF::Gate { .. })
+        | TermF::Kernel(KernelF::OffsetBy { .. })) => {
             for child in layer.children() {
                 reads_at(stores, child, home, at, same, shifted);
             }

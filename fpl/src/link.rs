@@ -44,13 +44,13 @@ use std::rc::Rc;
 
 use prodrome_data::topo::components;
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{Term, TermF};
+use prodrome_term::term::{KernelF, Stage, Term, TermF};
 
 use crate::chain;
-use crate::fpl::{mk_absent, piecewise, Closed, Env, Instant, FIRST};
+use crate::fpl::{piecewise, Closed, Env, Instant, FIRST};
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
-use crate::walk::Read;
+use crate::walk::{Modes, Read};
 
 /// What a linked term reads at one instant. A node on a loop reads `OnLoop`,
 /// before all else. Otherwise a node whose walk meets nodes that the set
@@ -95,8 +95,8 @@ impl Standing {
     /// an unknown node blocks the term.
     fn as_term(&self) -> Resolved {
         match self {
-            Standing::Term(closed) => Ok(closed.term().clone()),
-            Standing::OnLoop => Ok(mk_absent()),
+            Standing::Term(closed) => Ok(closed.clone()),
+            Standing::OnLoop => Ok(absent()),
             Standing::Unknown(nodes) => Err(Blocked::Unknown(nodes.clone())),
         }
     }
@@ -207,12 +207,12 @@ pub fn link(node: &Node, stores: &Stores) -> Linked {
             node.clone(),
         ]))));
     };
-    if let Some(closed) = Closed::of(function.clone()) {
+    if let Some(closed) = Closed::of(function) {
         return Linked::from(closed);
     }
     let mut whole = Whole::new(stores);
-    if let Some(term) = whole.root(node, function) {
-        return Linked(Schedule::constant(Standing::Term(Closed::linked(term))));
+    if let Some(closed) = whole.root(node, function) {
+        return Linked::from(closed);
     }
     let mut link = Link::new(stores, [node.clone()], whole.done);
     Rc::unwrap_or_clone(link.linked(node, Place::Root))
@@ -224,12 +224,12 @@ pub fn link(node: &Node, stores: &Stores) -> Linked {
 /// links to itself.
 #[must_use]
 pub fn link_term(term: &Term, prodrome: &Prodrome, stores: &Stores) -> Linked {
-    if let Some(closed) = Closed::of(term.clone()) {
+    if let Some(closed) = Closed::of(term) {
         return Linked::from(closed);
     }
     let mut whole = Whole::new(stores);
-    if let Some(term) = whole.term(term, prodrome, Place::Root) {
-        return Linked(Schedule::constant(Standing::Term(Closed::linked(term))));
+    if let Some(closed) = whole.term(term, prodrome, Place::Root) {
+        return Linked::from(closed);
     }
     let mut targets = Vec::new();
     steps(stores, term, prodrome, Read::Moved, FIRST, &mut targets);
@@ -265,7 +265,7 @@ pub fn link_term(term: &Term, prodrome: &Prodrome, stores: &Stores) -> Linked {
 struct Whole<'s> {
     stores: &'s Stores,
     /// The nodes whose substitution has ended, with their terms.
-    done: BTreeMap<(Node, Place), Term>,
+    done: BTreeMap<(Node, Place), Closed>,
     /// The nodes whose substitution is in progress.
     path: Vec<(Node, Place)>,
 }
@@ -281,44 +281,33 @@ impl<'s> Whole<'s> {
 
     /// `term`, a term of a function of `home` read in `place`, with each
     /// reference replaced, or `None` where the attempt gives up.
-    fn term(&mut self, term: &Term, home: &Prodrome, place: Place) -> Option<Term> {
-        term.try_cata(|layer| match layer {
+    fn term(&mut self, term: &Term, home: &Prodrome, place: Place) -> Option<Closed> {
+        match term.out() {
             TermF::Ref { store, entity } => {
-                match self.stores.target(home, store.as_deref(), &entity) {
-                    None => Ok(mk_absent()),
+                match self.stores.target(home, store.as_deref(), entity) {
+                    None => Some(absent()),
                     Some(to) => {
                         let place = match store {
                             Some(_) => Place::Member,
                             None => place,
                         };
-                        self.node(&to, place).ok_or(())
+                        self.node(&to, place)
                     }
                 }
             }
-            TermF::Piecewise(schedule) => Ok(piecewise(schedule)),
-            layer @ (TermF::Flat { .. }
-            | TermF::Decay { .. }
-            | TermF::Curve { .. }
-            | TermF::Absent
-            | TermF::Conj { .. }
-            | TermF::Least { .. }
-            | TermF::Offset { .. }
-            | TermF::Importance { .. }
-            | TermF::Gate { .. }
-            | TermF::OffsetBy { .. }
-            | TermF::Shift { .. }
-            | TermF::Within { .. }
-            | TermF::Periodic { .. }
-            | TermF::After { .. }
-            | TermF::Recur { .. }) => Ok(Term::new(layer)),
-        })
-        .ok()
+            TermF::Kernel(layer) => {
+                let layer = layer
+                    .traverse(|child| self.term(child, home, place).ok_or(()))
+                    .ok()?;
+                Some(rebuilt(layer))
+            }
+        }
     }
 
     /// `function`, the function of `node`, read where it is linked, with
     /// each reference replaced. The term is not kept, because no other node
     /// reads it unless it is on a cycle.
-    fn root(&mut self, node: &Node, function: &Term) -> Option<Term> {
+    fn root(&mut self, node: &Node, function: &Term) -> Option<Closed> {
         self.path.push((node.clone(), Place::Root));
         let term = self.term(function, &node.prodrome, Place::Root);
         self.path.pop();
@@ -328,7 +317,7 @@ impl<'s> Whole<'s> {
     /// The function of `node` read in `place`, with each reference replaced,
     /// and compiled against its member's environment in a member; `None`
     /// where the attempt gives up.
-    fn node(&mut self, node: &Node, place: Place) -> Option<Term> {
+    fn node(&mut self, node: &Node, place: Place) -> Option<Closed> {
         let key = (node.clone(), place);
         if let Some(term) = self.done.get(&key) {
             return Some(term.clone());
@@ -342,9 +331,7 @@ impl<'s> Whole<'s> {
         self.path.pop();
         let term = match (term?, place) {
             (term, Place::Root) => term,
-            (term, Place::Member) => chain::compile(&Closed::linked(term), env)
-                .into_term()
-                .into_term(),
+            (term, Place::Member) => chain::compile(&term, env).into_term(),
         };
         self.done.insert(key, term.clone());
         Some(term)
@@ -361,7 +348,7 @@ enum Blocked {
 }
 
 /// A term with each reference replaced, or why it cannot be built.
-type Resolved = Result<Term, Blocked>;
+type Resolved = Result<Closed, Blocked>;
 
 /// The reasons that the children of one term found, joined: every unknown
 /// node that any child met, and a loop before them.
@@ -371,7 +358,7 @@ struct Blocks(Option<Blocked>);
 impl Blocks {
     /// The term of `resolved`, or `Absent` in its place where it is blocked;
     /// the reason is kept, so the place holder is never read.
-    fn take(&mut self, resolved: Resolved) -> Term {
+    fn take(&mut self, resolved: Resolved) -> Closed {
         match resolved {
             Ok(term) => term,
             Err(reason) => {
@@ -383,12 +370,12 @@ impl Blocks {
                         Blocked::Unknown(held)
                     }
                 });
-                mk_absent()
+                absent()
             }
         }
     }
 
-    fn into_result(self, term: Term) -> Resolved {
+    fn into_result(self, term: Closed) -> Resolved {
         match self.0 {
             None => Ok(term),
             Some(reason) => Err(reason),
@@ -400,7 +387,7 @@ impl Blocks {
 /// compiled.
 fn standing_of(resolved: Resolved) -> Standing {
     match resolved {
-        Ok(term) => Standing::Term(Closed::linked(term)),
+        Ok(term) => Standing::Term(term),
         Err(Blocked::OnLoop) => Standing::OnLoop,
         Err(Blocked::Unknown(nodes)) => Standing::Unknown(nodes),
     }
@@ -516,7 +503,7 @@ impl<'s> Link<'s> {
     fn new(
         stores: &'s Stores,
         roots: impl IntoIterator<Item = Node>,
-        whole: BTreeMap<(Node, Place), Term>,
+        whole: BTreeMap<(Node, Place), Closed>,
     ) -> Link<'s> {
         let mut nodes: BTreeMap<Node, Info<'s>> = BTreeMap::new();
         let mut direct: BTreeMap<Node, BTreeSet<Node>> = BTreeMap::new();
@@ -611,10 +598,7 @@ impl<'s> Link<'s> {
             components: built,
             linked: whole
                 .into_iter()
-                .map(|(key, term)| {
-                    let linked = Linked(Schedule::constant(Standing::Term(Closed::linked(term))));
-                    (key, Rc::new(linked))
-                })
+                .map(|(key, term)| (key, Rc::new(Linked::from(term))))
                 .collect(),
             stretches: BTreeMap::new(),
             standings: BTreeMap::new(),
@@ -820,23 +804,9 @@ impl<'s> Link<'s> {
         scope: Scope,
     ) -> Resolved {
         match term.out() {
-            TermF::Piecewise(schedule) => match read {
-                Read::SameInstant => self.cut(schedule.at(scope.from), home, place, read, scope),
-                Read::Moved => {
-                    let mut blocked = Blocks::default();
-                    let head = self.cut(schedule.head(), home, place, read, scope);
-                    let head = blocked.take(head);
-                    let mut knots = BTreeMap::new();
-                    for (at, piece) in schedule.knots() {
-                        let piece = self.cut(piece, home, place, read, scope);
-                        knots.insert(*at, blocked.take(piece));
-                    }
-                    blocked.into_result(piecewise(Schedule::of(head, knots)))
-                }
-            },
             TermF::Ref { store, entity } => {
                 match self.stores.target(home, store.as_deref(), entity) {
-                    None => Ok(mk_absent()),
+                    None => Ok(absent()),
                     // A qualified reference reads its node in the node's
                     // member, as release 0.10 reads it.
                     Some(to) => {
@@ -848,28 +818,32 @@ impl<'s> Link<'s> {
                     }
                 }
             }
-            layer @ (TermF::Flat { .. }
-            | TermF::Decay { .. }
-            | TermF::Curve { .. }
-            | TermF::Absent
-            | TermF::Conj { .. }
-            | TermF::Least { .. }
-            | TermF::Offset { .. }
-            | TermF::Importance { .. }
-            | TermF::Gate { .. }
-            | TermF::OffsetBy { .. }
-            | TermF::Shift { .. }
-            | TermF::Within { .. }
-            | TermF::Periodic { .. }
-            | TermF::After { .. }
-            | TermF::Recur { .. }) => {
-                let mut blocked = Blocks::default();
-                let rebuilt = read.modes(layer).map(|(child, read)| {
-                    let resolved = self.cut(child, home, place, *read, scope);
-                    blocked.take(resolved)
-                });
-                blocked.into_result(Term::new(rebuilt))
-            }
+            TermF::Kernel(layer) => match read.modes(layer) {
+                Modes::Pieces(schedule) => match read {
+                    Read::SameInstant => {
+                        self.cut(schedule.at(scope.from), home, place, read, scope)
+                    }
+                    Read::Moved => {
+                        let mut blocked = Blocks::default();
+                        let head = self.cut(schedule.head(), home, place, read, scope);
+                        let head = blocked.take(head);
+                        let mut knots = BTreeMap::new();
+                        for (at, piece) in schedule.knots() {
+                            let piece = self.cut(piece, home, place, read, scope);
+                            knots.insert(*at, blocked.take(piece));
+                        }
+                        blocked.into_result(piecewise(Schedule::of(head, knots)))
+                    }
+                },
+                Modes::Children(layer) => {
+                    let mut blocked = Blocks::default();
+                    let rebuilt = layer.map(|(child, read)| {
+                        let resolved = self.cut(child, home, place, *read, scope);
+                        blocked.take(resolved)
+                    });
+                    blocked.into_result(Closed::new(rebuilt))
+                }
+            },
         }
     }
 
@@ -883,7 +857,7 @@ impl<'s> Link<'s> {
             (Read::SameInstant, Some((own, index))) if own == component => {
                 let loops = self.stretches(own, place);
                 if loops.loops[index].contains(to) {
-                    Ok(mk_absent())
+                    Ok(absent())
                 } else {
                     self.standing_on(to, place, own, index).as_term()
                 }
@@ -927,77 +901,62 @@ fn steps(
     out: &mut Vec<(Node, Read)>,
 ) {
     match term.out() {
-        TermF::Piecewise(schedule) => match read {
-            Read::SameInstant => steps(stores, schedule.at(at), home, read, at, out),
-            Read::Moved => {
-                for piece in std::iter::once(schedule.head())
-                    .chain(schedule.knots().iter().map(|(_, piece)| piece))
-                {
-                    steps(stores, piece, home, read, at, out);
-                }
-            }
-        },
         TermF::Ref { store, entity } => {
             if let Some(to) = stores.target(home, store.as_deref(), entity) {
                 out.push((to, read));
             }
         }
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
-        | TermF::Shift { .. }
-        | TermF::Within { .. }
-        | TermF::Periodic { .. }
-        | TermF::After { .. }
-        | TermF::Recur { .. }) => {
-            for (child, read) in read.modes(layer).children() {
-                steps(stores, child, home, *read, at, out);
+        TermF::Kernel(layer) => match read.modes(layer) {
+            Modes::Pieces(schedule) => {
+                for piece in read.branches(schedule, at) {
+                    steps(stores, piece, home, read, at, out);
+                }
             }
-        }
+            Modes::Children(layer) => {
+                for (child, read) in layer.children() {
+                    steps(stores, child, home, *read, at, out);
+                }
+            }
+        },
     }
 }
 
 /// Adds to `knots` the knots of each `Piecewise` at a same-instant position
 /// of `term`: the instants at which the branch that the walk takes changes.
 fn same_instant_knots(term: &Term, knots: &mut BTreeSet<Instant>) {
-    match term.out() {
-        TermF::Piecewise(schedule) => {
+    let layer = match term.out() {
+        TermF::Kernel(layer) => layer,
+        TermF::Ref { .. } => return,
+    };
+    match Read::SameInstant.modes(layer) {
+        Modes::Pieces(schedule) => {
             knots.extend(schedule.knots().iter().map(|(at, _)| *at));
-            for piece in std::iter::once(schedule.head())
-                .chain(schedule.knots().iter().map(|(_, piece)| piece))
-            {
+            for piece in schedule.pieces() {
                 same_instant_knots(piece, knots);
             }
         }
-        TermF::Ref { .. } => {}
-        layer @ (TermF::Flat { .. }
-        | TermF::Decay { .. }
-        | TermF::Curve { .. }
-        | TermF::Absent
-        | TermF::Conj { .. }
-        | TermF::Least { .. }
-        | TermF::Offset { .. }
-        | TermF::Importance { .. }
-        | TermF::Gate { .. }
-        | TermF::OffsetBy { .. }
-        | TermF::Shift { .. }
-        | TermF::Within { .. }
-        | TermF::Periodic { .. }
-        | TermF::After { .. }
-        | TermF::Recur { .. }) => {
-            for (child, read) in Read::SameInstant.modes(layer).children() {
+        Modes::Children(layer) => {
+            for (child, read) in layer.children() {
                 match read {
                     Read::SameInstant => same_instant_knots(child, knots),
                     Read::Moved => {}
                 }
             }
         }
+    }
+}
+
+/// The closed term `Absent`, which reads `∅` at every instant.
+fn absent() -> Closed {
+    Closed::new(KernelF::Absent)
+}
+
+/// A layer whose children are linked: a `Piecewise` in the normal form that
+/// `mk_piecewise` keeps, because a linked piece can be a `Piecewise`, and any
+/// other layer as it is.
+fn rebuilt(layer: KernelF<Closed>) -> Closed {
+    match Closed::new(layer).into_schedule() {
+        Ok(schedule) => piecewise(schedule),
+        Err(closed) => closed,
     }
 }
