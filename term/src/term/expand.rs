@@ -13,10 +13,10 @@ use super::fit::{fit, sorted};
 use super::gas::Gas;
 use super::scalars::{At, Holed, Number, Param, Span};
 use super::{
-    Argument, Body, BodyF, Draft, Expanded, ExpandedF, Given, Sort, Stage, Term, TermF, Unexpanded,
-    Unfit,
+    Argument, Body, BodyF, Draft, Expanded, ExpandedF, Given, KernelF, Sort, Stage, Term, TermF,
+    Unexpanded, Unfit,
 };
-use crate::fpl::{made, rebuilt, Delta, Instant};
+use crate::fpl::{admit, rebuilt, Delta, Instant};
 use crate::schedule::Schedule;
 
 /// The default limit of the gas of one call: 49,150 nodes
@@ -165,7 +165,7 @@ impl Expander<'_> {
                 });
                 self.built(1);
                 let layer = if called {
-                    rebuilt(layer)
+                    kept(layer)
                 } else {
                     Expanded::layer(layer)
                 };
@@ -231,8 +231,12 @@ impl Expander<'_> {
             BodyF::Kernel(layer) => {
                 let layer = layer.traverse(|child| self.fill(child, args))?;
                 let layer = layer.map_fields(&mut Fill(args))?;
+                // A layer that its smart constructor refuses is not built:
+                // the leaf of the call takes the place of the call.
+                let layer = admit(layer).map_err(|refused| Unfit::Bound(refused.0))?;
+                let layer = kept(layer);
                 self.built(1);
-                made(layer).map_err(|refused| Unfit::Bound(refused.0))
+                Ok(layer)
             }
             BodyF::Ref { todo } => {
                 self.built(1);
@@ -248,7 +252,7 @@ impl Expander<'_> {
             BodyF::Call {
                 definition,
                 args: inner,
-            } => Ok(self.inner(definition, inner, args)),
+            } => self.inner(definition, inner, args),
         }
     }
 
@@ -256,36 +260,54 @@ impl Expander<'_> {
     /// sorts of its arguments checked, before any of its arguments is read;
     /// the values are checked before its body is filled, and its term
     /// arguments wait until the body reads them.
+    ///
+    /// A body that names no body, or that calls a body with a wrong count or
+    /// sort, is a leaf: its text alone decides it. A value that a sort or a
+    /// smart constructor refuses depends on the arguments of the call of the
+    /// term, so it makes that call `Unfit`, as the plain substitution of
+    /// that call is refused. So no normal form can drop such a refusal.
     fn inner(
         &self,
         definition: &Hash,
         inner: &[Argument<Draft, Holed>],
         args: &[Argument<Pending>],
-    ) -> Expanded {
+    ) -> Result<Expanded, Unfit> {
         let Some(callee) = self.bodies.get(definition) else {
-            return self.leaf(Unexpanded::Undefined(definition.clone()));
+            return Ok(self.leaf(Unexpanded::Undefined(definition.clone())));
         };
-        let filled = sorted(callee.sorts(), inner).and_then(|()| {
-            inner
-                .iter()
-                .map(|arg| {
-                    let mut fill = Fill(args);
-                    Ok(match arg {
-                        Argument::Term(draft) => Argument::Term(Pending::Drafted { draft, args }),
-                        Argument::Number(number) => Argument::Number(fill.number(*number)?),
-                        Argument::At(at) => Argument::At(fill.at(*at)?),
-                        Argument::Span(span) => Argument::Span(fill.span(*span)?),
-                        Argument::Entity(entity) => Argument::Entity(fill.entity(*entity)?),
-                    })
+        if let Err(unfit) = sorted(callee.sorts(), inner) {
+            return Ok(self.leaf(Unexpanded::Unfit(definition.clone(), unfit)));
+        }
+        let filled = inner
+            .iter()
+            .map(|arg| {
+                let mut fill = Fill(args);
+                Ok(match arg {
+                    Argument::Term(draft) => Argument::Term(Pending::Drafted { draft, args }),
+                    Argument::Number(number) => Argument::Number(fill.number(*number)?),
+                    Argument::At(at) => Argument::At(fill.at(*at)?),
+                    Argument::Span(span) => Argument::Span(fill.span(*span)?),
+                    Argument::Entity(entity) => Argument::Entity(fill.entity(*entity)?),
                 })
-                .collect::<Result<Vec<_>, Unfit>>()
-        });
-        let filled = filled.and_then(|filled| fit(callee.sorts(), &filled).map(|()| filled));
-        match filled {
-            Ok(filled) => self.fitted(callee, &filled),
-            Err(unfit) => self.leaf(Unexpanded::Unfit(definition.clone(), unfit)),
+            })
+            .collect::<Result<Vec<_>, Unfit>>()?;
+        fit(callee.sorts(), &filled)?;
+        self.fill(callee.draft(), &filled)
+    }
+}
+
+/// A layer whose children are expanded, in the normal form that
+/// `mk_piecewise` keeps, except a `Piecewise` with a finding in a piece: it
+/// is kept as it was built, so that the normal form, which drops the pieces
+/// of a nested schedule that are never in force, drops no finding. The link
+/// reads a nested schedule as any schedule.
+fn kept(layer: KernelF<Expanded>) -> Expanded {
+    if let KernelF::Piecewise(schedule) = &layer {
+        if schedule.pieces().any(|piece| piece.finding().is_some()) {
+            return Expanded::layer(layer);
         }
     }
+    rebuilt(layer)
 }
 
 /// Each field of a body filled from the arguments of a call, which fit the

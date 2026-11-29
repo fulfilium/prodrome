@@ -102,7 +102,10 @@ a host passes: no event of a store defines a body yet.
   with the limit first, and builds a term argument only where the body reads
   it. So the layers that it builds are at most the gas that it compared
   (law 101), and a call that does not fit, or a call of no body, builds
-  none of what it holds.
+  none of what it holds. A value that a sort or a smart constructor refuses
+  inside a body makes the call of the term `Unfit`, and a `Piecewise` that
+  holds a finding in a piece is not spliced, so no normal form drops a
+  finding.
 - **The wasm JSON of a call.** `to_json` writes a call as `{"kind":
   "call", "definition", "args"}`, each argument an object with one key for
   its kind (`term`, `number`, `instant`, `spanHours`, `entity`), and

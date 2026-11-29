@@ -183,7 +183,7 @@ pub(crate) fn term_of(written: Written<Term, Given>) -> Result<Term, FplError> {
 /// The layer, if its fields keep the bounds of SPEC §7. The children are not
 /// read, except to count the members of a `Least`.
 #[allow(clippy::too_many_lines)]
-fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
+pub(crate) fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
     Ok(match layer {
         KernelF::Flat { value } => KernelF::Flat {
             value: unit("Flat.value", value)?,
