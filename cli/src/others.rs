@@ -112,9 +112,9 @@ impl Others {
     ///
     /// # Errors
     ///
-    /// The refusals of [`Others::open`], and a store that holds a genesis of
-    /// `home`: two copies of one store read together would change the rows
-    /// of `--store`.
+    /// A directory that is no store, a legacy chain, and a store that holds
+    /// a genesis of `home`: two copies of one store read together would
+    /// change the rows of `--store`.
     pub fn with(
         &mut self,
         dir: PathBuf,
@@ -141,9 +141,9 @@ impl Others {
     ///
     /// # Errors
     ///
-    /// The refusals of [`Others::open`]; the store of the write itself; a
-    /// store that leaves objects out, as a write refuses one; and a store
-    /// with no prodrome that holds `todo`, or with two.
+    /// A directory that is no store; a legacy chain; the store of the write
+    /// itself; a store that leaves objects out, as a write refuses one; and
+    /// a store with no prodrome that holds `todo`, or with two.
     pub fn priced_as(
         &mut self,
         text: &str,
