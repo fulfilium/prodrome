@@ -1,6 +1,8 @@
 //! A write at its place in its entity's linear order.
 
-use std::sync::Arc;
+use std::any::Any;
+use std::fmt;
+use std::sync::{Arc, OnceLock};
 
 use crate::bitset::BitSet;
 use crate::event::Hash;
@@ -12,6 +14,27 @@ pub struct Stamp<E: Schema> {
     pub name: Hash,
     pub event: Arc<E>,
     place: Place<E::Key>,
+    lent: Lent,
+}
+
+/// The write as a write of another schema, made on the first [`Stamp::lend`]
+/// and kept as long as the stamp's place and event stay. The clones of a
+/// stamp share it, because they have one place and one event until one of
+/// them moves.
+#[derive(Clone, Default)]
+struct Lent(Arc<OnceLock<Box<dyn Any + Send + Sync>>>);
+
+/// A lent write is a copy of the stamp, so it changes no comparison.
+impl PartialEq for Lent {
+    fn eq(&self, _: &Lent) -> bool {
+        true
+    }
+}
+
+impl fmt::Debug for Lent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Lent")
+    }
 }
 
 impl<E: Schema> Stamp<E> {
@@ -36,13 +59,31 @@ impl<E: Schema> Stamp<E> {
     /// For this library's own code; no promise. Only the fold of the DAG places a write.
     #[doc(hidden)]
     pub fn placed(name: Hash, event: Arc<E>, place: Place<E::Key>) -> Stamp<E> {
-        Stamp { name, event, place }
+        Stamp {
+            name,
+            event,
+            place,
+            lent: Lent::default(),
+        }
     }
 
-    /// This write as a write of the schema `F` whose event is `event`: the
-    /// same name and place, in the scope of `event`'s entity. A composed
-    /// schema's product asks the product of a side with it.
-    pub(crate) fn project<F: Schema>(&self, event: F) -> Stamp<F> {
+    /// This write as a write of the schema `F`, whose event `event` gives: the
+    /// same name and place, in the scope of the event's entity. The first call
+    /// makes the write and the stamp keeps it, so a write is copied once while
+    /// it stays in its place. A composed schema's product joins its side's
+    /// product with the lent write.
+    ///
+    /// The answer is `None` only where an earlier call lent the stamp at
+    /// another schema. A composed schema lends each stamp at the schema of
+    /// its own side alone.
+    pub(crate) fn lend<F: Schema>(&self, event: impl FnOnce() -> F) -> Option<&Stamp<F>> {
+        self.lent
+            .0
+            .get_or_init(|| Box::new(self.project(event())))
+            .downcast_ref()
+    }
+
+    fn project<F: Schema>(&self, event: F) -> Stamp<F> {
         let place = Place {
             position: self.place.position,
             ancestry: self.place.ancestry.clone(),
@@ -56,13 +97,24 @@ impl<E: Schema> Stamp<E> {
             name: self.name.clone(),
             event: Arc::new(event),
             place,
+            lent: Lent::default(),
         }
     }
 
     /// For this library's own code; no promise. Makes room at `slot` of the write's scope.
     #[doc(hidden)]
     pub fn open(&mut self, slot: usize) {
-        self.place.open(slot);
+        if self.place.position >= slot {
+            self.place.open(slot);
+            self.lent = Lent::default();
+        }
+    }
+
+    /// For this library's own code; no promise. The write with `event` in place of its event.
+    #[doc(hidden)]
+    pub fn rewrite(&mut self, event: Arc<E>) {
+        self.event = event;
+        self.lent = Lent::default();
     }
 }
 

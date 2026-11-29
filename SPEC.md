@@ -734,11 +734,28 @@ whose events are the events of `A` and the events of `B`:
   reads at `Both<A, B>` as it reads at `A`.
 - A reader of one schema reads the nodes of that side alone, at the types of
   that schema. In a prodrome that a `Genesis` begins, the other side's
-  objects are not among them. In the legacy prodrome, they are nodes with no
-  event, which keep the prodrome's order.
+  objects are not among them, and neither is an object that rests on one,
+  such as a signature of it: a store of the schema alone would not hold them
+  in its history. In the legacy prodrome, the other side's objects are nodes
+  with no event, which keep the prodrome's order, so that a write above one
+  still descends from the writes below it.
+- A reference (§3, "`verify`") requires an event of one constructor of its
+  own schema, but its field can hold the name of an object of the other
+  schema. A composed store holds that object, so an append refuses the event
+  as a reference to an object of another kind. A store of the schema alone
+  does not hold it, so it takes the event, and `verify` reports a reference
+  that the store does not hold.
 
-A composed schema reads no husk, so a store at it reads a print that does
-not hash to its name as tampered.
+Two limits stand at the edge of a composed store:
+
+- A composed schema reads no husk. A store at `Both<A, B>` reads a print
+  that does not hash to its name as tampered, also where `A` or `B` reads
+  it as a husk, and a store with a tampered print refuses every write.
+  Open a directory that holds husks at its own schema.
+- The composition goes one way. After the first event of `B`, a program
+  that opens the directory at `A` alone reads that object as a print that
+  does not parse, and refuses every write to the directory. Open the
+  directory at `Both<A, B>` before the first event of `B` is written.
 
 ## 5. Standing
 
@@ -3142,27 +3159,45 @@ Laws 108 to 110 are the laws of a composed schema (§4, "A composed
 schema").
 
 108. **A side reads as its schema alone.** Over every script of appends of
-    events of either schema by two replicas at `Both<A, B>`, and of syncs
-    between them in any order, beside two replicas at `A` alone and two at
-    `B` alone that take each append of their schema and sync alike: after
-    every step, an append is taken at the composed replica exactly when the
-    replica of its schema takes it, under the same name, and the fold of
-    each side's nodes equals the fold of that schema's replica. No write of
-    one schema is in a stream of the other side. Once the replicas have
-    synced, the composed registers of each entity read each register as the
-    registers of the entity's schema read it, with the same frontier and
-    the same conflicts, at every instant and under every policy, and
-    `verify` finds nothing. Two writers who write one entity of `B` without
-    seeing each other give a conflict in `B`'s register (laws 31 and 37),
-    and none in `A`. The append refuses a write of either side below the
-    reading of an inflationary register (law 70), and `verify` finds such a
-    write whichever schema's object is first by name. Every invariant of
-    law 68 holds over a script of a composed schema.
+    events of either schema by two replicas at `Both<A, B>`, of signatures
+    of either side's events by a registered key, and of syncs between them
+    in any order, beside two replicas at `A` alone and two at `B` alone
+    that take each append and each signature of their schema and sync
+    alike: after every step, an append is taken at the composed replica
+    exactly when the replica of its schema takes it, under the same name;
+    the fold of each side's nodes equals the fold of that schema's replica,
+    with no write and no signature of the other schema; and the composed
+    registers of each entity read as the registers of its schema. Once the
+    replicas have synced, the composed registers of each entity list the
+    registers and the inflationary registers of the entity's schema, and
+    read each register with the same reading, frontier and conflicts, at
+    every instant, under every policy and under the policy that requires
+    signatures, also where a write joins one register alone; two composed
+    registers are equal exactly when the registers of the schema over the
+    same writes are equal; and `verify` finds at the composed replica what
+    it finds at the two replicas of the schemas alone. In the legacy
+    prodrome, over chains of `Sealed` events of both schemas on two
+    branches and `Woven` merges, every event of a side is in its entity's
+    stream, and each register's frontier is its writes that no other write
+    to it descends from through the whole DAG (law 37). Two writers who
+    write one entity of `B` without seeing each other give a conflict in
+    `B`'s register (laws 31 and 37), and none in `A`. The append refuses a
+    write of either side below the reading of an inflationary register (law
+    70), and `verify` finds such a write whichever schema's object is first
+    by name. Every invariant of law 68 holds over a script of a composed
+    schema.
+    The law has one exception. Where an event's reference (§3) holds the
+    name of an object of the other schema, the composed append refuses the
+    event as a reference to an object of another kind, and the replica of
+    the schema alone takes it as a reference to an object that it does not
+    hold.
     `both.rs::each_side_of_a_composed_store_reads_as_its_schema_alone`,
+    `both.rs::each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side`,
     `both.rs::every_step_of_a_composed_script_keeps_every_invariant`,
     `both.rs::two_writers_who_mark_one_item_unseen_conflict_on_its_side`,
     `both.rs::an_untrusted_writer_claims_on_either_side`,
-    `both.rs::a_composed_store_holds_its_inflationary_side_to_its_reading`.
+    `both.rs::a_composed_store_holds_its_inflationary_side_to_its_reading`,
+    `both.rs::a_reference_to_the_other_side_is_refused_where_the_side_alone_takes_it`.
 
 109. **A composed vocabulary is disjoint, and a print holds no side.**
     `Union::new` refuses two vocabularies where one schema names an event
@@ -3174,14 +3209,17 @@ schema").
     `both.rs::a_union_refuses_a_shared_name`,
     `both.rs::a_print_holds_no_side`.
 
-110. **A reader of one side reads as before.** For every todo log, a store
-    of todos and a store of `Both<todo, B>` that holds the same todo events
-    and events of `B` between them hold the same todo objects, and at every
-    instant of the log the todo side's nodes give `view::entries` the
-    entries of the store of todos, at the types of the todo schema, and the
-    same environment of `Bind`. The directory of a store of todos, opened at
-    `Both<todo, B>`, reads every object with its own bytes, and `verify`
-    finds what it finds at the todo schema.
+110. **A reader of one side reads as before.** For every todo log that two
+    writers append, with syncs between them, to two replicas of a store of
+    todos and to two replicas of `Both<todo, B>` with events of `B` between
+    the todo events: each todo event has the same object in both stores,
+    and at each replica and every instant of the log, the todo side's nodes
+    give `view::entries` the entries of the store of todos, at the types of
+    the todo schema, and the same environment of `Bind` for each prodrome.
+    The directory of a store of todos that holds no husk, written by changes
+    or as a legacy chain, opened at `Both<todo, B>`, reads every object with
+    its own bytes, `verify` finds what it finds at the todo schema, and the
+    todo side lists the same entries.
     `both.rs::a_reader_of_todos_reads_the_todo_side_of_a_composed_store`,
     `both.rs::a_store_of_todos_opened_at_a_composed_schema_reads_as_before`.
 

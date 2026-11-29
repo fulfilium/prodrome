@@ -136,37 +136,50 @@ where
     A: Schema<Vocabulary: Listed>,
     B: Schema<Vocabulary: Listed>,
 {
-    /// This node as a node of `A`, or `None` for an event of `B` in a
-    /// prodrome that a `Genesis` begins. An event of `B` in the legacy
-    /// prodrome is a node with no event, which keeps its place in the
-    /// prodrome's order, so that a write of `A` above it still descends from
-    /// the writes of `A` below it.
+    /// The nodes of `A` among `nodes`, which must come parents first, as
+    /// [`crate::dag::Dag::nodes`] gives them.
+    ///
+    /// In a prodrome that a `Genesis` begins, an event of `B` is no object of
+    /// `A`, and neither is an object that rests on one, such as a signature
+    /// of it or a snapshot above it: a store of `A` alone would not hold them
+    /// in its history. In the legacy prodrome, an event of `B` is a node with
+    /// no event, which keeps its place in the prodrome's order, so that a
+    /// write of `A` above it still descends from the writes of `A` below it.
     #[must_use]
-    pub fn left(self) -> Option<Node<A>> {
-        self.side(Side::left)
+    pub fn left(nodes: Vec<Self>) -> Vec<Node<A>> {
+        Self::side(nodes, Side::left)
     }
 
-    /// This node as a node of `B`, as [`Node::left`] gives it of `A`.
+    /// The nodes of `B` among `nodes`, as [`Node::left`] gives those of `A`.
     #[must_use]
-    pub fn right(self) -> Option<Node<B>> {
-        self.side(Side::right)
+    pub fn right(nodes: Vec<Self>) -> Vec<Node<B>> {
+        Self::side(nodes, Side::right)
     }
 
-    fn side<S>(self, pick: fn(Side<A, B>) -> Option<S>) -> Option<Node<S>> {
-        let event = match self.event {
-            Some(event) => match (pick(event.into_side()), &self.genesis) {
-                (Some(event), _) => Some(event),
-                (None, None) => None,
-                (None, Some(_)) => return None,
-            },
-            None => None,
-        };
-        Some(Node {
-            name: self.name,
-            parents: self.parents,
-            event,
-            genesis: self.genesis,
-        })
+    fn side<S>(nodes: Vec<Self>, pick: fn(Side<A, B>) -> Option<S>) -> Vec<Node<S>> {
+        let mut dropped: BTreeSet<Hash> = BTreeSet::new();
+        let mut side = Vec::with_capacity(nodes.len());
+        for node in nodes {
+            // `Some(None)`: the node holds an event of the other side.
+            let event = node.event.map(|event| pick(event.into_side()));
+            let keeps = match (&event, &node.genesis) {
+                // An event of the other side in a prodrome that a `Genesis` begins.
+                (Some(None), Some(_)) => false,
+                // Anything else, unless it rests on a dropped object.
+                (Some(_) | None, _) => !node.parents.iter().any(|parent| dropped.contains(parent)),
+            };
+            if keeps {
+                side.push(Node {
+                    name: node.name,
+                    parents: node.parents,
+                    event: event.flatten(),
+                    genesis: node.genesis,
+                });
+            } else {
+                dropped.insert(node.name);
+            }
+        }
+        side
     }
 }
 
@@ -196,7 +209,7 @@ impl<E: Schema> Folded<E> {
                     .iter_mut()
                     .find(|stamp| stamp.name == *name && stamp.event.at() == event.at())
             }) {
-                stamp.event = Arc::new(event.clone());
+                stamp.rewrite(Arc::new(event.clone()));
                 return;
             }
         }

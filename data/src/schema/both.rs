@@ -131,9 +131,12 @@ where
         }
     }
 
-    /// The references of the event's own schema. A reference names an event
-    /// by its constructor, and the constructors of the two schemas differ, so
-    /// a reference never names an event of the other schema.
+    /// The references of the event's own schema. A reference requires an
+    /// event of one constructor of that schema. Its field can still hold the
+    /// name of an object of the other schema: a composed store holds that
+    /// object, and so an append refuses the event as a reference to an object
+    /// of another kind, where a store of the schema alone takes it as a
+    /// reference to an object that it does not hold (SPEC §9, law 108).
     fn references(&self) -> Vec<Reference<'_>> {
         match &self.event {
             Side::Left(event) => event.references(),
