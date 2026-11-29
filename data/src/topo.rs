@@ -42,6 +42,85 @@ pub fn linear<'k, K: Ord + ?Sized>(
     }
 }
 
+/// The strongly connected components of the graph whose edges `edges` gives,
+/// over every key that `keys` names and every key that an edge reaches.
+/// Each component comes after every component that its edges reach, so the
+/// first component reaches no other. A component holds its keys in the order
+/// in which the walk met them.
+///
+/// The walk is Tarjan's, with an explicit stack, so a long chain of edges
+/// does not grow the call stack.
+pub fn components<K: Ord + Clone, I: IntoIterator<Item = K>>(
+    keys: impl IntoIterator<Item = K>,
+    mut edges: impl FnMut(&K) -> I,
+) -> Vec<Vec<K>> {
+    struct Mark {
+        index: usize,
+        low: usize,
+        on_stack: bool,
+    }
+    let mut marks: BTreeMap<K, Mark> = BTreeMap::new();
+    let mut stack: Vec<K> = Vec::new();
+    let mut out: Vec<Vec<K>> = Vec::new();
+    for root in keys {
+        if marks.contains_key(&root) {
+            continue;
+        }
+        // Each frame is a key and the edges that it has not yet followed.
+        let mut frames: Vec<(K, std::vec::IntoIter<K>)> = Vec::new();
+        let index = marks.len();
+        marks.insert(root.clone(), Mark { index, low: index, on_stack: true });
+        stack.push(root.clone());
+        let next: Vec<K> = edges(&root).into_iter().collect();
+        frames.push((root, next.into_iter()));
+        while let Some((key, rest)) = frames.last_mut() {
+            if let Some(to) = rest.next() {
+                match marks.get(&to) {
+                    None => {
+                        let index = marks.len();
+                        marks.insert(to.clone(), Mark { index, low: index, on_stack: true });
+                        stack.push(to.clone());
+                        let next: Vec<K> = edges(&to).into_iter().collect();
+                        frames.push((to, next.into_iter()));
+                    }
+                    Some(mark) if mark.on_stack => {
+                        let reached = mark.index;
+                        if let Some(from) = marks.get_mut(key) {
+                            from.low = from.low.min(reached);
+                        }
+                    }
+                    Some(_) => {}
+                }
+                continue;
+            }
+            let key = key.clone();
+            frames.pop();
+            let (index, low) = marks.get(&key).map_or((0, 0), |mark| (mark.index, mark.low));
+            if let Some((parent, _)) = frames.last() {
+                if let Some(mark) = marks.get_mut(parent) {
+                    mark.low = mark.low.min(low);
+                }
+            }
+            if index == low {
+                let mut component = Vec::new();
+                while let Some(top) = stack.pop() {
+                    if let Some(mark) = marks.get_mut(&top) {
+                        mark.on_stack = false;
+                    }
+                    let done = top == key;
+                    component.push(top);
+                    if done {
+                        break;
+                    }
+                }
+                component.reverse();
+                out.push(component);
+            }
+        }
+    }
+    out
+}
+
 /// For this library's own code; no promise. A depth-first walk; each key settles after its expansion.
 #[doc(hidden)]
 pub struct Topo<K, V> {
@@ -93,7 +172,7 @@ impl<K: Ord + Clone, V: Clone> Topo<K, V> {
 
 #[cfg(test)]
 mod tests {
-    use super::linear;
+    use super::{components, linear};
     use std::collections::BTreeMap;
 
     #[test]
@@ -106,6 +185,27 @@ mod tests {
             ("b", vec![]),
         ]);
         assert_eq!(linear(&rests_on), Ok(vec!["a", "b", "d", "c"]));
+    }
+
+    #[test]
+    fn components_come_after_the_components_that_they_reach() {
+        // a → b ⇄ c → d, and e alone.
+        let edges: BTreeMap<&str, Vec<&str>> = BTreeMap::from([
+            ("a", vec!["b"]),
+            ("b", vec!["c"]),
+            ("c", vec!["b", "d"]),
+            ("d", vec![]),
+            ("e", vec![]),
+        ]);
+        let found = components(edges.keys().copied(), |key| edges[key].clone());
+        assert_eq!(found, vec![vec!["d"], vec!["b", "c"], vec!["a"], vec!["e"]]);
+    }
+
+    #[test]
+    fn a_long_chain_does_not_grow_the_call_stack() {
+        let found = components(0..200_000u32, |key| (*key + 1 < 200_000).then_some(*key + 1));
+        assert_eq!(found.len(), 200_000);
+        assert_eq!(found[0], vec![199_999]);
     }
 
     #[test]

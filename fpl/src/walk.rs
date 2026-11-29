@@ -7,8 +7,9 @@ use std::ops::ControlFlow;
 
 use prodrome_term::term::{Term, TermF};
 
-use super::set::{Node, Prodrome, Set};
 use crate::fpl::Instant;
+use crate::node::{Node, Prodrome};
+use crate::stores::Stores;
 
 /// The two modes of the walk, and so the two kinds of a step of a path. A
 /// step in mode at the walk's instant is a same-instant read, and a step in
@@ -22,6 +23,46 @@ pub enum Read {
     /// mode beneath `Shift`, `Within`, `Periodic` and the `term` branch of
     /// `After` and `Recur`, and it does not leave it.
     Moved,
+}
+
+impl Read {
+    /// Each child of `layer` with the mode in which a walk in mode `self`
+    /// reads it, in declaration order. The child of `Shift`, `Within` and
+    /// `Periodic`, and the `term` branch of `After` and `Recur`, are read in
+    /// mode every piece. The `pending` branch of `After` and `Recur` is read
+    /// at the instant of its parent, so it keeps the parent's mode, as every
+    /// other child does. A `Piecewise` is the caller's to read, because the
+    /// mode decides which of its branches count.
+    pub(crate) fn children(self, layer: &TermF<Term>) -> Vec<(&Term, Read)> {
+        let moves = match layer {
+            TermF::Shift { .. }
+            | TermF::Within { .. }
+            | TermF::Periodic { .. }
+            | TermF::After { .. }
+            | TermF::Recur { .. } => true,
+            TermF::Flat { .. }
+            | TermF::Decay { .. }
+            | TermF::Curve { .. }
+            | TermF::Absent
+            | TermF::Conj { .. }
+            | TermF::Least { .. }
+            | TermF::Offset { .. }
+            | TermF::Importance { .. }
+            | TermF::Gate { .. }
+            | TermF::OffsetBy { .. }
+            | TermF::Piecewise(_)
+            | TermF::Ref { .. } => false,
+        };
+        layer
+            .children()
+            .into_iter()
+            .enumerate()
+            .map(|(index, child)| match (moves, index) {
+                (true, 0) => (child, Read::Moved),
+                (true | false, _) => (child, self),
+            })
+            .collect()
+    }
 }
 
 /// One step of a path: the node that a reference names, and the mode of the
@@ -46,12 +87,14 @@ enum Goal {
     /// every node that the set holds.
     Return(Node),
     /// The walk of `standing`: do not enter by a same-instant read a node on
-    /// a loop at the walk's instant.
+    /// a loop at the walk's instant. Only the definition of a standing, under
+    /// the feature `oracle`, walks to meet.
+    #[cfg(feature = "oracle")]
     Meet,
 }
 
-struct Walk<'w, 'a> {
-    set: &'w Set<'a>,
+struct Walk<'w> {
+    stores: &'w Stores,
     at: Instant,
     goal: Goal,
     /// The pairs that the walk has entered. The walk enters each pair once.
@@ -62,10 +105,10 @@ struct Walk<'w, 'a> {
     unknown: BTreeSet<Node>,
 }
 
-impl<'w, 'a> Walk<'w, 'a> {
-    fn new(set: &'w Set<'a>, at: Instant, goal: Goal) -> Walk<'w, 'a> {
+impl<'w> Walk<'w> {
+    fn new(stores: &'w Stores, at: Instant, goal: Goal) -> Walk<'w> {
         Walk {
-            set,
+            stores,
             at,
             goal,
             seen: BTreeSet::new(),
@@ -75,45 +118,37 @@ impl<'w, 'a> Walk<'w, 'a> {
     }
 }
 
-impl Walk<'_, '_> {
+impl Walk<'_> {
     /// The steps of `term`, a term of a function of `home`, read in `read`,
     /// with each child in declaration order. The walk breaks with the steps
     /// of the path where its goal is found.
     fn term(&mut self, term: &Term, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
         match term.out() {
-            TermF::Flat { .. } | TermF::Decay { .. } | TermF::Curve { .. } | TermF::Absent => {
-                ControlFlow::Continue(())
-            }
-            TermF::Conj { terms, .. } | TermF::Least { terms } => terms
-                .iter()
-                .try_for_each(|child| self.term(child, home, read)),
-            TermF::Offset { term, .. } | TermF::Importance { term, .. } => {
-                self.term(term, home, read)
-            }
-            TermF::Gate { gate, body } => {
-                self.term(gate, home, read)?;
-                self.term(body, home, read)
-            }
-            TermF::OffsetBy { delta, term } => {
-                self.term(delta, home, read)?;
-                self.term(term, home, read)
-            }
-            TermF::Shift { term, .. }
-            | TermF::Within { term, .. }
-            | TermF::Periodic { term, .. } => self.term(term, home, Read::Moved),
-            // `pending` is read at the instant of its parent, so it keeps the
-            // parent's mode.
-            TermF::After { term, pending, .. } | TermF::Recur { term, pending, .. } => {
-                self.term(term, home, Read::Moved)?;
-                self.term(pending, home, read)
-            }
+            layer @ (TermF::Flat { .. }
+            | TermF::Decay { .. }
+            | TermF::Curve { .. }
+            | TermF::Absent
+            | TermF::Conj { .. }
+            | TermF::Least { .. }
+            | TermF::Offset { .. }
+            | TermF::Importance { .. }
+            | TermF::Gate { .. }
+            | TermF::OffsetBy { .. }
+            | TermF::Shift { .. }
+            | TermF::Within { .. }
+            | TermF::Periodic { .. }
+            | TermF::After { .. }
+            | TermF::Recur { .. }) => read
+                .children(layer)
+                .into_iter()
+                .try_for_each(|(child, read)| self.term(child, home, read)),
             TermF::Piecewise(schedule) => match read {
                 Read::SameInstant => self.term(schedule.at(self.at), home, read),
                 Read::Moved => std::iter::once(schedule.head())
                     .chain(schedule.knots().iter().map(|(_, piece)| piece))
                     .try_for_each(|piece| self.term(piece, home, read)),
             },
-            TermF::Ref { store, entity } => match self.set.target(home, store.as_deref(), entity) {
+            TermF::Ref { store, entity } => match self.stores.target(home, store.as_deref(), entity) {
                 Some(to) => self.step(Step { to, read }),
                 None => ControlFlow::Continue(()),
             },
@@ -123,6 +158,9 @@ impl Walk<'_, '_> {
     /// A step to a node. A pair that the walk has entered is a step, and the
     /// walk does not enter it again. A node that the set does not hold has no
     /// function: the walk steps to it and stops there.
+    // Without the feature `oracle`, a walk has one goal, and the test of the
+    // goal always matches.
+    #[cfg_attr(not(feature = "oracle"), allow(irrefutable_let_patterns))]
     fn step(&mut self, step: Step) -> ControlFlow<Vec<Step>> {
         if let Goal::Return(from) = &self.goal {
             if *from == step.to {
@@ -131,7 +169,7 @@ impl Walk<'_, '_> {
                 return ControlFlow::Break(path);
             }
         }
-        let Some((function, _)) = self.set.function(&step.to) else {
+        let Some((function, _)) = self.stores.function(&step.to) else {
             self.unknown.insert(step.to);
             return ControlFlow::Continue(());
         };
@@ -139,8 +177,11 @@ impl Walk<'_, '_> {
             return ControlFlow::Continue(());
         }
         let stops = match (&self.goal, step.read) {
-            (Goal::Meet, Read::SameInstant) => returns(self.set, &step.to, self.at),
-            (Goal::Meet, Read::Moved) | (Goal::Return(_), _) => false,
+            #[cfg(feature = "oracle")]
+            (Goal::Meet, Read::SameInstant) => returns(self.stores, &step.to, self.at),
+            #[cfg(feature = "oracle")]
+            (Goal::Meet, Read::Moved) => false,
+            (Goal::Return(_), _) => false,
         };
         if stops {
             return ControlFlow::Continue(());
@@ -157,9 +198,9 @@ impl Walk<'_, '_> {
 /// first, stopped at its first step back to `from`. `None` where `from` is on
 /// no loop at `at`, or where the set does not hold `from`.
 #[must_use]
-pub fn loop_path(set: &Set<'_>, from: &Node, at: Instant) -> Option<Path> {
-    let (function, _) = set.function(from)?;
-    let mut walk = Walk::new(set, at, Goal::Return(from.clone()));
+pub fn loop_path(stores: &Stores, from: &Node, at: Instant) -> Option<Path> {
+    let (function, _) = stores.function(from)?;
+    let mut walk = Walk::new(stores, at, Goal::Return(from.clone()));
     match walk.term(function, &from.prodrome, Read::SameInstant) {
         ControlFlow::Break(steps) => Some(Path {
             from: from.clone(),
@@ -172,15 +213,16 @@ pub fn loop_path(set: &Set<'_>, from: &Node, at: Instant) -> Option<Path> {
 /// Whether `node` is on a loop at `at`: whether the walk of its function at
 /// `at`, which stops at no node, comes back to it.
 #[must_use]
-pub fn returns(set: &Set<'_>, node: &Node, at: Instant) -> bool {
-    loop_path(set, node, at).is_some()
+pub fn returns(stores: &Stores, node: &Node, at: Instant) -> bool {
+    loop_path(stores, node, at).is_some()
 }
 
 /// The nodes that the set does not hold among the steps of the walk of
 /// `function`, the function of a node of `home`, at `at`, which does not
 /// enter by a same-instant read a node on a loop at `at`.
-pub(super) fn met(set: &Set<'_>, function: &Term, home: &Prodrome, at: Instant) -> BTreeSet<Node> {
-    let mut walk = Walk::new(set, at, Goal::Meet);
+#[cfg(feature = "oracle")]
+pub(crate) fn met(stores: &Stores, function: &Term, home: &Prodrome, at: Instant) -> BTreeSet<Node> {
+    let mut walk = Walk::new(stores, at, Goal::Meet);
     // A walk that meets never breaks, so either answer leaves what it met.
     let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =
         walk.term(function, home, Read::SameInstant);
