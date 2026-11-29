@@ -3,11 +3,12 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::path::PathBuf;
 
-use prodrome::event::TodoId;
+use prodrome::event::{Hash, TodoId};
 use prodrome::fpl::{
-    self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref, Delta,
-    Instant,
+    self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref,
+    mk_ref_in, Delta, Instant,
 };
 use prodrome::literal::Datetime;
 use prodrome::term::{KernelF, Term, TermF};
@@ -37,12 +38,41 @@ pub enum Stated {
     /// `--deadline DAY`, with its `--start`, `--end` and `--lead-up-days`:
     /// a decay onto a date.
     Deadline(Deadline),
-    /// `--as TODO`, once: the price of another todo of this store, at every
-    /// instant. It writes `Ref(todo)`.
-    As(TodoId),
-    /// `--as A --as B …`: the most urgent of two or more todos of this
-    /// store. It writes `Least` of their references, sorted by id.
+    /// `--as TODO` or `--as STORE/TODO`, once: the price of another todo,
+    /// at every instant. It writes `Ref(todo)` for a todo of this store,
+    /// and `RefIn(genesis, todo)` for a todo of another store.
+    As(Target),
+    /// `--as A --as B …`: the most urgent of two or more todos. It writes
+    /// `Least` of their references, sorted as [`Target`] sorts.
     MostUrgentOf(Several),
+}
+
+/// A todo whose price a price reads: a todo of the store that the write
+/// goes to, or a todo of another store, named by the store's genesis.
+///
+/// The order is the order of the members of a `Least`: every todo of this
+/// store first, by id, and then the todos of other stores, by genesis and
+/// then by id.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Target {
+    /// A todo of this store. It writes `Ref(todo)`.
+    Here(TodoId),
+    /// A todo of the store with this genesis. It writes `RefIn(genesis,
+    /// todo)`.
+    There(Hash, TodoId),
+}
+
+/// The value of one `--as`, as the person typed it. The command line
+/// resolves a value to a [`Target`] once, at the edge, where it can open a
+/// directory ([`Stated::of`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Named {
+    /// `TODO`: a todo of this store.
+    Here(TodoId),
+    /// `GENESIS/TODO`, with all 64 lowercase hex characters of the genesis.
+    Genesis(Hash, TodoId),
+    /// `DIR/TODO`: a todo of the store in the directory `DIR`.
+    Dir(PathBuf, TodoId),
 }
 
 /// A whole percentage, 0–100.
@@ -59,9 +89,9 @@ pub struct Deadline {
     lead_up_days: f64,
 }
 
-/// Two or more distinct todos, in the order of their ids.
+/// Two or more distinct todos, in the order of [`Target`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Several(BTreeSet<TodoId>);
+pub struct Several(BTreeSet<Target>);
 
 impl Percent {
     /// `n` as a percentage. `flag` names the option in the refusal.
@@ -108,8 +138,83 @@ impl Deadline {
 }
 
 impl Several {
-    fn ids(&self) -> impl Iterator<Item = &TodoId> {
+    fn targets(&self) -> impl Iterator<Item = &Target> {
         self.0.iter()
+    }
+}
+
+impl Target {
+    /// The term of a reference to this todo.
+    fn term(&self) -> Result<Term, Error> {
+        Ok(match self {
+            Target::Here(id) => mk_ref(id.as_str().to_owned())?,
+            Target::There(genesis, id) => {
+                mk_ref_in(genesis.as_str().to_owned(), id.as_str().to_owned())?
+            }
+        })
+    }
+
+    /// The target of a reference term, where the term is a `Ref`, or a
+    /// `RefIn` whose store is a genesis.
+    fn of_term(term: &Term) -> Option<Target> {
+        match term.out() {
+            TermF::Ref {
+                store: None,
+                entity,
+            } => Some(Target::Here(TodoId::new(entity.as_str()).ok()?)),
+            TermF::Ref {
+                store: Some(store),
+                entity,
+            } => Some(Target::There(
+                Hash::new(store.as_str()).ok()?,
+                TodoId::new(entity.as_str()).ok()?,
+            )),
+            TermF::Kernel(_) => None,
+        }
+    }
+}
+
+/// The words of a target, as `--as` takes them: the id for a todo of this
+/// store, and `GENESIS/TODO` with the whole genesis for a todo of another.
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Target::Here(id) => write!(f, "{id}"),
+            Target::There(genesis, id) => write!(f, "{}/{id}", genesis.as_str()),
+        }
+    }
+}
+
+impl Named {
+    /// One `--as` value. The text splits at its last `/`, because a todo id
+    /// holds no `/`. The part after it is the todo. The part before it is a
+    /// genesis where it is exactly 64 lowercase hex characters, and the path
+    /// of a store directory otherwise.
+    ///
+    /// # Errors
+    ///
+    /// A todo that is no todo id.
+    pub fn parse(text: &str) -> Result<Named, Error> {
+        let todo =
+            |id: &str| TodoId::new(id).map_err(|why| Error::Usage(format!("--as {text}: {why}")));
+        let Some((store, id)) = text.rsplit_once('/') else {
+            return Ok(Named::Here(todo(text)?));
+        };
+        let id = todo(id)?;
+        // `Hash::new` takes exactly 64 lowercase hex characters.
+        if let Ok(genesis) = Hash::new(store) {
+            return Ok(Named::Genesis(genesis, id));
+        }
+        // `/x` names the todo `x` of the store at the root directory.
+        let dir = if store.is_empty() { "/" } else { store };
+        Ok(Named::Dir(PathBuf::from(dir), id))
+    }
+
+    /// The todo that the value names, in whichever store.
+    pub fn todo(&self) -> &TodoId {
+        match self {
+            Named::Here(id) | Named::Genesis(_, id) | Named::Dir(_, id) => id,
+        }
     }
 }
 
@@ -148,16 +253,23 @@ impl Stated {
     ///
     /// Clap has already refused two forms at once (the group `price`), so
     /// the order of the arms is a choice and not a precedence. One `--as`
-    /// is [`Stated::As`], and two or more are [`Stated::MostUrgentOf`]. A
-    /// todo named twice is refused, because the second `--as` changes
+    /// is [`Stated::As`], and two or more are [`Stated::MostUrgentOf`].
+    /// `resolve` gives the target of each value of `--as` (`--as` in the
+    /// text of the refusal), and it is where the command line opens a store
+    /// directory and checks the value. A todo named twice is refused, in
+    /// any two forms that name it, because the second `--as` changes
     /// nothing.
     ///
     /// # Errors
     ///
     /// A percentage above 100, a day that is not `YYYY-MM-DD`, a lead-up
-    /// that is not positive, a `--as` that is no todo id, or a todo named
-    /// twice.
-    pub fn of(price: &Price) -> Result<Option<Stated>, Error> {
+    /// that is not positive, a `--as` that is no todo id, a refusal of
+    /// `resolve`, or a todo named twice.
+    pub fn of(
+        price: &Price,
+        mut resolve: impl FnMut(&str, Named) -> Result<Target, Error>,
+    ) -> Result<Option<Stated>, Error> {
+        let mut target = |text: &String| resolve(text, Named::parse(text)?);
         match (
             price.priority,
             price.deadline.as_deref(),
@@ -168,19 +280,19 @@ impl Stated {
                 Stated::deadline(day, price.start, price.end, price.lead_up_days).map(Some)
             }
             (None, None, []) => Ok(None),
-            (None, None, [one]) => Ok(Some(Stated::As(as_todo(one)?))),
+            (None, None, [one]) => Ok(Some(Stated::As(target(one)?))),
             (None, None, several) => {
-                let mut ids = BTreeSet::new();
+                let mut targets = BTreeSet::new();
                 for text in several {
-                    let id = as_todo(text)?;
-                    if ids.contains(&id) {
+                    let named = target(text)?;
+                    if targets.contains(&named) {
                         return Err(Error::Usage(format!(
-                            "--as {id} is given twice, and the second changes nothing; give --as {id} once"
+                            "--as {named} is given twice, and the second changes nothing; give --as {named} once"
                         )));
                     }
-                    ids.insert(id);
+                    targets.insert(named);
                 }
-                Ok(Some(Stated::MostUrgentOf(Several(ids))))
+                Ok(Some(Stated::MostUrgentOf(Several(targets))))
             }
         }
     }
@@ -201,17 +313,21 @@ impl Stated {
                 delta_from_hours(deadline.lead_up_days * 24.0),
                 None,
             )?,
-            Stated::As(id) => reference(id)?,
-            Stated::MostUrgentOf(ids) => {
-                mk_least(ids.ids().map(reference).collect::<Result<_, _>>()?)?
-            }
+            Stated::As(target) => target.term()?,
+            Stated::MostUrgentOf(targets) => mk_least(
+                targets
+                    .targets()
+                    .map(Target::term)
+                    .collect::<Result<_, _>>()?,
+            )?,
         })
     }
 
     /// The words that write `term` again, or `None` where no words write
     /// exactly `term`: a term of another shape, a number that is not a
-    /// whole percentage, a decay that does not end at 17:00, or a `Least`
-    /// whose members are not distinct references in the order of their ids.
+    /// whole percentage, a decay that does not end at 17:00, a `RefIn`
+    /// whose store is not a genesis, or a `Least` whose members are not
+    /// distinct references in the order of [`Target`].
     #[must_use]
     pub fn of_term(term: &Term) -> Option<Stated> {
         let stated = match term.out() {
@@ -223,28 +339,18 @@ impl Stated {
                 lead_up,
                 start_date: None,
             }) => Stated::Deadline(Deadline::nearest(*start, *end, *end_date, *lead_up)?),
-            TermF::Ref {
-                store: None,
-                entity,
-            } => Stated::As(TodoId::new(entity.as_str()).ok()?),
+            TermF::Ref { .. } => Stated::As(Target::of_term(term)?),
             TermF::Kernel(KernelF::Least { terms }) => {
-                let mut ids = BTreeSet::new();
-                for member in terms {
-                    let TermF::Ref {
-                        store: None,
-                        entity,
-                    } = member.out()
-                    else {
-                        return None;
-                    };
-                    ids.insert(TodoId::new(entity.as_str()).ok()?);
-                }
+                let targets = terms
+                    .iter()
+                    .map(Target::of_term)
+                    .collect::<Option<BTreeSet<Target>>>()?;
                 // One `--as` writes the reference itself, so a `Least` of
                 // one member, or of a member twice, has no words.
-                if ids.len() < 2 || ids.len() != terms.len() {
+                if targets.len() < 2 || targets.len() != terms.len() {
                     return None;
                 }
-                Stated::MostUrgentOf(Several(ids))
+                Stated::MostUrgentOf(Several(targets))
             }
             // No words write these constructs.
             TermF::Kernel(
@@ -265,19 +371,18 @@ impl Stated {
                 | KernelF::Piecewise(_)
                 | KernelF::OffsetBy { .. }
                 | KernelF::Absent,
-            )
-            | TermF::Ref { store: Some(_), .. } => return None,
+            ) => return None,
         };
         (stated.term().ok()? == *term).then_some(stated)
     }
 
-    /// The todos of this store that the price reads, in the order of their
-    /// ids: none for a number or a decay.
-    pub fn references(&self) -> Vec<&TodoId> {
+    /// The todos that the price reads, in the order of [`Target`]: none
+    /// for a number or a decay.
+    pub fn references(&self) -> Vec<&Target> {
         match self {
             Stated::Priority(_) | Stated::Deadline(_) => Vec::new(),
-            Stated::As(id) => vec![id],
-            Stated::MostUrgentOf(ids) => ids.ids().collect(),
+            Stated::As(target) => vec![target],
+            Stated::MostUrgentOf(targets) => targets.targets().collect(),
         }
     }
 }
@@ -302,29 +407,16 @@ impl fmt::Display for Stated {
                 }
                 Ok(())
             }
-            Stated::As(id) => write!(f, "--as {id}"),
-            Stated::MostUrgentOf(ids) => {
-                let words: Vec<String> = ids.ids().map(|id| format!("--as {id}")).collect();
+            Stated::As(target) => write!(f, "--as {target}"),
+            Stated::MostUrgentOf(targets) => {
+                let words: Vec<String> = targets
+                    .targets()
+                    .map(|target| format!("--as {target}"))
+                    .collect();
                 f.write_str(&words.join(" "))
             }
         }
     }
-}
-
-/// The value of one `--as`, as a todo id. A `/` names a todo of another
-/// store, which the command line cannot write yet, so the refusal says what
-/// to type instead.
-fn as_todo(text: &str) -> Result<TodoId, Error> {
-    if text.contains('/') {
-        return Err(Error::Usage(format!(
-            "--as {text}: --as takes the id of a todo of this store, and a todo of another store cannot be named yet; give the id of a todo that `prodrome list` shows"
-        )));
-    }
-    TodoId::new(text).map_err(|why| Error::Usage(format!("--as {text}: {why}")))
-}
-
-fn reference(id: &TodoId) -> Result<Term, Error> {
-    Ok(mk_ref(id.as_str().to_owned())?)
 }
 
 /// `YYYY-MM-DD`. A time of day in the argument is refused rather than
@@ -380,8 +472,30 @@ mod tests {
         }
     }
 
+    /// The target of each value of `--as`, as the command line resolves it
+    /// where no directory is opened: a directory names a store whose genesis
+    /// is the directory's name, padded to 64 characters with `f`.
+    fn resolve(_: &str, named: Named) -> Result<Target, Error> {
+        Ok(match named {
+            Named::Here(id) => Target::Here(id),
+            Named::Genesis(genesis, id) => Target::There(genesis, id),
+            Named::Dir(dir, id) => {
+                let hex: String = dir
+                    .to_string_lossy()
+                    .bytes()
+                    .map(|b| format!("{:x}", b % 16))
+                    .chain(std::iter::repeat("f".to_owned()))
+                    .take(64)
+                    .collect();
+                Target::There(Hash::new(hex).expect("64 hex characters"), id)
+            }
+        })
+    }
+
     fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-        Stated::of(price)?.map(|stated| stated.term()).transpose()
+        Stated::of(price, resolve)?
+            .map(|stated| stated.term())
+            .transpose()
     }
 
     #[test]
@@ -503,18 +617,82 @@ mod tests {
         );
     }
 
+    const G: &str = "5e0c9b1d07a4f2c86e3b9d10a5c7e2f4b8d6013c9e7a5f2d4b1c8e6a3f0d9b72";
+
+    /// A value of `--as` splits at its last `/`: a genesis of 64 lowercase
+    /// hex characters, any other text a directory, and the todo after it.
     #[test]
-    fn a_todo_of_another_store_cannot_be_named_yet() {
-        let refusal = term_of(&priced_as(&["../claims/claim-9"])).expect_err("a path");
-        assert!(
-            refusal.to_string().contains("cannot be named yet"),
-            "{refusal}"
+    fn a_value_of_as_names_a_todo_of_this_store_a_genesis_or_a_directory() {
+        let id = |text: &str| TodoId::new(text).expect("an id");
+        let genesis = Hash::new(G).expect("a genesis");
+        assert_eq!(
+            Named::parse("claim-9").expect("parses"),
+            Named::Here(id("claim-9"))
+        );
+        assert_eq!(
+            Named::parse(&format!("{G}/claim-9")).expect("parses"),
+            Named::Genesis(genesis, id("claim-9"))
+        );
+        for dir in ["../claims", "5e0c9b1d", "./".to_owned().as_str(), "a/b/c"] {
+            assert_eq!(
+                Named::parse(&format!("{dir}/claim-9")).expect("parses"),
+                Named::Dir(PathBuf::from(dir), id("claim-9")),
+                "{dir}"
+            );
+        }
+        let upper = G.to_uppercase();
+        assert_eq!(
+            Named::parse(&format!("{upper}/claim-9")).expect("parses"),
+            Named::Dir(PathBuf::from(upper), id("claim-9")),
+            "upper case is no genesis"
+        );
+        assert_eq!(
+            Named::parse("/claim-9").expect("parses"),
+            Named::Dir(PathBuf::from("/"), id("claim-9"))
+        );
+        assert_eq!(
+            term_of(&priced_as(&["../claims/Claim 9"]))
+                .expect_err("no id")
+                .to_string(),
+            "--as ../claims/Claim 9: todo id must match ^[a-z0-9_-]+$ (nonempty), got \"Claim 9\""
         );
         assert!(term_of(&priced_as(&["Not-An-Id"])).is_err());
     }
 
+    /// A todo of another store writes `RefIn` with the whole genesis, and
+    /// sorts after every todo of this store, by genesis and then by id. Two
+    /// forms that name one todo are a todo named twice.
+    #[test]
+    fn a_todo_of_another_store_is_a_qualified_reference_sorted_after_this_store() {
+        let term = term_of(&priced_as(&[&format!("{G}/claim-9")]))
+            .expect("a genesis")
+            .expect("a price");
+        assert_eq!(
+            print_term(&term),
+            format!("RefIn(store='{G}', entity='claim-9')")
+        );
+        let term = term_of(&priced_as(&[&format!("{G}/claim-9"), "predict-1"]))
+            .expect("two")
+            .expect("a price");
+        assert_eq!(
+            print_term(&term),
+            format!("Least(terms=(Ref(todo='predict-1'), RefIn(store='{G}', entity='claim-9')))")
+        );
+        let refusal = term_of(&priced_as(&[
+            &format!("{G}/claim-9"),
+            &format!("{G}/claim-9"),
+        ]))
+        .expect_err("twice");
+        assert_eq!(
+            refusal.to_string(),
+            format!("--as {G}/claim-9 is given twice, and the second changes nothing; give --as {G}/claim-9 once")
+        );
+    }
+
     /// A term that no words write has no words: a number that is no whole
-    /// percentage, a `Least` out of order, and a qualified reference.
+    /// percentage, a `Least` out of order, a `Least` of one, and a
+    /// qualified reference whose store is a declared name and not a
+    /// genesis.
     #[test]
     fn a_term_that_no_words_write_has_no_words() {
         let unsorted = mk_least(vec![
@@ -522,11 +700,17 @@ mod tests {
             mk_ref("a".to_owned()).expect("an id"),
         ])
         .expect("two members");
+        let there_first = mk_least(vec![
+            mk_ref_in(G.to_owned(), "a".to_owned()).expect("a reference"),
+            mk_ref("b".to_owned()).expect("an id"),
+        ])
+        .expect("two members");
         let one = mk_least(vec![mk_ref("a".to_owned()).expect("an id")]).expect("a member");
         let qualified = fpl::mk_ref_in("g".to_owned(), "a".to_owned()).expect("a reference");
         for term in [
             mk_flat(0.705).expect("a value"),
             unsorted,
+            there_first,
             one,
             qualified,
             fpl::mk_absent(),
@@ -536,9 +720,17 @@ mod tests {
     }
 
     /// A value of the group, as clap would hand it over: one form, with any
-    /// value that its option takes.
+    /// value that its option takes. A value of `--as` is a todo of this
+    /// store, a todo of a store named by its genesis, or a todo of a store
+    /// named by its directory.
     fn a_price() -> impl Strategy<Value = Price> {
-        let id = "[a-d][a-d0-9_-]{0,3}";
+        let id = prop_oneof![
+            "[a-d][a-d0-9_-]{0,3}",
+            ("[0-9a-f]{64}", "[a-d][a-d0-9_-]{0,3}").prop_map(|(g, id)| format!("{g}/{id}")),
+            "[a-d][a-d0-9_-]{0,3}".prop_map(|id| format!("{G}/{id}")),
+            ("(\\.\\./)?[a-z]{1,6}", "[a-d][a-d0-9_-]{0,3}")
+                .prop_map(|(dir, id)| format!("{dir}/{id}")),
+        ];
         prop_oneof![
             any::<u8>().prop_map(|n| Price {
                 priority: Some(n),
@@ -580,11 +772,13 @@ mod tests {
         #![proptest_config(crate::cases::cases(256))]
 
         /// The round trip of the words, for every value of the group that
-        /// the command line accepts: the words of the term that it writes
-        /// write the same term again, with the same print.
+        /// the command line accepts, `--as STORE/TODO` in its directory form
+        /// and its genesis form included: the words of the term that it
+        /// writes write the same term again, with the same print. The words
+        /// of a todo of another store are its genesis form.
         #[test]
         fn the_words_write_the_term_that_they_state(price in a_price()) {
-            let Ok(Some(stated)) = Stated::of(&price) else {
+            let Ok(Some(stated)) = Stated::of(&price, resolve) else {
                 // A refused value writes nothing, so it has no words.
                 return Ok(());
             };
@@ -599,7 +793,7 @@ mod tests {
             let mut argv = vec!["words".to_owned()];
             argv.extend(words.split(' ').map(str::to_owned));
             let parsed = Words::try_parse_from(argv).expect("the words parse");
-            let again = Stated::of(&parsed.price)
+            let again = Stated::of(&parsed.price, resolve)
                 .expect("the words are admitted")
                 .expect("the words state a price")
                 .term()

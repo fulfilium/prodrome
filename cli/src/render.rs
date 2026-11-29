@@ -7,23 +7,25 @@ use std::collections::BTreeSet;
 
 use prodrome::event::TodoId;
 use prodrome::fold::Kind;
-use prodrome::fpl::{mk_absent, print_term};
-use prodrome::view::{list_order, Confidence, Loop, Provisional, Unlinked};
+use prodrome::fpl::{mk_absent, print_term, Prodrome};
+use prodrome::registers::Genesis;
+use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
 
+use crate::others::short;
 use crate::price::iso;
-use crate::waits::{home_of, node_of, Wait, Waits};
+use crate::waits::{home_of, name, Source, Wait, Waits};
 use crate::{Reading, Row};
 
-/// A price as `show` says it: the number, `absent` where the function reads
-/// `∅` — absence is not a zero — with the loop and how to end it where the
-/// todo is on a loop ([`Loop`](prodrome::view::Loop)), or why the function
-/// does not link.
-fn priced(entry: &Row) -> String {
-    match (entry.value(), entry.looped()) {
-        (Ok(Some(value)), _) => format!("{value:.3}"),
-        (Ok(None), Some(looped)) => format!("absent: {looped}"),
-        (Ok(None), None) => "absent".to_owned(),
-        (Err(unlinked), _) => format!("does not link: {unlinked}"),
+/// A price as `show` says it, for a todo read from the prodrome `home`: the
+/// number, `absent` where the function reads `∅` — absence is not a zero —
+/// with the loop and how to end it where the todo is on a loop
+/// ([`Loop`](prodrome::view::Loop)), or why the function does not link.
+fn said(price: &Price, home: &Genesis) -> String {
+    match price.standing() {
+        Standing::Value(Some(value)) => format!("{value:.3}"),
+        Standing::Value(None) => "absent".to_owned(),
+        Standing::OnLoop(path) => format!("absent: {}", Loop { path, home }),
+        Standing::Unknown(nodes) => format!("does not link: {}", Unlinked { nodes, home }),
     }
 }
 
@@ -42,6 +44,17 @@ fn column(entry: &Row) -> String {
 fn looped(entry: &Row) -> &'static str {
     match entry.loop_path() {
         Some(_) => "  [on a loop]",
+        None => "",
+    }
+}
+
+/// What `list` adds to the line of a row whose references in force reach,
+/// at any depth, a todo of a store that the reading does not hold: one
+/// mark, because `show` names the store. A row with the mark can have a
+/// number, and a row that reads `∅` without it has no such reference.
+fn not_read(waits: &Waits, entry: &Row) -> &'static str {
+    match waits.not_read(entry.spec(), &home_of(entry)) {
+        Some(_) => "  [waits on a store not read]",
         None => "",
     }
 }
@@ -82,7 +95,7 @@ fn under(untrusted: &[String]) -> String {
 /// and whose outcome at `t` is nothing.
 ///
 /// [`Entry::exists_at`]: prodrome::view::Entry::exists_at
-pub fn list(reading: &Reading) -> String {
+pub fn list(reading: &Reading, waits: &Waits) -> String {
     let mut rows: Vec<&Row> = reading
         .rows
         .entries()
@@ -104,11 +117,12 @@ pub fn list(reading: &Reading) -> String {
         .unwrap_or(0);
     for entry in rows {
         out.push(format!(
-            "{}  {:width$}  {}{}{}",
+            "{}  {:width$}  {}{}{}{}",
             column(entry),
             entry.key.as_str(),
             reading.body(&entry.key),
             looped(entry),
+            not_read(waits, entry),
             provisional(entry)
         ));
     }
@@ -136,15 +150,19 @@ fn lines(values: impl IntoIterator<Item = String>) -> String {
 /// holds the reference.
 ///
 /// Where `row` is on a loop whose first step is to the node, the line shows
-/// `row`'s own loop, from `row`. A node that the reading does not hold is a
-/// todo that its prodrome does not hold, and the row does not link.
-fn waits_on(rows: &[Row], row: &Row, wait: &Wait) -> String {
-    let name = wait.on.shown_from(&home_of(row));
-    let target = rows.iter().find(|other| node_of(other) == wait.on);
+/// `row`'s own loop, from `row`. A node of a store that the reading does
+/// not hold names the store and `--with`. A node that the store of its
+/// prodrome does not hold is a todo that no event names: in the row's own
+/// prodrome, the row does not link, and in another store, the reference
+/// reads `∅` (law 41). A node that reads `∅` because its references reach
+/// a store that the reading does not hold names the first such todo.
+fn waits_on(waits: &Waits, row: &Row, wait: &Wait) -> String {
+    let home = home_of(row);
+    let shown = name(&wait.on, &home);
     let own = row
         .loop_path()
         .filter(|path| path.steps.first().is_some_and(|step| step.to == wait.on));
-    let price = match (own, target) {
+    let price = match (own, waits.source(&wait.on)) {
         (Some(path), _) => format!(
             "absent: {}",
             Loop {
@@ -152,37 +170,60 @@ fn waits_on(rows: &[Row], row: &Row, wait: &Wait) -> String {
                 home: &row.genesis
             }
         ),
-        (None, Some(target)) if target.value() == Ok(None) && *target.spec() == mk_absent() => {
-            format!("absent: {name} has no price")
-        }
-        (None, Some(target)) => priced(target),
-        (None, None) => format!(
-            "does not link: {}",
-            Unlinked {
-                nodes: &BTreeSet::from([wait.on.clone()]),
-                home: &row.genesis
-            }
+        (None, Source::NotRead(genesis)) => format!(
+            "absent: no store with the genesis {} was read (--with)",
+            short(genesis)
         ),
+        (None, Source::NoTodo) => match &wait.on.prodrome {
+            Prodrome::Genesis(genesis) if wait.on.prodrome != home => format!(
+                "absent: the store {} holds no todo {}",
+                short(genesis),
+                wait.on.key
+            ),
+            Prodrome::Genesis(_) | Prodrome::Legacy => format!(
+                "does not link: {}",
+                Unlinked {
+                    nodes: &BTreeSet::from([wait.on.clone()]),
+                    home: &row.genesis
+                }
+            ),
+        },
+        (None, Source::Held(price)) => match price.standing() {
+            Standing::Value(None) if *price.spec() == mk_absent() => {
+                format!("absent: {shown} has no price")
+            }
+            Standing::Value(None) => match waits.not_read(price.spec(), &wait.on.prodrome) {
+                Some(far) => format!("absent: waits on a store not read: {}", name(&far, &home)),
+                None => said(&price, &row.genesis),
+            },
+            Standing::Value(Some(_)) | Standing::OnLoop(_) | Standing::Unknown(_) => {
+                said(&price, &row.genesis)
+            }
+        },
     };
     let share = match &wait.in_conflict {
         Some(share) => format!(" (from {} of {} specs in conflict)", share.held, share.of),
         None => String::new(),
     };
-    format!("{name}  {price}{share}")
+    format!("{shown}  {price}{share}")
 }
 
-/// The todos that wait on `row`, by name, and the store whose todos they
-/// are: a reading names only the todos of the store that it reads.
-fn waited_on_by(rows: &[Row], waits: &Waits, row: &Row) -> String {
+/// The todos that wait on `row`, by name, and the stores whose todos they
+/// are: a reading names only the todos of the stores that it reads.
+fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
     let home = home_of(row);
     let names: Vec<String> = waits
-        .by(rows, row)
-        .into_iter()
-        .map(|other| node_of(other).shown_from(&home))
+        .by(row)
+        .iter()
+        .map(|other| name(other, &home))
         .collect();
+    let of = match reading.others.is_empty() {
+        true => "of this store",
+        false => "of the stores read",
+    };
     match &names[..] {
         [] => String::new(),
-        names => format!("{} (of this store)", names.join(", ")),
+        names => format!("{} ({of})", names.join(", ")),
     }
 }
 
@@ -190,7 +231,8 @@ fn waited_on_by(rows: &[Row], waits: &Waits, row: &Row) -> String {
 ///
 /// After the spec, three lines read the todo's references: `stated`, the
 /// words that write its spec again; `waits on`, what each todo that it reads
-/// reads; and `waited on by`, the todos of the store that read it.
+/// reads; and `waited on by`, the todos of the stores of the reading that
+/// read it.
 pub fn show(reading: &Reading, waits: &Waits, todo: &TodoId) -> Option<String> {
     let rows = reading.rows.entries();
     let entry = rows.iter().find(|entry| &entry.key == todo)?;
@@ -209,7 +251,7 @@ pub fn show(reading: &Reading, waits: &Waits, todo: &TodoId) -> Option<String> {
         },
     );
     field(&mut out, "created", iso(entry.begun));
-    field(&mut out, "price", priced(entry));
+    field(&mut out, "price", said(&entry.price, &entry.genesis));
     field(&mut out, "spec", print_term(entry.spec()));
     field(
         &mut out,
@@ -225,10 +267,14 @@ pub fn show(reading: &Reading, waits: &Waits, todo: &TodoId) -> Option<String> {
             waits
                 .on(entry)
                 .iter()
-                .map(|wait| waits_on(rows, entry, wait)),
+                .map(|wait| waits_on(waits, entry, wait)),
         ),
     );
-    field(&mut out, "waited on by", waited_on_by(rows, waits, entry));
+    field(
+        &mut out,
+        "waited on by",
+        waited_on_by(reading, waits, entry),
+    );
     field(&mut out, "body", reading.body(todo));
     field(&mut out, "detail", reading.detail(todo));
     field(

@@ -18,6 +18,7 @@ pub mod command;
 pub mod exit;
 pub mod findings;
 pub mod json;
+pub mod others;
 pub mod price;
 pub mod render;
 pub mod waits;
@@ -27,13 +28,15 @@ pub mod waits;
 #[path = "../../core/tests/common/cases.rs"]
 mod cases;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use prodrome::dag::{Dag, Finding};
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
+    TodoId,
 };
 use prodrome::fpl::FplError;
 use prodrome::literal::{Datetime, ProdromeError};
@@ -46,7 +49,8 @@ use prodrome_wire::{Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
-use price::Stated;
+use others::{short, Others};
+use price::{Named, Stated, Target};
 use waits::Waits;
 
 /// The store this binary reads and writes: the reference payload, under the
@@ -69,14 +73,31 @@ pub enum Error {
     /// A verb named a todo that the store has never mentioned.
     #[error("no todo {:?} in this store", .0.as_str())]
     NoSuchTodo(TodoId),
-    /// `--json` prints an answer only for a store that verifies. Each finding
-    /// is one that `prodrome verify` reports.
-    #[error("the store does not verify, so --json prints no answer: {0}")]
-    Unverified(Findings),
+    /// `--json` prints an answer only for stores that verify. Each finding
+    /// is one that `prodrome verify` reports for the store.
+    #[error("{0} does not verify, so --json prints no answer: {1}")]
+    Unverified(Of, Findings),
     /// Two prodromes of the store hold a todo with one id, and the JSON
     /// answer cannot tell the two rows apart.
     #[error("{0}")]
     Ambiguous(#[from] Ambiguous),
+}
+
+/// The store of a reading that does not verify: the store of `--store`, or
+/// the store in a directory of `--with`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Of {
+    Store,
+    With(PathBuf),
+}
+
+impl fmt::Display for Of {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Of::Store => f.write_str("the store"),
+            Of::With(dir) => write!(f, "the store at {} (--with)", dir.display()),
+        }
+    }
 }
 
 impl Error {
@@ -87,19 +108,20 @@ impl Error {
 }
 
 /// What a verb answers: what to print, whether it found what it looked at
-/// to be in order, and what its reading left out. `ok` is false only where a
-/// verb makes a JUDGEMENT that failed — `verify` with findings — and never
-/// for a refusal, which is an [`Error`].
+/// to be in order, and the lines for the standard error. `ok` is false only
+/// where a verb makes a JUDGEMENT that failed — `verify` with findings — and
+/// never for a refusal, which is an [`Error`].
 ///
 /// A reading of the store is total (SPEC law 45): a file that is no object
 /// is left out with everything resting on it, so a todo whose completion
-/// rests on it reads as open. It is never left out silently: `left_out`
-/// says what, one line each, for the standard error.
+/// rests on it reads as open. It is never left out silently: `warnings`
+/// says what, one line each. A write of a reference that the command line
+/// could not check says so in `warnings` too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub text: String,
     pub ok: bool,
-    pub left_out: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 impl Outcome {
@@ -108,22 +130,27 @@ impl Outcome {
         Outcome {
             text: text.into(),
             ok: true,
-            left_out: Vec::new(),
+            warnings: Vec::new(),
         }
     }
 
-    /// This answer, read from `dag`, with what its reading left out.
-    fn reading(self, dag: &Dag<TodoEvent<Todo>>) -> Outcome {
-        Outcome {
-            left_out: left_out(dag),
-            ..self
-        }
+    /// This answer, read from `reading`, with what the reading of each of
+    /// its stores left out.
+    fn reading(self, reading: &Reading) -> Outcome {
+        let mut warnings = left_out(reading.rows.dag());
+        warnings.extend(reading.others.left_out());
+        Outcome { warnings, ..self }
+    }
+
+    /// This answer, with the lines `warnings` for the standard error.
+    fn warning(self, warnings: Vec<String>) -> Outcome {
+        Outcome { warnings, ..self }
     }
 }
 
 /// What a reading of `dag` leaves out ([`prodrome::dag::Dag::excluded`]),
 /// one line each: the name, why, and how many objects rest on it.
-fn left_out(dag: &Dag<TodoEvent<Todo>>) -> Vec<String> {
+pub(crate) fn left_out(dag: &Dag<TodoEvent<Todo>>) -> Vec<String> {
     dag.excluded()
         .into_iter()
         .map(|out| {
@@ -144,11 +171,12 @@ fn left_out(dag: &Dag<TodoEvent<Todo>>) -> Vec<String> {
         .collect()
 }
 
-/// Succeeds when the store verifies, and refuses with the findings of
-/// `prodrome verify` otherwise. The JSON of a reading has no place for what
-/// the reading leaves out, and a reading that omits a completion would print a
-/// todo as open without saying so. A completion that `prodrome fsck` set aside
-/// is such an omission, and `verify` reports it.
+/// Succeeds when the store and every store of `--with` verify, and refuses
+/// with the findings of `prodrome verify` otherwise. The JSON of a reading
+/// has no place for what the reading leaves out, and a reading that omits a
+/// completion would print a todo as open without saying so. A completion
+/// that `prodrome fsck` set aside is such an omission, and `verify` reports
+/// it.
 ///
 /// The store is checked after it is read, so that a store that is damaged
 /// after the check cannot give an answer. If the check finds nothing and the
@@ -161,8 +189,8 @@ fn verified(store: &Store, reading: &Reading) -> Result<(), Error> {
         found = reading.rows.dag().verify(store.policy());
     }
     match Findings::of(found) {
-        None => Ok(()),
-        Some(found) => Err(Error::Unverified(found)),
+        None => reading.others.verified(),
+        Some(found) => Err(Error::Unverified(Of::Store, found)),
     }
 }
 
@@ -209,11 +237,17 @@ fn actor_of(stamp: &Stamp) -> Result<String, Error> {
         .ok_or_else(|| Error::usage("no actor: pass --actor, or set PRODROME_ACTOR or USER"))
 }
 
-/// One store, folded at one instant, with the one thing a §6.7 row does not
-/// carry and a reader wants: what each todo says.
+/// One store, folded at one instant, with prices that read the other stores
+/// of `--with`, and with the one thing a §6.7 row does not carry and a reader
+/// wants: what each todo says.
+///
+/// The rows, the bodies and the details are of the store of `--store`
+/// alone. The other stores give only prices.
 pub struct Reading {
     pub rows: Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>,
     pub untrusted: Vec<String>,
+    /// The other stores of the reading.
+    pub others: Others,
     bodies: BTreeMap<TodoId, String>,
     details: BTreeMap<TodoId, String>,
 }
@@ -228,17 +262,30 @@ impl Reading {
     pub fn detail(&self, todo: &TodoId) -> &str {
         self.details.get(todo).map_or("", String::as_str)
     }
+
+    /// The geneses of every store of the reading: of `--store` and of each
+    /// `--with`. A prodrome that holds only its `Genesis` is held too.
+    pub fn held(&self) -> BTreeSet<Hash> {
+        let mut held = others::geneses(self.rows.dag()).0;
+        held.extend(self.others.geneses());
+        held
+    }
 }
 
-/// Fold the store at `at` under its own policy, and gather what the renderers
-/// read.
+/// Fold the store at `at` under its own policy, with prices that read
+/// `others`, and gather what the renderers read.
 ///
 /// The roster comes off the STORE's policy rather than off the command line
 /// again: one reading is taken under one policy, and a summary line that
 /// quoted its own copy of the argument could say something the fold did not
-/// do.
-pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
-    let rows = Rows::of(store.dag()?, at, store.policy())?;
+/// do. The same policy reads every other store.
+pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Error> {
+    let rows = Rows::with_stores(
+        store.dag()?,
+        at,
+        store.policy(),
+        &others.stores(at, store.policy())?,
+    )?;
     let nodes = rows.nodes();
     let events: Vec<TodoEvent<Todo>> = nodes
         .iter()
@@ -275,6 +322,7 @@ pub fn read(store: &Store, at: Datetime) -> Result<Reading, Error> {
             .map(|actor| actor.as_str().to_owned())
             .collect(),
         rows,
+        others,
         bodies,
         details,
     })
@@ -314,25 +362,70 @@ fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
     }
 }
 
+/// The price that the group `price` states for a write to `store`, and the
+/// other stores that the words of `--as` opened.
+///
+/// Each value of `--as` is resolved here, once, at the edge
+/// (`docs/design-cli-references.md`, section 3). A todo of this store is
+/// checked by [`admit`]. The directory form opens the directory, and the
+/// todo must be in exactly one of its prodromes. The genesis form names the
+/// genesis, and nothing is opened. Both forms refuse the store that the
+/// write goes to, because a `Ref` is the one way to name a todo of it.
+fn stated(store: &Store, price: &Price) -> Result<(Option<Stated>, Others), Error> {
+    let home = others::geneses(&*store.dag()?).0;
+    let mut others = Others::none();
+    let stated = Stated::of(price, |text, named| match named {
+        Named::Here(id) => Ok(Target::Here(id)),
+        Named::Genesis(genesis, id) if home.contains(&genesis) => Err(Error::usage(format!(
+            "--as {text}: this is the store you write to; write --as {id}"
+        ))),
+        Named::Genesis(genesis, id) => Ok(Target::There(genesis, id)),
+        Named::Dir(dir, id) => {
+            let genesis = others.priced_as(text, dir, &id, &home, store.policy())?;
+            Ok(Target::There(genesis, id))
+        }
+    })?;
+    Ok((stated, others))
+}
+
+/// One line for each todo of another store that `stated` reads and that no
+/// store of `others` holds: the command line could not check it.
+fn unchecked(stated: &Stated, others: &Others) -> Vec<String> {
+    let held = others.geneses();
+    stated
+        .references()
+        .into_iter()
+        .filter_map(|target| match target {
+            Target::There(genesis, _) if !held.contains(genesis) => Some(format!(
+                "--as {target}: not checked: no store with the genesis {} was read; a reader that does not hold it reads absent, and a loop through that store cannot be found",
+                short(genesis)
+            )),
+            Target::There(..) | Target::Here(_) => None,
+        })
+        .collect()
+}
+
 /// The checks at write time of a price that reads other todos
 /// (`docs/design-cli-references.md`, section 3). Each refusal writes
 /// nothing, and its exit status is 2.
 ///
-/// The command refuses a todo priced as itself, and a todo that the
-/// prodrome of the write does not hold. It also refuses a price that puts
-/// the todo on a loop of references at the write's own instant `at`, under
-/// the reader's policy. For that check, it appends the events of the write
-/// (`before`, then `spec`) to an overlay of the store in memory, and reads
-/// the overlay with the library's reading: the row of the todo is on a loop
-/// exactly where `view::Entry::looped` gives the loop. The check is a
-/// courtesy, and it runs outside the store's decision. A loop that it does
-/// not see, for example one that a later write of another process closes,
-/// reads `∅` where it stands, and a revise ends it
-/// (`docs/design-loops-heal.md`).
+/// The command refuses a todo priced as itself, and a todo of this store
+/// that the prodrome of the write does not hold. It also refuses a price
+/// that puts the todo on a loop of references at the write's own instant
+/// `at`, under the reader's policy, through the store and the stores of
+/// `others`, which the words of `--as` opened. For that check, it appends
+/// the events of the write (`before`, then `spec`) to an overlay of the
+/// store in memory, and reads the overlay with the library's reading
+/// through `others`: the row of the todo is on a loop exactly where
+/// `view::Entry::looped` gives the loop. The check is a courtesy, and it
+/// runs outside the store's decision. A loop that it does not see, for
+/// example one through a store that the words did not open, reads `∅`
+/// where it stands, and a revise ends it (`docs/design-loops-heal.md`).
 fn admit(
     store: &Store,
     todo: &TodoId,
     stated: &Stated,
+    others: &Others,
     before: Vec<TodoEvent<Todo>>,
     spec: TodoEvent<Todo>,
     at: Datetime,
@@ -341,7 +434,7 @@ fn admit(
     if references.is_empty() {
         return Ok(());
     }
-    if references.contains(&todo) {
+    if references.contains(&&Target::Here(todo.clone())) {
         return Err(Error::usage(format!(
             "--as {todo}: a todo cannot be priced as itself; price {todo} with --priority or --deadline, or give --as another todo"
         )));
@@ -351,18 +444,26 @@ fn admit(
         overlay.append(event)?;
     }
     let name = overlay.append(spec)?;
-    let rows = Rows::of(overlay.held()?.dag, at, store.policy())?;
+    let rows = Rows::with_stores(
+        overlay.held()?.dag,
+        at,
+        store.policy(),
+        &others.stores(at, store.policy())?,
+    )?;
     // The one row whose stream holds the write.
     for entry in rows
         .entries()
         .iter()
         .filter(|entry| entry.stream.contains(&name))
     {
-        for id in &references {
+        for target in &references {
+            let Target::Here(id) = target else {
+                continue;
+            };
             let held = rows
                 .entries()
                 .iter()
-                .any(|other| other.genesis == entry.genesis && other.key == **id);
+                .any(|other| other.genesis == entry.genesis && other.key == *id);
             if !held {
                 return Err(Error::usage(format!(
                     "--as {id}: the store holds no todo {id}; add it first with `prodrome add {id} --body <text>`, or give --as a todo that the store holds"
@@ -425,29 +526,41 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
         Command::Revise { id, price, stamp } => {
             let todo = TodoId::new(id)?;
             require_known(&store, &todo)?;
-            let stated = Stated::of(price)?.ok_or_else(|| {
+            let (stated, others) = stated(&store, price)?;
+            let stated = stated.ok_or_else(|| {
                 Error::usage("revise needs a new price: give --priority, --deadline or --as")
             })?;
             let at = price::instant(stamp.at.as_deref())?;
             let actor = actor_of(stamp)?;
             let revised = mk_spec_revised(id, at, &actor, stated.term()?, &stamp.note)?;
-            admit(&store, &todo, &stated, Vec::new(), revised.clone(), at)?;
+            admit(
+                &store,
+                &todo,
+                &stated,
+                &others,
+                Vec::new(),
+                revised.clone(),
+                at,
+            )?;
             let digest = store.append(revised)?;
-            Ok(Outcome::said(digest.as_str()))
+            Ok(Outcome::said(digest.as_str()).warning(unchecked(&stated, &others)))
         }
 
-        Command::List { at, json } => {
-            let reading = read(&store, price::instant(at.as_deref())?)?;
+        Command::List { at, with, json } => {
+            let at = price::instant(at.as_deref())?;
+            let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
                 return Ok(Outcome::said(json::list(&reading)?));
             }
-            Ok(Outcome::said(render::list(&reading)).reading(reading.rows.dag()))
+            let waits = Waits::of(&reading, store.policy())?;
+            Ok(Outcome::said(render::list(&reading, &waits)).reading(&reading))
         }
 
-        Command::Show { id, at, json } => {
+        Command::Show { id, at, with, json } => {
             let todo = TodoId::new(id)?;
-            let reading = read(&store, price::instant(at.as_deref())?)?;
+            let at = price::instant(at.as_deref())?;
+            let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
                 return json::show(&reading, &todo)?
@@ -456,7 +569,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             }
             let waits = Waits::of(&reading, store.policy())?;
             render::show(&reading, &waits, &todo)
-                .map(|text| Outcome::said(text).reading(reading.rows.dag()))
+                .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }
 
@@ -504,7 +617,7 @@ fn report(store: &Store, findings: &[Finding]) -> Result<Outcome, Error> {
             .collect::<Vec<_>>()
             .join("\n"),
         ok: false,
-        left_out: Vec::new(),
+        warnings: Vec::new(),
     })
 }
 
@@ -553,20 +666,22 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let priced = match Stated::of(price_args)? {
+    let (stated, others) = stated(store, price_args)?;
+    let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, "")?;
             admit(
                 store,
                 &todo,
                 &stated,
+                &others,
                 vec![created.clone()],
                 priced.clone(),
                 at,
             )?;
-            Some(priced)
+            (Some(priced), unchecked(&stated, &others))
         }
-        None => None,
+        None => (None, Vec::new()),
     };
     let mut written = vec![store.append(created)?];
     if let Some(priced) = priced {
@@ -598,5 +713,21 @@ fn add(
             .map(|digest| digest.as_str())
             .collect::<Vec<_>>()
             .join("\n"),
-    ))
+    )
+    .warning(warnings))
+}
+
+/// The stores of `--with`, beside `store`, each opened once
+/// ([`Others::with`]).
+///
+/// # Errors
+///
+/// A directory that [`Others::with`] refuses.
+fn with_stores(store: &Store, dirs: &[PathBuf]) -> Result<Others, Error> {
+    let home = others::geneses(&*store.dag()?).0;
+    let mut others = Others::none();
+    for dir in dirs {
+        others.with(dir.clone(), &home, store.policy())?;
+    }
+    Ok(others)
 }
