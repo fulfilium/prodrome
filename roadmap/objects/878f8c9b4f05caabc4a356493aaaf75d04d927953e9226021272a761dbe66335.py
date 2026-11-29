@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('a5638384ae077e5f968b6ffc8c8e38103eca0710315e659ebf700f7792f3992d',), event=SpecRevised(todo='gh-135', at=datetime(2026, 11, 29, 3, 39, 40), actor='pricing-bot', spec=Flat(value=0.7), note='70% — a clearly useful feature that a named consumer (dialectic PR #2) is actively waiting on.'))
