@@ -23,14 +23,19 @@ package, the viewer, and the Typst package.
 
 ## Test your change
 
-Run these checks before you push. The CI runs the same checks, so a change
-that passes them locally usually passes in the CI:
+Run this script before you push. It runs the same commands, with the same
+flags, as the `cargo` job of the CI, so a change that passes it passes that
+job:
 
 ```console
-$ nix develop -c cargo fmt --all --check
-$ nix develop -c cargo clippy --locked --workspace --all-targets -- -D warnings
-$ PRODROME_MAX_CASES=32 nix develop -c cargo test --locked --workspace
+$ PRODROME_MAX_CASES=32 scripts/check.sh
 ```
+
+The script has two parts, `scripts/check.sh lint` and
+`scripts/check.sh test`, which the CI runs as two checks. The part `lint`
+runs fmt, the checks of document paths and crate edges, clippy, the docs
+with warnings denied, and the doctests. The part `test` runs every other
+test. The script enters `nix develop` when you are not in it.
 
 The variable `PRODROME_MAX_CASES=32` limits each property test to 32
 generated cases, so the tests finish in about a minute. Before you ask for
