@@ -1,0 +1,4 @@
+3 open at 2027-01-10T09:00:00 — standing behind every writer
+0.200  both   the least of two
+0.200  ship   ship the release
+0.200  tests  run the laws
