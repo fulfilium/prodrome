@@ -38,7 +38,7 @@ use prodrome::term::Term;
 use serde_json::Value;
 
 use prodrome_cli::command::Price as PriceArgs;
-use prodrome_cli::price::Stated;
+use prodrome_cli::price::{Stated, Target};
 use prodrome_cli::{store_root, Error, Outcome, Store};
 
 pub mod completes;
@@ -291,7 +291,7 @@ pub fn parse_price(line: &str) -> Result<Price, Error> {
             let target = words
                 .next()
                 .ok_or_else(|| Error::usage("/price ref: name the item, e.g. gh-7"))?;
-            Price::Stated(Stated::As(TodoId::new(target)?))
+            Price::Stated(Stated::As(Target::Here(TodoId::new(target)?)))
         }
         number => {
             let start = percent(Some(number), "the price")?;
@@ -604,6 +604,12 @@ fn priced(
 /// A reference must name an item the store holds, and not the item itself.
 fn require_target(price: &Stated, todo: &str, known: &Known<'_>) -> Result<(), Error> {
     for target in price.references() {
+        // `/price ref` names an item of the roadmap's own store, and no
+        // words of `/price` name a store.
+        let target = match target {
+            Target::Here(id) => id,
+            Target::There(..) => continue,
+        };
         if target.as_str() == todo {
             return Err(Error::usage(format!(
                 "/price ref: {todo} cannot wait on itself"
