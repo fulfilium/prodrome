@@ -310,11 +310,25 @@ a host passes: no event of a store defines a body yet.
 - **`prodrome-reading`:** `view::Standing::Unknown` and `Unlinked::nodes`
   hold an `fpl::Unknown`, and `Unlinked` shows each finding after the
   unknown todos.
-- **The wasm JSON** writes the unknown nodes of a stretch as before, and not
-  the findings, and `from_json` refuses a call: the JSON of an argument
-  carries no kind. The keys of the wire for calls are stage 4's.
+- **The gas bounds the work of `expand`.** `expand` decides the fit of a
+  call before it builds any of it, compares the gas of each call of the term
+  with the limit first, and builds a term argument only where the body reads
+  it. So the layers that it builds are at most the gas that it compared
+  (law 101), and a call that does not fit, or a call of no body, builds
+  none of what it holds.
+- **The wasm JSON of a call.** `to_json` writes a call as `{"kind":
+  "call", "definition", "args"}`, each argument an object with one key for
+  its kind (`term`, `number`, `instant`, `spanHours`, `entity`), and
+  `from_json` reads it back. A stretch that does not link because of a call
+  has the key `"calls"` beside `"nodes"`: each finding with its body's hash,
+  its case and its text. A stretch with no such call has no key `"calls"`,
+  so its JSON is as before. The refusal of `fulfillment` and the spans of
+  `series_knots` name the findings. `prodrome-wasm-exports::findings` holds
+  this JSON, and `nodes_json` moves there from `linked`.
+- `fpl::scalar` reads a call's hash as a text, and matches every slot.
 - Laws 100 to 103 (SPEC §9), and `conformance/bodies.py`, which holds seven
-  bodies and eleven calls. The vector vocabulary gains `Expansions`,
+  bodies and eleven calls. The generator of law 94 draws stores with bodies
+  and functions with calls of every finding. The vector vocabulary gains `Expansions`,
   `BodyCase` and `CallCase`.
 
 ## [0.10.2] - 2026-11-29
