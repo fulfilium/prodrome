@@ -1127,6 +1127,12 @@ Flat(value) | Decay(start, end, end_date, lead_up, start_date?) | Curve(points)
 | RefIn(store, entity) | Absent
 ```
 
+In the reference, `TermF a` is `Kernel(KernelF a) | Ref`: `KernelF a` holds
+the 16 constructors that are not references, and `Ref` holds both `Ref` and
+`RefIn`. A closed term (§7.2) is the fixed point of `KernelF` alone. The
+split is a property of the reference's types and changes no print, byte,
+hash or reading.
+
 Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`. `∅` is NO VALUE: a note, a
 reference, a proposal nobody has priced has no claim on attention, and `∅` is
 not a number — an implementation's value type keeps it apart (the reference's
@@ -1179,7 +1185,7 @@ lowers anything it is composed with.
   `Shift`, and leaves `Within`, `After`, `Recur` and `Periodic` in place: a
   window, a lookup and a fold of time onto one cycle do not commute with a
   partition.
-- **Explain** is a decoration, `Cofree TermF (value, notes)`: the term's shape
+- **Explain** is a decoration, `Cofree KernelF (value, notes)`: the term's shape
   with each node's fulfillment at the moment its parent used it — `∅` where
   the node has none — plus notes (`Conj`: certifies, and shares over the
   members that have a value, an absent member's 0, both omitted where the
@@ -1349,8 +1355,9 @@ that serves one. `todo` obeys `TodoId`'s rule and the constructor refuses
 anything else. It is a LEAF of `TermF` and a
 VARIABLE: a term holding one is OPEN, and evaluation — `fulfillment`,
 `explain`, series knots, the compiler — is defined on CLOSED terms only, those
-with no `Ref` anywhere. `Closed` is that type, so evaluating an open term is
-a type error and not a wrong number.
+with no `Ref` anywhere. `Closed`, the fixed point of `KernelF`, is that type.
+It has no constructor for a reference, so evaluating an open term is a type
+error and not a wrong number, and an evaluator has no case for a reference.
 
 ```
 link(node, stores) : Linked
@@ -1608,15 +1615,16 @@ value like the schema and for the same reason, since one store reads under one
 policy; `Envelope = Genesis | Change | Snapshot | Sealed | Woven` over a
 schema's events, each object's genesis beside it (§3);
 `TodoEvent`, the todo schema's events; `Term` as `Fix TermF`, `Absent` among its leaves; a value as
-`[0, 1] ∪ {∅}`, `∅` never a number (`Option`); `Closed` (§7.2), a term with
-no `Ref`, which is what every evaluator takes; `Linked`, a schedule of
+`[0, 1] ∪ {∅}`, `∅` never a number (`Option`); `Closed` (§7.2), the fixed
+point of `KernelF`, a term with no `Ref` by construction, which is what every
+evaluator takes; `Linked`, a schedule of
 `Standing = Term(Closed) | OnLoop | Unknown(nodes)` with private fields
 (§7.2); `Node`, a prodrome and a key; `Stores`, a set of prodromes as a link
 reads it, each member's functions and environment by its prodrome (a genesis
 or the legacy chain), and the names a host declares (§7.2);
 `Env`, the environment, each todo's candidate outcomes beside the grow-only
 tendings (§6.1, §7.3);
-`Explanation = Cofree TermF Annotation`; `Compiled` (§7.1), a term with every
+`Explanation = Cofree KernelF Annotation`; `Compiled` (§7.1), a term with every
 `After` and `Recur` resolved beside the `Link`s it resolved, whose readers
 take no environment because a compiled term cannot consult one, and
 `ChainError`, whose
