@@ -5,6 +5,8 @@
 //! builds its functions. Each test gives the standing and, for a loop, the
 //! path that the note gives.
 
+use crate::common;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{Duration, NaiveDate};
@@ -14,16 +16,14 @@ use prodrome::event::{
     TodoEvent,
 };
 use prodrome::fold::{env, flatten, link_specs};
-use prodrome::fpl::{self, Env, Instant, Member, Outcome, Stores};
+use prodrome::fpl::{self, loop_path, Env, Instant, Member, Node, Outcome, Prodrome, Read, Stores};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::registers::fold;
 use prodrome::schedule::Schedule;
 use prodrome::term::Term;
-use prodrome_fpl::standing::set::{Node, Prodrome, Set};
-use prodrome_fpl::standing::walk::{loop_path, Read};
-use prodrome_fpl::standing::{standing, Standing};
+use prodrome_fpl::standing::Standing;
 
 type Event = TodoEvent<Todo>;
 
@@ -112,9 +112,20 @@ fn in_store(n: u8, key: &str) -> Node {
     }
 }
 
-/// The standing, which the definition proves is no contradiction.
-fn read(set: &Set<'_>, node: &Node, at: Instant) -> Standing {
-    standing(set, node, at).expect("a standing ends")
+/// The set of `stores`, with `legacy` as the member of the legacy chain
+/// where it is given.
+fn set_of(stores: &Stores, legacy: Option<&Member>) -> Stores {
+    match legacy {
+        Some(member) => stores.clone().with(Prodrome::Legacy, member.clone()),
+        None => stores.clone(),
+    }
+}
+
+/// The standing, which the definition proves is no contradiction. Law 94:
+/// the link of the node reads the same standing there, so each named case
+/// of this file is a case of law 94.
+fn read(set: &Stores, node: &Node, at: Instant) -> Standing {
+    common::standing::law_94(set, node, at).unwrap_or_else(|e| panic!("law 94: {e}"))
 }
 
 fn value(v: f64) -> Standing {
@@ -126,7 +137,7 @@ fn unknown(nodes: &[Node]) -> Standing {
 }
 
 /// The path from `node` at `at`, as `(node, kind)` for each step.
-fn path(set: &Set<'_>, node: &Node, at: Instant) -> Vec<(Node, Read)> {
+fn path(set: &Stores, node: &Node, at: Instant) -> Vec<(Node, Read)> {
     loop_path(set, node, at)
         .expect("the node is on a loop")
         .steps
@@ -164,7 +175,7 @@ fn a_reader_of_a_todo_on_a_loop_reads_absent() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     let at = day(4);
     assert_eq!(read(&set, &legacy("y1"), at), Standing::OnLoop);
     assert_eq!(read(&set, &legacy("y2"), at), Standing::OnLoop);
@@ -186,7 +197,7 @@ fn a_branch_not_in_force_beneath_a_shift_counts() {
     let away = shift(days(1), pieces(flat(0.5), vec![(day(5), r("u"))]));
     let home = member(&[("a", back), ("b", away)], Env::new());
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("a"), half_past(4)), Standing::OnLoop);
     assert_eq!(
         read(&set, &legacy("b"), half_past(4)),
@@ -210,7 +221,7 @@ fn a_loop_path_is_the_active_chain_of_the_walk() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(
         path(&set, &legacy("a"), day(4)),
         vec![(legacy("b"), Same), (legacy("a"), Same)]
@@ -225,7 +236,7 @@ fn a_loop_path_is_the_active_chain_of_the_walk() {
         ],
         Env::new(),
     );
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(
         path(&set, &legacy("a"), day(4)),
         vec![(legacy("b"), Moved), (legacy("a"), Moved)]
@@ -279,7 +290,7 @@ fn a_todo_that_reaches_a_loop_reads_it_as_an_absent_child() {
     for (name, term, expected) in cases {
         let home = member(&[("x", x()), ("z", term)], e_cancelled.clone());
         let stores = Stores::new();
-        let set = Set::new(&stores, Some(&home));
+        let set = set_of(&stores, Some(&home));
         assert_eq!(read(&set, &legacy("x"), day(4)), Standing::OnLoop, "{name}");
         match (read(&set, &legacy("z"), day(4)), expected) {
             (Standing::Value(Some(v)), Some(e)) => assert!((v - e).abs() <= 1e-9, "{name}: {v}"),
@@ -301,7 +312,7 @@ fn both_todos_of_a_loop_read_absent() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("x"), day(4)), Standing::OnLoop);
     assert_eq!(read(&set, &legacy("y"), day(4)), Standing::OnLoop);
 }
@@ -321,7 +332,7 @@ fn a_loop_through_a_moved_read_is_conservative() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("a"), day(10)), Standing::OnLoop);
     assert_value(&read(&set, &legacy("b"), day(10)), 0.5);
 
@@ -341,7 +352,7 @@ fn a_loop_through_a_moved_read_is_conservative() {
         ],
         Env::new(),
     );
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("a"), day(4)), Standing::OnLoop);
     assert_eq!(read(&set, &legacy("b"), day(4)), Standing::OnLoop);
 }
@@ -363,7 +374,7 @@ fn a_window_reads_absent_where_its_samples_meet_a_loop() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("y"), half_past(5)), Standing::OnLoop);
     assert_value(&read(&set, &legacy("x"), day(3)), 0.4);
     // The samples from d4.5 to d5.5: those before d5 read 0.4.
@@ -380,16 +391,16 @@ fn a_window_reads_absent_where_its_samples_meet_a_loop() {
 fn a_loop_across_two_stores_returns_to_its_home_node() {
     let stores = Stores::new()
         .with(
-            genesis(1),
+            Prodrome::Genesis(genesis(1)),
             member(&[("x", ref_in("cstore", "c"))], Env::new()),
         )
         .with(
-            genesis(2),
+            Prodrome::Genesis(genesis(2)),
             member(&[("c", ref_in("pstore", "x"))], Env::new()),
         )
         .named("pstore", genesis(1))
         .named("cstore", genesis(2));
-    let set = Set::new(&stores, None);
+    let set = set_of(&stores, None);
     let x = in_store(1, "x");
     assert_eq!(read(&set, &x, day(4)), Standing::OnLoop);
     assert_eq!(read(&set, &in_store(2, "c"), day(4)), Standing::OnLoop);
@@ -417,7 +428,7 @@ fn a_nested_branch_not_in_force_decides_nothing() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     // `offset(Conj([0.5, 0.5]), 0.5) = 0.5 · 0.5 + 0.5`.
     assert_value(&read(&set, &legacy("x"), day(4)), 0.75);
     assert_eq!(read(&set, &legacy("x"), day(9)), Standing::OnLoop);
@@ -439,7 +450,7 @@ fn an_earlier_piece_counts_only_behind_a_moved_read() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_eq!(read(&set, &legacy("x"), day(10)), unknown(&[legacy("u")]));
     assert_eq!(read(&set, &legacy("x"), day(2)), unknown(&[legacy("u")]));
     assert_value(&read(&set, &legacy("y"), day(10)), 0.4);
@@ -466,16 +477,65 @@ fn a_node_reads_the_environment_of_its_own_store() {
         None,
     ));
     let stores = Stores::new()
-        .with(genesis(1), member(&[("q", q)], completed))
         .with(
-            genesis(2),
+            Prodrome::Genesis(genesis(1)),
+            member(&[("q", q)], completed),
+        )
+        .with(
+            Prodrome::Genesis(genesis(2)),
             member(&[("c", ref_in("pstore", "q"))], Env::new()),
         )
         .named("pstore", genesis(1));
-    let set = Set::new(&stores, None);
+    let set = set_of(&stores, None);
     assert_value(&read(&set, &in_store(2, "c"), day(5)), 0.9);
     assert_value(&read(&set, &in_store(2, "c"), day(2)), 0.2);
     assert_value(&read(&set, &in_store(1, "q"), day(5)), 0.9);
+}
+
+/// The note's fourth "known gap": a home node that a node of another store
+/// reads. `x` of `P` reads `c` of `C`, which reads `q` of `P` back through a
+/// qualified reference. The link of `x` compiles `q` against the environment
+/// of `P` before `c` holds it, and `c` against the environment of `C`, so `q`
+/// reads that `e` completed at `d3`, which only `P` knows. Read in the
+/// environment of `P`, `x` reads `0.9` from `d3` on; with `q` compiled in the
+/// environment of `C`, it would read `0.2` for ever.
+#[test]
+fn a_home_node_read_through_another_store_reads_its_own_environment() {
+    let completed = Env {
+        outcomes: BTreeMap::from([(
+            "e".to_owned(),
+            BTreeSet::from([Some(Outcome::Completed(day(3)))]),
+        )]),
+        ..Env::new()
+    };
+    let q = ok(fpl::mk_after(
+        "e".to_owned(),
+        day(3),
+        flat(0.9),
+        flat(0.2),
+        None,
+    ));
+    let stores = Stores::new()
+        .with(
+            Prodrome::Genesis(genesis(1)),
+            member(&[("q", q), ("x", ref_in("cstore", "c"))], completed),
+        )
+        .with(
+            Prodrome::Genesis(genesis(2)),
+            member(&[("c", ref_in("pstore", "q"))], Env::new()),
+        )
+        .named("pstore", genesis(1))
+        .named("cstore", genesis(2));
+    let set = set_of(&stores, None);
+    assert_value(&read(&set, &in_store(1, "x"), day(5)), 0.9);
+    assert_value(&read(&set, &in_store(1, "x"), day(2)), 0.2);
+    // The link holds no `After` left to read an environment: the empty one
+    // reads the same.
+    let linked = fpl::link(&in_store(1, "x"), &set);
+    assert_eq!(
+        linked.fulfillment(day(5), &Env::new()),
+        fpl::Standing::Term(Some(0.9))
+    );
 }
 
 /// `x = Conj([Ref(y), Shift(−1 day, Ref(y))])` with `y = Ref(x)`, revised at
@@ -493,7 +553,7 @@ fn a_revise_can_remove_one_loop_and_leave_another() {
         Env::new(),
     );
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     let (x, y) = (legacy("x"), legacy("y"));
     assert_eq!(read(&set, &x, day(4)), Standing::OnLoop);
     assert_eq!(read(&set, &y, day(4)), Standing::OnLoop);
@@ -597,10 +657,10 @@ fn untrusted(actor: &str) -> Untrusted {
     Untrusted::of([Actor::new(actor).expect("valid")])
 }
 
-/// A todo's reading today, by `link_in` over the home `member` and `stores`:
-/// `None` where it does not link.
+/// A todo's reading in release 0.10, by its `link_in` over the home
+/// `member` and `stores`: `None` where it does not link.
 fn today(member: &Member, stores: &Stores, key: &str, t: Instant) -> Option<Option<f64>> {
-    let linked = fpl::link_in(&member.specs[key], &member.specs, stores).ok()?;
+    let linked = common::standing::link_010(&member.specs[key], &member.specs, stores)?;
     Some(fpl::fulfillment(&linked, t, &member.env))
 }
 
@@ -609,7 +669,7 @@ fn today(member: &Member, stores: &Stores, key: &str, t: Instant) -> Option<Opti
 fn row(log: &Log, t: Instant, policy: &Untrusted, key: &str) -> (Option<Option<f64>>, Standing) {
     let home = log.member(t, policy);
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     (today(&home, &stores, key, t), read(&set, &legacy(key), t))
 }
 
@@ -617,7 +677,7 @@ fn row(log: &Log, t: Instant, policy: &Untrusted, key: &str) -> (Option<Option<f
 fn row_path(log: &Log, t: Instant, policy: &Untrusted, key: &str) -> Vec<(Node, Read)> {
     let home = log.member(t, policy);
     let stores = Stores::new();
-    path(&Set::new(&stores, Some(&home)), &legacy(key), t)
+    path(&set_of(&stores, Some(&home)), &legacy(key), t)
 }
 
 /// Today's value `v`.
@@ -667,7 +727,7 @@ fn case_1_a_reopened_todo_that_reads_itself() {
     // A reading at `d7` reads `p` at `d2.5` as 1.0.
     let home = log.member(day(7), &all);
     let stores = Stores::new();
-    let set = Set::new(&stores, Some(&home));
+    let set = set_of(&stores, Some(&home));
     assert_value(&read(&set, &legacy("p"), half_past(2)), 1.0);
 }
 
@@ -780,18 +840,22 @@ fn case_5_a_loop_across_two_stores() {
     let all = everything();
     let both = |t: Instant| {
         Stores::new()
-            .with(genesis(1), p.member(t, &all))
-            .with(genesis(2), c.member(t, &all))
+            .with(Prodrome::Genesis(genesis(1)), p.member(t, &all))
+            .with(Prodrome::Genesis(genesis(2)), c.member(t, &all))
             .named("pstore", genesis(1))
             .named("cstore", genesis(2))
     };
-    let alone = |log: &Log, n: u8, t: Instant| Stores::new().with(genesis(n), log.member(t, &all));
+    let alone = |log: &Log, n: u8, t: Instant| {
+        Stores::new().with(Prodrome::Genesis(genesis(n)), log.member(t, &all))
+    };
     // The row of `key` of the store `n`, read in `stores`.
     let row_in = |stores: &Stores, n: u8, key: &str, t: Instant| {
-        let home = stores.member(&genesis(n)).expect("a member");
+        let home = stores
+            .member(&Prodrome::Genesis(genesis(n)))
+            .expect("a member");
         (
             today(home, stores, key, t),
-            read(&Set::new(stores, None), &in_store(n, key), t),
+            read(&set_of(stores, None), &in_store(n, key), t),
         )
     };
 
@@ -800,7 +864,7 @@ fn case_5_a_loop_across_two_stores() {
         assert_row(row_in(&stores, n, key, day(4)), None, Standing::OnLoop);
     }
     assert_eq!(
-        path(&Set::new(&stores, None), &in_store(1, "p"), day(4)),
+        path(&set_of(&stores, None), &in_store(1, "p"), day(4)),
         vec![
             (in_store(1, "a"), Same),
             (in_store(2, "c"), Same),

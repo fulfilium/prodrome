@@ -140,11 +140,25 @@ fn answers() -> String {
     let history = folded["history"].to_string();
     let composite: Value = serde_json::from_str(COMPOSITE).expect("JSON");
     let least: Value = serde_json::from_str(LEAST).expect("JSON");
+    // Each todo is a node of the DAG's one prodrome, which the set of stores
+    // holds as its member; the anonymous terms link against the functions.
+    let verified: Value =
+        serde_json::from_str(&ok(crate::verify_objects(&sent))).expect("verify answers JSON");
+    let genesis = verified["genesis"][0]
+        .as_str()
+        .expect("one genesis")
+        .to_owned();
+    let stores =
+        json!([{ "genesis": genesis, "env": folded["env"], "functions": functions }]).to_string();
     for (todo, function) in functions.iter().chain([
         (&"composite".to_owned(), &composite),
         (&"least".to_owned(), &least),
     ]) {
-        let linked = ok(crate::link(&function.to_string(), &specs));
+        let linked = if functions.contains_key(todo) {
+            ok(crate::link_node(Some(genesis.clone()), todo, &stores))
+        } else {
+            ok(crate::link(&function.to_string(), &specs))
+        };
         put(format!("link {todo}"), linked.clone());
         let compiled = ok(crate::compile(&linked, &env));
         put(format!("compile {todo}"), compiled.clone());
@@ -262,12 +276,13 @@ fn the_todo_class_answers_each_row_s_next_change() {
         let prices = parse(ok(todos.prices(Some(now.into()), UNTRUSTED)));
         let (changes, prices) = (&changes["changes"][0], &prices["prices"][0]);
         let functions = prices["functions"].as_object().expect("functions");
-        let specs = Value::Object(functions.clone()).to_string();
         let env = prices["env"].to_string();
         let next = changes["next"].as_object().expect("per row");
         assert_eq!(next.len(), functions.len(), "a row per function at {now}");
-        for (todo, function) in functions {
-            let linked = ok(crate::link(&function.to_string(), &specs));
+        let stores = json!([prices]).to_string();
+        let genesis = prices["genesis"].as_str().map(str::to_owned);
+        for todo in functions.keys() {
+            let linked = ok(crate::link_node(genesis.clone(), todo, &stores));
             let theirs = parse(ok(crate::next_change(&linked, now, &env, percent)));
             assert_eq!(next[todo], theirs, "{todo} at {now}");
         }

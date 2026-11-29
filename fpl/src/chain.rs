@@ -13,7 +13,8 @@ use std::convert::Infallible;
 use thiserror::Error;
 
 use crate::fpl::{
-    self, piecewise, scalars, Closed, Delta, Env, Explanation, Instant, Note, Outcome, Scalar,
+    self, piecewise, scalars, Closed, Delta, Env, Explanation, Instant, Linked, Note, Outcome,
+    Scalar, Standing,
 };
 use prodrome_data::topo::Topo;
 use prodrome_term::schedule::Schedule;
@@ -217,6 +218,14 @@ pub fn compile(term: &Closed, env: &Env) -> Compiled {
     }
 }
 
+/// A link compiled against the environment as of one instant: [`compile`]
+/// of the closed term of each `Term` stretch. Each stretch keeps its own
+/// [`Compiled::links`], so a reader still reports a moot link (SPEC §7.1).
+#[must_use]
+pub fn compile_linked(linked: &Linked, env: &Env) -> Linked<Compiled> {
+    linked.map(|closed| compile(closed, env))
+}
+
 /// Every `After` and `Recur` read as the schedule the snapshot makes of it,
 /// which is sound because a binding and a piece both take hold at `now >= τ`.
 fn resolve(term: &Term, env: &Env, links: &mut Vec<Link>) -> Term {
@@ -347,11 +356,10 @@ fn mk_moot(term: Term) -> Term {
 
 /// One [`Compiled`] for each todo of the chain, or the cycle (SPEC §7.1).
 ///
-/// `functions` maps each todo, by the name that the links use, to its
-/// function from `fold::flatten` of `prodrome-core`, linked by
-/// [`fpl::link`]. The
-/// function checks the whole graph of the links first, because one link alone
-/// cannot show a loop.
+/// `functions` maps each todo, by the name that the links use, to a closed
+/// term: the closed term of its link at an instant, or a term with no
+/// reference. The function checks the whole graph of the links first,
+/// because one link alone cannot show a loop.
 pub fn compile_chain(
     functions: &BTreeMap<String, Closed>,
     env: &Env,
@@ -366,26 +374,83 @@ pub fn compile_chain(
         .collect())
 }
 
+/// [`compile_chain`] over links: each link compiled by [`compile_linked`],
+/// in the order of the links that the closed terms of all its `Term`
+/// stretches name, or the cycle of those links.
+pub fn compile_linked_chain(
+    functions: &BTreeMap<String, Linked>,
+    env: &Env,
+) -> Result<BTreeMap<String, Linked<Compiled>>, ChainError> {
+    let order = order(&upstreams(functions.iter().map(|(todo, linked)| {
+        let terms = std::iter::once(linked.schedule().head())
+            .chain(
+                linked
+                    .schedule()
+                    .knots()
+                    .iter()
+                    .map(|(_, standing)| standing),
+            )
+            .filter_map(|standing| match standing {
+                Standing::Term(closed) => Some(closed.term()),
+                Standing::OnLoop | Standing::Unknown(_) => None,
+            })
+            .collect();
+        (todo, terms)
+    })))?;
+    Ok(order
+        .into_iter()
+        .map(|todo| {
+            let compiled = compile_linked(&functions[&todo], env);
+            (todo, compiled)
+        })
+        .collect())
+}
+
 /// The todos of the chain in dependency order, with ties broken by name, or
 /// the cycle.
 pub fn chain_order(functions: &BTreeMap<String, Closed>) -> Result<Vec<String>, ChainError> {
-    let edges = upstreams(functions);
+    order(&upstreams(
+        functions
+            .iter()
+            .map(|(todo, term)| (todo, vec![term.term()])),
+    ))
+}
+
+/// The todos of `edges` in dependency order, with ties broken by name, or
+/// the cycle.
+fn order(edges: &BTreeMap<String, BTreeSet<String>>) -> Result<Vec<String>, ChainError> {
     let mut topo = Topo::default();
-    for todo in functions.keys() {
-        visit(todo, &edges, &mut topo)?;
+    for todo in edges.keys() {
+        visit(todo, edges, &mut topo)?;
     }
     Ok(topo.into_order())
 }
 
-/// Per todo, the todos of this chain its links name; a link onto anything else
-/// is the snapshot's to answer and constrains no order.
-fn upstreams(functions: &BTreeMap<String, Closed>) -> BTreeMap<String, BTreeSet<String>> {
-    functions
+/// Per todo, the todos of this chain that the links of its terms name; a
+/// link onto anything else is the snapshot's to answer and constrains no
+/// order.
+fn upstreams<'t>(
+    functions: impl Iterator<Item = (&'t String, Vec<&'t Term>)>,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let events: BTreeMap<String, BTreeSet<String>> = functions
+        .map(|(todo, terms)| {
+            (
+                todo.clone(),
+                terms.into_iter().flat_map(events_of).collect(),
+            )
+        })
+        .collect();
+    events
         .iter()
-        .map(|(todo, term)| {
-            let mut events = events_of(term.term());
-            events.retain(|event| functions.contains_key(event));
-            (todo.clone(), events)
+        .map(|(todo, named)| {
+            (
+                todo.clone(),
+                named
+                    .iter()
+                    .filter(|event| events.contains_key(*event))
+                    .cloned()
+                    .collect(),
+            )
         })
         .collect()
 }

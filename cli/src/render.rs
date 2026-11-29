@@ -17,12 +17,21 @@ use crate::price::iso;
 use crate::Reading;
 
 /// A price as `show` says it: the number, `absent` where the function reads
-/// `∅` — absence is not a zero — or why the function does not link.
+/// `∅` — absence is not a zero — with the path where the todo is on a loop,
+/// or why the function does not link.
 fn priced(entry: &Row) -> String {
-    match entry.value() {
-        Ok(Some(value)) => format!("{value:.3}"),
-        Ok(None) => "absent".to_owned(),
-        Err(unlinked) => format!("does not link: {unlinked}"),
+    match (entry.value(), entry.loop_path()) {
+        (Ok(Some(value)), _) => format!("{value:.3}"),
+        (Ok(None), Some(path)) => {
+            let home = prodrome::fold::prodrome_of(entry.genesis.as_ref());
+            let steps: Vec<String> = std::iter::once(&path.from)
+                .chain(path.steps.iter().map(|step| &step.to))
+                .map(|node| node.shown_from(&home))
+                .collect();
+            format!("absent: on a loop: {}", steps.join(" → "))
+        }
+        (Ok(None), None) => "absent".to_owned(),
+        (Err(unlinked), _) => format!("does not link: {unlinked}"),
     }
 }
 

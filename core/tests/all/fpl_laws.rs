@@ -31,7 +31,11 @@ use common::terms::{
     moment, ok, EVENTS, TODOS,
 };
 use prodrome::chain::{self, Compiled};
-use prodrome::fpl::{self, link, mk_piecewise, Closed, Env, Instant, LinkError, Outcome};
+use prodrome::fpl::{
+    self, loop_path, mk_piecewise, Closed, Env, Instant, Linked, Member, Node, Outcome, Prodrome,
+    Read, Standing, Stores,
+};
+use prodrome::schedule::Schedule;
 use prodrome::term::{normalize, Term, TermF};
 use proptest::prelude::*;
 
@@ -377,24 +381,55 @@ proptest! {
 
 // --- §7 linking: the laws of bind ---------------------------------------------
 
-/// The linked reading of `term` at every probe, or why it does not link.
+/// The set of one legacy store whose functions are `specs`.
+fn home(specs: &BTreeMap<String, Term>) -> Stores {
+    Stores::new().with(
+        Prodrome::Legacy,
+        Member {
+            specs: specs.clone(),
+            env: Env::new(),
+        },
+    )
+}
+
+/// `term` linked as an anonymous term of the legacy store `specs`.
+fn link(term: &Term, specs: &BTreeMap<String, Term>) -> Linked {
+    fpl::link_term(term, &Prodrome::Legacy, &home(specs))
+}
+
+/// The closed term of a link of one `Term` stretch, which is what an
+/// anonymous term links to where it reaches no loop and no unknown todo.
+fn linked_once(term: &Term, specs: &BTreeMap<String, Term>) -> Option<Closed> {
+    let linked = link(term, specs);
+    match (linked.schedule().head(), linked.schedule().knots()) {
+        (Standing::Term(closed), []) => Some(closed.clone()),
+        (Standing::Term(_) | Standing::OnLoop | Standing::Unknown(_), _) => None,
+    }
+}
+
+/// The linked reading of `term` at every probe, where it links to one term.
 fn readings(
     term: &Term,
     specs: &BTreeMap<String, Term>,
     env: &Env,
     probes: &[i64],
-) -> Result<Vec<Option<f64>>, LinkError> {
-    let linked = link(term, specs)?;
-    Ok(probes
-        .iter()
-        .map(|h| fpl::fulfillment(&linked, moment(*h), env))
-        .collect())
+) -> Option<Vec<Option<f64>>> {
+    let linked = linked_once(term, specs)?;
+    Some(
+        probes
+            .iter()
+            .map(|h| fpl::fulfillment(&linked, moment(*h), env))
+            .collect(),
+    )
 }
 
 fn close_enough(left: &[Option<f64>], right: &[Option<f64>]) -> bool {
     left.len() == right.len() && left.iter().zip(right).all(|(a, b)| near(*a, *b, 1e-12))
 }
 
+/// Law 14 and law 18 (c): a reference to a todo that the store does not
+/// hold makes the link `Unknown` with that todo, at every instant at which
+/// the walk meets it; here, at every instant.
 #[test]
 fn a_reference_to_a_todo_the_specs_do_not_hold_is_unknown() {
     let specs: BTreeMap<String, Term> = [("alpha".to_owned(), ok(fpl::mk_flat(0.5)))].into();
@@ -405,21 +440,42 @@ fn a_reference_to_a_todo_the_specs_do_not_hold_is_unknown() {
         ],
         -4.0,
     ));
-    let refusal = link(&term, &specs).expect_err("zeta is not a todo here");
-    assert_eq!(refusal, LinkError::Unknown("zeta".to_owned()));
-    assert_eq!(refusal.to_string(), "Ref(\"zeta\") names no known todo");
+    let zeta = Node::new(Prodrome::Legacy, "zeta");
+    assert_eq!(
+        link(&term, &specs),
+        Linked::new(Schedule::constant(Standing::Unknown(BTreeSet::from([
+            zeta.clone()
+        ]))))
+    );
+    // A node that the set does not hold is `Unknown` with itself.
+    assert_eq!(
+        fpl::link(&zeta, &home(&specs)),
+        Linked::new(Schedule::constant(Standing::Unknown(BTreeSet::from([
+            zeta
+        ]))))
+    );
 }
 
+/// Law 14: a todo that references itself is on a loop of one at every
+/// instant, and its path is the one step back to it. An anonymous term that
+/// reads it is on no loop, and reads `∅` for it.
 #[test]
-fn a_todo_that_references_itself_is_a_cycle_of_one() {
+fn a_todo_that_references_itself_is_a_loop_of_one() {
     let looped = ok(fpl::mk_offset(0.5, ok(fpl::mk_ref("alpha".to_owned()))));
     let specs: BTreeMap<String, Term> = [("alpha".to_owned(), looped)].into();
-    let refusal = link(&ok(fpl::mk_ref("alpha".to_owned())), &specs).expect_err("a loop");
+    let alpha = Node::new(Prodrome::Legacy, "alpha");
     assert_eq!(
-        refusal,
-        LinkError::Cycle(vec!["alpha".to_owned(), "alpha".to_owned()])
+        fpl::link(&alpha, &home(&specs)),
+        Linked::new(Schedule::constant(Standing::OnLoop))
     );
-    assert_eq!(refusal.to_string(), "the references loop: alpha → alpha");
+    let path = loop_path(&home(&specs), &alpha, moment(0)).expect("a loop");
+    assert_eq!(path.steps.len(), 1);
+    assert_eq!(
+        (&path.steps[0].to, path.steps[0].read),
+        (&alpha, Read::SameInstant)
+    );
+    let reader = linked_once(&ok(fpl::mk_ref("alpha".to_owned())), &specs).expect("one term");
+    assert_eq!(fpl::print_term(reader.term()), "Absent()");
 }
 
 /// A reference whose spec is a schedule, in a piece of another schedule, is
@@ -437,7 +493,7 @@ fn a_linked_schedule_is_spliced_into_the_one_it_lands_in() {
     )
     .expect("ordered");
     let specs: BTreeMap<String, Term> = [("alpha".to_owned(), inner)].into();
-    let linked = link(&outer, &specs).expect("links");
+    let linked = linked_once(&outer, &specs).expect("links");
     assert_eq!(
         fpl::print_term(linked.term()),
         "Piecewise(head=Flat(value=0.9), pieces=(Piece(at=datetime(2026, 9, 1, 20, 0, 0), \
@@ -449,21 +505,22 @@ fn a_linked_schedule_is_spliced_into_the_one_it_lands_in() {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Unit: a closed term links to itself, whatever the specs say.
+    /// Law 14, unit: a closed term links to itself, as one `Term` stretch,
+    /// whatever the specs say.
     #[test]
     fn a_closed_term_links_to_itself(term in a_term(), specs in acyclic_specs()) {
-        prop_assert_eq!(link(&term, &specs), Ok(closed(&term)));
-        prop_assert_eq!(link(&term, &BTreeMap::new()), Ok(closed(&term)));
+        prop_assert_eq!(link(&term, &specs), Linked::from(closed(&term)));
+        prop_assert_eq!(link(&term, &BTreeMap::new()), Linked::from(closed(&term)));
     }
 
-    /// Linking keeps `mk_piecewise`'s normal form: a spec that is a schedule,
-    /// landing in a piece, is spliced and not nested.
+    /// Law 14: linking keeps `mk_piecewise`'s normal form: a spec that is a
+    /// schedule, landing in a piece, is spliced and not nested.
     #[test]
     fn a_linked_term_is_in_normal_form(
         term in a_spec_onto(TODOS.to_vec()),
         specs in acyclic_specs(),
     ) {
-        let linked = link(&term, &specs).expect("acyclic");
+        let linked = linked_once(&term, &specs).expect("acyclic");
         let mut all = vec![];
         nodes(linked.term(), &mut all);
         for node in &all {
@@ -471,7 +528,8 @@ proptest! {
         }
     }
 
-    /// A reference reads what the spec it names reads, at every instant.
+    /// Law 14: a reference reads what the spec it names reads, at every
+    /// instant.
     #[test]
     fn a_reference_reads_what_its_spec_reads(
         specs in acyclic_specs(),
@@ -485,9 +543,9 @@ proptest! {
         prop_assert!(close_enough(&by_name, &by_spec), "{by_name:?} vs {by_spec:?}");
     }
 
-    /// Associativity of bind: linking a term against specs that still hold
-    /// references reads the same as linking the specs first and the term
-    /// against the closed ones.
+    /// Law 14, associativity of bind: linking a term against specs that
+    /// still hold references reads the same as linking the specs first and
+    /// the term against the closed ones.
     #[test]
     fn linking_commutes_with_substitution_order(
         term in a_spec_onto(TODOS.to_vec()),
@@ -498,7 +556,7 @@ proptest! {
         let inner_first: BTreeMap<String, Term> = specs
             .iter()
             .map(|(todo, spec)| {
-                (todo.clone(), link(spec, &specs).expect("acyclic").into_term())
+                (todo.clone(), linked_once(spec, &specs).expect("acyclic").into_term())
             })
             .collect();
         prop_assert!(inner_first.values().all(|spec| refs_of(spec).is_empty()));
@@ -507,12 +565,16 @@ proptest! {
         prop_assert!(close_enough(&outer, &inner), "{outer:?} vs {inner:?}");
     }
 
-    /// A loop is refused, never evaluated, and the refusal is a real cycle:
-    /// it closes on itself and every step is a reference its spec holds.
+    /// Law 14 and §7.2, "Refusals are values": a loop reads `∅` where it is
+    /// reached. Each todo of a loop through same-instant reads is `OnLoop`
+    /// at every instant, its path closes on itself, and every step is a
+    /// reference that the spec of the step before holds. An anonymous term
+    /// that reads the loop is on no loop and reads `∅` for it.
     #[test]
-    fn a_cycle_is_refused_and_named(
+    fn a_loop_reads_absent_and_its_path_is_a_loop(
         specs in acyclic_specs(),
         (from, to) in (0..TODOS.len()).prop_flat_map(|i| (Just(i), i..TODOS.len())),
+        probes in prop::collection::vec(-500i64..500, 4),
     ) {
         // `to` is at or after `from`, so a reference back from `to` to `from`
         // closes a loop through the edge added from `from` to `to`.
@@ -523,17 +585,24 @@ proptest! {
         };
         looped.insert(upstream.to_owned(), back(&specs[upstream], downstream));
         looped.insert(downstream.to_owned(), back(&looped[downstream], upstream));
-        let refusal = link(&ok(fpl::mk_ref(upstream.to_owned())), &looped);
-        let Err(LinkError::Cycle(path)) = refusal else {
-            return Err(TestCaseError::fail(format!("no cycle refused: {refusal:?}")));
-        };
-        prop_assert!(path.len() >= 2 && path.first() == path.last(), "{path:?}");
-        for step in path.windows(2) {
-            prop_assert!(
-                refs_of(&looped[&step[0]]).contains(&step[1]),
-                "{} does not reference {}", step[0], step[1]
-            );
+        let stores = home(&looped);
+        let node = Node::new(Prodrome::Legacy, upstream);
+        let linked = fpl::link(&node, &stores);
+        for h in &probes {
+            prop_assert_eq!(linked.at(moment(*h)), &Standing::OnLoop);
+            let path = loop_path(&stores, &node, moment(*h)).expect("a loop has a path");
+            prop_assert_eq!(&path.steps.last().expect("a step").to, &node);
+            let mut before = upstream.to_owned();
+            for step in &path.steps {
+                prop_assert!(
+                    refs_of(&looped[&before]).contains(&step.to.key),
+                    "{} does not reference {}", before, step.to.key
+                );
+                before = step.to.key.clone();
+            }
         }
+        let reader = link(&ok(fpl::mk_ref(upstream.to_owned())), &looped);
+        prop_assert_eq!(reader, Linked::from(closed(&fpl::mk_absent())));
     }
 }
 

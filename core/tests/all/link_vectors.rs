@@ -1,7 +1,8 @@
 //! SPEC §7.2 over `conformance/link.py`: a few specs, the terms that name
-//! them, the EXACT print each links to, its readings at a few instants to
-//! 1e-9, and the refusals — an unknown todo and a loop. Written by hand from
-//! the laws in `fpl_laws.rs`, and frozen like every other vector.
+//! them, the schedule of standings that each links to with the EXACT print
+//! of each closed term, its readings at a few instants to 1e-9, a reference
+//! to an unknown todo, and a loop with its path. Written by hand from the
+//! laws in `fpl_laws.rs`, and frozen like every other vector.
 
 use crate::common;
 
@@ -9,7 +10,8 @@ use std::collections::BTreeMap;
 
 use common::vectors::{call, each, field, maybe_text, moment, strings, text_at, vectors};
 use prodrome::fpl::{
-    fulfillment, instant_of, link, parse_term, print_term, Env, LinkError, Outcome,
+    fulfillment, instant_of, link_term, loop_path, parse_term, print_term, Env, Member, Node,
+    Outcome, Prodrome, Read, Standing, Stores,
 };
 use prodrome::term::Term;
 
@@ -20,8 +22,10 @@ fn term_of(print: &str) -> Term {
     term
 }
 
+/// Law 14 and law 93 against the vectors: each case links, at every
+/// instant, to the schedule of standings that the vector gives.
 #[test]
-fn every_reference_links_to_its_print_and_reads_its_samples() {
+fn every_reference_links_to_its_standings_and_reads_its_samples() {
     let data = vectors("link.py");
     let specs: BTreeMap<String, Term> = each(&data, "specs")
         .iter()
@@ -47,49 +51,93 @@ fn every_reference_links_to_its_print_and_reads_its_samples() {
             .collect(),
         ..Env::new()
     };
+    let stores = Stores::new().with(
+        Prodrome::Legacy,
+        Member {
+            specs,
+            env: env.clone(),
+        },
+    );
 
     let cases = each(&data, "cases");
     assert_eq!(cases.len(), 9, "the vector file lost cases");
-    let (mut linked, mut refused, mut samples) = (0usize, 0usize, 0usize);
+    let (mut terms, mut unknown, mut samples, mut paths) = (0usize, 0usize, 0usize, 0usize);
     for case in cases {
         let print = text_at(case, "term");
-        let result = link(&term_of(print), &specs);
-        match field(case, "refused").as_call() {
-            None => {
-                let closed = result.unwrap_or_else(|e| panic!("{print}: {e}"));
-                let expected = maybe_text(field(case, "linked")).expect("a linked print");
-                assert_eq!(print_term(closed.term()), expected, "{print}: linked");
-                for sample in each(case, "samples") {
-                    let now = instant_of(moment(field(sample, "now")));
-                    common::reading(
-                        "fulfillment",
-                        fulfillment(&closed, now, &env),
-                        field(sample, "value"),
-                    )
-                    .unwrap_or_else(|e| panic!("{print} at {now}: {e}"));
-                    samples += 1;
+        let linked = link_term(&term_of(print), &Prodrome::Legacy, &stores);
+        let stretches = each(case, "standings");
+        let schedule = linked.schedule();
+        assert_eq!(
+            stretches.len(),
+            1 + schedule.knots().len(),
+            "{print}: stretches"
+        );
+        let mine = std::iter::once((None, schedule.head()))
+            .chain(schedule.knots().iter().map(|(at, s)| (Some(*at), s)));
+        for (stretch, (at, standing)) in stretches.iter().zip(mine) {
+            call(stretch, "Stretch");
+            let from = field(stretch, "at");
+            assert_eq!(
+                at,
+                from.as_call().map(|_| instant_of(moment(from))),
+                "{print}: the start of a stretch"
+            );
+            match (text_at(stretch, "standing"), standing) {
+                ("term", Standing::Term(closed)) => {
+                    let expected = maybe_text(field(stretch, "linked")).expect("a linked print");
+                    assert_eq!(print_term(closed.term()), expected, "{print}: linked");
+                    terms += 1;
                 }
-                linked += 1;
-            }
-            Some(_) => {
-                let refusal = field(case, "refused");
-                call(refusal, "Refused");
-                let todos = strings(refusal, "todos");
-                let expected = match text_at(refusal, "kind") {
-                    "unknown" => LinkError::Unknown(todos[0].clone()),
-                    "cycle" => LinkError::Cycle(todos),
-                    other => panic!("unknown refusal kind {other:?}"),
-                };
-                assert_eq!(result, Err(expected), "{print}: refused");
-                assert_eq!(maybe_text(field(case, "linked")), None, "{print}");
-                assert!(
-                    each(case, "samples").is_empty(),
-                    "{print}: a refusal has no value"
-                );
-                refused += 1;
+                ("loop", Standing::OnLoop) => {}
+                ("unknown", Standing::Unknown(nodes)) => {
+                    let keys: Vec<String> = nodes.iter().map(|node| node.key.clone()).collect();
+                    assert_eq!(keys, strings(stretch, "unknown"), "{print}: unknown");
+                    assert_eq!(maybe_text(field(stretch, "linked")), None, "{print}");
+                    unknown += 1;
+                }
+                (kind, standing) => {
+                    panic!("{print}: the vector reads {kind}, the link {standing:?}")
+                }
             }
         }
+        for sample in each(case, "samples") {
+            let now = instant_of(moment(field(sample, "now")));
+            let Standing::Term(closed) = linked.at(now) else {
+                panic!("{print} at {now}: a sample reads a term");
+            };
+            common::reading(
+                "fulfillment",
+                fulfillment(closed, now, &env),
+                field(sample, "value"),
+            )
+            .unwrap_or_else(|e| panic!("{print} at {now}: {e}"));
+            samples += 1;
+        }
+        let path = field(case, "path");
+        if path.as_call().is_some() {
+            call(path, "LoopPath");
+            let todo = Node::new(Prodrome::Legacy, text_at(path, "todo"));
+            let at = instant_of(moment(field(path, "at")));
+            let mine = loop_path(&stores, &todo, at).expect("the todo is on a loop");
+            let theirs: Vec<(String, &str)> = each(path, "steps")
+                .iter()
+                .map(|step| (text_at(step, "to").to_owned(), text_at(step, "read")))
+                .collect();
+            let mine: Vec<(String, &str)> = mine
+                .steps
+                .iter()
+                .map(|step| {
+                    let read = match step.read {
+                        Read::SameInstant => "same-instant",
+                        Read::Moved => "moved",
+                    };
+                    (step.to.key.clone(), read)
+                })
+                .collect();
+            assert_eq!(mine, theirs, "{print}: the loop path");
+            paths += 1;
+        }
     }
-    assert_eq!((linked, refused), (7, 2));
-    println!("link.py: {linked} linked, {refused} refused, {samples} samples");
+    assert_eq!((terms, unknown, paths), (8, 1, 1));
+    println!("link.py: {terms} terms, {unknown} unknown, {paths} paths, {samples} samples");
 }

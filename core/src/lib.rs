@@ -49,8 +49,8 @@
 //!
 //! ```
 //! use prodrome::event::{mk_created, mk_spec_revised, TodoEvent, TodoId};
-//! use prodrome::fold::{env, flatten, link_specs};
-//! use prodrome::fpl::{delta_from_hours, fulfillment, instant_of, link, mk_decay};
+//! use prodrome::fold::{env, prodrome_of, stores};
+//! use prodrome::fpl::{delta_from_hours, instant_of, link, mk_decay, Node, Standing};
 //! use prodrome::literal::Datetime;
 //! use prodrome::policy::Untrusted;
 //! use prodrome::reference::Todo;
@@ -96,16 +96,20 @@
 //! let policy = store.policy();
 //! let nodes = dag.nodes()?;
 //! let state = fold(&nodes);
-//! let prodrome = state.prodromes().values().next().expect("one prodrome");
+//! let (genesis, prodrome) = state.prodromes().iter().next().expect("one prodrome");
 //! let env = env(prodrome, instant_of(now), policy);
-//! let functions = flatten(prodrome, instant_of(now), policy)?;
+//! // A spec may name other todos with `Ref`, so evaluation takes a CLOSED term.
+//! // `link` binds every reference of a todo's function to that todo's own
+//! // function, in the set of the store's prodromes. Its answer is a schedule
+//! // of standings: a closed term, a loop (which reads `∅`), or the unknown
+//! // todos that a reference names.
+//! let set = stores(&state, instant_of(now), policy)?;
 //! let todo = TodoId::new("todo-1")?;
-//! // A spec may name other todos with `Ref`, so evaluation takes a CLOSED term:
-//! // `link` binds every reference to that todo's own function, and to
-//! // `Absent` for a todo the store knows that has none.
-//! let closed = link(&functions[&todo], &link_specs(&functions, [&todo]))?;
+//! let linked = link(&Node::new(prodrome_of(genesis.as_ref()), todo.as_str()), &set);
 //! // A value is `Option<f64>`: `None` is `∅`, the reading of `Absent`.
-//! let value = fulfillment(&closed, instant_of(now), &env);
+//! let Standing::Term(value) = linked.fulfillment(instant_of(now), &env) else {
+//!     panic!("a decay links to itself");
+//! };
 //! assert!(value.is_some_and(|value| (0.0..=1.0).contains(&value)));
 //!
 //! // Or the whole composition at once: one row per todo the chain mentions,

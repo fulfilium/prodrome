@@ -524,7 +524,15 @@ pub fn a_draft_with(specs: impl Strategy<Value = Term>) -> impl Strategy<Value =
 /// Drafts with their instants, ready to realise. Kept apart from the events so
 /// a caller can re-date the same log.
 pub fn a_schedule(size: std::ops::Range<usize>) -> impl Strategy<Value = Vec<(Draft, i64)>> {
-    prop::collection::vec((a_draft(), 0i64..WINDOW), size).prop_map(|mut drafts| {
+    a_schedule_with(a_random_spec(), size)
+}
+
+/// [`a_schedule`] with its specs drawn from `specs`.
+pub fn a_schedule_with(
+    specs: impl Strategy<Value = Term>,
+    size: std::ops::Range<usize>,
+) -> impl Strategy<Value = Vec<(Draft, i64)>> {
+    prop::collection::vec((a_draft_with(specs), 0i64..WINDOW), size).prop_map(|mut drafts| {
         // `a_log` sorts by instant, and Rust's sort is stable, so equal stamps
         // keep the order they were drawn in — the reference's `sorted` too.
         drafts.sort_by_key(|(_, at)| *at);
@@ -546,7 +554,16 @@ pub fn a_log() -> impl Strategy<Value = Vec<Event>> {
 /// Two writers over one history: the shared log, then each side's own, dated
 /// after it and carrying the side's note, so that no event is both sides'.
 pub fn two_writers() -> impl Strategy<Value = (Vec<Event>, Vec<Event>, Vec<Event>)> {
-    (a_schedule(0..10), a_schedule(0..8), a_schedule(0..8)).prop_map(|(shared, mine, theirs)| {
+    two_writers_of(a_schedule(0..10), a_schedule(0..8), a_schedule(0..8))
+}
+
+/// Two writers over one history, drawn from three schedules.
+fn two_writers_of(
+    shared: impl Strategy<Value = Vec<(Draft, i64)>>,
+    mine: impl Strategy<Value = Vec<(Draft, i64)>>,
+    theirs: impl Strategy<Value = Vec<(Draft, i64)>>,
+) -> impl Strategy<Value = (Vec<Event>, Vec<Event>, Vec<Event>)> {
+    (shared, mine, theirs).prop_map(|(shared, mine, theirs)| {
         let noted = |drafts: &[(Draft, i64)], note: &str| -> Vec<Event> {
             drafts
                 .iter()
@@ -587,6 +604,113 @@ pub fn a_log_with_absence() -> impl Strategy<Value = Vec<Event>> {
             drafts.sort_by_key(|(_, at)| *at);
             realise(&drafts, 0)
         },
+    )
+}
+
+/// A spec as a log with loops carries one (`docs/design-loops-heal.md`, law
+/// 95): [`a_spec_with_absence`]'s shapes, with references drawn more often,
+/// and drawn beneath each of `Shift`, `Within`, `After`, `Recur` and
+/// `Periodic`, so that loops stand through same-instant reads and through
+/// moved reads, and some references name `delta`, which no event names.
+pub fn a_spec_with_loops() -> impl Strategy<Value = Term> {
+    let reference = prop::sample::select(vec!["alpha", "beta", "gamma", "alpha", "beta", "delta"])
+        .prop_map(|todo| fpl::mk_ref(todo.to_owned()).expect("a todo id"))
+        .boxed();
+    let anchor = (0i64..WINDOW).prop_map(|at| origin() + Duration::seconds(at));
+    let flat = (0.02f64..0.98).prop_map(|v| fpl::mk_flat(v).expect("in [0, 1]"));
+    let moved = prop_oneof![
+        (
+            prop::sample::select(vec![-48i64, -24, 24]),
+            reference.clone()
+        )
+            .prop_map(|(h, term)| fpl::mk_shift(Duration::hours(h), term).expect("a span")),
+        (1i64..24, reference.clone()).prop_map(|(h, term)| fpl::mk_within(
+            Duration::hours(h),
+            -1.0,
+            term
+        )
+        .expect("a window")),
+        (
+            prop::sample::select(TODOS.to_vec()),
+            anchor.clone(),
+            reference.clone(),
+            flat.clone()
+        )
+            .prop_map(|(event, anchor, term, pending)| {
+                fpl::mk_after(event.to_owned(), anchor, term, pending, None).expect("an after")
+            }),
+        (
+            prop::sample::select(TODOS.to_vec()),
+            anchor.clone(),
+            reference.clone(),
+            flat.clone()
+        )
+            .prop_map(|(todo, anchor, term, pending)| {
+                fpl::mk_recur(todo.to_owned(), anchor, term, pending).expect("a recur")
+            }),
+        (
+            prop::sample::select(vec![24i64, 168]),
+            anchor,
+            reference.clone()
+        )
+            .prop_map(|(h, anchor, term)| {
+                fpl::mk_periodic(Duration::hours(h), anchor, term).expect("a period")
+            }),
+    ]
+    .boxed();
+    let member = prop_oneof![
+        2 => a_random_spec().boxed(),
+        1 => Just(fpl::mk_absent()).boxed(),
+        2 => reference.clone(),
+        1 => moved.clone(),
+    ];
+    prop_oneof![
+        2 => a_random_spec().boxed(),
+        1 => Just(fpl::mk_absent()).boxed(),
+        3 => reference,
+        2 => moved,
+        2 => (
+            prop::collection::vec(member, 1..4),
+            prop::sample::select(vec![-4.0, -1.0, 0.0])
+        )
+            .prop_map(|(terms, p)| fpl::mk_conj(terms, p).expect("p is in range"))
+            .boxed(),
+    ]
+}
+
+/// [`a_log`] whose specs are [`a_spec_with_loops`]'s: loops that stand at
+/// some instants and not at others, through each kind of read.
+pub fn a_log_with_loops() -> impl Strategy<Value = Vec<Event>> {
+    a_schedule_with(a_spec_with_loops(), 0..25).prop_map(|schedule| realise(&schedule, 0))
+}
+
+/// A repair (law 95): a `revise` of one todo, by a writer that every policy
+/// binds, to a spec that holds no reference, dated after every event of
+/// [`a_log_with_loops`] and of [`two_writers_with_loops`].
+pub fn a_repair() -> impl Strategy<Value = Event> {
+    (
+        prop::sample::select(TODOS.to_vec()),
+        0.02f64..0.98,
+        0i64..86_400,
+    )
+        .prop_map(|(todo, v, at)| {
+            ok(mk_spec_revised(
+                todo,
+                moment(3 * WINDOW + at),
+                "ada",
+                fpl::mk_flat(v).expect("in [0, 1]"),
+                "repair",
+            ))
+        })
+}
+
+/// [`two_writers`] whose specs are [`a_spec_with_loops`]'s, so that each side
+/// can close a loop that the other side's writes open.
+pub fn two_writers_with_loops() -> impl Strategy<Value = (Vec<Event>, Vec<Event>, Vec<Event>)> {
+    two_writers_of(
+        a_schedule_with(a_spec_with_loops(), 0..10),
+        a_schedule_with(a_spec_with_loops(), 0..8),
+        a_schedule_with(a_spec_with_loops(), 0..8),
     )
 }
 
