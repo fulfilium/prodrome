@@ -18,6 +18,7 @@ mod conformance_view;
 mod dag;
 mod dag_steps;
 mod declared;
+mod declared_real;
 mod derive;
 mod digest;
 mod digest_reference;

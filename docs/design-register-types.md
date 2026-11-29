@@ -211,12 +211,12 @@ another value of that slot, `declared::Declaration`, and its events,
 this section's list, as data:
 
 - the vocabulary: constructors with typed fields in printed order, the
-  types a closed set (text, integer, instant, a reference to an object, a
-  closed enum, a list of those);
+  types a closed set (text, integer, real, instant, a reference to an
+  object, a closed enum, a list of those);
 - the key, a text field every event has, and the stamp (`at`, `actor`)
   every event has because every event says when and who;
 - the registers, each a name, an order from a closed vocabulary (discrete,
-  total over an integer, a machine given by its covering relation, sets
+  total over an integer or a real, a machine given by its covering relation, sets
   under inclusion), whether it is inflationary, and the route: which field
   of which event writes it, the one combinator;
 - no valuation: a price stays Rust's (§4).

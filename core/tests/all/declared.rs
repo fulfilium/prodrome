@@ -25,8 +25,8 @@ use std::sync::OnceLock;
 
 use prodrome::dag::Dag;
 use prodrome::declared::{
-    Datum, Declaration, Declared, Event, Field as FieldForm, Form, Law, Poset, Register, Type,
-    Write,
+    Datum, Declaration, Declared, Event, Field as FieldForm, Form, Law, Poset, Real, Register,
+    Type, Write,
 };
 use prodrome::event::{canonical, parse_event, Actor, Hash};
 use prodrome::fold::{read, Order, Product};
@@ -235,6 +235,9 @@ fn a_datum(ty: &Type) -> BoxedStrategy<Datum> {
             .prop_map(|text| Datum::Text(text.to_owned()))
             .boxed(),
         Type::Integer => (-3..4i64).prop_map(Datum::Integer).boxed(),
+        Type::Real => prop::sample::select(vec![-1.5, 0.0, 0.25, 1.0])
+            .prop_map(|x| Datum::Real(Real::new(x).expect("finite")))
+            .boxed(),
         Type::Instant => (1..4u32).prop_map(|d| Datum::Instant(day(d))).boxed(),
         Type::Reference => (0..3u8)
             .prop_map(|n| Datum::Reference(Hash::new(format!("{n:064x}")).expect("a name")))
@@ -291,6 +294,7 @@ fn a_type() -> impl Strategy<Value = Type> {
     let simple = prop_oneof![
         Just(Type::Text),
         Just(Type::Integer),
+        Just(Type::Real),
         Just(Type::Instant),
         Just(Type::Reference),
         prop::sample::subsequence(vec!["p", "q", "r", "s"], 1..4)
@@ -306,7 +310,7 @@ fn a_type() -> impl Strategy<Value = Type> {
 /// inflationary only where that order has a bottom.
 fn a_register(name: String, write: Write, ty: &Type, choice: u8, inflationary: bool) -> Register {
     let (order, inflationary) = match (ty, choice % 2) {
-        (Type::Integer, 1) => (Poset::Total, false),
+        (Type::Integer | Type::Real, 1) => (Poset::Total, false),
         (Type::List(_), 1) => (Poset::Inclusion, inflationary),
         (Type::Enum(states), 1) => {
             // Covers that only climb in the alternatives' order are
@@ -704,4 +708,54 @@ fn a_declared_inflationary_register_refuses_a_fall() {
     // Not inflationary: an attempt count may go down, a text may change.
     store.append(event(Says::Attempted(3))).expect("written");
     store.append(event(Says::Attempted(1))).expect("written");
+}
+
+/// The reading list of the guide, as its sample declares it: the text
+/// between the quotes of `READING_LIST`, with each line continuation of
+/// Rust removed.
+fn reading_list() -> String {
+    const GUIDE: &str = include_str!("../../../docs/guide-a-store-you-can-share-later.md");
+    let start = GUIDE
+        .find("const READING_LIST: &str = \"")
+        .expect("the guide declares the reading list")
+        + "const READING_LIST: &str = \"".len();
+    let end = start + GUIDE[start..].find("\";").expect("the text ends");
+    GUIDE[start..end]
+        .split("\\\n")
+        .map(str::trim_start)
+        .collect()
+}
+
+/// The door of `declared/tests/admit.rs`, as that test writes it.
+const DOOR: &str = "Schema(key='door', events=(Event(name='Moved', fields=(\
+    Field(name='door', type=Text()), Field(name='at', type=Instant()), \
+    Field(name='actor', type=Text()), \
+    Field(name='to', type=Enum(alternatives=('open', 'shut'))))),), \
+    registers=(Register(name='state', order=Discrete(), inflationary=False, \
+    writes=(Write(event='Moved', field='to'),)),))";
+
+/// The new forms of the schema language (`Real()`, `Total(least=…)` and
+/// `Reference(to=…)`) are additive: each schema that uses none of them
+/// keeps its canonical text, and so its name, byte for byte. The names are
+/// the ones that these texts had before the new forms were added.
+#[test]
+fn a_schema_without_the_new_forms_keeps_its_name() {
+    for (text, name) in [
+        (
+            DECLARED.to_owned(),
+            "750e7f0eed8befbbe9899cb215ea8940e6ea04942c2f677c9597c92443a0ecb3",
+        ),
+        (
+            reading_list(),
+            "ff6f151cffd816dd2e1b437ffdc8e78c47606def65cb89f07fd7e785bc179cc0",
+        ),
+        (
+            DOOR.to_owned(),
+            "5f8839f95aad7d2b82b9b3bf305baa77f676300631ea5138903979e2c8473328",
+        ),
+    ] {
+        let admitted = Declaration::admit(&text).expect("an example schema is lawful");
+        assert_eq!(admitted.name().as_str(), name, "{text}");
+        assert_eq!(Form::parse(&text).expect("parses").print(), text);
+    }
 }

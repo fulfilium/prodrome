@@ -14,6 +14,7 @@ const SIGNATURES: &[(&str, &[&str])] = &[
     ("Field", &["name", "type"]),
     ("Text", &[]),
     ("Integer", &[]),
+    ("Real", &[]),
     ("Instant", &[]),
     ("Reference", &[]),
     ("Enum", &["alternatives"]),
@@ -54,6 +55,11 @@ pub enum Type {
     Text,
     /// A signed 64-bit integer.
     Integer,
+    /// A finite 64-bit float, a [`Real`](crate::Real). Its literal is a float
+    /// of SPEC §2 in its canonical print, such as `0.8` or `1.0`. A field of
+    /// this type refuses an integer literal (`1`), `-0.0`, and a literal that
+    /// is not finite.
+    Real,
     /// A `datetime` of SPEC §2.
     Instant,
     /// An object's name (SPEC §3): 64 lowercase hex digits.
@@ -72,7 +78,8 @@ pub enum Poset {
     /// `a ≤ b` if and only if `a = b`, so every distinct value is a
     /// candidate.
     Discrete,
-    /// The order of the integers; the reading is the greatest value.
+    /// The order of the numbers, over an integer or a real field; the
+    /// reading is the greatest value.
     Total,
     /// A finite state machine over an enum's alternatives, given by its
     /// covering relation as `(lower, upper)` pairs; `≤` is the reflexive and
@@ -236,11 +243,20 @@ impl Type {
     fn from_value(value: &Value) -> Result<Type, Refusal> {
         let ty = call(
             value,
-            &["Text", "Integer", "Instant", "Reference", "Enum", "List"],
+            &[
+                "Text",
+                "Integer",
+                "Real",
+                "Instant",
+                "Reference",
+                "Enum",
+                "List",
+            ],
         )?;
         Ok(match ty.name.as_str() {
             "Text" => Type::Text,
             "Integer" => Type::Integer,
+            "Real" => Type::Real,
             "Instant" => Type::Instant,
             "Reference" => Type::Reference,
             "Enum" => Type::Enum(each(ty, "alternatives", text)?),
@@ -254,14 +270,15 @@ impl Type {
         match self {
             Type::Enum(alternatives) => alternatives.sort(),
             Type::List(item) => item.normalize(),
-            Type::Text | Type::Integer | Type::Instant | Type::Reference => {}
+            Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Reference => {}
         }
     }
 
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         match self {
             Type::Text => Value::call("Text", vec![]),
             Type::Integer => Value::call("Integer", vec![]),
+            Type::Real => Value::call("Real", vec![]),
             Type::Instant => Value::call("Instant", vec![]),
             Type::Reference => Value::call("Reference", vec![]),
             Type::Enum(alternatives) => Value::call(

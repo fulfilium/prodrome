@@ -99,7 +99,8 @@ impl Valued<'_> {
 }
 
 /// Each order of the vocabulary is one of the data crate's: discrete is [`Discrete`],
-/// total is [`Total`] on the integers, inclusion is the order on
+/// total is [`Total`] on the integers or on the reals ([`Real`](crate::Real)'s
+/// order, the order of the numbers), inclusion is the order on
 /// `BTreeSet`s, and a machine is its closure. Values of different shapes
 /// (which admission's typing law rules out) are incomparable.
 impl Order for Valued<'_> {
@@ -107,6 +108,7 @@ impl Order for Valued<'_> {
         match (self.order, self.datum, other.datum) {
             (Interpreted::Discrete, a, b) => Discrete(a).le(&Discrete(b)),
             (Interpreted::Total, Datum::Integer(a), Datum::Integer(b)) => Total(a).le(&Total(b)),
+            (Interpreted::Total, Datum::Real(a), Datum::Real(b)) => Total(a).le(&Total(b)),
             (Interpreted::Machine(closure), Datum::Alternative(a), Datum::Alternative(b)) => {
                 closure.le(a, b)
             }
