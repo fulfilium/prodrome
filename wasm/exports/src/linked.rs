@@ -28,8 +28,8 @@ pub const KIND: &str = "linked";
 /// before.
 pub fn linked_json(linked: &Linked) -> Value {
     match one_term(linked) {
-        Some(closed) => to_json(closed.term()),
-        None => standings_json(linked, |closed| json!({"term": to_json(closed.term())})),
+        Some(closed) => to_json(&closed.term()),
+        None => standings_json(linked, |closed| json!({"term": to_json(&closed.term())})),
     }
 }
 
@@ -91,7 +91,7 @@ pub fn nodes_json(nodes: &BTreeSet<Node>) -> Value {
 pub fn linked_from_json(value: &Value) -> Result<Linked, String> {
     if value.get("kind").and_then(Value::as_str) != Some(KIND) {
         let term = from_json(value).map_err(|e| e.0)?;
-        return Closed::of(term)
+        return Closed::of(&term)
             .map(Linked::from)
             .ok_or_else(|| "holds a ref; link it first".to_owned());
     }
@@ -119,7 +119,7 @@ fn standing_from_json(value: &Value) -> Result<Standing, String> {
     match value.get("standing").and_then(Value::as_str) {
         Some("term") => {
             let term = from_json(value.get("term").unwrap_or(&Value::Null)).map_err(|e| e.0)?;
-            Closed::of(term)
+            Closed::of(&term)
                 .map(Standing::Term)
                 .ok_or_else(|| "linked: a term stretch holds a ref".to_owned())
         }
@@ -163,7 +163,7 @@ mod tests {
     fn a_link_crosses_as_its_schedule() {
         let at = instant_of(Datetime::new(2026, 9, 4, 12, 0, 0, 0).expect("an instant"));
         let genesis = Hash::new("ab".repeat(32)).expect("a genesis");
-        let flat = Closed::of(mk_flat(0.5).expect("valid")).expect("closed");
+        let flat = Closed::of(&mk_flat(0.5).expect("valid")).expect("closed");
         let linked = Linked::new(Schedule::of(
             Standing::Term(flat.clone()),
             BTreeMap::from([
@@ -181,11 +181,11 @@ mod tests {
         assert_eq!(json["knots"][0]["standing"], json!({"standing": "loop"}));
         assert_eq!(
             linked_json(&Linked::from(flat.clone())),
-            to_json(flat.term())
+            to_json(&flat.term())
         );
         assert_eq!(linked_from_json(&json), Ok(linked));
         assert_eq!(
-            linked_from_json(&to_json(flat.term())),
+            linked_from_json(&to_json(&flat.term())),
             Ok(Linked::from(flat))
         );
         assert!(linked_from_json(&json!({"kind": "ref", "todo": "a"})).is_err());

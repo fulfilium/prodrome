@@ -15,7 +15,7 @@ use prodrome::fpl::{
     self, delta_from_hours, iso, print_term, Closed, Env, Instant, Note, Outcome, Scalar,
     WITHIN_SAMPLES,
 };
-use prodrome::term::{Term, TermF};
+use prodrome::term::{KernelF, Term, TermF};
 
 fn origin() -> Instant {
     NaiveDate::from_ymd_opt(2026, 9, 1)
@@ -33,7 +33,7 @@ fn ok(term: Result<Term, fpl::FplError>) -> Term {
 
 /// Every term here is built without a `Ref`.
 fn closed(term: Term) -> Closed {
-    Closed::of(term).expect("no Ref")
+    Closed::of(&term).expect("no Ref")
 }
 
 fn compile(term: &Term, snapshot: &Env) -> Compiled {
@@ -96,7 +96,7 @@ fn env_readers(term: &Term) -> usize {
     let mut all = vec![];
     nodes(term, &mut all);
     all.iter()
-        .filter(|node| matches!(node.out(), TermF::After { .. }))
+        .filter(|node| matches!(node.out(), TermF::Kernel(KernelF::After { .. })))
         .count()
 }
 
@@ -108,7 +108,7 @@ fn poison(term: &Term) -> Env {
     let mut all = vec![];
     nodes(term, &mut all);
     for node in &all {
-        if let TermF::After { event, .. } = node.out() {
+        if let TermF::Kernel(KernelF::After { event, .. }) = node.out() {
             events.insert(event.clone());
         }
     }
@@ -129,10 +129,10 @@ const PROBES: [i64; 14] = [-300, -1, 0, 1, 10, 11, 24, 31, 55, 61, 65, 100, 250,
 fn agrees(term: &Term, snapshot: &Env) {
     let compiled = compile(term, snapshot);
     assert_eq!(
-        env_readers(compiled.term().term()),
+        env_readers(&compiled.term().term()),
         0,
         "a compiled term still holds something that reads history: {}",
-        print_term(compiled.term().term())
+        print_term(&compiled.term().term())
     );
     let poisoned = poison(term);
     for hours in PROBES {
@@ -149,7 +149,7 @@ fn agrees(term: &Term, snapshot: &Env) {
         );
         assert_eq!(
             value,
-            fulfillment(compiled.term().term(), now, &poisoned),
+            fulfillment(&compiled.term().term(), now, &poisoned),
             "at {}: the compiled term consulted the environment",
             iso(now)
         );
@@ -160,7 +160,7 @@ fn agrees(term: &Term, snapshot: &Env) {
 fn an_unbound_link_is_its_pending_branch_and_says_so() {
     let term = after("beta", 0, sloping(), flat(0.35), None);
     let compiled = compile(&term, &Env::new());
-    assert_eq!(print_term(compiled.term().term()), "Flat(value=0.35)");
+    assert_eq!(print_term(&compiled.term().term()), "Flat(value=0.35)");
     assert_eq!(
         compiled.links(),
         [Link::Pending {
@@ -179,7 +179,7 @@ fn a_completed_link_is_a_schedule_whose_piece_shifts_by_the_slippage() {
     let snapshot = env(&[("beta", Outcome::Completed(moment(24)))]);
     let compiled = compile(&term, &snapshot);
     assert_eq!(
-        print_term(compiled.term().term()),
+        print_term(&compiled.term().term()),
         "Piecewise(head=Flat(value=0.35), pieces=(Piece(at=datetime(2026, 9, 2, 0, 0, 0), \
          term=Shift(delta=timedelta(days=-1), term=Decay(start=0.9, end=0.1, \
          end_date=datetime(2026, 9, 9, 8, 0, 0), lead_up=timedelta(days=4, seconds=14400), \
@@ -204,9 +204,9 @@ fn a_link_completed_on_its_anchor_writes_no_shift() {
     let snapshot = env(&[("beta", Outcome::Completed(moment(24)))]);
     let compiled = compile(&term, &snapshot);
     assert!(
-        !print_term(compiled.term().term()).contains("Shift"),
+        !print_term(&compiled.term().term()).contains("Shift"),
         "Shift(0, x) is x and is not written: {}",
-        print_term(compiled.term().term())
+        print_term(&compiled.term().term())
     );
     agrees(&term, &snapshot);
 }
@@ -219,7 +219,7 @@ fn a_cancelled_upstream_is_a_graded_offset_at_one_and_is_reported() {
     // The moot constant, WRITTEN AS THE OFFSET IT IS: x·(1−|1|) + max(0, 1) = 1
     // for every x, and the demand that was dropped is still in the tree.
     assert_eq!(
-        print_term(compiled.term().term()),
+        print_term(&compiled.term().term()),
         "Piecewise(head=Flat(value=0.35), pieces=(Piece(at=datetime(2026, 9, 2, 0, 0, 0), \
          term=Offset(delta=1.0, term=Flat(value=0.2))),))"
     );
@@ -253,7 +253,7 @@ fn a_cancelled_upstream_over_an_absent_body_is_still_moot() {
     let snapshot = env(&[("beta", Outcome::Cancelled(moment(24)))]);
     let compiled = compile(&term, &snapshot);
     assert_eq!(
-        print_term(compiled.term().term()),
+        print_term(&compiled.term().term()),
         "Piecewise(head=Absent(), pieces=(Piece(at=datetime(2026, 9, 2, 0, 0, 0), \
          term=Gate(gate=Absent(), body=Flat(value=1.0))),))"
     );
@@ -273,7 +273,7 @@ fn explain_over_a_compiled_term_is_still_a_tree() {
     // and the piece is the shifted body — so the reader walks down to the
     // Decay that actually answered.
     assert_eq!(explanation.node.kind(), "piecewise");
-    let TermF::Piecewise(schedule) = &*explanation.node else {
+    let KernelF::Piecewise(schedule) = &*explanation.node else {
         panic!("the root is the schedule the compiler built");
     };
     let head = schedule.head();
@@ -302,8 +302,8 @@ fn needs_is_the_compilers_field_and_never_a_value() {
         );
     }
     assert_eq!(
-        print_term(compile(&bare, &snapshot).term().term()),
-        print_term(compile(&declared, &snapshot).term().term())
+        print_term(&compile(&bare, &snapshot).term().term()),
+        print_term(&compile(&declared, &snapshot).term().term())
     );
 
     // What it DOES buy: the earliest moment the link's own demand could be
@@ -337,11 +337,11 @@ fn a_chain_of_three_links_composes_into_one_schedule() {
         ("gamma", Outcome::Completed(moment(30))),
     ]);
     let compiled = compile(&a_chain(), &snapshot);
-    assert_eq!(env_readers(compiled.term().term()), 0);
-    let TermF::Piecewise(schedule) = compiled.term().term().out() else {
+    assert_eq!(env_readers(&compiled.term().term()), 0);
+    let KernelF::Piecewise(schedule) = compiled.term().out() else {
         panic!(
             "the chain should be one schedule at the root, got {}",
-            compiled.term().term().out().kind()
+            compiled.term().out().kind()
         );
     };
     // ONE PIECE PER LINK, each at the instant the links ABOVE it see: gamma
@@ -402,7 +402,7 @@ fn a_chain_compiles_upstreams_first() {
     assert_eq!(compiled.len(), 3);
     for (todo, one) in &compiled {
         assert_eq!(
-            env_readers(one.term().term()),
+            env_readers(&one.term().term()),
             0,
             "{todo} still reads history"
         );
@@ -480,7 +480,7 @@ fn the_compiled_term_makes_no_lookup_and_the_walk_is_paid_once() {
     let compiling = started.elapsed();
 
     assert_eq!(
-        env_readers(compiled.term().term()),
+        env_readers(&compiled.term().term()),
         0,
         "the compiled term still holds something that reads history"
     );

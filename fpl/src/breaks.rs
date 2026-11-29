@@ -8,7 +8,7 @@ use crate::fpl::{
     advance, delta_of_us, div_delta, eval, fulfillment, retreat, us_of, Closed, Env, Instant,
     Linked, Node, Standing,
 };
-use prodrome_term::term::{Term, TermF};
+use prodrome_term::term::KernelF;
 
 /// Where a term changes slope, where it jumps, and whether knots there are the
 /// whole curve (SPEC §7, "Breakpoints"; law 7).
@@ -67,17 +67,16 @@ impl Sum for Breaks {
 /// A jump needs a knot a second before it too, or the line across it would be
 /// a ramp that the evaluator never produced. A piecewise part keeps its
 /// transitions as knots even when a composite part makes the whole sampled.
-pub fn breakpoints(term: &Term) -> Breaks {
-    term.para(|layer| match layer {
-        TermF::Least { terms } => least(terms),
-        layer => local(layer.map(|(_, breaks)| breaks.clone())),
-    })
+pub fn breakpoints(term: &Closed) -> Breaks {
+    term.para(local)
 }
 
-fn local(layer: TermF<Breaks>) -> Breaks {
+/// The breakpoints of one layer, from the breakpoints of its children.
+fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
     match layer {
-        TermF::Flat { .. } | TermF::Absent => Breaks::default(),
-        TermF::Decay {
+        KernelF::Least { terms } => least(terms),
+        KernelF::Flat { .. } | KernelF::Absent => Breaks::default(),
+        KernelF::Decay {
             end_date,
             lead_up,
             start_date,
@@ -93,11 +92,11 @@ fn local(layer: TermF<Breaks>) -> Breaks {
             .collect(),
             exact: true,
         },
-        TermF::Curve { points } => Breaks {
+        KernelF::Curve { points } => Breaks {
             slopes: points.iter().map(|point| point.at).collect(),
             ..Breaks::default()
         },
-        TermF::Piecewise(schedule) => {
+        KernelF::Piecewise(schedule) => {
             let transitions = Breaks {
                 jumps: schedule.knots().iter().map(|(at, _)| *at).collect(),
                 ..Breaks::default()
@@ -105,31 +104,56 @@ fn local(layer: TermF<Breaks>) -> Breaks {
             let (head, pieces) = schedule.into_parts();
             std::iter::once(head)
                 .chain(pieces.into_iter().map(|(_, piece)| piece))
+                .map(|(_, breaks)| breaks)
                 .sum::<Breaks>()
                 + transitions
         }
         // Affine in the child.
-        TermF::Offset { term, .. } => term,
-        TermF::Shift { delta, term } => Breaks {
+        KernelF::Offset {
+            term: (_, term), ..
+        } => term,
+        KernelF::Shift {
+            delta,
+            term: (_, term),
+        } => Breaks {
             slopes: term.slopes.iter().map(|at| retreat(*at, delta)).collect(),
             jumps: term.jumps.iter().map(|at| retreat(*at, delta)).collect(),
             exact: term.exact,
         },
-        TermF::OffsetBy { delta, term } if term.constant() => delta,
-        TermF::OffsetBy { delta, term } if delta.constant() => term,
-        layer @ (TermF::Conj { .. } | TermF::Gate { .. } | TermF::Importance { .. })
-            if layer.children().into_iter().all(Breaks::constant) =>
-        {
-            Breaks::default()
+        KernelF::OffsetBy {
+            delta: (_, delta),
+            term: (_, term),
+        } => {
+            if term.constant() {
+                delta
+            } else if delta.constant() {
+                term
+            } else {
+                Breaks::sampled()
+            }
         }
-        _ => Breaks::sampled(),
+        layer @ (KernelF::Conj { .. } | KernelF::Gate { .. } | KernelF::Importance { .. }) => {
+            if layer
+                .children()
+                .into_iter()
+                .all(|(_, breaks)| breaks.constant())
+            {
+                Breaks::default()
+            } else {
+                Breaks::sampled()
+            }
+        }
+        KernelF::Within { .. }
+        | KernelF::After { .. }
+        | KernelF::Recur { .. }
+        | KernelF::Periodic { .. } => Breaks::sampled(),
     }
 }
 
 /// Exact members are lines between their instants, so their least bends only
 /// there and where two of them cross.
-fn least(members: Vec<(&Term, Breaks)>) -> Breaks {
-    let (terms, breaks): (Vec<&Term>, Vec<Breaks>) = members.into_iter().unzip();
+fn least(members: Vec<(&Closed, Breaks)>) -> Breaks {
+    let (terms, breaks): (Vec<&Closed>, Vec<Breaks>) = members.into_iter().unzip();
     let mut whole: Breaks = breaks.into_iter().sum();
     if whole.exact {
         let instants: BTreeSet<Instant> =
@@ -146,7 +170,7 @@ fn least(members: Vec<(&Term, Breaks)>) -> Breaks {
 
 /// Where two members, each a line on `[from, to)`, meet strictly inside it.
 /// An exact term reads no history, so the empty environment is its reading.
-fn crossings(terms: &[&Term], from: Instant, to: Instant) -> Vec<Instant> {
+fn crossings(terms: &[&Closed], from: Instant, to: Instant) -> Vec<Instant> {
     let span = (to - from).num_microseconds().unwrap_or(i64::MAX);
     let half = span / 2;
     let read = |at: Instant| -> Vec<Option<f64>> {
@@ -221,7 +245,7 @@ pub fn series_knots(
 ) -> Series {
     // The schedule at the root, where the breakpoints can read it.
     let spec = term.normalize();
-    let breaks = breakpoints(spec.term());
+    let breaks = breakpoints(&spec);
     let mut instants: BTreeSet<Instant> = BTreeSet::from([from, to]);
     for b in breaks.slopes.iter().chain(&breaks.jumps) {
         if from < *b && *b < to {
