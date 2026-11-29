@@ -5,13 +5,13 @@
 
 use prodrome::event::TodoId;
 use prodrome::fold::Kind;
-use prodrome::fpl::{mk_absent, print_term, Prodrome};
+use prodrome::fpl::{mk_absent, print_term, Lack, Prodrome};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
 
 use crate::others::short;
 use crate::price::iso;
-use crate::waits::{home_of, name, Source, Wait, Waits};
+use crate::waits::{home_of, name, named, node_of, store_name, On, Wait, Waits};
 use crate::{Reading, Row};
 
 /// A price as `show` says it, for a todo read from the prodrome `home`: the
@@ -51,7 +51,7 @@ fn looped(entry: &Row) -> &'static str {
 /// mark, because `show` names the store. A row with the mark can have a
 /// number, and a row that reads `∅` without it has no such reference.
 fn not_read(waits: &Waits, entry: &Row) -> &'static str {
-    match waits.not_read(entry.spec(), &home_of(entry)) {
+    match waits.not_read(&node_of(entry)) {
         Some(_) => "  [waits on a store not read]",
         None => "",
     }
@@ -156,11 +156,13 @@ fn lines(values: impl IntoIterator<Item = String>) -> String {
 /// a store that the reading does not hold names the first such todo.
 fn waits_on(waits: &Waits, row: &Row, wait: &Wait) -> String {
     let home = home_of(row);
-    let shown = name(&wait.on, &home);
-    let own = row
-        .loop_path()
-        .filter(|path| path.steps.first().is_some_and(|step| step.to == wait.on));
-    let price = match (own, waits.source(&wait.on)) {
+    let shown = named(&wait.on, &home);
+    let own = row.loop_path().filter(|path| {
+        path.steps
+            .first()
+            .is_some_and(|step| wait.on == On::Todo(step.to.clone()))
+    });
+    let price = match (own, &wait.on) {
         (Some(path), _) => format!(
             "absent: {}",
             Loop {
@@ -168,35 +170,45 @@ fn waits_on(waits: &Waits, row: &Row, wait: &Wait) -> String {
                 home: &row.genesis
             }
         ),
-        (None, Source::NotRead(genesis)) => format!(
-            "absent: no store with the genesis {} was read (--with)",
-            short(genesis)
+        (None, On::Lacked(Lack::Store { store, entity })) if waits.holds(store) => format!(
+            "absent: the store {} holds no todo {entity}",
+            store_name(store)
         ),
-        (None, Source::NoTodo) => match &wait.on.prodrome {
-            Prodrome::Genesis(genesis) if wait.on.prodrome != home => format!(
+        (None, On::Lacked(Lack::Store { store, .. })) => format!(
+            "absent: no store with the genesis {} was read (--with)",
+            store_name(store)
+        ),
+        (None, On::Lacked(Lack::Entity(node))) => match &node.prodrome {
+            Prodrome::Genesis(genesis) => format!(
                 "absent: the store {} holds no todo {}",
                 short(genesis),
-                wait.on.key
+                node.key
             ),
-            Prodrome::Genesis(_) | Prodrome::Legacy => format!(
+            Prodrome::Legacy => format!("absent: the store holds no todo {}", node.key),
+        },
+        (None, On::Todo(node)) => match waits.price(node) {
+            None => format!(
                 "does not link: {}",
                 Unlinked {
-                    nodes: &prodrome::fpl::Unknown::node(wait.on.clone()),
+                    nodes: &prodrome::fpl::Unknown::node(node.clone()),
                     home: &row.genesis
                 }
             ),
-        },
-        (None, Source::Held(price)) => match price.standing() {
-            Standing::Value(None) if *price.spec() == mk_absent() => {
-                format!("absent: {shown} has no price")
-            }
-            Standing::Value(None) => match waits.not_read(price.spec(), &wait.on.prodrome) {
-                Some(far) => format!("absent: waits on a store not read: {}", name(&far, &home)),
-                None => said(&price, &row.genesis),
+            Some(price) => match price.standing() {
+                Standing::Value(None) if *price.spec() == mk_absent() => {
+                    format!("absent: {shown} has no price")
+                }
+                Standing::Value(None) => match waits.not_read(node) {
+                    Some(lack) => format!(
+                        "absent: waits on a store not read: {}",
+                        named(&On::Lacked(lack), &home)
+                    ),
+                    None => said(&price, &row.genesis),
+                },
+                Standing::Value(Some(_)) | Standing::OnLoop(_) | Standing::Unknown(_) => {
+                    said(&price, &row.genesis)
+                }
             },
-            Standing::Value(Some(_)) | Standing::OnLoop(_) | Standing::Unknown(_) => {
-                said(&price, &row.genesis)
-            }
         },
     };
     let share = match &wait.in_conflict {

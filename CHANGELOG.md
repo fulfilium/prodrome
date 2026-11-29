@@ -67,6 +67,8 @@ constructor's fields never change, in any release.
   `RefIn` to a member of `others` links. `Rows::with_stores(dag, at,
   policy, others)` in `prodrome-wire` folds with `entries_with`, and
   `Rows::stores` gives the set that every price of the rows reads.
+  `view::read_with` gives the rows and that set together, so the set is
+  built once, and `Rows::with_stores` reads it.
   `view::entries` is `entries_with` with no other store, and `Rows::of` is
   `with_stores` with no other store, so their answers do not change. A host
   builds `others` with `fold::stores` over the union of the objects of the
@@ -75,10 +77,22 @@ constructor's fields never change, in any release.
   Over distinct geneses, the set is `fold::stores` over the union, and each
   row reads as its node reads in the union (law 114).
 - **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
-  gives one step for each reference of the piece in force of a term at an
-  instant, and for each reference beneath a constructor that moves time,
-  with the kind of each read. The walk of `loop_path` and `returns` takes
-  its steps from the same function.
+  gives one `First` for each reference of the piece in force of a term at
+  an instant, and for each reference beneath a constructor that moves time:
+  a `First::Step` to the node that the reference names, with the kind of
+  its read, or a `First::Lack` for a qualified reference that the set of
+  stores does not hold. The walk of `loop_path` and `returns` takes its
+  steps from the same function.
+- **`fpl::lacks`, the stores that a walk lacks** (SPEC §7.2, law 115). For
+  a node at an instant, it gives each qualified reference that the walk of
+  the node's standing meets and that the set does not hold, as an
+  `fpl::Lack`: the set lacks the store (`Lack::Store`, with the qualifier
+  and the entity), or the member lacks the entity (`Lack::Entity`, with the
+  node). The walk is the one walk of `link`, with the goal of the
+  standing. `Stores::reach` gives the node that a reference names or its
+  `Lack`, and `Stores::target` is `reach` without the lack. The command
+  line's line `waits on` and its mark `[waits on a store not read]` read
+  these two functions.
 
 - **A finding has a short form, which holds no content of the store.**
   `Finding::short()` returns a `Short` that prints the kind of the finding
