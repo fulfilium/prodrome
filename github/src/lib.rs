@@ -30,7 +30,7 @@ use prodrome::dag::Dag;
 use prodrome::event::{
     mk_completed, mk_created, mk_reopened, mk_spec_revised, Envelope, TodoEvent, TodoId,
 };
-use prodrome::fpl::{self, datetime_of, mk_ref};
+use prodrome::fpl::{self, datetime_of};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::reference::{mk_authored, mk_source, Todo};
 use prodrome::registers::{self, Folded, Genesis};
@@ -38,7 +38,8 @@ use prodrome::term::Term;
 use serde_json::Value;
 
 use prodrome_cli::command::Price as PriceArgs;
-use prodrome_cli::{price, store_root, Error, Outcome, Store};
+use prodrome_cli::price::Stated;
+use prodrome_cli::{store_root, Error, Outcome, Store};
 
 pub mod completes;
 
@@ -150,18 +151,14 @@ pub struct Delivery {
 /// A price as a `/price` comment states it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Price {
-    /// `/price 40`: a constant fulfillment, in percent.
-    Flat(u8),
-    /// `/price 30 --deadline 2026-10-15 [--end 5] [--lead-up 3]`: a decay onto
-    /// 17:00 that day, the same decay `prodrome revise --deadline` writes.
-    Deadline {
-        start: u8,
-        day: String,
-        end: u8,
-        lead_up_days: f64,
-    },
-    /// `/price ref gh-7`: exactly as urgent as another item.
-    Ref(TodoId),
+    /// A price in a form of the command line's group `price`, which writes
+    /// the same term as `prodrome revise` does:
+    ///
+    /// - `/price 40`: a constant fulfillment, in percent (`--priority 40`);
+    /// - `/price 30 --deadline 2026-10-15 [--end 5] [--lead-up 3]`: a decay
+    ///   onto 17:00 that day, from 30 (`--deadline 2026-10-15 --start 30`);
+    /// - `/price ref gh-7`: exactly as urgent as another item (`--as gh-7`).
+    Stated(Stated),
     /// `/price accept`: the pricing bot's latest proposal, re-issued as the
     /// commenter's own.
     Accept,
@@ -294,7 +291,7 @@ pub fn parse_price(line: &str) -> Result<Price, Error> {
             let target = words
                 .next()
                 .ok_or_else(|| Error::usage("/price ref: name the item, e.g. gh-7"))?;
-            Price::Ref(TodoId::new(target)?)
+            Price::Stated(Stated::As(TodoId::new(target)?))
         }
         number => {
             let start = percent(Some(number), "the price")?;
@@ -319,18 +316,13 @@ pub fn parse_price(line: &str) -> Result<Price, Error> {
                 }
             }
             match day {
-                Some(day) => Price::Deadline {
-                    start,
-                    day,
-                    end,
-                    lead_up_days,
-                },
+                Some(day) => Price::Stated(Stated::deadline(&day, start, end, lead_up_days)?),
                 None if end != PriceArgs::DEFAULT_END
                     || lead_up_days != PriceArgs::DEFAULT_LEAD_UP_DAYS =>
                 {
                     return Err(Error::usage("/price: --end and --lead-up need --deadline"))
                 }
-                None => Price::Flat(start),
+                None => Price::Stated(Stated::priority(start)?),
             }
         }
     };
@@ -338,34 +330,6 @@ pub fn parse_price(line: &str) -> Result<Price, Error> {
         return Err(Error::usage(format!("/price: unexpected {extra:?}")));
     }
     Ok(price)
-}
-
-/// A stated price as the §7 term it names; `Accept` names none by itself.
-fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-    let args = |priority, deadline, start, end, lead_up_days| PriceArgs {
-        priority,
-        deadline,
-        start,
-        end,
-        lead_up_days,
-    };
-    match price {
-        Price::Flat(n) => price::term_of(&args(
-            Some(*n),
-            None,
-            PriceArgs::DEFAULT_START,
-            PriceArgs::DEFAULT_END,
-            PriceArgs::DEFAULT_LEAD_UP_DAYS,
-        )),
-        Price::Deadline {
-            start,
-            day,
-            end,
-            lead_up_days,
-        } => price::term_of(&args(None, Some(day.clone()), *start, *end, *lead_up_days)),
-        Price::Ref(todo) => Ok(Some(mk_ref(todo.as_str().to_owned())?)),
-        Price::Accept => Ok(None),
-    }
 }
 
 // --- the events a delivery means ---------------------------------------------
@@ -532,7 +496,7 @@ fn meant(
     // issue as that delivery carries it.
     let mut events = Vec::new();
     if !known.has_item(&todo) {
-        let neutral = term_of(&Price::Flat(NEUTRAL))?;
+        let neutral = Some(Stated::priority(NEUTRAL)?.term()?);
         events.push(mk_created(
             &todo,
             issue.created_at,
@@ -629,20 +593,17 @@ fn priced(
             })?;
             (spec, ACCEPTED.to_owned())
         }
-        other => {
-            require_target(other, &todo, known)?;
-            (
-                term_of(other)?.expect("only Accept names no term"),
-                String::new(),
-            )
+        Price::Stated(stated) => {
+            require_target(stated, &todo, known)?;
+            (stated.term()?, String::new())
         }
     };
     Ok(Ok(mk_spec_revised(&todo, comment.at, &actor, spec, &note)?))
 }
 
 /// A reference must name an item the store holds, and not the item itself.
-fn require_target(price: &Price, todo: &str, known: &Known<'_>) -> Result<(), Error> {
-    if let Price::Ref(target) = price {
+fn require_target(price: &Stated, todo: &str, known: &Known<'_>) -> Result<(), Error> {
+    for target in price.references() {
         if target.as_str() == todo {
             return Err(Error::usage(format!(
                 "/price ref: {todo} cannot wait on itself"
@@ -678,15 +639,14 @@ fn proposed(
 ) -> Result<Vec<TodoEvent<Todo>>, Error> {
     let line =
         price_line(reply).ok_or_else(|| Error::usage("proposal: the reply has no /price line"))?;
-    let price = parse_price(line)?;
-    if price == Price::Accept {
+    let Price::Stated(price) = parse_price(line)? else {
         return Err(Error::usage(
             "proposal: only a maintainer accepts a proposal",
         ));
-    }
+    };
     let todo = issue.todo();
     require_target(&price, &todo, known)?;
-    let spec = term_of(&price)?.expect("only Accept names no term");
+    let spec = price.term()?;
     let note = rationale_of(reply);
 
     let applied = known.events.iter().any(|event| {
@@ -852,18 +812,26 @@ fn read_json(path: &Path) -> Result<Value, Error> {
 mod tests {
     use super::*;
     use prodrome::fpl::print_term;
+    use prodrome_cli::price;
+
+    /// The term that a line states; `accept` states none by itself.
+    fn term_of(price: &Price) -> Result<Term, Error> {
+        match price {
+            Price::Stated(stated) => stated.term(),
+            Price::Accept => Err(Error::usage("accept states no term")),
+        }
+    }
 
     fn term(line: &str) -> String {
-        print_term(
-            &term_of(&parse_price(line).expect("parses"))
-                .expect("a term")
-                .expect("some"),
-        )
+        print_term(&term_of(&parse_price(line).expect("parses")).expect("a term"))
     }
 
     #[test]
     fn a_number_is_flat() {
-        assert_eq!(parse_price("/price 40").expect("parses"), Price::Flat(40));
+        assert_eq!(
+            parse_price("/price 40").expect("parses"),
+            Price::Stated(Stated::priority(40).expect("a percentage"))
+        );
         assert_eq!(term("/price 40"), "Flat(value=0.4)");
         assert_eq!(term("/price 40%"), "Flat(value=0.4)");
     }

@@ -13,10 +13,10 @@
 //! path itself.
 //!
 //! The note schema (`note.rs`) reads its one register through
-//! `fold::sole::One` under the discrete order, and law 3 runs over its
+//! `fold::sole::One` under the discrete order, and law 31 runs over its
 //! generated histories too.
 //!
-//! Law 6, that the todo vocabulary reads byte for byte as before, is every
+//! Law 22, that the todo vocabulary reads byte for byte as before, is every
 //! vector suite beside this one, unchanged.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +59,7 @@ fn a_set() -> impl Strategy<Value = BTreeSet<u8>> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 2: every order is a partial order.
+    /// Law 30: every order is a partial order.
     #[test]
     fn every_order_is_a_partial_order(
         discrete in prop::array::uniform3(0u8..3),
@@ -163,7 +163,7 @@ fn frontier(folded: &Folded<TodoEvent<Todo>>) -> Frontier<'_, TodoEvent<Todo>> {
     prodrome::fold::read(folded.stream(&None, &todo), None, &Everything).state
 }
 
-/// Law 3 at one frontier under `order`: the reading is exactly the maximal
+/// Law 31 at one frontier under `order`: the reading is exactly the maximal
 /// values, each once, and one value exactly when one is greatest.
 fn is_completion<V: Order + std::fmt::Debug>(
     frontier: &Frontier<TodoEvent<Todo>>,
@@ -188,7 +188,7 @@ fn is_completion<V: Order + std::fmt::Debug>(
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 3: a reading is the set of maximal values of its frontier's
+    /// Law 31: a reading is the set of maximal values of its frontier's
     /// values, under every order.
     #[test]
     fn a_reading_is_the_maximal_values(dag in a_dag()) {
@@ -287,7 +287,7 @@ fn acts() -> impl Strategy<Value = Vec<Act>> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 4: an append whose value is not `≥` the reading it supersedes is
+    /// Law 32: an append whose value is not `≥` the reading it supersedes is
     /// refused before any object carries it; every other is written over
     /// the frontier it supersedes. Over every history so written, the
     /// reading of a union is the join of the readings:

@@ -6,7 +6,7 @@
 //! claimed and the policy did not bind ([`Entry::claim`]).
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 
 use prodrome_dag::policy::Policy;
@@ -32,9 +32,9 @@ pub enum Standing {
     /// The entity is on a loop, and it reads `∅`. The path shows one loop
     /// through the entity, from the entity.
     OnLoop(Path),
-    /// The walk meets nodes that the set of stores does not hold, so the
-    /// function does not link at this moment.
-    Unknown(BTreeSet<fpl::Node>),
+    /// The walk meets nodes that the set of stores does not hold, or calls
+    /// that did not expand, so the function does not link at this moment.
+    Unknown(fpl::Unknown),
 }
 
 /// An entity's fulfillment function (SPEC §6.4), its link, and its
@@ -106,21 +106,27 @@ impl Price {
 /// The nodes that an entity's walk meets and that the set of stores does
 /// not hold, as a reader prints them: one sentence for each node, a node of
 /// the entity's own prodrome by its key, and a node of another prodrome as
-/// `genesis/key`.
+/// `genesis/key`. One sentence follows for each call that did not expand.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Unlinked<'e> {
-    pub nodes: &'e BTreeSet<fpl::Node>,
+    pub nodes: &'e fpl::Unknown,
     pub home: &'e Genesis,
 }
 
 impl fmt::Display for Unlinked<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let home = fold::prodrome_of(self.home.as_ref());
-        for (index, node) in self.nodes.iter().enumerate() {
+        for (index, node) in self.nodes.nodes.iter().enumerate() {
             if index > 0 {
                 f.write_str("; ")?;
             }
             write!(f, "Ref({:?}) names no known todo", node.shown_from(&home))?;
+        }
+        for (index, call) in self.nodes.calls.iter().enumerate() {
+            if index > 0 || !self.nodes.nodes.is_empty() {
+                f.write_str("; ")?;
+            }
+            write!(f, "{call}")?;
         }
         Ok(())
     }
@@ -648,7 +654,7 @@ mod tests {
         let ghost = fpl::Node::new(fpl::Prodrome::Legacy, "ghost");
         assert_eq!(
             rows[0].value().map_err(|unlinked| unlinked.nodes.clone()),
-            Err(BTreeSet::from([ghost]))
+            Err(fpl::Unknown::node(ghost))
         );
         assert_eq!(
             rows[0].unlinked().map(|unlinked| unlinked.to_string()),

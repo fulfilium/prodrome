@@ -71,6 +71,7 @@
 
 #[cfg(test)]
 mod declared;
+pub mod findings;
 #[cfg(test)]
 mod husk;
 pub mod json;

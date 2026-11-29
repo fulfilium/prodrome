@@ -36,11 +36,16 @@ lint() {
   cargo fmt --all --check
   python3 scripts/test_edges.py
   python3 scripts/test_doc_paths.py
+  python3 scripts/test_law_numbers.py
   python3 scripts/test_check.py
   # Each file path and each directory path in backticks in AGENTS.md,
   # CONTRIBUTING.md, README.md and docs/*.md names a file or a directory of
   # the repository.
   python3 scripts/doc_paths.py
+  # SPEC section 9 holds each law number once, in order, and each "law N"
+  # in a tracked file names a number that it holds. The check cannot tell
+  # whether law N says what the citing sentence needs.
+  python3 scripts/law_numbers.py
   # With no module named, edges.py prints each path in a crate of the
   # library that names the facade (`prodrome::`), which also breaks the
   # build. It does not prove the layering of a cut: each stage of
