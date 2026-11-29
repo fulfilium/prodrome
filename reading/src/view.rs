@@ -416,17 +416,23 @@ fn lowered(candidates: &Candidates) -> String {
 /// prodrome included, under the confirmed environment (law 18 (c)). Where the
 /// row is on a loop at `t`, its standing holds the path of `loop_path`.
 ///
+/// Each function is expanded with the bodies that `bodies` holds for its
+/// prodrome ([`fold::stores`]), and a row whose walk reaches a call that
+/// does not expand does not link, with the call's finding. A reader of a
+/// store that holds no `Defined` gives the empty [`fpl::Library`].
+///
 /// # Errors
 ///
 /// Returns an error where [`fold::flatten`] cannot build a function.
 pub fn entries<E: Row + History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     t: Datetime,
     policy: &impl Policy<E>,
 ) -> Result<Vec<Entry<E>>, ProdromeError> {
     let state = registers::fold(nodes);
     let now = fpl::instant_of(t);
-    let set = fold::stores(&state, now, policy)?;
+    let set = fold::stores(&state, bodies, now, policy)?;
     let mut out = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let home = fold::prodrome_of(genesis.as_ref());
@@ -528,7 +534,7 @@ mod tests {
             authored("alpha", 1, "ada", Some(mk_flat(0.25).expect("valid"))),
             mk_completed("alpha", at(3), "triage", "").expect("valid"),
         ]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -554,7 +560,7 @@ mod tests {
     #[test]
     fn an_unconfirmed_record_makes_the_entry_provisional_without_a_claim() {
         let nodes = chain(vec![authored("alpha", 1, "triage", None)]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -584,7 +590,7 @@ mod tests {
             "ada",
             Some(mk_flat(0.5).expect("valid")),
         )]);
-        let entries = entries(&nodes, at(1), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(1), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -601,7 +607,7 @@ mod tests {
             authored("alpha", 1, "ada", Some(mk_flat(0.2).expect("valid"))),
             mk_completed("alpha", at(3), "ada", "").expect("valid"),
         ]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -630,13 +636,13 @@ mod tests {
             authored("group", 1, "ada", Some(group)),
             mk_completed("beta", at(3), "ada", "").expect("valid"),
         ]);
-        let rows = entries(&nodes, at(2), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(2), &roster()).expect("folds");
         // The harmonic mean of 0.25 and 0.5 while both are open ...
         assert_eq!(rows[2].key.as_str(), "group");
         let value = |row: &Entry<Event>| row.value().expect("linked").expect("a value");
         assert!((value(&rows[2]) - 1.0 / 3.0).abs() < 1e-12);
         // ... and of 0.25 and 1.0 once beta is done.
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         assert!((value(&rows[2]) - 0.4).abs() < 1e-12);
         assert_eq!(rows[2].unlinked(), None);
     }
@@ -649,7 +655,7 @@ mod tests {
             "ada",
             Some(fpl::mk_ref("ghost".to_owned()).expect("valid")),
         )]);
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         assert_eq!(fpl::print_term(rows[0].spec()), "Ref(todo='ghost')");
         let ghost = fpl::Node::new(fpl::Prodrome::Legacy, "ghost");
         assert_eq!(
@@ -680,7 +686,7 @@ mod tests {
             prodrome_todo::event::mk_created("gamma", at(1), "ada", "a note", "").expect("valid"),
             authored("group", 1, "ada", Some(group)),
         ]);
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [alpha, beta, gamma, group] = &rows[..] else {
             panic!("four todos")
         };
@@ -711,7 +717,7 @@ mod tests {
             ),
             authored("epsilon", 1, "ada", Some(mk_flat(0.25).expect("valid"))),
         ]);
-        let mut rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let mut rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         rows.sort_by(list_order);
         let order: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         // Ascending in value, ties by id; then `absent` and the unlinked, by id.

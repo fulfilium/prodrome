@@ -63,7 +63,7 @@ impl Waits {
     pub fn of(reading: &Reading, policy: &Untrusted) -> Result<Waits, Error> {
         let at = instant_of(reading.rows.at());
         let state = registers::fold(reading.rows.nodes());
-        let stores = fold::stores(&state, at, policy)?;
+        let stores = fold::stores(&state, reading.rows.bodies(), at, policy)?;
         let mut specs = BTreeMap::new();
         for (genesis, prodrome) in state.prodromes() {
             let home = fold::prodrome_of(genesis.as_ref());

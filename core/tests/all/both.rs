@@ -1001,8 +1001,10 @@ fn reads_todos_alike(
     alone: &[Node<TodoEvent<Todo>>],
     at: Datetime,
 ) -> Result<(), TestCaseError> {
-    let ours: Vec<Entry<TodoEvent<Todo>>> = view::entries(side, at, &roster()).map_err(fails)?;
-    let theirs = view::entries(alone, at, &roster()).map_err(fails)?;
+    let ours: Vec<Entry<TodoEvent<Todo>>> =
+        view::entries(side, &prodrome::fpl::Library::new(), at, &roster()).map_err(fails)?;
+    let theirs =
+        view::entries(alone, &prodrome::fpl::Library::new(), at, &roster()).map_err(fails)?;
     prop_assert_eq!(ours, theirs);
     let now = instant_of(at);
     let env = |nodes: &[Node<TodoEvent<Todo>>]| {

@@ -19,10 +19,7 @@ use super::{
 use crate::fpl::{admit, rebuilt, Delta, Instant};
 use crate::schedule::Schedule;
 
-/// The default limit of the gas of one call: 49,150 nodes
-/// (`docs/design-kernel-definitions.md`, section 3, "Where the limit
-/// lives").
-pub const LIMIT: u128 = 49_150;
+pub use prodrome_data::policy::LIMIT;
 
 /// A set of bodies, each under its own hash, so that a hash names one body.
 #[derive(Debug, Clone, Default, PartialEq)]

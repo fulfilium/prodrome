@@ -1331,7 +1331,8 @@ pub fn entries<E: RowJson + History + Bind>(
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
     let mut rows =
-        prodrome::view::entries(read.nodes, moment, &policy).map_err(|e| e.to_string())?;
+        prodrome::view::entries(read.nodes, &prodrome::fpl::Library::new(), moment, &policy)
+            .map_err(|e| e.to_string())?;
     rows.sort_by(list_order);
     read.answer(vec![
         ("at", Value::String(iso(instant_of(moment)))),
@@ -1408,7 +1409,8 @@ pub fn next_changes<E: History + Bind>(
     let observation = parse_observation(observation)?;
     let now = instant_of(moment(&read, at)?);
     let state = prodrome::registers::fold(read.nodes);
-    let stores = prodrome::fold::stores(&state, now, &policy).map_err(|e| e.0)?;
+    let stores = prodrome::fold::stores(&state, &prodrome::fpl::Library::new(), now, &policy)
+        .map_err(|e| e.0)?;
     let mut changes = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let home = prodrome::fold::prodrome_of(genesis.as_ref());

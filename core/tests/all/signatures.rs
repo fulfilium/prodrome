@@ -392,7 +392,13 @@ impl Policy<Event> for Except {
 
 /// Every entry of `dag`, as the view composes it, long after everything.
 fn read(dag: &Dag<Event>, policy: &impl Policy<Event>) -> Vec<Entry<Event>> {
-    entries(&dag.nodes().expect("closed"), far(), policy).expect("reads")
+    entries(
+        &dag.nodes().expect("closed"),
+        &prodrome::fpl::Library::new(),
+        far(),
+        policy,
+    )
+    .expect("reads")
 }
 
 proptest! {
