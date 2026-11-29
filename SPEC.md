@@ -1943,7 +1943,7 @@ call holds the hash of the syntax that it calls, so neither the writer of
 the body nor the instant of its event changes what the call means. A
 policy decides which body a NAME reads (§6, "The registers of a name"), and
 which events that write calls bind. So two replicas that hold one object
-set read every call alike, whatever order the objects arrived in (law 116).
+set read every call alike, whatever order the objects arrived in (law 117).
 
 The store refuses nothing. A row whose walk reaches a call of a body that
 the set does not hold does not link, with `Undefined`, whoever wrote the
@@ -1960,7 +1960,7 @@ with the body, at every instant, also before the `Defined`'s `at`. It
 changes nothing else, and it changes no number into another number. This
 is the second exception of law 2.
 
-Laws 100 to 103 and law 116.
+Laws 100 to 103 and law 117.
 
 ## 8. Types an implementation must have
 
@@ -2040,7 +2040,7 @@ Against `conformance/*.py` and on generated inputs:
    that arrives or is appended changes the earlier readings of the rows
    that did not link for "definition not held" to their readings with the
    body, at every instant, also before the `Defined`'s `at`, and changes no
-   other reading and no number into another number (law 116). With both
+   other reading and no number into another number (law 117). With both
    halves recorded, exact.
 3. Independent events commute; a uniform shift of every `at` changes no
    reading.
@@ -3696,10 +3696,21 @@ out of the set.
     same calls that did not expand. Generator: `a_set_that_lacks()`.
     `link_laws.rs::a_walk_names_the_stores_that_its_set_lacks`.
 
-Law 116 is the law of the bodies that a reading holds (§4, "The schema of
+116. **An append prints each object once.** For any two replicas that
+    wrote histories and joined, and any run of appends over them in any
+    order, with twins among the events, `append_all` answers the names that
+    this rule gives for each event in turn: the first object in the
+    linearisation, among those held, whose event prints as the event does
+    (§3, twins), or else the name of the change that an append of the event
+    alone writes. It places the same objects. The number of prints that the
+    run makes is at most three for each event of the run, and one for each
+    object held before it.
+    `twins.rs::an_append_prints_each_object_once`.
+
+Law 117 is the law of the bodies that a reading holds (§4, "The schema of
 definitions", and §7.5, "The bodies of a prodrome").
 
-116. **A reading calls exactly the bodies that it holds.** Over every script
+117. **A reading calls exactly the bodies that it holds.** Over every script
     of law 68's machine at `Both<todo, Definitions>`, with `Defined` events
     of three names and nine bodies and calls of each shape among the
     writes, faults among them, and syncs in any order: after every step,

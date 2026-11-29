@@ -8,12 +8,13 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::twins::Twins;
 use crate::store::{HuskObject, Sender, Stored};
 use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
-use prodrome_data::event::{canonical, canonical_envelope, parents_of, rests_on, Envelope, Hash};
-use prodrome_data::literal::{Datetime, ProdromeError};
+use prodrome_data::event::{canonical_envelope, parents_of, rests_on, Envelope, Hash};
+use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::Schema;
 
 /// A store's objects as it last read them, and their fold.
@@ -53,10 +54,9 @@ pub struct Memory<E: Schema> {
     /// Each held object's file as it was seen, `None` while a look could
     /// not tell a change from none.
     files: BTreeMap<Hash, Option<Seen>>,
-    /// The objects whose events name each entity at each instant, which
-    /// two events that print the same do: the twin check prints these and
-    /// no other.
-    twins: BTreeMap<(E::Key, Datetime), BTreeSet<Hash>>,
+    /// The objects whose events name each entity at each instant, grouped
+    /// by what the events print: the twin check prints each of these once.
+    twins: Twins<E>,
     /// Each held `Genesis`, and the least legacy root: [`Dag::geneses`].
     geneses: BTreeSet<Hash>,
 }
@@ -188,7 +188,7 @@ impl<E: Schema> Memory<E> {
             tips: BTreeSet::new(),
             wanted: BTreeSet::new(),
             files: BTreeMap::new(),
-            twins: BTreeMap::new(),
+            twins: Twins::new(),
             geneses: BTreeSet::new(),
         }
     }
@@ -196,23 +196,12 @@ impl<E: Schema> Memory<E> {
     /// A memory holding `dag`, whose fold is `folded`: another replica's,
     /// shared, and copied only when this one is extended.
     pub fn over(dag: Arc<Dag<E>>, folded: Arc<Folded<E>>) -> Memory<E> {
-        let mut twins: BTreeMap<(E::Key, Datetime), BTreeSet<Hash>> = BTreeMap::new();
-        for (name, event) in dag
-            .objects()
-            .iter()
-            .filter_map(|(name, object)| Some((name, object.event()?)))
-        {
-            twins
-                .entry((event.key().clone(), event.at()))
-                .or_default()
-                .insert(name.clone());
-        }
         Memory {
             tips: dag.tips(),
             geneses: dag.geneses(),
             wanted: wanted(&dag),
             files: dag.held().map(|(name, _)| (name.clone(), None)).collect(),
-            twins,
+            twins: Twins::of(&dag),
             folded: Some(folded),
             dag,
         }
@@ -304,20 +293,7 @@ impl<E: Schema> Memory<E> {
     ///
     /// [`Memory::folded`]'s.
     pub fn twin(&mut self, prodrome: &Genesis, event: &E) -> Result<Option<Hash>, ProdromeError> {
-        let print = canonical(event);
-        let twins: BTreeSet<Hash> = self
-            .twins
-            .get(&(event.key().clone(), event.at()))
-            .into_iter()
-            .flatten()
-            .filter(|name| {
-                self.dag
-                    .get(name)
-                    .and_then(Envelope::event)
-                    .is_some_and(|held| canonical(held) == print)
-            })
-            .cloned()
-            .collect();
+        let twins = self.twins.of_event(&self.dag, event);
         if twins.is_empty() {
             return Ok(None);
         }
@@ -456,9 +432,7 @@ impl<E: Schema> Memory<E> {
         for name in gone {
             let object = dag.forget(name);
             if let Some(event) = object.as_ref().and_then(Envelope::event) {
-                if let Some(twins) = self.twins.get_mut(&(event.key().clone(), event.at())) {
-                    twins.remove(name);
-                }
+                self.twins.remove(event, name);
             }
             self.files.remove(name);
         }
@@ -469,10 +443,7 @@ impl<E: Schema> Memory<E> {
                 husks.push(name.clone());
             }
             if let Some(event) = object.event() {
-                self.twins
-                    .entry((event.key().clone(), event.at()))
-                    .or_default()
-                    .insert(name.clone());
+                self.twins.insert(event, name.clone());
             }
             self.files.insert(name.clone(), seen);
             arrived.insert(name, object);

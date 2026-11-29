@@ -517,7 +517,7 @@ proptest! {
 // --- The motivating use: a proposal priced by the todo it serves --------------
 
 #[path = "../schemas/inbox.rs"]
-mod inbox;
+pub(crate) mod inbox;
 
 use inbox::{Id, Inbox, InboxVocabulary, Says};
 
