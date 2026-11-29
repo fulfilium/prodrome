@@ -109,7 +109,9 @@ pub fn kernel_fields<A>(layer: &KernelF<A>) -> (&'static str, Fields<&A>) {
             "Offset",
             vec![("delta", Real(*delta)), ("term", Child(term))],
         ),
-        KernelF::Gate { gate, body } => ("Gate", vec![("gate", Child(gate)), ("body", Child(body))]),
+        KernelF::Gate { gate, body } => {
+            ("Gate", vec![("gate", Child(gate)), ("body", Child(body))])
+        }
         KernelF::Shift { delta, term } => (
             "Shift",
             vec![("delta", Span(*delta)), ("term", Child(term))],
