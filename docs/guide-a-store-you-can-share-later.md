@@ -295,7 +295,7 @@ schema is text in the grammar of SPEC §2, under its own small vocabulary
 canonical print, so its name is the hash of its text. Another program
 admits the same text with `Declaration::admit` in Rust or `new
 Declared(schema, objects)` in WebAssembly, and reads your store without
-your code. Law 40, "A declared schema is its interpretation", states that a
+your code. Law 112, "A declared schema is its interpretation", states that a
 declared schema reads every history as its twin in Rust does. A declared
 schema has no price.
 
