@@ -1,4 +1,4 @@
-//! Law 1 of `docs/design-register-types.md` §7, FREE: a reading is a
+//! Law 33 (the design's law 1, `docs/design-register-types.md` §7), FREE: a reading is a
 //! function of the object set. Every permutation of a history that keeps
 //! parents first, every duplication, and every partition into two replicas
 //! folded apart and then merged reads the same, register by register.
@@ -10,7 +10,7 @@
 //! application schema at the generic event (`schema::headed`), so the law
 //! covers the envelope and `fold::sole::One` too.
 //!
-//! Law 5, VALUATION: a reading's price is `Least` over the terms its
+//! Law 34, VALUATION: a reading's price is `Least` over the terms its
 //! candidates price as, and `Least` is their meet in the fulfillment order.
 //! Stated over [`Price`] and run over both schemas; the todo's price is also
 //! a [`History`], whose moment with nothing first written is its reading.
@@ -65,7 +65,7 @@ fn value(term: &Term, t: Datetime) -> Option<f64> {
     fpl::fulfillment(&closed, fpl::instant_of(t), &Env::new())
 }
 
-/// Law 5 at one draw. A reading with no priced candidate has no price; one
+/// Law 34 at one draw. A reading with no priced candidate has no price; one
 /// with one is priced as it, written as it; and a conflict's price is, at
 /// every instant, the least of its candidates' values, `∅` the top: below
 /// each, and attained.

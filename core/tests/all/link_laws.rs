@@ -4,7 +4,7 @@
 //! node and its function as an anonymous term read alike off the loops
 //! (law 14), a piece that no walk reaches decides nothing (law 96), a set
 //! with no loop links as release 0.10 linked it (law 98), and a walk starts
-//! at the steps of the piece in force (law 112).
+//! at the steps of the piece in force (law 113).
 
 use crate::common;
 
@@ -71,7 +71,7 @@ proptest! {
         law_94(&drawn)?;
     }
 
-    /// Law 112: a walk starts at the steps of the piece in force. Where a
+    /// Law 113: a walk starts at the steps of the piece in force. Where a
     /// node is on a loop at an instant, the first step of its path is one of
     /// the first steps of its function, with the same kind of read. Where
     /// the function is a schedule, its first steps are the first steps of

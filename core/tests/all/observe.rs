@@ -1,7 +1,7 @@
 //! An observation is a quantisation of `[0, 1] ∪ {∅}`: monotone on numbers,
 //! onto its steps' ends, and `∅` only for `∅`.
 //!
-//! And law 9 (`docs/design-register-types.md` §7): composed with a term, the
+//! And law 38 (the design's law 9, `docs/design-register-types.md` §7): composed with a term, the
 //! observed value is a step function of time, and `next_change` answers its
 //! next step exactly on the exact fragment and never late anywhere.
 
@@ -73,7 +73,7 @@ fn a_percent_is_a_hundred_steps_to_the_nearest() {
     assert_eq!(percent.observe(Some(0.999)), Some(100));
 }
 
-// --- Law 9: the observed value is a step function, and `next_change` its next step
+// --- Law 38: the observed value is a step function, and `next_change` its next step
 
 /// A term the dense samplings below can afford: every constructor, and at
 /// most one `Within` (nested windows multiply their 65 samples).
@@ -105,7 +105,7 @@ fn horizon() -> Duration {
     Duration::hours(2000)
 }
 
-/// Law 9 (a) and (b): constant on `[t₀, t₁)`, read at evenly spaced instants
+/// Law 38 (a) and (b): constant on `[t₀, t₁)`, read at evenly spaced instants
 /// and the last microsecond before `t₁`; and on the exact fragment, different
 /// at `t₁`.
 fn steps(
@@ -147,7 +147,7 @@ fn steps(
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 9 over the exact fragment: `t₁` is the observed value's next step.
+    /// Law 38 over the exact fragment: `t₁` is the observed value's next step.
     #[test]
     fn an_exact_term_answers_its_next_step(
         term in an_exact_term(),
@@ -159,7 +159,7 @@ proptest! {
         prop_assert!(next.exact);
     }
 
-    /// Law 9 over every constructor and an environment: constant up to the
+    /// Law 38 over every constructor and an environment: constant up to the
     /// answer, and a step there wherever the answer says it is exact.
     #[test]
     fn every_term_is_constant_until_its_answer(
