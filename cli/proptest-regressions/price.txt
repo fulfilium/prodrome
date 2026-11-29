@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ee7589926afe157e45c856b7a9180314dfac82e47a36189b4a57f8a207f7a5a5 # shrinks to price = Price { priority: None, deadline: Some("2000-01-01"), priced_as: [], start: 0, end: 0, lead_up_days: 3.0 }

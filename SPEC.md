@@ -1508,7 +1508,13 @@ Otherwise the node reads the evaluation of its piece in force at `s`, with
 each reference to a node on a loop at the instant of the read reading `∅`.
 `loop_path(stores, node, s)` is the path of one loop through the node: the
 active chain of its walk when the walk first returns, each step marked
-same-instant or moved.
+same-instant or moved. `steps(stores, term, prodrome, s)` gives the first
+steps of the walk of `term`, a term of a function of `prodrome`, at `s`:
+one step for each reference of the piece in force at `s` and for each
+reference beneath a constructor that moves time, in declaration order, each
+marked same-instant or moved. A `RefIn` to a store or an entity that
+`stores` does not hold is no step. A reader names with these steps the
+todos that a todo reads at `s` (law 112).
 
 **Refusals are values.** A loop reads `∅` where and when it is reached: a
 todo whose walk at `s` returns to it reads `∅` at `s`, and a loop that the
@@ -3293,6 +3299,15 @@ schema").
     sentence where the sentence names no path of the machine.
     `finding_kinds.rs::the_short_form_holds_no_content`,
     `finding_kinds.rs::the_finding_vectors_read_as_frozen`.
+
+112. **A walk starts at the steps of the piece in force.** For every
+    generated set of stores, every node `x` whose function `F(x)` the set
+    holds, and every instant `s`: where `x` is on a loop at `s`, the first
+    step of `loop_path(stores, x, s)` is one of `steps(stores, F(x), x's
+    prodrome, s)`, with the same node and the same kind of read; and where
+    `F(x)` is a schedule, its steps at `s` are the steps of its piece in
+    force at `s`. Generator: `a_set_with_loops()`.
+    `link_laws.rs::the_first_steps_of_a_walk_start_its_path`.
 
 ## 10. Non-goals
 

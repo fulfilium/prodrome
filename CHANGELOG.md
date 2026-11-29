@@ -10,6 +10,31 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The command line prices a todo as another todo of its store**
+  (`docs/design-cli-references.md`, stages 1 and 2). `add` and `revise`
+  take `--as <todo>`, a third form of the group `price` beside
+  `--priority` and `--deadline`. One `--as` writes `Ref(todo)` itself, and
+  a repeated `--as` writes `Least` of the references, sorted by id, so the
+  order of the words changes no byte. The command refuses, with the exit
+  status 2 and no object written: a todo that the store does not hold, the
+  todo itself, a todo named twice, a value that holds a `/` (a todo of
+  another store, which stage 4 adds), and a price that puts the todo on a
+  loop of references at the write's own instant under the reader's policy.
+  The loop check appends the write to an overlay of the store in memory and
+  reads the library's `view::Entry::looped`. The check is a courtesy, and
+  it runs outside the store's decision: a loop that it does not see reads
+  `∅` where it stands, and a revise ends it. `show` gains three lines:
+  `stated`, the words that write the todo's spec again; `waits on`, each
+  todo that the todo reads at the instant, with what that todo reads (on a
+  loop, the row's own loop); and `waited on by`, the todos of the store
+  that read it. The JSON does not change. In `show`, a field name of eleven
+  characters or more, such as `conflict:spec`, is followed by one space.
+- **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 112). It
+  gives one step for each reference of the piece in force of a term at an
+  instant, and for each reference beneath a constructor that moves time,
+  with the kind of each read. The walk of `loop_path` and `returns` takes
+  its steps from the same function.
+
 - **A finding has a short form, which holds no content of the store.**
   `Finding::short()` returns a `Short` that prints the kind of the finding
   and the names of what it is about, and nothing else: `tampered <name>`,
@@ -34,6 +59,13 @@ constructor's fields never change, in any release.
   one function, `dag::read_print`, and `dag::decode` is `read_print` at a
   schema. No function that returned a sentence returns another type: what
   `verify` accepts and refuses, and every stored byte, are as before.
+
+### Fixed
+
+- **`--start`, `--end` and `--lead-up-days` are accepted with
+  `--deadline`.** The group `price` of the command line held every option
+  of the price, so clap refused `--deadline` with any of the three. The
+  group now holds `--priority`, `--deadline` and `--as` only.
 
 ### Vectors
 
