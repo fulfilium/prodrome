@@ -560,12 +560,14 @@ since this grammar has tuples and no mapping.
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
-  laws 32 and 70). It reports a field of an event, of a schema that has
-  references (§6, "A schema may be declared"), that names an object the
-  store does not hold, and one that names a held object that is no event
-  of the constructor the field requires, which an append would have
-  refused (`Unmet`, law 107). A finding is no refusal: the store holds
-  the event, and the named object may be of another store. There is no unreachable object and no stale
+  laws 32 and 70). It reports a field of an event that must name an event
+  of its own schema (a `Reference(to)` of §6, "A schema may be declared")
+  and names an object the store does not hold, or a held object that is no
+  event of the constructor the field requires, which an append would have
+  refused (`Unmet`, law 107). A finding is no refusal: the store holds the
+  event, and the named event may arrive later. A field that may name any
+  object, also of another store (a `Reference()`), is never a finding.
+  There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
   another.
 - **`fsck`** is `verify` after QUARANTINE: every file of `objects/` whose
@@ -898,15 +900,19 @@ asked against `b`. `Total()` keeps its text, its meaning and its name, and
 an inflationary register under it is still refused under the bottom law,
 by a refusal that names `least` (law 106).
 
-A `Reference()` field, in a list or not, names any object, and a
-`Reference(to=E)` field names an event of the constructor `E`. An append
-refuses an event with a `Reference(to=E)` that names an object of the
-history that is no `E` event. It takes an event whose reference names an
-object that the store does not hold, because a reference may name an
-object of another store on purpose, and the store cannot tell what that
-object is. `verify` reports both cases (§3). Law 21 does not change: a
-reference is a field and not a dep, so it adds no edge to the DAG.
-`Reference()` keeps its text, its meaning and its name (law 107).
+A `Reference()` field, in a list or not, names any object, also of
+another store, and neither an append nor `verify` checks it: its text, its
+meaning, its name and what `verify` reports of it do not change. A
+`Reference(to=E)` field names an event of the constructor `E`, which is an
+event of the schema, and so of the store's own history. An append refuses
+an event with a `Reference(to=E)` that names an object of the history that
+is no `E` event. It takes an event whose `Reference(to=E)` names an object
+that the store does not hold, because the event may arrive later, and
+`verify` reports it until it does (§3), as it reports a held object that
+is no `E` event, which only a receipt brings. To name an object of another
+store, a schema declares `Reference()`. Law 21 does not change: a
+reference is a field and not a dep, so it adds no edge to the DAG (law
+107).
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -2826,12 +2832,16 @@ its name.
     refuses an event whose `Reference(to=E)` names a held object that is no
     `E` event, and takes every other event, also one whose reference names
     an object the store does not hold. After every step, `verify` at each
-    replica reports exactly each reference to an object it does not hold
-    and each `Reference(to=E)` to a held object that is no `E` event, which
-    only a receipt brings. Once the replicas have synced, neither reports a
-    reference to an object that either wrote. A `Reference(to=E)` whose `E`
-    is no event of the schema is refused under the typing law.
+    replica reports exactly each `Reference(to=E)` to an object it does not
+    hold and each `Reference(to=E)` to a held object that is no `E` event,
+    which only a receipt brings, and no `Reference()`. Once the replicas
+    have synced, neither reports a reference to an object that either
+    wrote. A store whose schema declares only `Reference()` fields reports
+    nothing, whatever they name: an object held, one not held, or one of
+    any kind. A `Reference(to=E)` whose `E` is no event of the schema is
+    refused under the typing law.
     `declared_reference.rs::verify_reports_each_reference_that_a_store_does_not_meet`,
+    `declared_reference.rs::a_plain_reference_is_never_a_finding`,
     `declared_reference.rs::a_citation_names_a_measurement`.
 
 ## 10. Non-goals

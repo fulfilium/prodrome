@@ -80,9 +80,11 @@ pub enum Finding {
         write: Hash,
         why: ProdromeError,
     },
-    /// A field of the event of `object` that names `named`, which the store
+    /// A field of the event of `object` that must name an event of its
+    /// schema (`Schema::references`) and names `named`, which the store
     /// does not hold, or holds as an object that is no event of the
-    /// constructor that the field requires (SPEC §3).
+    /// constructor that the field requires (SPEC §3). A field that may name
+    /// any object is never a finding.
     ///
     /// An append refuses a held object of another kind, so only a receipt
     /// brings in a change with an [`Unmet::Mistyped`] reference.

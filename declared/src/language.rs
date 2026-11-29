@@ -63,14 +63,15 @@ pub enum Type {
     /// A `datetime` of SPEC §2.
     Instant,
     /// `Reference()`: an object's name (SPEC §3), 64 lowercase hex digits.
-    /// The object may be of any kind, and of another store.
+    /// The object may be of any kind, and of another store, so neither an
+    /// append nor `verify` checks it.
     Reference,
     /// `Reference(to=…)`: the name of an event of the constructor `to`, which
-    /// is an event of this schema. An append refuses a name that the store
-    /// holds as an object of any other kind. The append takes a name that
-    /// the store does not hold, because a reference may name an object of
-    /// another store on purpose and the store cannot tell what that object
-    /// is; `verify` reports each such name.
+    /// is an event of this schema, and so of this store's history. An append
+    /// refuses a name that the store holds as an object of any other kind.
+    /// The append takes a name that the store does not hold, because the
+    /// event may arrive later, and `verify` reports each such name until it
+    /// does. To name an object of another store, declare `Reference()`.
     ReferenceTo(String),
     /// A string that is one of the alternatives.
     Enum(Vec<String>),

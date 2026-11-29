@@ -5,7 +5,7 @@ use prodrome_data::event::{Actor, Hash};
 use prodrome_data::fold::{grows, Climb, Frontier, Order, Product, Register};
 use prodrome_data::literal::{print_literal, Call, Datetime, ProdromeError, Value};
 use prodrome_data::payload::required;
-use prodrome_data::schema::reference::{Reference, Target};
+use prodrome_data::schema::reference::Reference;
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::Stamp;
 
@@ -234,8 +234,9 @@ impl Schema for Declared {
             .map(|(slot, _)| *slot)
     }
 
-    /// Every name in a field of a `Reference` type, in a list or not, in
-    /// the declared order of the fields.
+    /// Every name in a field of a `Reference(to=…)` type, in a list or not,
+    /// in the declared order of the fields. A `Reference()` field may name
+    /// any object, also of another store, so it gives none.
     fn references(&self) -> Vec<Reference<'_>> {
         let shape = self.schema.shape(self.event);
         let mut found = Vec::new();
@@ -250,8 +251,7 @@ impl Schema for Declared {
 /// the field `field`, holds.
 fn named<'e>(field: &'e str, ty: &'e Type, datum: &'e Datum, found: &mut Vec<Reference<'e>>) {
     let to = match ty {
-        Type::Reference => Target::Object,
-        Type::ReferenceTo(to) => Target::Event(to),
+        Type::ReferenceTo(to) => to,
         Type::List(item) => {
             if let Datum::List(items) = datum {
                 for datum in items {
@@ -260,7 +260,12 @@ fn named<'e>(field: &'e str, ty: &'e Type, datum: &'e Datum, found: &mut Vec<Ref
             }
             return;
         }
-        Type::Text | Type::Integer | Type::Real | Type::Instant | Type::Enum(_) => return,
+        Type::Text
+        | Type::Integer
+        | Type::Real
+        | Type::Instant
+        | Type::Reference
+        | Type::Enum(_) => return,
     };
     if let Datum::Reference(name) = datum {
         found.push(Reference {

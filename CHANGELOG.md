@@ -31,17 +31,18 @@ constructor's fields never change, in any release.
 - **A checked reference, `Reference(to=…)`, and `verify`'s report of each
   reference that a store does not meet.** A `Reference(to='E')` field
   names an event of the constructor `E`, which must be an event of the
-  schema. An append refuses an event whose such field names an object
-  that the store holds and that is no `E` event. The append takes a name
-  that the store does not hold, because a reference may name an object of
-  another store. `verify` reports, as the new finding `Finding::Unmet`, each
-  reference field of an event that names an object the store does not
-  hold, and each `Reference(to=…)` that names a held object of another
-  kind, which only a receipt brings. `Reference()` keeps its text and its
-  name, and law 21 does not change: a reference adds no edge to the DAG
-  (law 107). A schema written as code reports references through the new
-  method `Schema::references`, whose default names none, so the todo
-  schema reports nothing new.
+  schema, and so of the store's own history. An append refuses an event
+  whose such field names an object that the store holds and that is no `E`
+  event. The append takes a name that the store does not hold, because the
+  event may arrive later. `verify` reports, as the new finding
+  `Finding::Unmet`, each `Reference(to=…)` that names an object the store
+  does not hold, and each one that names a held object of another kind,
+  which only a receipt brings. `Reference()` may name an object of another
+  store, so neither an append nor `verify` checks it: its text, its name
+  and what `verify` reports do not change. Law 21 does not change: a
+  reference adds no edge to the DAG (law 107). A schema written as code
+  reports references through the new method `Schema::references`, whose
+  default names none, so the todo schema reports nothing new.
 
 ## [0.10.2] - 2026-11-29
 
