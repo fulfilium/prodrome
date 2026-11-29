@@ -711,9 +711,9 @@ pub fn two_writers_with_loops() -> impl Strategy<Value = (Vec<Event>, Vec<Event>
 
 /// The legacy writer: `event` sealed on every tip of `store`, as every store
 /// before changes were written.
-pub fn seal<Pol: prodrome::policy::Policy<TodoEvent<Todo>>>(
-    store: &prodrome::store::EventStore<TodoEvent<Todo>, Pol>,
-    event: Event,
+pub fn seal<E: prodrome::schema::Schema, Pol: prodrome::policy::Policy<E>>(
+    store: &prodrome::store::EventStore<E, Pol>,
+    event: E,
 ) -> Hash {
     let on: Vec<Hash> = store.tips().expect("the tips derive").into_iter().collect();
     let object = if on.len() > 1 {

@@ -262,7 +262,10 @@ contains:
 
 - the todo's outcome and its claim;
 - its function of time;
-- its value: a number, `absent`, or the reason that `link` failed;
+- its value: a number, `absent`, or the unknown todos that its function
+  reads, where the function does not link at that time;
+- where the todo is on a loop of references at that time, the path of the
+  loop (the todo then reads `absent`);
 - its current content;
 - its conflicts;
 - the objects that mention it.
@@ -324,9 +327,11 @@ documentation of `prodrome-core` for the sets). It does these steps:
    object as it reads it.
 4. Compute the state at one time: call `registers::fold` on the nodes, and
    then call `env` and `flatten` on the one prodrome.
-5. Call `link` on the todo's function, and compute its value with
-   `fulfillment`. The value has the type `Option<f64>`, and `None` means
-   `∅`.
+5. Call `fold::stores` to get the set of the store's prodromes, call `link`
+   on the todo's node in that set, and compute its value with
+   `Linked::fulfillment`. The answer is a standing: a value of the type
+   `Option<f64>`, where `None` means `∅`, or `OnLoop`, or `Unknown` with
+   the todos that the set does not hold.
 6. Or call `view::entries` to get one row for each todo.
 
 Run `cargo doc --open` in the crates that your program depends on, to read
@@ -392,7 +397,8 @@ $ nix build .#prodrome-wasm
 This command builds `result/web/` for a bundler and `result/nodejs/` for a
 script. Each export parses its arguments, calls the core, and returns JSON.
 The exports are `verify_objects`, `fold`, `registers`, `entries`,
-`fulfillment`, `explain`, `compile`, `link`, `series_knots`,
+`fulfillment`, `explain`, `compile`, `link`, `link_in`, `link_node`,
+`series_knots`,
 `next_change`, `term_json`, `lifecycle`, `seal` and `merge_object`.
 
 The file `wasm/exports/src/json.rs` defines the JSON form of a term. The
@@ -402,6 +408,200 @@ JSON. The module also has `Todos`, which gives the same exports for any
 schema. If your program has its own schemas, build one module for all of
 them with the macro `prodrome_wasm_exports::schema!`. Each schema becomes
 its own class. The header of `wasm/exports/src/lib.rs` explains how.
+
+### 14. Before you upgrade from 0.10.2 to 0.11.0
+
+*`docs/design-loops-heal.md`, section 8, and the section `[0.11.0]` of
+`CHANGELOG.md`.*
+
+Release 0.11.0 changes no stored byte, so a program migrates nothing. The
+readings of some rows change. Release 0.10.2 refuses a todo at every
+instant where any piece of its function, or of a function that it reads,
+makes a loop or names an unknown todo. Release 0.11.0 reads such a todo
+at each instant from the pieces in force at that instant: a todo on a loop
+reads `absent`, and a todo whose references meet no loop and no unknown
+todo reads its value. Every row that changes is a row that 0.10.2 reads as
+"does not link" (law 98). So if
+no row of your stores reads "does not link" at the times that your program
+reads, your program sees no difference.
+
+To list the rows that change, read each store with both releases at each
+time that your program reads, and compare the rows. The times to check are
+the present and the times that your screens or reports ask for. If you want
+every time, check the instant of each event of the store and the times at
+which the specs that the events hold change.
+
+**The check as a program.** Build this program outside your repository. It
+depends on both releases under two names:
+
+```toml
+[package]
+name = "check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+before = { package = "prodrome-core", version = "=0.10.2" }
+after = { package = "prodrome-core", version = "=0.11.0" }
+```
+
+The program opens the store with each release, calls `view::entries` with
+each release at each instant, and prints each row whose value differs by
+more than 1e-9, or that links in one release and does not link in the
+other. For each such row, it prints the reading of 0.11.0: the path of the
+loop where the row is on a loop. Replace the reference payload `Todo` and
+the policy `Untrusted::none()` with your program's payload and policy.
+
+```rust
+//! Lists each row whose reading differs between release 0.10.2 and
+//! release 0.11.0: a value that differs by more than 1e-9, or a row that
+//! links in one release and does not link in the other.
+//!
+//! Usage: check <store> <instant>...
+//! An instant is ISO, for example 2026-10-01T09:00:00.
+
+use std::collections::BTreeMap;
+
+type Reading = Result<Option<f64>, String>;
+
+fn main() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let dir = args.next().ok_or("usage: check <store> <instant>...")?;
+    let instants: Vec<String> = args.collect();
+
+    let old = before::store::EventStore::<before::event::TodoEvent<before::reference::Todo>>::new(
+        &dir,
+        before::policy::Untrusted::none(),
+    );
+    let old_nodes = old.dag().map_err(|e| e.to_string())?.nodes().map_err(|e| e.to_string())?;
+    let new = after::store::EventStore::<after::event::TodoEvent<after::reference::Todo>>::new(
+        &dir,
+        after::policy::Untrusted::none(),
+    );
+    let new_nodes = new.dag().map_err(|e| e.to_string())?.nodes().map_err(|e| e.to_string())?;
+
+    let mut differ = 0;
+    for text in &instants {
+        let (y, mo, d, h, mi, se) = fields(text)?;
+        let old_t = before::literal::Datetime::new(y, mo, d, h, mi, se, 0).map_err(|e| e.to_string())?;
+        let new_t = after::literal::Datetime::new(y, mo, d, h, mi, se, 0).map_err(|e| e.to_string())?;
+
+        let mut was: BTreeMap<(String, String), Reading> = BTreeMap::new();
+        for row in before::view::entries(&old_nodes, old_t, old.policy()).map_err(|e| e.to_string())? {
+            let reading = row.value().map_err(|why| why.to_string());
+            was.insert((format!("{:?}", row.genesis), row.key.to_string()), reading);
+        }
+        for row in after::view::entries(&new_nodes, new_t, new.policy()).map_err(|e| e.to_string())? {
+            let id = (format!("{:?}", row.genesis), row.key.to_string());
+            let is: Reading = row.value().map_err(|why| why.to_string());
+            let old_reading = was.remove(&id).unwrap_or(Ok(None));
+            if same(&old_reading, &is) {
+                continue;
+            }
+            differ += 1;
+            let standing = match row.looped() {
+                Some(looped) => looped.to_string(),
+                None => match row.unlinked() {
+                    Some(why) => format!("does not link: {why}"),
+                    None => "on no loop".to_owned(),
+                },
+            };
+            println!(
+                "{text}  {}  0.10.2: {}  0.11.0: {}  ({standing})",
+                id.1,
+                shown(&old_reading),
+                shown(&is),
+            );
+        }
+    }
+    println!("{differ} row(s) differ");
+    Ok(())
+}
+
+/// The fields of an instant written `YYYY-MM-DDTHH:MM:SS`.
+fn fields(text: &str) -> Result<(i32, u32, u32, u32, u32, u32), String> {
+    let n: Vec<u32> = text
+        .split(['-', 'T', ':'])
+        .map(|part| part.parse::<u32>().map_err(|_| format!("{text} is not YYYY-MM-DDTHH:MM:SS")))
+        .collect::<Result<_, _>>()?;
+    match n[..] {
+        [y, mo, d, h, mi, se] => Ok((y as i32, mo, d, h, mi, se)),
+        _ => Err(format!("{text} is not YYYY-MM-DDTHH:MM:SS")),
+    }
+}
+
+/// Whether two readings agree: both values within 1e-9, both `∅`, or both
+/// do not link.
+fn same(one: &Reading, other: &Reading) -> bool {
+    match (one, other) {
+        (Ok(Some(a)), Ok(Some(b))) => (a - b).abs() <= 1e-9,
+        (Ok(None), Ok(None)) | (Err(_), Err(_)) => true,
+        (Ok(_), Ok(_)) | (Ok(_), Err(_)) | (Err(_), Ok(_)) => false,
+    }
+}
+
+fn shown(reading: &Reading) -> String {
+    match reading {
+        Ok(Some(value)) => format!("{value:.3}"),
+        Ok(None) => "absent".to_owned(),
+        Err(why) => format!("does not link ({why})"),
+    }
+}
+```
+
+For a store whose todos `a` and `b` refer to each other, whose todo `c`
+refers to `a`, whose todo `e` refers to itself until a revise on 10 October
+gives it a constant price, and whose todo `g` refers to a todo that no
+event names, the program prints:
+
+```console
+$ check store 2026-10-05T12:00:00 2026-10-12T12:00:00
+2026-10-05T12:00:00  a  0.10.2: does not link (the references loop: b → a → b)  0.11.0: absent  (on a loop: a → b → a; to end the loop, revise a or b to remove its reference)
+2026-10-05T12:00:00  b  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on a loop: b → a → b; to end the loop, revise b or a to remove its reference)
+2026-10-05T12:00:00  c  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on no loop)
+2026-10-05T12:00:00  e  0.10.2: does not link (the references loop: e → e)  0.11.0: absent  (on a loop: e → e; to end the loop, revise e to remove its reference)
+2026-10-12T12:00:00  a  0.10.2: does not link (the references loop: b → a → b)  0.11.0: absent  (on a loop: a → b → a; to end the loop, revise a or b to remove its reference)
+2026-10-12T12:00:00  b  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on a loop: b → a → b; to end the loop, revise b or a to remove its reference)
+2026-10-12T12:00:00  c  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on no loop)
+2026-10-12T12:00:00  e  0.10.2: does not link (the references loop: e → e)  0.11.0: 0.250  (on no loop)
+8 row(s) differ
+```
+
+The row of `g` does not appear: it does not link in either release.
+
+**The check with the command line.** If your program drives the command
+line, run `list --json --at T` with each release and compare the keys
+`value` and `unlinked` of each row. This script does that with `jq`. `list`
+shows only the open todos. For a closed todo, run `show --json <id> --at T`
+with each release.
+
+```sh
+#!/bin/sh
+# Lists each open todo whose reading differs between two releases of the
+# command line.
+# Usage: check-cli.sh <prodrome 0.10.2> <prodrome 0.11.0> <store> <instant>...
+old=$1 new=$2 store=$3
+shift 3
+for t in "$@"; do
+  jq -rn --arg t "$t" \
+    --argjson old "$("$old" list --json --at "$t" --store "$store")" \
+    --argjson new "$("$new" list --json --at "$t" --store "$store")" '
+    ($old.entries | map({key: .todo, value: .}) | from_entries) as $was
+    | $new.entries[]
+    | $was[.todo] as $o
+    | select((($o.unlinked == null) != (.unlinked == null))
+        or (($o.value | type) != (.value | type))
+        or (($o.value | type) == "number" and ((($o.value - .value) | fabs) > 1e-9)))
+    | "\($t)  \(.todo)  0.10.2: \($o.value) \($o.unlinked // "")  0.11.0: \(.value) \(.loop.text // .unlinked // "")"'
+done
+```
+
+For the same store, `check-cli.sh prodrome-0.10.2 prodrome-0.11.0 store
+2026-10-05T12:00:00 2026-10-12T12:00:00` prints the same eight rows. Where
+0.10.2 refuses a row, the script prints its `value`, `null`, and its
+`unlinked`. Where 0.11.0 reads a row on a loop, the script prints the
+`text` of its key `loop`.
 
 ## Topics that this guide does not cover yet
 
