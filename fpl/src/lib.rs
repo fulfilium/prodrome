@@ -14,3 +14,15 @@ pub mod breaks;
 pub mod chain;
 pub mod fpl;
 pub mod observe;
+
+/// The standing of a todo at an instant, as `docs/design-loops-heal.md`
+/// defines it. The feature `oracle` makes it public for the core's tests,
+/// which judge the readings against it.
+#[cfg(feature = "oracle")]
+pub mod standing;
+/// The standing of a todo at an instant, as `docs/design-loops-heal.md`
+/// defines it. No function of the crate calls it without the feature
+/// `oracle`, which the core's tests turn on.
+#[cfg(not(feature = "oracle"))]
+#[allow(dead_code)]
+mod standing;

@@ -14,6 +14,13 @@ categories = ["data-structures", "date-and-time"]
 name = "prodrome_fpl"
 path = "src/lib.rs"
 
+[features]
+# THE DEFINITION OF A STANDING, off by default. `standing` is the meaning of
+# a reference that `docs/design-loops-heal.md` defines, at one instant. The
+# core's tests turn the feature on to judge the readings against it. A
+# program does not need it.
+oracle = []
+
 # Each dependency is here because a module of this crate needs it.
 [dependencies]
 # The arithmetic of instants and spans.

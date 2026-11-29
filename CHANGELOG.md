@@ -8,7 +8,25 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-11-29
+
+Only `prodrome-cli` changes what it did: the exit statuses of the command
+line, and the fields of its library type `Reading`. The Rust API of every
+other crate of 0.10.1 is unchanged, and `prodrome-wire` is new. No stored
+byte changes.
+
 ### Added
+
+- **The definition of a standing, for the tests.** The module
+  `prodrome-fpl::standing` holds the functions of section 1.2 of
+  `docs/design-loops-heal.md`: the walk of a todo's references at one
+  instant, `returns`, `loop_path` and `standing`, over a set of stores in
+  which each member has its own environment. The module is private unless
+  the feature `oracle` is on, and only the core's tests turn it on. No
+  reading uses it yet, so no value, no stored byte and no vector changes.
+  The evaluator reads a reference through a trait with two
+  implementations, one for a closed term and one for the definition. It
+  computes the same value as before for every closed term.
 
 - **`prodrome list --json` and `prodrome show --json`.** A program that
   drives the command line reads one JSON object on one line, and does not

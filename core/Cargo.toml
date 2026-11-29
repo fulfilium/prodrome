@@ -85,6 +85,9 @@ proptest = "1"
 # reference schemas: a package may name itself as a dev-dependency to turn on
 # a feature for its tests.
 prodrome-core = { path = ".", features = ["laws"] }
+# The evaluator with the definition of a standing (`fpl::standing`), which
+# the laws of `docs/design-loops-heal.md` use as their oracle.
+prodrome-fpl = { workspace = true, features = ["oracle"] }
 # The tests compare the printable set of SPEC section 2, which is a table in
 # this crate, with the General_Category data of Unicode 16.0.0 that version
 # 1.1.0 of this dependency holds. The version is exact: a version with the
