@@ -151,7 +151,7 @@ fn main() {
     let composed = measure::<Kept>(
         &Union::new(TodoVocabulary::default(), Constructors::default()).expect("disjoint"),
         &prints,
-        |nodes| nodes.into_iter().filter_map(Node::left).collect(),
+        Node::left,
     );
     println!("step     todo alone  Both<todo, Note>");
     for (step, (alone, composed)) in ["open", "nodes", "fold", "entries"]

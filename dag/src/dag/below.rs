@@ -38,9 +38,10 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
         let mut closed: Vec<E::Registers<'_>> = Vec::with_capacity(writes.len());
         for (at, write) in writes.iter().enumerate() {
             let mut nearest = nearest(&writes, at, &held).into_iter();
-            let mut beneath = nearest
-                .next()
-                .map_or_else(E::Registers::default, |first| closed[first].clone());
+            let mut beneath = nearest.next().map_or_else(
+                || E::Registers::of_stream(stream),
+                |first| closed[first].clone(),
+            );
             for other in nearest {
                 // The reading of each inflationary register is what the
                 // check compares, so the reading's writes are enough.
@@ -74,7 +75,7 @@ pub(super) fn climbing<E: Schema>(folded: &Folded<E>) -> Vec<E::Register> {
 
 /// The inflationary registers of the product of `stream`'s first write.
 fn written<E: Schema>(stream: &[Stamp<E>]) -> Vec<E::Register> {
-    let mut probe = E::Registers::default();
+    let mut probe = E::Registers::of_stream(stream);
     if let Some(first) = stream.first() {
         probe.join(first);
     }
