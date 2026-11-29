@@ -7,8 +7,9 @@ use std::fmt;
 use prodrome_data::event::{Hash, ENVELOPE_SIGNATURES};
 use prodrome_data::literal::print_literal;
 
-use super::language::{Event, Form, Poset, Type};
+use super::language::{Event, Form, Least, Poset, Type};
 use super::order::{Closure, Interpreted};
+use super::Datum;
 use super::Slot;
 
 /// A law of admission. The variants are in the order that admission checks
@@ -351,6 +352,8 @@ fn typed(form: &Form) -> Result<Vec<Type>, Refusal> {
         let fits = match (&register.order, ty) {
             (Poset::Discrete, _)
             | (Poset::Total, Type::Integer | Type::Real)
+            | (Poset::TotalFrom(Least::Integer(_)), Type::Integer)
+            | (Poset::TotalFrom(Least::Real(_)), Type::Real)
             | (Poset::Inclusion, Type::List(_)) => true,
             (Poset::Machine(covers), Type::Enum(states)) => covers
                 .iter()
@@ -379,8 +382,27 @@ fn reads(order: &Poset) -> &'static str {
     match order {
         Poset::Discrete => "Discrete() reads a field of any type",
         Poset::Total => "Total() reads an Integer() or a Real() field",
+        Poset::TotalFrom(_) => {
+            "Total(least=…) reads an Integer() field when its least value is an integer, \
+             such as 0, and a Real() field when its least value is a real, such as 0.0"
+        }
         Poset::Machine(_) => "Machine() reads an Enum() field that has every state of its covers",
         Poset::Inclusion => "Inclusion() reads a List() field",
+    }
+}
+
+/// The refusal of the bottom law for the inflationary register `name`,
+/// whose order has no least value.
+fn no_bottom(name: &str, order: &Poset) -> String {
+    match order {
+        Poset::Total => format!(
+            "the register {name} is inflationary, and Total() has no least value for the \
+             register to read before any write: declare one with least, as in \
+             Total(least=0) or Total(least=0.0)"
+        ),
+        Poset::Discrete | Poset::TotalFrom(_) | Poset::Machine(_) | Poset::Inclusion => {
+            format!("the register {name} is inflationary and its order has no bottom")
+        }
     }
 }
 
@@ -403,6 +425,10 @@ fn ordered(form: &Form, types: &[Type]) -> Result<Vec<Reg>, Refusal> {
             (Poset::Machine(_), _) => unreachable!("the typing law"),
             (Poset::Discrete, _) => Interpreted::Discrete,
             (Poset::Total, _) => Interpreted::Total,
+            (Poset::TotalFrom(least), _) => Interpreted::TotalFrom(match *least {
+                Least::Integer(int) => Datum::Integer(int),
+                Least::Real(real) => Datum::Real(real),
+            }),
             (Poset::Inclusion, _) => Interpreted::Inclusion,
         };
         registers.push((register, ty, order));
@@ -411,19 +437,13 @@ fn ordered(form: &Form, types: &[Type]) -> Result<Vec<Reg>, Refusal> {
         .into_iter()
         .map(|(register, ty, order)| {
             let bottom = match (&order, ty) {
-                (Interpreted::Inclusion, _) => true,
+                (Interpreted::Inclusion | Interpreted::TotalFrom(_), _) => true,
                 (Interpreted::Machine(closure), _) => closure.has_bottom(),
                 (Interpreted::Discrete, Type::Enum(states)) => states.len() == 1,
                 (Interpreted::Discrete | Interpreted::Total, _) => false,
             };
             if register.inflationary && !bottom {
-                return refuse(
-                    Law::Bottom,
-                    format!(
-                        "the register {} is inflationary and its order has no bottom",
-                        register.name
-                    ),
-                );
+                return refuse(Law::Bottom, no_bottom(&register.name, &register.order));
             }
             Ok(Reg {
                 name: register.name.clone(),

@@ -25,8 +25,8 @@ use std::sync::OnceLock;
 
 use prodrome::dag::Dag;
 use prodrome::declared::{
-    Datum, Declaration, Declared, Event, Field as FieldForm, Form, Law, Poset, Real, Register,
-    Type, Write,
+    Datum, Declaration, Declared, Event, Field as FieldForm, Form, Law, Least, Poset, Real,
+    Register, Type, Write,
 };
 use prodrome::event::{canonical, parse_event, Actor, Hash};
 use prodrome::fold::{read, Order, Product};
@@ -310,6 +310,18 @@ fn a_type() -> impl Strategy<Value = Type> {
 /// inflationary only where that order has a bottom.
 fn a_register(name: String, write: Write, ty: &Type, choice: u8, inflationary: bool) -> Register {
     let (order, inflationary) = match (ty, choice % 2) {
+        // The top bit of `choice` declares a least value, which lets the
+        // register be inflationary.
+        (Type::Integer, 1) if choice >= 128 => (
+            Poset::TotalFrom(Least::Integer(i64::from(choice % 5) - 2)),
+            inflationary,
+        ),
+        (Type::Real, 1) if choice >= 128 => (
+            Poset::TotalFrom(Least::Real(
+                Real::new(f64::from(choice % 5) / 4.0).expect("finite"),
+            )),
+            inflationary,
+        ),
         (Type::Integer | Type::Real, 1) => (Poset::Total, false),
         (Type::List(_), 1) => (Poset::Inclusion, inflationary),
         (Type::Enum(states), 1) => {
@@ -470,9 +482,10 @@ fn broken(form: &Form, defect: u8, pick: usize) -> (String, Law) {
             Law::Stamp
         }
         5 => {
-            let (field, order) = match pick % 3 {
+            let (field, order) = match pick % 4 {
                 0 => ("nofield".to_owned(), Poset::Discrete),
                 1 => (key.clone(), Poset::Total),
+                2 => (key.clone(), Poset::TotalFrom(Least::Integer(0))),
                 _ => (key.clone(), Poset::Machine(vec![])),
             };
             form.registers.push(Register {

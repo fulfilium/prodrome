@@ -855,7 +855,9 @@ whose `Field(name, type)`s are in printed order, a type one of `Text()`,
 `Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
 `Enum(alternatives)` and `List(item)`, and each `Register(name, order,
 inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
-integer or a real),
+integer or a real), `Total(least)` (the same order, over the numbers at or
+above `least`, an integer over an integer field and a real over a real
+field),
 `Machine(covers)` (the reflexive and transitive closure of its `(lower,
 upper)` pairs over an enum's alternatives) and `Inclusion()` (a list read as
 a set), written by `Write(event, field)`s. It is ADMITTED only when, in this
@@ -880,6 +882,14 @@ and the parse of an event refuses the literal `-0.0`, an integer literal
 such as `1`, and a literal that is not finite. So each real has exactly one
 print, and `Total()` over reals is the order of the numbers, in which no
 two distinct stored values compare equal (law 105).
+
+`Total(least=b)` gives the order a least value. The parse of an event
+refuses a value below `b` in a field that writes such a register, whether
+the register is inflationary or not. So an inflationary register under it
+reads `b` before any write: no write is below `b`, and the first write is
+asked against `b`. `Total()` keeps its text, its meaning and its name, and
+an inflationary register under it is still refused under the bottom law,
+by a refusal that names `least` (law 106).
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -2775,6 +2785,23 @@ its name.
     `declared_real.rs::a_literal_that_is_no_real_is_refused`,
     `declared_real.rs::total_over_reals_is_the_order_of_the_numbers`,
     `declared.rs::a_schema_without_the_new_forms_keeps_its_name`.
+
+106. **A least value is a bottom.** `Total(least=b)` admits an
+    inflationary register over an integer or a real, in a canonical text
+    that holds `b` in its canonical print; `Total()` refuses one under the
+    bottom law, by a refusal that names `least`; a least value of the other
+    kind than the field is refused under the typing law. Over every script
+    of writes and receipts by two replicas, an inflationary register under
+    `Total(least=b)` reads `b` before any write and never reads lower after
+    one: a write below `b` does not parse, the append refuses a write below
+    the replica's reading and takes every other, and once the replicas have
+    synced both read the greatest value written. Two writers who write `x`
+    and `y` read `max(x, y)`. A register that is not inflationary also
+    refuses a write below `b`.
+    `declared_least.rs::an_inflationary_total_needs_a_least_value`,
+    `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
+    `declared_least.rs::two_writers_read_the_greater`,
+    `declared_least.rs::a_write_below_the_least_value_is_refused`.
 
 ## 10. Non-goals
 

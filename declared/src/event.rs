@@ -2,7 +2,7 @@
 //! `Schema` trait family implemented by interpreting the declaration.
 
 use prodrome_data::event::{Actor, Hash};
-use prodrome_data::fold::{grows, Climb, Frontier, Product, Register};
+use prodrome_data::fold::{grows, Climb, Frontier, Order, Product, Register};
 use prodrome_data::literal::{print_literal, Call, Datetime, ProdromeError, Value};
 use prodrome_data::payload::required;
 use prodrome_data::schema::Schema;
@@ -180,6 +180,22 @@ impl Schema for Declared {
                 Datum::parse(ty, required(call, name)?, &format!("{}.{name}", call.name))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        for (slot, field) in &shape.writes {
+            if let Some(least) = schema.least(*slot) {
+                let datum = &data[*field];
+                if !schema.value(*slot, least).le(&schema.value(*slot, datum)) {
+                    return Err(ProdromeError::invalid(format!(
+                        "{}.{} is {}, below the least value {} of the register {}: write a \
+                         value at or above the least value",
+                        call.name,
+                        shape.names[*field],
+                        print_literal(&datum.to_value()),
+                        print_literal(&least.to_value()),
+                        schema.register_name(*slot),
+                    )));
+                }
+            }
+        }
         let (Datum::Text(key), Datum::Instant(at), Datum::Text(actor)) =
             (&data[shape.key], &data[shape.at], &data[shape.actor])
         else {
