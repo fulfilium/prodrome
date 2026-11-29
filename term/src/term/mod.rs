@@ -3,6 +3,7 @@ mod closed;
 mod expand;
 mod expanded;
 mod fields_map;
+mod fit;
 mod fix;
 pub mod functor;
 mod gas;
@@ -16,6 +17,8 @@ mod stage;
 
 pub use body::{mk_body, Body, BodyF, Draft, Inadmissible};
 pub use closed::Closed;
+#[doc(hidden)]
+pub use expand::expand_counted;
 pub use expand::{expand, mk_call, Bodies, LIMIT};
 pub use expanded::{Expanded, ExpandedF, Unexpanded, Unfit};
 pub use functor::{Argument, CurvePoint, KernelF, Term, TermF};
