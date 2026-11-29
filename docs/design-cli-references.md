@@ -8,7 +8,7 @@ implemented, see `SPEC.md` and `CHANGELOG.md`.
 
 **This design is not ready to build.** The command line cannot promise at
 write time that a store holds no loop of references. Under the linking of
-the core today, a loop is permanent: no later write makes the todos on it
+release 0.10, a loop is permanent: no later write makes the todos on it
 link again. So the feature would let an ordinary command damage a store
 beyond repair.
 
@@ -24,9 +24,10 @@ this note become after stage 0, see section 9 of that note.
 
 ## The result
 
-Linking walks every piece of a todo's function, and `flatten` keeps the
-earlier specs of a todo as pieces (section 1, "A loop is permanent"). So a
-loop that any reading meets stays for ever. A check at write time could
+The linking of release 0.10 walks every piece of a todo's function, and
+`flatten` keeps the earlier specs of a todo as pieces. So under that
+linking, a loop that any reading meets stays for ever. Section 1, "A loop
+heals", points to the linking that replaces it. A check at write time could
 keep loops out only if it saw every reference that any later reading can
 meet. The panel review of this note found five ways in which a reference
 is hidden from the check and is revealed later:
@@ -88,9 +89,10 @@ With a reference, the core reads the source price at every instant, and no
 - **`∅`** is "no value". The command line prints it as `absent` in `show`,
   as `∅` in `list`, and as `"absent"` in JSON. `∅` is not a number, and
   `Least` and `Conj` pass over it (law 18, law 26).
-- A term **does not link** when `link` refuses it with a `LinkError`: a
-  `Ref` to a todo that the prodrome does not hold, or references that loop.
-  The command line prints `does not link: <why>` in `show`, `—` in `list`,
+- A term **does not link** at `t` when its walk at `t` meets a `Ref` to a
+  todo that the prodrome does not hold (the standing `Unknown`). A todo on
+  a loop of references reads `∅` (section 1, "A loop heals"). The command
+  line prints `does not link: <why>` in `show`, `—` in `list`,
   and `"value": null` with the reason in `"unlinked"` in JSON.
 - A **reader** is a program that reads one or more stores at an instant
   under a policy (SPEC §5). The **set of stores** of a reading is the
@@ -127,17 +129,17 @@ open and its piece in force is `Ref(x)`.
 | `x`'s spec or state is in conflict | the least of `x`'s worlds | law 24, law 34 |
 | `x` is known and has no price | `∅` | law 18 (c) |
 | every write to `x` is dated after `t` | `∅`: at `t`, `x` has no function | §6 item 4 |
-| the prodrome holds no event of `x` | does not link: `Ref("x") names no known todo` | §7.2, `LinkError::Unknown` |
-| any piece of `p`'s or `x`'s function, of any instant, reaches a loop | does not link: `the references loop: p → x → p` | §7.2, `LinkError::Cycle` |
-| any piece of `p`'s or `x`'s function, of any instant, reaches an unknown todo | does not link | §7.2, `LinkError::Unknown` |
+| the prodrome holds no event of `x` | does not link: `Ref("x") names no known todo` | §7.2, the standing `Unknown` |
+| the piece in force reaches a loop at `t` | `absent`, on a loop: `absent: on a loop: p → x → p; to end the loop, revise p or x to remove its reference` | §7.2, the standing `OnLoop` |
+| the walk of `p` at `t` reaches an unknown todo | does not link | §7.2, the standing `Unknown` |
 
-`p` itself follows the same rules. When `p` is completed or cancelled, `p`
-reads 1.0 if its function links. It reads "does not link" if any piece of
-its function does not link. The frozen vector
+`p` itself follows the same rules. When `p` is completed or cancelled, its
+piece in force is `Flat(1.0)`, and `p` reads 1.0. A piece that the walk of
+`p` at `t` does not reach decides nothing (law 96). The frozen vector
 `conformance/absent/view.py`, case `seed=13`, holds such a row: at the
 instant `2029-12-14`, the todo `alpha` is completed and its piece in force
-is `Flat(value=1.0)`, but an earlier piece is `Ref(todo='alpha')`, and the
-row reads `value=None`.
+is `Flat(value=1.0)`, earlier pieces are `Ref(todo='alpha')` and
+`Ref(todo='delta')`, and the row reads `1.0`.
 
 A completion and a cancellation of `x` give `p` the same value. The price
 of `p` cannot tell the two apart. `show x` tells them apart. The compiler's
@@ -150,48 +152,17 @@ spec and not `x`'s `Created`, because a change's deps never leave its own
 todo (law 21). That replica prints "does not link" for `p` until a sync
 brings `x`.
 
-### A loop is permanent
+### A loop heals
 
-Linking walks every piece of a function, and `flatten` keeps every earlier
-spec as a piece. So a reference that a todo held at any earlier instant
-still decides whether the todo links today. Two consequences follow, with
-the code as it is:
-
-1. **A loop once written cannot be repaired by a `revise`.** Replica 1
-   writes `revise p --as x`, and replica 2 writes `revise x --as p`, at
-   `t1`. After a sync, `p`'s function is `Ref(x)` from `t1`, and `x`'s is
-   `Ref(p)`. A later `revise p --priority 40` adds the piece `Flat(0.4)`,
-   but the piece `Ref(x)` stays, and the link of `p` still reaches `x`,
-   whose piece `Ref(p)` reaches `p`. Both todos do not link, at every later
-   instant. So does every todo whose function, in any piece, refers to one
-   of them.
-2. **An earlier reference blocks a later one.** At `t0`, `add b --as a`.
-   At `t1`, `revise b --priority 40`. At `t2`, `revise a --as b` makes a
-   loop, although `b` follows `a` only before `t1`.
-
-An earlier version of this note answered this with a check at write time
-that keeps loops out. The section "The result" shows that no such check
-can work. Stage 0 (section 8) makes a loop repairable in the core.
-
-**A store that holds a loop today.** A program can write a loop with the
-Rust API today, and two replicas can make one by a sync. No write of the
-existing kinds removes a piece from a function. The repair available with
-the existing kinds is to replace the todos:
-
-1. `prodrome show p` names the loop: `does not link: the references loop:
-   p → x → p`.
-2. Cancel each todo on the loop, and each todo whose function refers to one
-   of them, in any piece. A cancelled todo leaves `list`.
-3. Add each of them again under a new id, with `--as` pointing at the new
-   ids, in an order that makes no loop.
-
-`show` of a todo that does not link through a piece that is not in force
-says so, and points to this repair:
-`does not link: the references loop: p → x → p (through an earlier piece;
-a revise cannot repair it)`.
-
-Stage 0 (section 8) names the two candidates for a repair by a write or
-by a reading.
+[`design-loops-heal.md`](design-loops-heal.md) defines what a loop of
+references reads, and it replaces the permanent loop and the repair by
+cancelling of the linking of release 0.10. A todo on a loop at `t` reads
+`absent` at `t`. A `revise` that removes a reference of the loop from the
+current spec of its todo ends the loop from the revise's instant on. `show`
+prints the loop and the todos to revise:
+`absent: on a loop: p → x → p; to end the loop, revise p or x to remove its reference`.
+`show` marks a step beneath a constructor that moves time as `(read at
+another time)`. For the rule of such a step, see section 2 of that note.
 
 ### A reference to another prodrome
 
@@ -230,10 +201,10 @@ or from where the objects came:
   other are a conflict, and `p` reads the more urgent one (law 24).
 - **The references loop across two stores.** `p` in one store refers to
   `x` in `G`, and `x` refers back to `p`. A reader that holds both stores
-  refuses both terms as a loop (§7.2: "a cycle is refused across members as
-  within one"). A reader that holds one store reads `∅` for the reference,
-  and finds no loop. Under today's linking, the loop is permanent for each
-  reader that holds both.
+  reads both todos as `∅`, on a loop (§7.2: "a loop across members reads
+  `∅` as a loop within one member does"). A reader that holds one store
+  reads `∅` for the reference, and finds no loop. A `revise` of either todo
+  that removes its reference ends the loop for each reader.
 
 ### The most urgent of several
 

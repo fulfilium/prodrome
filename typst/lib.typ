@@ -199,7 +199,8 @@
 
 /// The roadmap: every open todo, most urgent first, each with its price and
 /// a link to its page. `href` turns a row's key into that link. The closed
-/// follow, in a shorter list. A row that waits on another says so, linked.
+/// follow, in a shorter list. A row on a loop says so, and its page shows the
+/// loop. A row that waits on another says so, linked.
 #let roadmap(
   data,
   title: [Roadmap],
@@ -219,7 +220,7 @@
     ..open
       .map(e => (
         price(e.value),
-        [#link(href(_key(e)), raw(_key(e))) \ #_text(_body(data, e), markup)#_waits(e, "waits", [\ waits on])],
+        [#link(href(_key(e)), raw(_key(e))) \ #_text(_body(data, e), markup)#if e.loop != none [\ #_span("loop")[on a loop]]#_waits(e, "waits", [\ waits on])],
       ))
       .flatten(),
   ))
@@ -348,8 +349,19 @@
   }
 }
 
+/// Why a todo has no explanation tree, in words: where it is on a loop, the
+/// loop and the revise that ends it, as its entry holds them (`loop.text`);
+/// where its function does not link, the unknown todos (`unlinked`). These
+/// are the words that `prodrome show` prints after `absent: ` and after
+/// `does not link: `. `none` for a todo whose function holds a term
+/// now, which has a tree.
+#let _unexplained(entry) = if entry.loop != none { entry.loop.text } else if entry.unlinked != none {
+  "does not link: " + entry.unlinked
+}
+
 /// One todo's page: its body, its price and its thirty days, what it waits
-/// on and what waits on it, its detail, why it is worth what it is, and its
+/// on and what waits on it, its detail, why it is worth what it is (or, on a
+/// loop or where its function does not link, why it has no value), and its
 /// history. `todo` is the row's key. `objects` is where an object's file is
 /// linked (`objects/<hash>.py` on the site). `back` is the link to the list,
 /// and `back-title` is the list's title, which the link shows.
@@ -391,9 +403,11 @@
 
     heading(level: 2)[Price]
     let tree = data.at("explain", default: (:)).at(todo, default: none)
-    if tree != none { _div("explanation", explanation(tree)) }
+    if tree != none { _div("explanation", explanation(tree)) } else {
+      let why = _unexplained(entry)
+      if why != none { _div("explanation", [#price(entry.value) now, #why.]) }
+    }
     if entry.value == "absent" [Absent: this item has no value, which is not a zero.]
-    if entry.unlinked != none [Not priced: #entry.unlinked]
 
     let events = data.at("history", default: (:)).at(todo, default: ())
     if events.len() > 0 {

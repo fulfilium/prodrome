@@ -6,6 +6,7 @@
    "claimed": "",
    "conflicts": {},
    "content": null,
+   "loop": null,
    "spec": "Piecewise(head=Flat(value=0.9), pieces=(Piece(at=datetime(2026, 9, 24, 12, 0, 0), term=Flat(value=1.0)),))",
    "state": "completed",
    "stream": [
@@ -24,6 +25,7 @@
    "claimed": "",
    "conflicts": {},
    "content": null,
+   "loop": null,
    "spec": "Absent()",
    "state": "open",
    "stream": [
@@ -40,6 +42,7 @@
    "claimed": "",
    "conflicts": {},
    "content": null,
+   "loop": null,
    "spec": "Flat(value=0.8)",
    "state": "open",
    "stream": [
@@ -57,6 +60,7 @@
    "claimed": "",
    "conflicts": {},
    "content": "41ada92897a9196cc097fab7a4a7dc83e18888157aaefe5fdc7b6ed9c9c9cd79",
+   "loop": null,
    "spec": "Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 29, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)",
    "state": "open",
    "stream": [
@@ -75,6 +79,7 @@
    "claimed": "",
    "conflicts": {},
    "content": null,
+   "loop": null,
    "spec": "Flat(value=0.6)",
    "state": "open",
    "stream": [

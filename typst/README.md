@@ -70,7 +70,7 @@ store by the viewer's own `viewer/src/view.ts`.
 | Key       | What                                                              | From                            |
 | --------- | ----------------------------------------------------------------- | ------------------------------- |
 | `at`      | the instant everything was read at, ISO                           | `entries(..).at`                |
-| `entries` | one row per todo (SPEC §6.7); a row's `begun` is the instant of its first event of any kind, and the list shows a row only where `begun` is at or before `at` | `entries(..).entries` |
+| `entries` | one row per todo (SPEC §6.7); a row's `begun` is the instant of its first event of any kind, and the list shows a row only where `begun` is at or before `at`; a row on a loop holds the loop in `loop`, whose `text` its page shows | `entries(..).entries` |
 | `order`   | the rows' todo ids in the core's list order                       | `entries(..).order`             |
 | `records` | the records the rows name, by object name                        | `entries(..).records`           |
 | `created` | per todo, its first `Created`'s `at` and its last one's `text`, the body of a todo with no record | `entries(..).created` |
@@ -96,12 +96,14 @@ its todo id:
 
 - `roadmap(data, title:, href:, markup:)`: the open items that exist at `at`,
   in the core's list order (ascending value, then every item with no number,
-  ties by id: the order `prodrome list` prints), then the closed.
+  ties by id: the order `prodrome list` prints), then the closed. A row on a
+  loop says "on a loop".
 - `item(data, todo, markup:, objects:, back:, back-title:)`: a link back to
   the list at `back`, which shows `back-title` (`Roadmap` by default), then body, price and state, the
   thirty days, what it waits on and what waits on it, detail, the price in words ("42% now, falling from 55% to 5%
   by Sep 29, 17:00, over 3 days") with the explanation's parts beneath it,
-  and the history, each event dated and linked to its object file.
+  or, for a todo on a loop or whose function does not link, why it has no
+  value (`loop.text` or `unlinked`), and the history, each event dated and linked to its object file.
 - `price(value)`: the design's pie and the percentage, or "unpriced".
 - `trace-of(data, todo)`: the todo's thirty days, `data.marks` drawn as the
   design's trace around `data.at`; the past faded, now a thin ink line and a

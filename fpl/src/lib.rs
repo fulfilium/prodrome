@@ -18,6 +18,7 @@ pub mod fpl;
 mod link;
 mod node;
 pub mod observe;
+mod shown;
 mod stores;
 mod walk;
 

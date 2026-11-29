@@ -17,19 +17,18 @@ use crate::price::iso;
 use crate::Reading;
 
 /// A price as `show` says it: the number, `absent` where the function reads
-/// `∅` — absence is not a zero — with the path where the todo is on a loop,
-/// or why the function does not link.
+/// `∅` — absence is not a zero — with the path of the loop and how to end it
+/// where the todo is on a loop ([`Path::shown_from`]), or why the function
+/// does not link.
+///
+/// [`Path::shown_from`]: prodrome::fpl::Path::shown_from
 fn priced(entry: &Row) -> String {
     match (entry.value(), entry.loop_path()) {
         (Ok(Some(value)), _) => format!("{value:.3}"),
-        (Ok(None), Some(path)) => {
-            let home = prodrome::fold::prodrome_of(entry.genesis.as_ref());
-            let steps: Vec<String> = std::iter::once(&path.from)
-                .chain(path.steps.iter().map(|step| &step.to))
-                .map(|node| node.shown_from(&home))
-                .collect();
-            format!("absent: on a loop: {}", steps.join(" → "))
-        }
+        (Ok(None), Some(path)) => format!(
+            "absent: {}",
+            path.shown_from(&prodrome::fold::prodrome_of(entry.genesis.as_ref()))
+        ),
         (Ok(None), None) => "absent".to_owned(),
         (Err(unlinked), _) => format!("does not link: {unlinked}"),
     }
@@ -42,6 +41,15 @@ fn column(entry: &Row) -> String {
         Ok(Some(value)) => format!("{value:.3}"),
         Ok(None) => "  ∅  ".to_owned(),
         Err(_) => "  —  ".to_owned(),
+    }
+}
+
+/// What `list` adds to the line of a row on a loop: one mark, because `show`
+/// prints the loop and the revise that ends it. Empty for a row on no loop.
+fn looped(entry: &Row) -> &'static str {
+    match entry.loop_path() {
+        Some(_) => "  [on a loop]",
+        None => "",
     }
 }
 
@@ -103,10 +111,11 @@ pub fn list(reading: &Reading) -> String {
         .unwrap_or(0);
     for entry in rows {
         out.push(format!(
-            "{}  {:width$}  {}{}",
+            "{}  {:width$}  {}{}{}",
             column(entry),
             entry.key.as_str(),
             reading.body(&entry.key),
+            looped(entry),
             provisional(entry)
         ));
     }
