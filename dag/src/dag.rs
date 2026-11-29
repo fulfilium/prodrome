@@ -2,6 +2,7 @@
 //! `prodrome-core` keeps the files around a DAG.
 
 mod below;
+mod decode;
 mod facts;
 mod finding;
 mod heads;
@@ -12,7 +13,8 @@ mod reference;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use finding::{Excluded, Finding, Unread};
+pub use decode::{decode, read_print};
+pub use finding::{Excluded, Finding, Short, Unread};
 pub use heads::Heads;
 use history::History;
 use index::Index;
@@ -24,8 +26,8 @@ use crate::registers::{fold, Genesis, Node};
 use crate::sign::{Proof, Proved, Registrar};
 use crate::spread::spread;
 use prodrome_data::change::Change;
-use prodrome_data::event::{parents_of, parse_envelope, rests_on, Envelope, Hash};
-use prodrome_data::husk::{Hashed, HuskObject, Sender, Stored};
+use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
+use prodrome_data::husk::{HuskObject, Sender, Stored};
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::schema::Schema;
 
@@ -78,32 +80,6 @@ impl<E> Extend<(Hash, Envelope<E>)> for Dag<E> {
             self.husks.remove(&name);
             held.insert(name, object);
         }
-    }
-}
-
-/// Rehashes a stored print against its name and parses it at `schema`.
-///
-/// A print that does not hash to its name is read as a husk
-/// ([`Schema::husk`]) only when `sender` is the keeper of record; otherwise
-/// it is [`Unread::Tampered`].
-pub fn decode<E: Schema>(
-    schema: &E::Vocabulary,
-    name: &Hash,
-    bytes: &[u8],
-    sender: Sender,
-) -> Result<Stored<E>, Unread> {
-    match Hashed::of(name, bytes) {
-        Hashed::Whole(bytes) => {
-            let text = std::str::from_utf8(bytes).map_err(|_| Unread::NotText)?;
-            parse_envelope(schema, text)
-                .map(Stored::Whole)
-                .map_err(Unread::Unparsed)
-        }
-        Hashed::Other(other) => match sender {
-            Sender::Keeper => E::husk(&other).map(Stored::Husk),
-            Sender::Stranger => None,
-        }
-        .ok_or_else(|| Unread::Tampered(other.computed().clone())),
     }
 }
 

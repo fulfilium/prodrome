@@ -48,6 +48,7 @@ pub const VECTORS: Table = Table(&[
     ("Husks", &["cases"]),
     ("Loops", &["cases"]),
     ("Hashes", &["cases"]),
+    ("Findings", &["schema", "untrusted", "cases"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -128,6 +129,9 @@ pub const VECTORS: Table = Table(&[
     // A term, the encoding and the hash of each of its layers, and its hash
     // (§7.4).
     ("HashCase", &["why", "term", "layers", "hash"]),
+    // A tiny store broken in one way, the check that reads it (`verify` or
+    // `prints`), and the findings that the check reports (law 111).
+    ("FindingCase", &["why", "kind", "check", "files", "findings"]),
     // --- what a case is made of ---------------------------------------------
     // One layer of a term: its own bytes, as hex, and its hash.
     ("Layer", &["own", "hash"]),
@@ -184,6 +188,14 @@ pub const VECTORS: Table = Table(&[
             "stream",
         ],
     ),
+    // One file of a store, by its path within the store: text, bytes as
+    // hex, or a directory.
+    ("File", &["path", "text"]),
+    ("Bytes", &["path", "hex"]),
+    ("Directory", &["path"]),
+    // One finding: its short form, and its sentence, or None where the
+    // sentence names a path of the machine.
+    ("Found", &["short", "says"]),
     // --- the explanation (§7): the DECORATION, not the term ------------------
     // One node of an `explain` tree: its kind tag, its fulfillment at the
     // moment its parent used it, its notes, and its children in order. The
