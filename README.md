@@ -36,9 +36,12 @@ the most urgent todo first.
 
 ## Installation
 
-The crates are not on crates.io yet. Add each crate that the program needs
-as a git dependency at a fixed commit. The library has thirteen crates, and
-a program rarely needs all of them. Depend on the crates in this table, and
+The crates are on [crates.io](https://crates.io/crates/prodrome-core) from
+version 0.10.1. Add each crate that the program needs at one version. The
+library has sixteen crates there, and a program rarely needs all of them.
+`prodrome-wire` is newer than 0.10.1 and joins them at the next release;
+until then, a program that needs it takes every crate from git, as the end
+of this section shows. Depend on the crates in this table, and
 not on the facade `prodrome-core`, unless the program uses most of the
 library or the law kit:
 
@@ -64,30 +67,44 @@ read. This is a `Cargo.toml` of a program that opens a store:
 
 ```toml
 [dependencies]
-prodrome-dag = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
-prodrome-data = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
-prodrome-memo = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
-prodrome-store = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
+prodrome-dag = "=0.10.1"
+prodrome-data = "=0.10.1"
+prodrome-memo = "=0.10.1"
+prodrome-store = "=0.10.1"
 ```
 
 This is the dependency on the facade:
 
 ```toml
 [dependencies]
-prodrome = { package = "prodrome-core", git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
+prodrome = { package = "prodrome-core", version = "=0.10.1" }
 ```
 
 A program that depends on several of these crates gives each the same
-revision. The facade requires the exact version of each of the other crates
-that it is released with. The path of an item depends on the dependency: a
+version. The facade requires the exact version of each of the other crates
+that it is released with. Below 1.0 a new minor version may change the API,
+so name the version exactly, as above.
+
+To use a commit that is not released yet, take EVERY crate from git at that
+one commit, and none from crates.io: a crate from git and the same crate
+from crates.io are two different crates to the compiler.
+
+```toml
+[dependencies]
+prodrome-data = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
+prodrome-wire = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
+``` The path of an item depends on the dependency: a
 program that depends on `prodrome-data` names `prodrome_data::event::Hash`,
 and a program that depends on the facade names `prodrome::event::Hash`.
 
 The library needs Rust 1.85 or later. The command-line tool is called
-`prodrome`, and it is in the crate `prodrome-cli`. Install it with cargo or
-build it with nix:
+`prodrome`, and it is in the crate `prodrome-cli`. Install the release with
+cargo, or the newest commit with cargo or nix. This README describes the
+newest commit, which can do more than the release (`CHANGELOG.md` says
+what):
 
 ```console
+$ cargo install prodrome-cli --version 0.10.1 --locked
 $ cargo install --git https://github.com/fulfilium/prodrome prodrome-cli
 $ nix build github:fulfilium/prodrome#prodrome-cli
 ```
