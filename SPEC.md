@@ -1560,6 +1560,20 @@ key, so a loop that leaves a member and comes back to it returns to the
 node where it started. A node of another member is named `genesis/entity`
 in a path.
 
+**The rows of one store through other stores.** A reader can list the
+rows of one store with prices that read other stores.
+`view::entries_with(nodes, t, policy, others)` gives the rows of `nodes`
+alone. Their prices read the set `view::stores_with(nodes, t, policy,
+others)`: each prodrome of `nodes`, and each member of `others` whose
+prodrome `nodes` does not hold. A member of `others` whose prodrome `nodes`
+holds is not read, so the rows of `nodes` read `nodes`' own objects. A
+store is named by its genesis, and a directory is only where a copy of it
+is. So a host builds `others` with `fold::stores` over the union of the
+objects of every copy that it reads, and two copies of one store are one
+member, their objects joined. Over distinct geneses, the set is
+`fold::stores` over the union of `nodes` and those objects, and each row
+reads as its node reads in the union (law 114).
+
 No stored byte moves: `Ref` is a new constructor (§1), and a store without one
 reads exactly what it read before. Nor does `RefIn`, a new constructor
 beside it: a term without one prints, links and reads as before. Nor does `Absent`, a new constructor too: a
@@ -3310,6 +3324,27 @@ Law 113 checks the first steps of a walk (§7.2) against the path of a loop.
     `F(x)` is a schedule, its steps at `s` are the steps of its piece in
     force at `s`. Generator: `a_set_with_loops()`.
     `link_laws.rs::the_first_steps_of_a_walk_start_its_path`.
+
+Law 114 checks the rows of one store read through other stores (§7.2)
+against the reading of the union of their objects, over generated stores
+whose todos read each other across stores and copies of a store that
+diverged.
+
+114. **The rows of one store read through other stores as the union.** For
+    every generated store `N`, every set of copies of other stores whose
+    geneses `N` does not hold, where two copies of one store can hold
+    events that the other does not, every instant `t` and every policy:
+    let `O` be `fold::stores` over the union of the objects of the copies.
+    Then `view::stores_with(N, t, policy, O)` is `fold::stores` over the
+    union of `N` and the copies, so two copies of one store are one member,
+    their objects joined. And `view::entries_with(N, t, policy, O)` gives
+    each row of `N` the entry that `view::entries` gives the same node over
+    that union: the same value, the same refusal, the same path of a loop
+    and the same function. It lists no row of another store. With no other
+    store, `entries_with` is `entries`. A member of `O` whose genesis `N`
+    holds is not read: the set holds `N`'s own reading of it.
+    `sets.rs::entries_with_reads_each_row_as_the_union_does`,
+    `sets.rs::a_prodrome_of_the_nodes_shadows_its_other_copy`.
 
 ## 10. Non-goals
 

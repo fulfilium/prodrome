@@ -29,6 +29,22 @@ constructor's fields never change, in any release.
   loop, the row's own loop); and `waited on by`, the todos of the store
   that read it. The JSON does not change. In `show`, a field name of eleven
   characters or more, such as `conflict:spec`, is followed by one space.
+- **The rows of one store, priced through other stores**
+  (`docs/design-cli-references.md`, stage 3; SPEC §7.2, law 114).
+  `view::entries_with(nodes, t, policy, others)` in `prodrome-reading`
+  gives the rows of `nodes` alone, with prices that read the set
+  `view::stores_with(nodes, t, policy, others)`: each prodrome of `nodes`,
+  and each member of `others` whose prodrome `nodes` does not hold. So a
+  `RefIn` to a member of `others` links. `Rows::with_stores(dag, at,
+  policy, others)` in `prodrome-wire` folds with `entries_with`, and
+  `Rows::stores` gives the set that every price of the rows reads.
+  `view::entries` is `entries_with` with no other store, and `Rows::of` is
+  `with_stores` with no other store, so their answers do not change. A host
+  builds `others` with `fold::stores` over the union of the objects of the
+  stores that it reads, so two copies of one store are one member, their
+  objects joined, and not a member that the last copy replaces (issue 125).
+  Over distinct geneses, the set is `fold::stores` over the union, and each
+  row reads as its node reads in the union (law 114).
 - **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
   gives one step for each reference of the piece in force of a term at an
   instant, and for each reference beneath a constructor that moves time,
