@@ -30,6 +30,7 @@ use admit::{Admitted, Reg, Shape};
 use order::Interpreted;
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{Signature, Vocabulary};
+use prodrome_data::schema::both::Listed;
 
 /// An admitted declared schema: only [`Declaration::admit`] makes one, so
 /// every [`Law`] holds for it.
@@ -169,6 +170,21 @@ impl fmt::Debug for Declaration {
         f.debug_tuple("Declaration")
             .field(&self.0.name.as_str())
             .finish()
+    }
+}
+
+/// Its events are its constructors, and it nests none.
+impl Listed for Declaration {
+    fn events(&self) -> Vec<&str> {
+        self.0
+            .events
+            .iter()
+            .map(|shape| shape.name.as_str())
+            .collect()
+    }
+
+    fn nested(&self) -> Vec<&str> {
+        Vec::new()
     }
 }
 
