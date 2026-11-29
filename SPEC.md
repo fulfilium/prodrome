@@ -2967,8 +2967,13 @@ instants and not at others.
     grid, between them, and at each knot of the schedule and the microsecond
     before it. Each named input of the note, sections 1 to 4, is a case.
     `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
-    `common::standing::a_set_with_loops()`, and every test of
-    `standing_cases.rs` and `loop_vectors.rs`. The generator draws whole
+    `common::standing::a_set_with_loops()`, which draws moved reads on the
+    scale of the grid of knots, and every test of `standing_cases.rs` and
+    `loop_vectors.rs`. `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link`
+    counts, over fixed draws, loops through a moved read and across the two
+    stores, two loops that share a node, a moved read that lands in an
+    interior stretch of its target, and a same-instant read of a node that
+    does not link on some stretches only. The generator draws whole
     histories, so the law runs at 20,000 cases before a change to the link
     is ready.
 95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a

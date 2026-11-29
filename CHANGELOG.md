@@ -30,6 +30,15 @@ row that changes is a row that 0.10 reads as "does not link".
   of its target, so a loop through such a reference reads `∅` wherever the
   piece that holds the reference is in force. Where release 0.10 links a
   todo, the link and the reading are the same, byte for byte (law 98).
+- **To read a todo, link its node.** `link(node, stores)` (and the wasm
+  `link_node`) reads a todo as its row reads it: `OnLoop` where the todo is
+  on a loop. `link_term` (and the wasm `link` and `link_in`) links a term
+  that is no todo's function, and an anonymous term is on no loop. A host
+  that linked each todo's own function with `link_in` in 0.10, as the viewer
+  did, and moves to `link_term`, gets the anonymous reading, which differs
+  where the todo is on a loop: for `alpha = OffsetBy(delta=Ref(alpha), …)`,
+  `link_term` of `alpha`'s function reads the checklist, 0.5, where the row
+  of `alpha` reads `absent` (law 14).
 - **`prodrome-fpl`: `link` returns a schedule of standings.**
   `link(node, stores) -> Linked` and `link_term(term, prodrome, stores) ->
   Linked` replace `link(term, specs)` and `link_in(term, specs, stores)`.
@@ -69,7 +78,14 @@ row that changes is a row that 0.10 reads as "does not link".
   answers a row that does not link with its next change, and no longer with
   `null`. The wasm snapshot changes only where `entries` adds `"loop":
   null` to each row.
+- **`breaks::series_knots` gives no knot before its window.** It put a knot
+  one second before each jump in the window, also where that second fell
+  before `from`, for a jump less than a second after `from`. Such a knot of a
+  stretch of a link fell in the stretch before it. A window that starts at
+  least a second before each jump in it gives the same knots as before.
 - **The viewer** links each todo with `link_node` and reads the key `"loop"`.
+  A todo on a loop, or one that does not link, has no explanation tree on its
+  page, which says what its row reads.
   `show` prints `absent: on a loop:` and the path.
 
 ### Added

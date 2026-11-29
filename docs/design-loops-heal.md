@@ -729,8 +729,9 @@ law can read a value and a refusal that disagree.
   the first clause of today's law 14 holds only off the loops: an anonymous
   term is no node, and it cannot be on a loop. Each `Term` stretch is in
   `mk_piecewise`'s normal form. On `fpl_laws.rs`'s generators,
-  `acyclic_specs()` as today and `open_specs()` (below); and against
-  `conformance/link.py`.
+  `acyclic_specs()` as today, and on `common::standing::a_set_with_loops()`
+  (`link_laws.rs::a_node_and_its_function_read_alike_off_the_loops`); and
+  against `conformance/link.py`.
 - **Law 18 (c).** Against a store, the row of `x` is `link(x)`: `Absent`
   where `x` is known and has no function, and `standing(x, t)` of section 1
   where it has one. A reference to a key that its prodrome does not hold
@@ -780,9 +781,12 @@ law can read a value and a refusal that disagree.
     `Recur` and `Periodic`, qualified references between the two stores,
     and references to keys that no event names, with knots on the grid so
     that loops stand at some instants and not at others; the instants `s`
-    drawn on and between the knots. The inputs of both reviews of pull
+    drawn on and between the knots, and moved reads on the scale of the grid,
+    so that many land between two knots of their target
+    (`link_laws.rs::the_set_generator_draws_the_shapes_of_the_link` counts
+    the shapes). The inputs of both reviews of pull
     request 128 (section 3) are named cases. Test:
-    `fpl_laws.rs::a_link_reads_the_standing_at_every_instant`. The
+    `link_laws.rs::a_link_reads_the_standing_at_every_instant`. The
     generator draws whole histories, so the law runs at 20,000 cases before
     its stage is ready.
 95. **A loop heals by a revise.** Two statements, each true whatever else
@@ -807,11 +811,13 @@ law can read a value and a refusal that disagree.
     function by any term, where the walk of a row at `t` does not reach
     that piece (neither at `t` by same-instant reads nor behind a moved
     read): the row's standing at `t` stays the same. Generator:
-    `open_specs()` and a splice that replaces one piece of one node on an
-    interval that the walk does not reach; and, for stores,
-    `a_log_with_loops()` with a pair of revisions appended inside such an
-    interval. Test:
-    `fpl_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`.
+    `common::standing::a_set_with_loops()`, with each reference beneath a
+    constructor that moves time read as `Absent`, and a splice that replaces
+    each piece not in force at `t` by a loop and an unknown todo; and, for
+    stores, `a_log_with_loops()` with a revise that closes a loop appended
+    before a revise to a number. Tests:
+    `link_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`,
+    `fold_laws.rs::an_earlier_piece_decides_nothing`.
 97. **Readers agree.** Two readers who hold the same objects read, under
     the same policy and at the same instant, the same standings and the same
     `loop_path`s, whatever the order in which the objects arrived.

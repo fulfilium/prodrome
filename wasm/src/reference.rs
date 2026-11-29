@@ -764,6 +764,14 @@ mod tests {
         .expect("JSON");
         assert_eq!(explained, json!({"standing": "loop", "value": null}));
         assert!(super::parse_linked("term", &link("b")).is_ok());
+        let unlinked: Value = serde_json::from_str(
+            &super::explain(&link("b"), now, "{}").unwrap_or_else(|_| panic!("explains")),
+        )
+        .expect("JSON");
+        assert_eq!(
+            unlinked,
+            json!({"standing": "unknown", "nodes": ["zeta"], "value": null})
+        );
         let unknown: Value = serde_json::from_str(&link("b")).expect("JSON");
         assert_eq!(
             unknown["head"],

@@ -80,6 +80,27 @@ export interface Folded {
   targets: Record<string, Target[]>;
 }
 
+/**
+ * What prodrome-wasm's `explain` answers for a link at an instant: the
+ * explanation tree of the closed term in force (which has a `kind`), or,
+ * where the link holds no term there, its standing: on a loop, or not
+ * linked because of unknown todos.
+ */
+export type ExplainAnswer =
+  | { standing: "loop"; value: null }
+  | { standing: "unknown"; nodes: string[]; value: null }
+  | { kind: string; value: number | null };
+
+/**
+ * The explanation tree that a page typesets, from `explain`'s answer: the
+ * tree where the standing is a term, and none where the todo is on a loop or
+ * does not link, whose rows already say what they read (`value`, `unlinked`).
+ * This is the one place that decides it.
+ */
+export function treeOf(answer: ExplainAnswer): unknown | null {
+  return "standing" in answer ? null : answer;
+}
+
 /** A reading at one instant: a number, or `null` for ∅. */
 export type Reading = number | null;
 
@@ -267,7 +288,10 @@ export function read(
       continue;
     }
     marks[todo] = marksOf(core, closed, now, env, history);
-    if (explained === "every" || todo === focus) explain[todo] = JSON.parse(core.explain(closed, at, env));
+    if (explained === "every" || todo === focus) {
+      const tree = treeOf(JSON.parse(core.explain(closed, at, env)) as ExplainAnswer);
+      if (tree !== null) explain[todo] = tree;
+    }
   }
 
   const view = {
