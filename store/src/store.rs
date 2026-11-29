@@ -16,6 +16,7 @@ mod levelled;
 mod memory;
 mod memory_store;
 mod overlay;
+mod prints;
 mod record;
 mod replica;
 #[cfg(target_os = "linux")]
@@ -51,6 +52,7 @@ use levelled::{Level, Levelled};
 use memory::{Memory, Seen, Verified};
 pub use memory_store::MemoryStore;
 pub use overlay::Overlay;
+pub use prints::verify_prints;
 pub use prodrome_data::husk::{Hashed, Husk, HuskObject, Husking, NotAHusk, Other, Sender, Stored};
 use record::Record;
 pub use replica::{accept, sync, Held, Replica};
@@ -95,6 +97,48 @@ pub struct EventStore<E: Schema, Pol = Untrusted> {
 struct Listing {
     objects: Vec<(Hash, fs::DirEntry)>,
     garbage: Vec<String>,
+}
+
+impl Listing {
+    /// Each entry that is not named like an object, by its path within the
+    /// store, sorted: what `verify` reports as garbage.
+    fn strays(&self) -> Vec<String> {
+        let mut strays: Vec<String> = self
+            .garbage
+            .iter()
+            .map(|file| format!("objects/{file}"))
+            .collect();
+        strays.sort();
+        strays
+    }
+}
+
+/// What the objects directory `dir` holds, SPLIT BY NAME: an entry named
+/// `<name>.py` for a well-formed object name is an object, and every other
+/// entry is not one — a temp an interrupted write left, or a stray somebody
+/// put there.
+///
+/// The reads take the objects and pass over the rest, so a crash that left
+/// a temp stops no read and no write; `verify` reports the rest, every
+/// entry of it, so nothing in the directory goes unsaid. In no particular
+/// order — nothing that reads it depends on one (SPEC §9.17). A store with
+/// no `objects/` yet holds nothing.
+fn list(dir: &Path) -> Result<Listing, ProdromeError> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Listing::default()),
+        Err(error) => return Err(ProdromeError::io(dir, &error)),
+    };
+    let mut listing = Listing::default();
+    for entry in entries {
+        let entry = entry.map_err(|e| ProdromeError::io(dir, &e))?;
+        let file = entry.file_name().to_string_lossy().into_owned();
+        match file.strip_suffix(".py").map(Hash::new) {
+            Some(Ok(name)) => listing.objects.push((name, entry)),
+            _ => listing.garbage.push(file),
+        }
+    }
+    Ok(listing)
 }
 
 impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
@@ -378,34 +422,9 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         Ok(heads)
     }
 
-    /// What `objects/` holds, SPLIT BY NAME: an entry named `<name>.py` for a
-    /// well-formed object name is an object, and every other entry is not one
-    /// — a temp an interrupted write left, or a stray somebody put there.
-    ///
-    /// The reads take the objects and pass over the rest, so a crash that left
-    /// a temp stops no read and no write; `verify` reports the rest, every
-    /// entry of it, so nothing in the directory goes unsaid. In no particular
-    /// order — nothing that reads it depends on one (SPEC §9.17). A store
-    /// with no `objects/` yet holds nothing.
+    /// What `objects/` holds, split by name ([`list`]).
     fn listing(&self) -> Result<Listing, ProdromeError> {
-        let dir = self.objects_dir();
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Listing::default())
-            }
-            Err(error) => return Err(ProdromeError::io(&dir, &error)),
-        };
-        let mut listing = Listing::default();
-        for entry in entries {
-            let entry = entry.map_err(|e| ProdromeError::io(&dir, &e))?;
-            let file = entry.file_name().to_string_lossy().into_owned();
-            match file.strip_suffix(".py").map(Hash::new) {
-                Some(Ok(name)) => listing.objects.push((name, entry)),
-                _ => listing.garbage.push(file),
-            }
-        }
-        Ok(listing)
+        list(&self.objects_dir())
     }
 
     /// The store's history: the largest down-set of its objects
@@ -865,15 +884,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             self.listing()
                 .and_then(|listing| Ok((listing, self.cold()?)))
         });
-        let (garbage, read) = match looked {
-            Ok((Listing { garbage, .. }, read)) => (garbage, read),
+        let (mut garbage, read) = match looked {
+            Ok((listing, read)) => (listing.strays(), read),
             Err(error) => return vec![Finding::Io(error)],
         };
-        let mut garbage: Vec<String> = garbage
-            .into_iter()
-            .map(|file| format!("objects/{file}"))
-            .collect();
-        garbage.sort();
         let dag = read.dag();
         let (mut findings, graph): (Vec<Finding>, Vec<Finding>) = dag
             .verify(self.policy.at(dag).as_ref().unwrap_or(&self.policy))
