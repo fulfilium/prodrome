@@ -64,8 +64,8 @@ tsc -p "$here/tsconfig.sw.json"
 esbuild "$here/test/address.test.ts" --bundle --platform=node --format=esm --define:__LOOPBACK__=true \
   --outfile="$here/vendor/address.test.mjs" --log-level=warning
 node "$here/vendor/address.test.mjs"
-# THE PAGES OF A LOOP AND OF A TODO THAT DOES NOT LINK (test/view.test.ts):
-# `read` gives an explanation tree only for a term.
+# THE PAGES OF A LOOP, OF A TODO THAT DOES NOT LINK AND OF A CALL
+# (test/view.test.ts): `read` gives an explanation tree only for a term.
 esbuild "$here/test/view.test.ts" --bundle --platform=node --format=esm \
   --outfile="$here/vendor/view.test.mjs" --log-level=warning
 node "$here/vendor/view.test.mjs"

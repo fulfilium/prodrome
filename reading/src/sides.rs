@@ -23,6 +23,9 @@ pub trait Sided: Schema {
     /// another schema.
     fn on_side(event: &Self) -> Option<&Self::Side>;
 
+    /// The vocabulary of `Side` within `vocabulary`.
+    fn side_vocabulary(vocabulary: &Self::Vocabulary) -> &<Self::Side as Schema>::Vocabulary;
+
     /// The nodes of `Side` among `nodes`, which come parents first, as
     /// [`prodrome_dag::dag::Dag::nodes`] gives them, and the bodies of each
     /// prodrome ([`fold::bodies`]).
@@ -36,6 +39,10 @@ impl<P: Payload> Sided for TodoEvent<P> {
 
     fn on_side(event: &Self) -> Option<&Self> {
         Some(event)
+    }
+
+    fn side_vocabulary(vocabulary: &Self::Vocabulary) -> &Self::Vocabulary {
+        vocabulary
     }
 
     fn sides(nodes: Vec<Node<Self>>) -> (Vec<Node<Self>>, Library) {
@@ -53,6 +60,10 @@ impl<A: Schema<Vocabulary: Listed>> Sided for Both<A, Definitions> {
             Side::Left(event) => Some(event),
             Side::Right(_) => None,
         }
+    }
+
+    fn side_vocabulary(vocabulary: &Self::Vocabulary) -> &A::Vocabulary {
+        vocabulary.left()
     }
 
     fn sides(nodes: Vec<Node<Self>>) -> (Vec<Node<A>>, Library) {

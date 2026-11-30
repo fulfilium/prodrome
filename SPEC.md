@@ -855,9 +855,9 @@ every append while it holds such a print, and its `receive` of a replica
 whose objects include a `Defined` refuses the receipt whole. The command
 line of this repository opens every store at the composed schema, writes
 no `Defined`, and says in its help text when a program at the todo schema
-alone stops writing. The WebAssembly module of this repository reads a
-replica at the todo schema alone, so it reads a store with a `Defined` as
-that program does, and a call there as "definition not held".
+alone stops writing. The WebAssembly module of this repository opens every
+replica at the composed schema too, so it reads every row of a store as the
+command line reads it (law 97).
 
 ## 5. Standing
 
@@ -3416,7 +3416,12 @@ instants and not at others.
     writers synced in either order, the union of two clones as files, and
     any linear extension of the DAG (law 25).
     `fold_laws.rs::readers_of_one_object_set_read_one_loop`. The law is over
-    sequences, so it runs at 20,000 cases before a change is ready.
+    sequences, so it runs at 20,000 cases before a change is ready. The
+    command line and the WebAssembly module, two readers of the directory
+    `core/tests/fixtures/todos-defined`, read each row alike, calls and the
+    findings of calls that do not expand included:
+    `wasm/src/defined.rs::the_module_reads_each_row_as_the_command_line`,
+    `verbs.rs::a_store_with_definitions_lists_as_recorded`.
 98. **A store with no loop reads as before.** Where the link of release 0.10
     links a term (no loop and no unknown todo in any piece of any function
     that it reaches), `link` gives one `Term` stretch with the same closed
