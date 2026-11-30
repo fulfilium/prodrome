@@ -108,14 +108,18 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
         print_of: &dyn Fn(&Hash) -> Option<Vec<u8>>,
         sender: Sender,
     ) -> Result<Vec<Hash>, ProdromeError> {
-        let dag = self.objects().memory.dag().clone();
-        let taken = memory::receive(
-            &self.schema,
-            |name| dag.get(name).is_some(),
-            seeds,
-            print_of,
-            sender,
-        )?;
+        // The walk's copy of the DAG ends with the walk, so that `admit`
+        // changes the DAG in place and does not copy it.
+        let taken = {
+            let dag = self.objects().memory.dag().clone();
+            memory::receive(
+                &self.schema,
+                |name| dag.get(name).is_some(),
+                seeds,
+                print_of,
+                sender,
+            )?
+        };
         let mut objects = self.objects();
         let mut names = Vec::new();
         let mut fresh = Vec::new();
