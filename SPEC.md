@@ -1524,7 +1524,9 @@ lowers anything it is composed with.
   conflict, and for the link of a short chain. Each level of depth is a
   level of the literal, so a parsed term is never deeper than 128, and no
   stored term is beyond the bound. These keep the bound: each smart
-  constructor refuses a deeper term and states its depth; `mk_body` refuses
+  constructor refuses a deeper term and states its depth, and so does the
+  read of a call in its literal form, which builds a call without its
+  body; `mk_body` refuses
   a body whose draft nests more than 192 levels, each constructor, call,
   reference and parameter one level; `expand` gives no expanded term deeper
   than the term that it expands or than the bound (§7.5, "Nesting"); and
@@ -1543,7 +1545,7 @@ lowers anything it is composed with.
   MiB, runs a reader of a term on a thread whose stack is at least eight
   MiB. A program that builds a term with `Term::new` builds it without the
   bound, as it builds it without every other bound of the smart
-  constructors. Laws 119 to 121.
+  constructors. Laws 119 to 121, and law 124 for the JSON of a term.
 - A term has ONE serialization and it is §2's literal print. A JavaScript
   boundary may carry a JSON shape of the same term — the reference one is
   `prodrome-wasm-exports`'s `json` module, lowercase kind tags and spans in
@@ -1719,12 +1721,22 @@ deeper than the bound (law 94). The walk of `lacks` and `loop_path`
 keeps its own stack, so a chain or a loop of any length costs
 it no depth of the call stack (law 120).
 
-The JSON of a term that a JavaScript boundary reads back (§7, the
-serialization) nests at most 128 levels in the reference's reader, which
-`serde_json` bounds, so a linked term deeper than about 64 levels, which
-the link gives, cannot be sent back through that boundary: the boundary
-refuses it with an error. This is older than the bound, and it is the one
-place where a term that a program is given cannot be read again.
+A JavaScript boundary reads back the JSON of every term that the link
+gives (§7, the serialization). The JSON of a term nests up to three levels
+for each layer: a piece of a `Piecewise` and a term argument of a call are
+each an array, an object in the array, and the object of the term. A path
+of a term within the bound holds at most `2 · (192 + 1)` layers, because
+the smart constructors splice a `Piecewise` that stands directly in a
+`Piecewise`. So the JSON of such a term, inside a link or a list of
+stores, nests at most `4 + 1 + 3 · (2 · 193 − 1)` levels, 1,160. The
+reference boundary (`prodrome-wasm-exports`) reads the text of an argument
+that holds a term with a stack of its own, and it reads the term by one
+call for each layer. It refuses text that nests deeper than 1,160 levels,
+and a path of more than 386 layers, before it reads the layers below, with
+an error that names the bound. Each of these limits is computed from the
+bound. A term deeper than the bound is refused by its smart constructor,
+with its depth. So every term that a program is given crosses that
+boundary both ways on a stack of one MiB (law 124).
 
 **The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
 defines what a node reads at an instant `s`, and the link is a schedule
@@ -4232,6 +4244,32 @@ refuse alike.
     `husk.rs::a_husked_store_reads_as_its_whole_for_a_keyless_holder`,
     `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
     `both.rs::each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side`.
+124. **Every term within the bound crosses the JavaScript boundary on a
+    stack of one MiB.** On a thread with a stack of one MiB, for every
+    generated term of a depth up to the bound, at the bound for about half
+    of the terms, built from a leaf (a `Flat`, an `Absent`, a reference, a
+    qualified reference or a `Piecewise`) by one layer for each level, each
+    layer one of the constructors with a child or a call in its literal
+    form, with a `Piecewise` over some layers: the JSON of the term reads
+    back as the term through each reader that an export of the reference
+    boundary reads a term with, as a term, in the specs of `link`, in the
+    `stores` of `link_in`, `link_node` and `link_nodes`, and, where the
+    term is closed, as a link of one stretch and as a stretch of a link of
+    two. A term one level beyond the bound, which only `Term::new` builds,
+    is refused by each reader with the bound in the refusal; a text one
+    level deeper than the JSON of any term within the bound is refused with
+    the bound; a text of offsets just within that limit is refused with
+    the number of layers; and a text just within it in a field of a member
+    of `stores` that holds no term is refused as that field. No refusal
+    overflows. For three shapes at
+    the bound whose JSON nests deeper than `serde_json` reads, `link`,
+    `link_in` and `link_node` answer the term, and the link that
+    `link_nodes` answers goes back into `fulfillment`, which reads the
+    value of the term, and into `next_change`, `explain`, `compile` and
+    `series_knots`, which answer.
+    `wasm/exports/src/json_text.rs::every_term_within_the_bound_crosses_on_one_mib`,
+    `wasm/exports/src/json_text.rs::a_term_beyond_the_bound_is_refused_with_the_bound`,
+    `wasm/src/reference.rs::a_term_at_the_bound_crosses_every_export_on_one_mib`.
 
 ## 10. Non-goals
 

@@ -75,12 +75,17 @@
 //! reference module. A module exports its classes and nothing of this
 //! crate's own.
 
+/// How many cases a law runs, one rule for every test of this crate.
+#[cfg(test)]
+#[path = "../../../core/tests/common/cases.rs"]
+mod cases;
 #[cfg(test)]
 mod declared;
 pub mod findings;
 #[cfg(test)]
 mod husk;
 pub mod json;
+pub mod json_text;
 pub mod linked;
 #[cfg(test)]
 mod review;
