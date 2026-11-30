@@ -87,7 +87,7 @@ fn replay(name: &str) -> (usize, usize) {
         let nodes = common::chain_of(&case.events);
         for (t, expected) in &case.instants {
             let at = t.isoformat();
-            let entries = view::entries(&nodes, *t, &untrusted)
+            let entries = view::entries(&nodes, &prodrome::fpl::Library::new(), *t, &untrusted)
                 .unwrap_or_else(|e| panic!("{name} seed {}: entries at {at}: {e}", case.seed));
             let mine = Value::Tuple(entries.iter().map(common::entry_value).collect());
             common::agrees("entries", &mine, &Value::Tuple(expected.clone()))

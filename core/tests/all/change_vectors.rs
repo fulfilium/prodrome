@@ -121,7 +121,13 @@ fn every_case_writes_its_objects_and_reads_its_prices() {
         assert_eq!(found, strings(case, "verify"), "{title}: verify");
 
         let nodes = store.dag().and_then(|dag| dag.nodes()).expect("reads");
-        let rows = view::entries(&nodes, moment_at(case, "at"), &roster()).expect("folds");
+        let rows = view::entries(
+            &nodes,
+            &prodrome::fpl::Library::new(),
+            moment_at(case, "at"),
+            &roster(),
+        )
+        .expect("folds");
         for price in each(case, "prices") {
             let genesis = match text_at(price, "genesis") {
                 "" => None,

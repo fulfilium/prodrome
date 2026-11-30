@@ -1,5 +1,5 @@
 //! What an append to an entity reads of the entity's stream (SPEC §3,
-//! "Appending writes a `Change`"; law 117), kept for each entity while the
+//! "Appending writes a `Change`"; law 119), kept for each entity while the
 //! fold places its writes.
 
 use prodrome_data::event::Hash;
@@ -47,7 +47,7 @@ pub(super) static UNWRITTEN: Basis = Basis {
 /// concurrent writes carry one value, a reading names one of them, and which
 /// one depends on the order in which the writes arrived. Each fold holds a
 /// write of every value of each reading, so both refuse the same appends
-/// (law 117), and the folds are equal.
+/// (law 119), and the folds are equal.
 impl PartialEq for Basis {
     fn eq(&self, other: &Basis) -> bool {
         self.heads == other.heads

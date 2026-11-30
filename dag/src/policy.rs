@@ -29,6 +29,14 @@ pub trait Policy<E: Schema> {
         self.standing(object, event).binds()
     }
 
+    /// The limit of the gas of one call in a reading under this policy
+    /// (SPEC §7.5). A call whose gas is more than the limit does not expand,
+    /// and a row whose walk reaches it does not link. The default is
+    /// [`LIMIT`].
+    fn limit(&self) -> u128 {
+        LIMIT
+    }
+
     /// This policy at the history `history`. `None` means that the policy
     /// reads nothing of a history, so it is the same at every history.
     fn at(&self, history: &Dag<E>) -> Option<Self>
@@ -132,6 +140,11 @@ impl<E: Schema, P: Policy<E> + Clone> Policy<E> for Proven<P> {
 
     fn confirms(&self, object: &Hash, event: &E) -> bool {
         self.proved(object) == Standing::Binds && self.policy.confirms(object, event)
+    }
+
+    /// The limit of the policy that it requires signatures over.
+    fn limit(&self) -> u128 {
+        self.policy.limit()
     }
 
     fn at(&self, history: &Dag<E>) -> Option<Self> {

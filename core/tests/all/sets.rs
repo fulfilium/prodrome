@@ -333,6 +333,7 @@ fn a_loop_across_two_genesis_prodromes_reads_absent_and_heals() {
         let replica = union(members);
         view::entries(
             &dag(&replica).nodes().expect("whole"),
+            &prodrome::fpl::Library::new(),
             common::moment(hour * 3600),
             &Everything,
         )
@@ -432,14 +433,14 @@ proptest! {
             logs.iter().enumerate().map(|(n, log)| member(n, log)).collect();
         let now = instant_of(far());
         let replica = set_replica(&members);
-        let set = fold::stores(&folded(&replica), now, &Everything).expect("reads");
+        let set = fold::stores(&folded(&replica), &prodrome::fpl::Library::new(), now, &Everything).expect("reads");
         let first = genesis(&members[0]);
         let named = set.clone().named("todos", name(&first));
         for member in &members {
             let genesis = genesis(member);
-            let own = fold::stores(&folded(&member.store), now, &Everything).expect("reads");
+            let own = fold::stores(&folded(&member.store), &prodrome::fpl::Library::new(), now, &Everything).expect("reads");
             let entries = view::entries(
-                &dag(&member.store).nodes().expect("whole"),
+                &dag(&member.store).nodes().expect("whole"), &prodrome::fpl::Library::new(),
                 far(),
                 &Everything,
             )
@@ -493,7 +494,7 @@ proptest! {
         }
         let replica = union(&[&there, &here]);
         let view = |replica: &MemoryStore<Event>| {
-            view::entries(&dag(replica).nodes().expect("whole"), far(), &Everything)
+            view::entries(&dag(replica).nodes().expect("whole"), &prodrome::fpl::Library::new(), far(), &Everything)
                 .expect("a view")
         };
         let (both, alone) = (view(&replica), view(&there.store));
@@ -589,7 +590,7 @@ proptest! {
         let named = genesis(&served);
         let read = |served: &Sub<Event>, other: &Sub<Event>| {
             let todos = union(&[served, other]);
-            fold::stores(&folded(&todos), instant_of(far()), &Everything)
+            fold::stores(&folded(&todos), &prodrome::fpl::Library::new(), instant_of(far()), &Everything)
                 .expect("reads")
                 .named("todos", name(&named))
         };
@@ -613,7 +614,7 @@ proptest! {
             }
             let now = price_of(&inbox, "p1", &read(&served, &other)).expect("p1 serves");
             let entries = view::entries(
-                &dag(&served.store).nodes().expect("whole"),
+                &dag(&served.store).nodes().expect("whole"), &prodrome::fpl::Library::new(),
                 far(),
                 &Everything,
             )
@@ -755,8 +756,8 @@ proptest! {
     /// the union. For a store `N` and copies of other stores of distinct
     /// geneses, where two copies of one store diverged and were not synced,
     /// let `O` be `fold::stores` over the union of the copies' objects.
-    /// Then `view::stores_with(N, t, policy, O)` is `fold::stores` over the
-    /// union of `N` and the copies, and `view::entries_with(N, t, policy,
+    /// Then `view::stores_with(N, &prodrome::fpl::Library::new(), t, policy, O)` is `fold::stores` over the
+    /// union of `N` and the copies, and `view::entries_with(N, &prodrome::fpl::Library::new(), t, policy,
     /// O)` gives each row of `N` the entry that `view::entries` gives it
     /// over that union: the same value, the same refusal and the same path
     /// of a loop. With no other store, `entries_with` is `entries`.
@@ -804,24 +805,24 @@ proptest! {
             .chain([far()])
         {
             let now = instant_of(t);
-            let others = fold::stores(&prodrome::registers::fold(&theirs), now, &policy)
+            let others = fold::stores(&prodrome::registers::fold(&theirs), &prodrome::fpl::Library::new(), now, &policy)
                 .expect("reads");
-            let union = fold::stores(&prodrome::registers::fold(&everything), now, &policy)
+            let union = fold::stores(&prodrome::registers::fold(&everything), &prodrome::fpl::Library::new(), now, &policy)
                 .expect("reads");
             prop_assert_eq!(
-                &view::stores_with(&nodes, t, &policy, &others).expect("reads"),
+                &view::stores_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &others).expect("reads"),
                 &union
             );
-            let through = view::entries_with(&nodes, t, &policy, &others).expect("a view");
-            let joined: Vec<view::Entry<Event>> = view::entries(&everything, t, &policy)
+            let through = view::entries_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &others).expect("a view");
+            let joined: Vec<view::Entry<Event>> = view::entries(&everything, &prodrome::fpl::Library::new(), t, &policy)
                 .expect("a view")
                 .into_iter()
                 .filter(|entry| entry.genesis == home_genesis)
                 .collect();
             prop_assert_eq!(&through, &joined);
             prop_assert_eq!(
-                view::entries_with(&nodes, t, &policy, &Stores::new()).expect("a view"),
-                view::entries(&nodes, t, &policy).expect("a view")
+                view::entries_with(&nodes, &prodrome::fpl::Library::new(), t, &policy, &Stores::new()).expect("a view"),
+                view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("a view")
             );
         }
     }
@@ -846,6 +847,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
     let read = |sub: &Sub<Event>| {
         fold::stores(
             &prodrome::registers::fold(&dag(&sub.store).nodes().expect("whole")),
+            &prodrome::fpl::Library::new(),
             instant_of(now),
             &Everything,
         )
@@ -857,6 +859,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
     let other = member(0, &[spec("alpha")]);
     let set = view::stores_with(
         &dag(&empty.store).nodes().expect("whole"),
+        &prodrome::fpl::Library::new(),
         now,
         &Everything,
         &read(&other),
@@ -867,6 +870,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
     let fuller = member(0, &[spec("beta")]);
     let set = view::stores_with(
         &dag(&fuller.store).nodes().expect("whole"),
+        &prodrome::fpl::Library::new(),
         now,
         &Everything,
         &named,
@@ -883,6 +887,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
     assert_eq!(
         view::stores_with(
             &dag(&empty.store).nodes().expect("whole"),
+            &prodrome::fpl::Library::new(),
             now,
             &Everything,
             &Stores::new()

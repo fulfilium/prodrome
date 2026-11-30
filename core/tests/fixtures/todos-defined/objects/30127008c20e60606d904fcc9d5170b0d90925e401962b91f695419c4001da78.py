@@ -1,0 +1,1 @@
+Change(genesis='5c9fbe93d6809c9ceb7ea7ac7c30c556e28e76fefc6146fa6c9882a74ad85d90', deps=('0f75612b6749aba3163dee585265d9aa4d69993dbc84127755438a2475d98808',), event=SpecRevised(todo='halved', at=datetime(2026, 9, 2, 12, 0, 0), actor='ada', spec=Call(definition='5e970dc83d9d573e71113e89d93988396ed6dc4e6a283ea44ef294923dc70aed', args=(Flat(value=0.8),)), note=''))

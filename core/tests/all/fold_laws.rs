@@ -324,7 +324,7 @@ proptest! {
         prop_assert_eq!(folds(&log, t, &Everything), folds(&log, t, &Untrusted::none()));
 
         let nodes = chain_of(&log);
-        for row in view::entries(&nodes, t, &Everything).expect("the log folds") {
+        for row in view::entries(&nodes, &prodrome::fpl::Library::new(), t, &Everything).expect("the log folds") {
             prop_assert_eq!(row.claim, None, "nothing is refused, so nothing is claimed");
             prop_assert_eq!(row.confidence, view::Confidence::Confirmed, "confidence");
         }
@@ -425,7 +425,7 @@ proptest! {
         let named: BTreeSet<&TodoId> =
             log.iter().filter(|event| event.at() <= t).map(Event::todo).collect();
         for policy in [roster(), Untrusted::none()] {
-            let rows = view::entries(&nodes, t, &policy).expect("the log folds");
+            let rows = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
             for row in &rows {
                 let first = log
                     .iter()
@@ -485,8 +485,8 @@ proptest! {
             };
             prop_assert_eq!(frontiers(&written), frontiers(&unwritten));
 
-            let rows = view::entries(&before, t, &policy).expect("the log folds");
-            for row in view::entries(&after, t, &policy).expect("the log folds") {
+            let rows = view::entries(&before, &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
+            for row in view::entries(&after, &prodrome::fpl::Library::new(), t, &policy).expect("the log folds") {
                 match rows.iter().find(|was| was.key == row.key) {
                     Some(was) => {
                         prop_assert_eq!(row.outcome(), was.outcome(), "state");
@@ -874,7 +874,7 @@ proptest! {
             diverged(&realise(&shared, 0), &branch(&mine, "mine"), &branch(&theirs, "theirs"));
         let nodes = nodes_from(&store);
         let (t, now) = (moment(when), fpl::instant_of(moment(when)));
-        let rows = view::entries(&nodes, t, &policy).expect("the DAG folds");
+        let rows = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("the DAG folds");
         let state = fold(&nodes);
         let prodrome = state.prodromes().get(&None).expect("a legacy prodrome");
 
@@ -940,8 +940,8 @@ proptest! {
         if chained {
             let t = moment(when);
             let linear: Vec<Event> = nodes.iter().filter_map(|node| node.event().cloned()).collect();
-            let dag = view::entries(&nodes, t, &policy).expect("folds");
-            let chain = view::entries(&chain_of(&linear), t, &policy).expect("folds");
+            let dag = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("folds");
+            let chain = view::entries(&chain_of(&linear), &prodrome::fpl::Library::new(), t, &policy).expect("folds");
             for (a, b) in dag.iter().zip(&chain) {
                 let claimed = |row: &view::Entry<Event>| row.claim.as_ref().map(|claim| claim.outcome.clone());
                 prop_assert_eq!((&a.key, a.outcome(), claimed(a)), (&b.key, b.outcome(), claimed(b)));
@@ -967,7 +967,7 @@ proptest! {
         let state = &fold(&nodes);
         for t in [moment(when), far()] {
         let now = fpl::instant_of(t);
-        for row in view::entries(&nodes, t, &policy).expect("folds") {
+        for row in view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("folds") {
             let stream = &state.prodromes()[&None][&row.key];
             let registers = prodrome::fold::read(stream, Some(now), &policy);
             if registers.state.candidates().len() < 2 && registers.spec.candidates().len() < 2 {
@@ -995,7 +995,7 @@ proptest! {
                         })
                         .collect();
                     let world = world(&store, &dropped);
-                    let rows = view::entries(&world, t, &policy).expect("folds");
+                    let rows = view::entries(&world, &prodrome::fpl::Library::new(), t, &policy).expect("folds");
                     let value = rows.iter().find(|r| r.key == row.key).expect("a row").value();
                     if let Ok(Some(value)) = value {
                         least = Some(least.map_or(value, |l: f64| l.min(value)));
@@ -1023,7 +1023,7 @@ proptest! {
         let nodes = nodes_from(&store);
         let t = moment(when);
         let sorted = |nodes: &[Chain]| -> Vec<view::Entry<Event>> {
-            let mut rows = view::entries(nodes, t, &policy).expect("folds");
+            let mut rows = view::entries(nodes, &prodrome::fpl::Library::new(), t, &policy).expect("folds");
             for row in &mut rows {
                 row.stream.sort();
             }
@@ -1055,7 +1055,7 @@ proptest! {
             .collect()
         };
         let prices = |nodes: &[Chain]| -> BTreeMap<TodoId, (fpl::Candidates, view::Price)> {
-            view::entries(nodes, t, &policy)
+            view::entries(nodes, &prodrome::fpl::Library::new(), t, &policy)
                 .expect("folds")
                 .into_iter()
                 .map(|row| (row.key.clone(), (row.reading.outcome, row.price)))
@@ -1197,8 +1197,8 @@ proptest! {
         prop_assert_eq!(fold(&by_files), fold(&by_adoption));
         let t = moment(when);
         prop_assert_eq!(
-            view::entries(&by_files, t, &policy).expect("folds"),
-            view::entries(&by_adoption, t, &policy).expect("folds")
+            view::entries(&by_files, &prodrome::fpl::Library::new(), t, &policy).expect("folds"),
+            view::entries(&by_adoption, &prodrome::fpl::Library::new(), t, &policy).expect("folds")
         );
         prop_assert_eq!(unioned.verify(), adopted.verify());
 
@@ -1285,7 +1285,7 @@ proptest! {
         asked in 0i64..WINDOW,
     ) {
         let (t, policy) = (moment(asked), roster());
-        let rows = view::entries(&chain_of(&log), t, &policy).expect("the log folds");
+        let rows = view::entries(&chain_of(&log), &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
         let functions = flatten(&log, t, &policy).expect("the log folds");
         let env = env_at(&log, t, &policy);
         let specs = prodrome::fold::link_specs(&functions, rows.iter().map(|row| &row.key));
@@ -1306,7 +1306,13 @@ proptest! {
 /// The set of stores that a reading of `nodes` at `t` under `policy` links
 /// in: each prodrome, the legacy one included (`fold::stores`).
 fn stores_at(nodes: &[Chain], t: Datetime, policy: &Untrusted) -> fpl::Stores {
-    prodrome::fold::stores(&fold(nodes), fpl::instant_of(t), policy).expect("the DAG folds")
+    prodrome::fold::stores(
+        &fold(nodes),
+        &prodrome::fpl::Library::new(),
+        fpl::instant_of(t),
+        policy,
+    )
+    .expect("the DAG folds")
 }
 
 /// The node of a row of the legacy chain.
@@ -1324,7 +1330,9 @@ fn rows_read_their_standings(
 ) -> Result<(), TestCaseError> {
     let stores = stores_at(nodes, t, policy);
     let now = fpl::instant_of(t);
-    for row in view::entries(nodes, t, policy).expect("the DAG folds") {
+    for row in
+        view::entries(nodes, &prodrome::fpl::Library::new(), t, policy).expect("the DAG folds")
+    {
         let node = legacy(&row.key);
         let expected =
             common::standing::row_value(&stores, &node, now).map_err(TestCaseError::fail)?;
@@ -1369,7 +1377,7 @@ proptest! {
         let (t, policy) = (moment(asked), roster());
         let nodes = chain_of(&log);
         rows_read_their_standings(&nodes, t, &policy)?;
-        let rows = view::entries(&nodes, t, &policy).expect("the log folds");
+        let rows = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
         let value = |key: &str| {
             rows.iter()
                 .find(|row| row.key.as_str() == key)
@@ -1422,7 +1430,7 @@ proptest! {
         let with = chain_of(&[log.clone(), vec![looped, repair.clone()]].concat());
         let without = chain_of(&[log, vec![repair]].concat());
         let row = |nodes: &[Chain]| {
-            view::entries(nodes, t, &policy)
+            view::entries(nodes, &prodrome::fpl::Library::new(), t, &policy)
                 .expect("the log folds")
                 .into_iter()
                 .find(|row| row.key == key)
@@ -1444,7 +1452,7 @@ proptest! {
     ) {
         let (t, policy) = (moment(asked), roster());
         for log in [&plain, &absent] {
-            let rows = view::entries(&chain_of(log), t, &policy).expect("the log folds");
+            let rows = view::entries(&chain_of(log), &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
             let functions = flatten(log, t, &policy).expect("the log folds");
             let specs = prodrome::fold::link_specs(&functions, rows.iter().map(|row| &row.key));
             let env = env_at(log, t, &policy);
@@ -1510,15 +1518,15 @@ proptest! {
         let (_one, here) = diverged(&shared, &mine, &theirs);
         let (_two, there) = diverged(&shared, &theirs, &mine);
         let nodes = nodes_from(&here);
-        let rows = view::entries(&nodes, t, &policy).expect("folds");
-        prop_assert_eq!(&view::entries(&nodes_from(&there), t, &policy).expect("folds"), &rows);
+        let rows = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("folds");
+        prop_assert_eq!(&view::entries(&nodes_from(&there), &prodrome::fpl::Library::new(), t, &policy).expect("folds"), &rows);
         // Another linear extension lists a row's stream in its own order
         // (law 25), so the law compares what the link gives.
         let standings = |rows: &[view::Entry<Event>]| -> Vec<(TodoId, view::Price)> {
             rows.iter().map(|row| (row.key.clone(), row.price.clone())).collect()
         };
         prop_assert_eq!(
-            standings(&view::entries(&relinearised(&nodes, &keys), t, &policy).expect("folds")),
+            standings(&view::entries(&relinearised(&nodes, &keys), &prodrome::fpl::Library::new(), t, &policy).expect("folds")),
             standings(&rows)
         );
         // Two clones copy the shared objects as files, so they need one.
@@ -1527,7 +1535,7 @@ proptest! {
             let unioned = Store::new(guard.0.join("unioned"), roster());
             copy_files(&left, unioned.root());
             copy_files(&right, unioned.root());
-            prop_assert_eq!(&view::entries(&nodes_from(&unioned), t, &policy).expect("folds"), &rows);
+            prop_assert_eq!(&view::entries(&nodes_from(&unioned), &prodrome::fpl::Library::new(), t, &policy).expect("folds"), &rows);
         }
         rows_read_their_standings(&nodes, t, &policy)?;
     }

@@ -16,12 +16,16 @@
 //!
 //! Strings and JSON at the boundary (see `wire.rs` for why).
 //!
-//! THIS IS THE REFERENCE MODULE: the todo schema at the reference payload.
-//! Its store is read through `prodrome-wasm-exports`, the exports generic
+//! THIS IS THE REFERENCE MODULE: the store of todos at the reference
+//! payload, composed with the schema of definitions (SPEC §4). Every export
+//! reads the objects at that one schema, so a call reads its value, and a
+//! store that holds no `Defined` answers as at the todo schema alone. Its
+//! store is read through `prodrome-wasm-exports`, the exports generic
 //! over a schema, which it instantiates as `Todos` (`new Todos(objects)`,
 //! see that crate for the methods) exactly as a host's module instantiates
 //! its own schemas. Beside it are the free functions every page has called,
-//! each answering byte for byte as before (`snapshots/dag-1.txt`):
+//! each answering byte for byte as before (`snapshots/dag-1.txt`; a store
+//! with definitions and calls in `snapshots/defined.txt`):
 //!
 //! | function         | asks                                                    |
 //! | ---------------- | ------------------------------------------------------- |
@@ -61,6 +65,10 @@
 //! cannot do without §2's printer, and the one thing a second printer in
 //! TypeScript would have got subtly wrong.
 
+#[cfg(test)]
+mod cost;
+#[cfg(test)]
+mod defined;
 mod reference;
 #[cfg(test)]
 mod snapshot;

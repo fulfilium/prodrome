@@ -26,6 +26,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use prodrome::composed::Composed;
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_completed, mk_created, mk_reopened, mk_spec_revised, Envelope, TodoEvent, TodoId,
@@ -34,12 +35,15 @@ use prodrome::fpl::{self, datetime_of};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::reference::{mk_authored, mk_source, Todo};
 use prodrome::registers::{self, Folded, Genesis};
+use prodrome::schema::both::Both;
+use prodrome::schema::side::Side;
+use prodrome::sides::Sided;
 use prodrome::term::Term;
 use serde_json::Value;
 
 use prodrome_cli::command::Price as PriceArgs;
 use prodrome_cli::price::{Stated, Target};
-use prodrome_cli::{store_root, Error, Outcome, Store};
+use prodrome_cli::{open, store_root, Error, Outcome, Store};
 
 pub mod completes;
 
@@ -383,15 +387,15 @@ fn record(issue: &Issue, at: Datetime, spec: Option<Term>) -> Result<TodoEvent<T
 
 /// What the store already says, as far as a delivery needs to know.
 pub(crate) struct Known<'a> {
-    dag: &'a Dag<TodoEvent<Todo>>,
+    dag: &'a Dag<Composed<Todo>>,
     events: Vec<TodoEvent<Todo>>,
     state: Folded<TodoEvent<Todo>>,
     genesis: Genesis,
 }
 
 impl<'a> Known<'a> {
-    fn of(dag: &'a Dag<TodoEvent<Todo>>) -> Result<Known<'a>, Error> {
-        let nodes = dag.nodes()?;
+    fn of(dag: &'a Dag<Composed<Todo>>) -> Result<Known<'a>, Error> {
+        let (nodes, _) = Composed::sides(dag.nodes()?);
         Ok(Known {
             dag,
             events: nodes
@@ -672,7 +676,13 @@ fn proposed(
         .dag
         .closure(deps)
         .iter()
-        .filter_map(|name| known.dag.get(name).and_then(Envelope::event))
+        .filter_map(|name| {
+            known
+                .dag
+                .get(name)
+                .and_then(Envelope::event)
+                .and_then(Composed::on_side)
+        })
         .chain(before)
         .map(TodoEvent::at)
         .fold(issue.updated_at, std::cmp::max);
@@ -700,7 +710,7 @@ fn rationale_of(reply: &str) -> String {
 pub fn plan(
     delivery: &Delivery,
     proposal: Option<&str>,
-    dag: &Dag<TodoEvent<Todo>>,
+    dag: &Dag<Composed<Todo>>,
 ) -> Result<Result<Vec<TodoEvent<Todo>>, Skip>, Error> {
     meant(delivery, proposal, &Known::of(dag)?)
 }
@@ -731,10 +741,10 @@ pub struct Cli {
 /// # Errors
 /// A payload or reply that does not parse, and the store's own refusals.
 pub fn run(cli: &Cli) -> Result<Outcome, Error> {
-    let store = Store::new(
+    let store = open(
         store_root(cli.store.as_deref()),
         prodrome::policy::Untrusted::none(),
-    );
+    )?;
     apply(&store, &cli.payload, cli.proposal.as_deref())
 }
 
@@ -793,7 +803,12 @@ fn append(store: &Store, meant: Result<Vec<TodoEvent<Todo>>, Skip>) -> Result<Ou
         Ok(meant) => {
             let mut written = Vec::with_capacity(meant.len());
             for event in meant {
-                written.push(store.append(event)?.as_str().to_owned());
+                written.push(
+                    store
+                        .append(Both::of(Side::Left(event)))?
+                        .as_str()
+                        .to_owned(),
+                );
             }
             Ok(Outcome::said(written.join("\n")))
         }
