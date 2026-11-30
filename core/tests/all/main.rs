@@ -23,6 +23,7 @@ mod declared;
 mod declared_least;
 mod declared_real;
 mod declared_reference;
+mod declared_term;
 mod define_vectors;
 mod definitions;
 mod depth;

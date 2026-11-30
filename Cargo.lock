@@ -536,6 +536,7 @@ name = "prodrome-declared"
 version = "0.12.0"
 dependencies = [
  "prodrome-data",
+ "prodrome-term",
  "thiserror",
 ]
 

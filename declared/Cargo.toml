@@ -18,5 +18,8 @@ path = "src/lib.rs"
 # The events, literals and register algebra that a declared schema is
 # written in and read with.
 prodrome-data.workspace = true
+# The terms of SPEC §7, which a `Term()` field holds: their parse through
+# the smart constructors, their print and their hash.
+prodrome-term.workspace = true
 # `Refusal`, the error of an admission.
 thiserror = "2"

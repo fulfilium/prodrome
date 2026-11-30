@@ -93,11 +93,12 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`;
+`Findings`, `DeclaredTerms`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
-`BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`;
+`BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
+`DeclaredCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
@@ -1051,7 +1052,8 @@ TEXT, in the §2 grammar under the schema language's own closed vocabulary:
 whose `Field(name, type)`s are in printed order, a type one of `Text()`,
 `Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
 `Reference(to)` (the name of an event of the constructor `to`),
-`Enum(alternatives)` and `List(item)`, and each `Register(name, order,
+`Enum(alternatives)`, `List(item)` and `Term()` (a term of §7), and each
+`Register(name, order,
 inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
 integer or a real), `Total(least)` (the same order, over the numbers at or
 above `least`, an integer over an integer field and a real over a real
@@ -1062,7 +1064,8 @@ a set), written by `Write(event, field)`s. It is ADMITTED only when, in this
 order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
-an envelope's or the grammar's own; every event has the key field, a text;
+an envelope's or the grammar's own, nor, where a field is a term, the name of
+a constructor of §7; every event has the key field, a text;
 every event has `at`, an instant, and `actor`, a text; every
 `Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
@@ -1072,7 +1075,8 @@ events print as their constructor with every field in declared order, its
 registers are read as every register is (the maximal values of the
 frontier under the declared order), but an inflationary one is read as the
 maximal values of all its writes, and is held to §3's refusal. A declared
-schema carries no price.
+schema carries no price, and a term in a field is a value of the event, not
+a price.
 
 A `Real()` field holds a finite 64-bit float. Its literal is a float of §2,
 the print that a term's numbers have, so the grammar gains no spelling of
@@ -1103,6 +1107,36 @@ is no `E` event, which only a receipt brings. To name an object of another
 store, a schema declares `Reference()`. Law 21 does not change: a
 reference is a field and not a dep, so it adds no edge to the DAG (law
 107).
+
+A `Term()` field, in a list or not, holds a term of §7 as a VALUE: a
+function from instants to a fulfillment, whose references name entities of
+a set of stores (§7.2). The parse of an event builds the term from its
+literal with the smart constructors of §7, so it refuses each literal that
+the parse of a todo's spec refuses, with the words of the smart
+constructor after the name of the field, as in `Aimed.term: Flat.value
+must be in [0, 1], got 1.5`. The parse also refuses a term whose print
+nests deeper than a stored object can hold: an object writes two levels
+above a field, `Change(event=E(field=…))`, so the print of a term in a
+field nests at most 126 levels, the bound of a todo's spec, and one level
+less for each list around it. A term prints in its canonical print (§2), so
+an event with a term field round-trips byte for byte, and the field adds no
+spelling to the grammar. The admitted schema's vocabulary is its events and,
+where a field is a term, the constructors of §7, which the unique law keeps
+apart. A term admits a `Call` (§7.5) as a todo's spec does: the call names
+its body by the body's hash, so its meaning does not depend on the store
+that holds the event. Two terms are one value of a register exactly when
+their hashes (§7.4) are equal, so `Discrete()` compares the syntax of two
+terms, and `Inclusion()` reads a list of terms as the set of their hashes.
+No other order reads a term.
+
+A reference inside a term names an entity of a reading, and not an object,
+so an append and `verify` do not check it, and it adds no edge to the DAG.
+The store's reading never evaluates the term: the schema has no price, and
+nothing refers to an event of a declared schema, so the term is no node of
+a link (§7.2), lies on no loop, and closes none. A reader that knows which
+stores the references name links the term with `link_term`, as a term that
+is no node's function: `steps` gives the nodes that it reads and the stores
+that the set lacks, and a reference to a node on a loop reads `∅` there.
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -1690,7 +1724,7 @@ function, its revisions and its lifecycle, a completed child reads 1.0 from
 its completion, and a reference to an unpriced todo links and reads `∅`,
 which a conjunction passes over. `link_term` links a term that is no node's
 function, as if it were the function of a node of `prodrome` that nothing
-refers to.
+refers to, such as the term of a `Term()` field of a declared event (§6).
 
 **One value for the rows of a reading.** `Links::new(stores)` is a value
 that answers `link`, `link_term` and `lacks` for any node of `stores`, and
@@ -4232,6 +4266,40 @@ refuse alike.
     `husk.rs::a_husked_store_reads_as_its_whole_for_a_keyless_holder`,
     `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
     `both.rs::each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side`.
+
+Law 124 is the `Term()` field of a declared schema (§6, "A schema may be
+declared"). A schema that declares no `Term()` keeps its text, its name and
+every reading, and laws 105 to 107 and 112 hold over schemas with term
+fields: their tests declare one.
+
+124. **A term field holds a term.** For every term of the smart
+    constructors, with references and calls, the parse of an event whose
+    `Term()` field is the canonical print of the term gives that term and
+    its hash, the event prints back the same text, and a store writes it as
+    an object whose parse gives the same event; so does a list of terms.
+    The parse refuses each literal that a smart constructor refuses, in the
+    field or deeper, with the words of the constructor after the name of
+    the field. A term whose print nests 126 levels is written and read back;
+    one level more is refused, and in a list the bound is one level less.
+    Under `Discrete()` two terms are one value exactly when their hashes are
+    equal, and `Inclusion()` over lists of terms is a partial order. An event
+    with a term field gives no reference to the append or to `verify`, and a
+    reader that links the term steps to each node that it names and names
+    each store that the set lacks. Where a field is a term, an event that
+    takes the name of a constructor of §7 is refused under the unique law,
+    a register over a term under `Total()` under the typing law, and an
+    inflationary one under `Discrete()` under the bottom law.
+    `declared_term.rs::a_term_field_round_trips_byte_for_byte`,
+    `declared_term.rs::a_refused_term_is_refused_in_the_words_of_its_constructor`,
+    `declared_term.rs::the_orders_over_terms_are_partial_orders`,
+    `declared_term.rs::a_term_field_nests_as_deep_as_an_object_can_hold`,
+    `declared_term.rs::a_term_field_names_no_object_and_a_reader_links_it`,
+    `declared_term.rs::a_term_field_keeps_the_laws_of_admission`,
+    `declared.rs::a_lawful_schema_is_admitted_in_its_canonical_print`,
+    `declared.rs::a_broken_schema_is_refused_under_the_law_it_breaks`.
+    `conformance/declared_term.py` holds events of a schema of aims, each
+    with its canonical print, its object and the object's name, or its
+    refusal: `declared_term.rs::the_term_vectors_read_as_frozen`.
 
 ## 10. Non-goals
 

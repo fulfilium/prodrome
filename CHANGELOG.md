@@ -8,6 +8,30 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **A declared schema can have a field whose type is a term** (issue 136).
+  The schema language has the new field type `Term()`. A field of this type
+  holds a term of SPEC section 7, such as a price or a goal, in the term's
+  canonical print. The parse of an event builds the term with the smart
+  constructors and the bounds of a todo's spec, so it refuses a term that a
+  constructor refuses, with the constructor's words after the name of the
+  field. It also refuses a term whose print nests deeper than a stored
+  object can hold. A reference in the term names a todo and not an object,
+  so neither an append nor `verify` checks it, and the store never
+  evaluates the term. A reader links the term with `fpl::link_term`. A
+  register reads a term under `Discrete()`, and two terms are one value
+  when their hashes are equal. The crate `prodrome-declared` now depends on
+  `prodrome-term`. The enums `declared::Type` and `declared::Datum` have the
+  new variants `Type::Term` and `Datum::Term`, so a program that matches on
+  them must handle the new variants. The stored format gains a new field
+  type only: a schema that declares no `Term()` keeps its text and its
+  name, and every stored byte, print, hash and reading stays as it was.
+  Where a field is a term, the unique law refuses an event that takes the
+  name of a term's constructor. SPEC section 6 states the rules, law 124
+  checks them, and `conformance/declared_term.py` holds hand-written
+  vectors.
+
 ### Fixed
 
 - **A holder of a cache file no longer drops a pair after another holder

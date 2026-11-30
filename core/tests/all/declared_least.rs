@@ -46,13 +46,15 @@ impl Kind {
 }
 
 /// A schema with one event, `Counted`, whose field `count` writes the
-/// register `count` under `order`.
+/// register `count` under `order`. Its term field `aim` writes no register,
+/// so that law 106 holds over a schema with a term field.
 fn counts(kind: Kind, order: &str, inflationary: bool) -> String {
     let inflationary = if inflationary { "True" } else { "False" };
     format!(
         "Schema(key='tally', events=(Event(name='Counted', fields=(\
          Field(name='tally', type=Text()), Field(name='at', type=Instant()), \
-         Field(name='actor', type=Text()), Field(name='count', type={}))),), \
+         Field(name='actor', type=Text()), Field(name='count', type={}), \
+         Field(name='aim', type=Term()))),), \
          registers=(Register(name='count', order={order}, inflationary={inflationary}, \
          writes=(Write(event='Counted', field='count'),)),))",
         kind.ty()
@@ -66,7 +68,7 @@ fn counted(schema: &Declaration, actor: &str, minute: usize, literal: &str) -> O
         schema,
         &format!(
             "Counted(tally='t', at=datetime(2026, 10, 1, {}, {}, 0), actor='{actor}', \
-             count={literal})",
+             count={literal}, aim=Ref(todo='{actor}'))",
             minute / 60,
             minute % 60
         ),
@@ -265,7 +267,8 @@ proptest! {
         let event = parse_event::<Declared>(
             &schema,
             &format!(
-                "Counted(tally='t', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', count={literal})"
+                "Counted(tally='t', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', \
+                 count={literal}, aim=Flat(value=0.5))"
             ),
         );
         if offset < 0 {

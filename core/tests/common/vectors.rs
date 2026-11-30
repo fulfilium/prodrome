@@ -52,6 +52,7 @@ pub const VECTORS: Table = Table(&[
     ("Defines", &["untrusted", "cases", "unread"]),
     ("Snapshots", &["cases"]),
     ("Findings", &["schema", "untrusted", "cases"]),
+    ("DeclaredTerms", &["schema", "genesis", "cases"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -230,6 +231,12 @@ pub const VECTORS: Table = Table(&[
     // One finding: its short form, and its sentence, or None where the
     // sentence names a path of the machine.
     ("Found", &["short", "says"]),
+    // One event at a declared schema with a term field: its canonical
+    // print, the object that a store writes and its name, or the refusal.
+    (
+        "DeclaredCase",
+        &["why", "event", "canonical", "object", "name", "says"],
+    ),
     // --- the explanation (§7): the DECORATION, not the term ------------------
     // One node of an `explain` tree: its kind tag, its fulfillment at the
     // moment its parent used it, its notes, and its children in order. The

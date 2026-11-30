@@ -11,6 +11,7 @@ use prodrome_data::stamp::Stamp;
 
 use super::language::Type;
 use super::order::{Climbing, Valued};
+use super::term::{TermDatum, FIELD_ROOM};
 use super::{Declaration, Real, Slot};
 
 /// A field's value, of one of the declared types.
@@ -26,11 +27,14 @@ pub enum Datum {
     Reference(Hash),
     Alternative(String),
     List(Vec<Datum>),
+    Term(TermDatum),
 }
 
 impl Datum {
     /// `value` as a value of the type `ty`, through every smart constructor.
-    fn parse(ty: &Type, value: &Value, context: &str) -> Result<Datum, ProdromeError> {
+    /// The value may nest `room` levels below its own level in a stored
+    /// object.
+    fn parse(ty: &Type, value: &Value, room: usize, context: &str) -> Result<Datum, ProdromeError> {
         let refused = || {
             ProdromeError::invalid(format!(
                 "{context} must be a value of {ty:?}, got {value:?}"
@@ -58,9 +62,10 @@ impl Datum {
             }
             (Type::List(item), Value::Tuple(items)) => items
                 .iter()
-                .map(|value| Datum::parse(item, value, context))
+                .map(|value| Datum::parse(item, value, room.saturating_sub(1), context))
                 .collect::<Result<_, _>>()
                 .map(Datum::List),
+            (Type::Term, value) => TermDatum::parse(value, room, context).map(Datum::Term),
             _ => Err(refused()),
         }
     }
@@ -73,6 +78,7 @@ impl Datum {
             Datum::Instant(at) => Value::Datetime(*at),
             Datum::Reference(name) => Value::str(name.as_str()),
             Datum::List(items) => Value::Tuple(items.iter().map(Datum::to_value).collect()),
+            Datum::Term(term) => term.to_value(),
         }
     }
 }
@@ -180,7 +186,12 @@ impl Schema for Declared {
             .iter()
             .zip(&shape.types)
             .map(|(name, ty)| {
-                Datum::parse(ty, required(call, name)?, &format!("{}.{name}", call.name))
+                Datum::parse(
+                    ty,
+                    required(call, name)?,
+                    FIELD_ROOM,
+                    &format!("{}.{name}", call.name),
+                )
             })
             .collect::<Result<Vec<_>, _>>()?;
         for (slot, field) in &shape.writes {
@@ -236,7 +247,10 @@ impl Schema for Declared {
 
     /// Every name in a field of a `Reference(to=…)` type, in a list or not,
     /// in the declared order of the fields. A `Reference()` field may name
-    /// any object, also of another store, so it gives none.
+    /// any object, also of another store, so it gives none. A `Term()`
+    /// field gives none: a reference in a term names an entity of a
+    /// reading, which a reader of the term links (SPEC §7.2), and not an
+    /// object of the store.
     fn references(&self) -> Vec<Reference<'_>> {
         let shape = self.schema.shape(self.event);
         let mut found = Vec::new();
@@ -265,7 +279,8 @@ fn named<'e>(field: &'e str, ty: &'e Type, datum: &'e Datum, found: &mut Vec<Ref
         | Type::Real
         | Type::Instant
         | Type::Reference
-        | Type::Enum(_) => return,
+        | Type::Enum(_)
+        | Type::Term => return,
     };
     if let Datum::Reference(name) = datum {
         found.push(Reference {
