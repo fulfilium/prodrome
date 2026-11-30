@@ -15,12 +15,14 @@
 
 mod basis;
 
+pub(crate) use basis::inflationary;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use prodrome_data::stamp::Stamp;
 
-use basis::{Basis, UNWRITTEN};
+use basis::Basis;
 use prodrome_data::bitset::BitSet;
 use prodrome_data::event::{Envelope, Hash};
 use prodrome_data::fold::{Frontier, Product, Register as _};
@@ -41,7 +43,7 @@ pub struct Folded<E: Schema> {
     prodromes: BTreeMap<Genesis, Prodrome<E>>,
     /// What an append to each entity of each prodrome reads, beside the
     /// entity's stream in `prodromes`.
-    bases: BTreeMap<Genesis, BTreeMap<E::Key, Basis>>,
+    bases: BTreeMap<Genesis, BTreeMap<E::Key, Basis<E::Register>>>,
     local: bool,
 }
 
@@ -274,11 +276,33 @@ impl<E: Schema> Folded<E> {
     }
 
     /// What an append to the entity `key` in the prodrome `genesis` reads.
-    fn basis(&self, genesis: &Genesis, key: &E::Key) -> &Basis {
+    fn basis(&self, genesis: &Genesis, key: &E::Key) -> Option<&Basis<E::Register>> {
         self.bases
             .get(genesis)
             .and_then(|entities| entities.get(key))
-            .unwrap_or(&UNWRITTEN)
+    }
+
+    /// For this library's own code; no promise. The heads of the entity `key`
+    /// in the prodrome `genesis`, as the fold keeps them: the deps of an
+    /// append, which law 119 holds to [`heads`] of the entity's stream.
+    #[doc(hidden)]
+    pub fn kept_heads(&self, genesis: &Genesis, key: &E::Key) -> Vec<Hash> {
+        let stream = self.stream(genesis, key);
+        self.basis(genesis, key)
+            .map_or_else(Vec::new, |basis| basis.heads(stream))
+    }
+
+    /// For this library's own code; no promise. The product whose refusal an
+    /// append to the entity `key` in the prodrome `genesis` asks, of the
+    /// writes that the fold keeps: law 119 holds its inflationary readings to
+    /// the values of the product of every write.
+    #[doc(hidden)]
+    pub fn kept_product(&self, genesis: &Genesis, key: &E::Key) -> E::Registers<'_> {
+        let stream = self.stream(genesis, key);
+        self.basis(genesis, key).map_or_else(
+            || E::Registers::of_stream(stream),
+            |basis| basis.product(stream),
+        )
     }
 
     /// Every prodrome's entities, for a reader keyed by entity alone.
@@ -512,10 +536,8 @@ pub fn deps_for<E: Schema>(
     genesis: &Genesis,
     event: &E,
 ) -> Result<Vec<Hash>, ProdromeError> {
-    let stream = state.stream(genesis, event.key());
-    let basis = state.basis(genesis, event.key());
-    basis.product(stream).grows(event)?;
-    Ok(basis.heads(stream))
+    state.kept_product(genesis, event.key()).grows(event)?;
+    Ok(state.kept_heads(genesis, event.key()))
 }
 
 /// The writes of one entity's stream that no other write of it descends

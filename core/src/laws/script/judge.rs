@@ -25,10 +25,9 @@ pub(super) enum Judged {
     /// The prodrome holds a twin of the event: the append answers the first
     /// one in the linearisation and writes nothing.
     Twin(Hash),
-    /// The event names a held object of another constructor than its field
-    /// requires: the append refuses, with the store's own words.
-    Mistyped,
-    /// The append refuses, with these words.
+    /// The append refuses, with these words: the event names a held object
+    /// of another constructor than its field requires, or it does not stand
+    /// on the reading that it supersedes, or no change can carry it.
     Refused(String),
     /// The append writes the change of this name.
     Writes(Hash),
@@ -45,12 +44,16 @@ pub(super) fn judged<E: Schema>(held: &Held<E>, genesis: &Hash, event: &E) -> Ju
     {
         return Judged::Twin(twin.name.clone());
     }
-    if event
-        .references()
-        .iter()
-        .any(|reference| matches!(held.dag.unmet(reference), Some(Unmet::Mistyped { .. })))
-    {
-        return Judged::Mistyped;
+    for reference in event.references() {
+        if let Some(ref why @ Unmet::Mistyped { ref to }) = held.dag.unmet(&reference) {
+            return Judged::Refused(
+                ProdromeError::invalid(format!(
+                    "{}: write the name of a {to} event",
+                    why.explain(reference.field, reference.named)
+                ))
+                .to_string(),
+            );
+        }
     }
     let written = read(stream, None, &Everything)
         .grows(event)
@@ -72,10 +75,8 @@ pub(super) fn judged<E: Schema>(held: &Held<E>, genesis: &Hash, event: &E) -> Ju
 pub(super) fn agrees(judged: &Judged, answer: &Result<Hash, ProdromeError>) -> Result<(), Broken> {
     let lawful = match (judged, answer) {
         (Judged::Twin(name) | Judged::Writes(name), Ok(answered)) => name == answered,
-        (Judged::Mistyped, Err(_)) => true,
         (Judged::Refused(words), Err(why)) => *words == why.to_string(),
-        (Judged::Twin(_) | Judged::Writes(_), Err(_))
-        | (Judged::Mistyped | Judged::Refused(_), Ok(_)) => false,
+        (Judged::Twin(_) | Judged::Writes(_), Err(_)) | (Judged::Refused(_), Ok(_)) => false,
     };
     if lawful {
         Ok(())

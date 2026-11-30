@@ -10,6 +10,8 @@
 //! - [`synced`]: the join clauses of law 35, between replicas of any two
 //!   kinds. The kit does not check the clauses of law 35 on appends in memory
 //!   and on overlays.
+//! - [`basis::fresh`]: law 119 on one fold, what the fold keeps for each
+//!   entity equals what the entity's stream gives fresh.
 //! - [`script`]: law 68, a random script of steps over several replicas,
 //!   with every invariant checked after every step.
 //!
@@ -17,6 +19,7 @@
 
 #![warn(clippy::pedantic)]
 
+pub mod basis;
 mod history;
 mod holding;
 mod printed;
