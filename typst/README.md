@@ -76,6 +76,7 @@ store by the viewer's own `viewer/src/view.ts`.
 | `created` | per todo, its first `Created`'s `at` and its last one's `text`, the body of a todo with no record | `entries(..).created` |
 | `marks`   | per todo, `back` and `ahead` (days) and `values`, evenly spaced from `back` days before `at` to `ahead` days after it, both ends included, one of them at `at`; `null` where it reads `∅` | `fulfillment`, `series_knots` |
 | `explain` | per todo, the explanation tree (optional)                         | `explain`                       |
+| `definitions` | each word of the store, with the hash of each body that it names (optional) | `entries(..).definitions` |
 | `history` | per todo, its events: `at`, `kind`, `actor`, `hash` (optional)    | `fold(..).stream`               |
 | `focus`   | the key of the todo a page is about, or `null`                    | the host                        |
 
@@ -97,11 +98,15 @@ its todo id:
 - `roadmap(data, title:, href:, markup:)`: the open items that exist at `at`,
   in the core's list order (ascending value, then every item with no number,
   ties by id: the order `prodrome list` prints), then the closed. A row on a
-  loop says "on a loop".
+  loop says "on a loop". A row priced by a call says "priced by" and the
+  call by its word (`shown`). Where `definitions` holds a word, a last
+  section lists each word with its hashes.
 - `item(data, todo, markup:, objects:, back:, back-title:)`: a link back to
   the list at `back`, which shows `back-title` (`Roadmap` by default), then body, price and state, the
   thirty days, what it waits on and what waits on it, detail, the price in words ("42% now, falling from 55% to 5%
   by Sep 29, 17:00, over 3 days") with the explanation's parts beneath it,
+  after the call by its word and the line of each body that it calls
+  (`shown`, `calls`) where the function calls a definition,
   or, for a todo on a loop or whose function does not link, why it has no
   value (`loop.text` or `unlinked`), and the history, each event dated and linked to its object file.
 - `price(value)`: the design's pie and the percentage, or "unpriced".

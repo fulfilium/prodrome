@@ -21,6 +21,7 @@ use prodrome::policy::Untrusted;
 use prodrome::registers;
 use prodrome::term::Term;
 use prodrome::view::Price;
+use prodrome::words::Words;
 
 use crate::others::short;
 use crate::price::Stated;
@@ -143,11 +144,12 @@ impl<'r> Waits<'r> {
     }
 
     /// The words of the row's spec, where its spec register holds one
-    /// candidate and words write that candidate again. A completed todo
-    /// keeps its spec, which a `reopen` restores, so it has words too.
-    pub fn stated(&self, row: &Row) -> Option<Stated> {
+    /// candidate and words write that candidate again under `words`, the
+    /// names and the bodies of the row's prodrome. A completed todo keeps
+    /// its spec, which a `reopen` restores, so it has words too.
+    pub fn stated(&self, row: &Row, words: &Words<'_>) -> Option<Stated> {
         match self.specs.get(&node_of(row))?.as_slice() {
-            [one] => Stated::of_term(one),
+            [one] => Stated::of_term(one, words),
             _ => None,
         }
     }

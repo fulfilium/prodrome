@@ -775,7 +775,7 @@ mod tests {
             stream: vec![],
             begun: at(1),
         };
-        let json = json_entry(&entry);
+        let json = json_entry(&entry, &prodrome::words::Words::none());
         assert_eq!(json["state"], "open|completed");
         assert_eq!(json["at"], "2026-09-03 12:00:00");
         assert_eq!(json["content"], json!(["a".repeat(64), "b".repeat(64)]));

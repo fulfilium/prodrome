@@ -103,6 +103,7 @@ interface Row {
   value: Entry["value"];
   unlinked: string | null;
   loop: Entry["loop"];
+  unexpanded: Entry["unexpanded"];
 }
 
 /** A member of the set of prodromes, as `Todos.prices` answers it. */
@@ -340,6 +341,7 @@ export function readStores(
     order: [],
     records: {},
     created: {},
+    definitions: {},
     marks: {},
     explain: {},
     history: {},
@@ -365,6 +367,7 @@ export function readStores(
     if (own !== null) page.objects = `${part.store.sources[0].source.base}objects/`;
     Object.assign(page.records, view.records);
     for (const [todo, value] of Object.entries(view.created)) page.created[keyOf(label, todo)] = value;
+    for (const [word, hashes] of Object.entries(view.definitions)) page.definitions[keyOf(label, word)] = hashes;
     for (const [todo, value] of Object.entries(view.marks)) page.marks[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.explain)) page.explain[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.history)) page.history[keyOf(label, todo)] = value;
@@ -384,6 +387,7 @@ export function readStores(
     entry.value = row.value;
     entry.unlinked = row.unlinked;
     entry.loop = row.loop;
+    entry.unexpanded = row.unexpanded;
     page.order.push(entry.key);
     page.entries.push(entry);
   }

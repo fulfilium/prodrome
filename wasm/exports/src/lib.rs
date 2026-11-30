@@ -108,6 +108,7 @@ use prodrome::fpl::{datetime_of, instant_of, iso, print_body, print_term, Instan
 use prodrome::literal::{Datetime, Value as Literal};
 use prodrome::payload::Payload;
 use prodrome::policy::Everything;
+use prodrome::policy::Policy;
 use prodrome::registers::Node;
 use prodrome::schema::both::{Both, Listed, Union};
 use prodrome::schema::side::Side;
@@ -116,8 +117,10 @@ use prodrome::sides::Sided;
 use prodrome::sign::{Proof, Registrar, Secret};
 pub use prodrome::store::Sender;
 use prodrome::store::{MemoryStore, Replica as _};
+use prodrome::term::Bodies;
 use prodrome::todo::{self, TodoVocabulary};
 use prodrome::view::{list_order, Entry};
+use prodrome::words::Words;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -1511,7 +1514,7 @@ fn moment<E: Schema>(read: &Read<'_, E>, at: Option<String>) -> Result<Datetime,
     read.moment(parse_moment("at", at)?)
 }
 
-fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
+fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>, words: &Words<'_>) -> Value {
     let head: Vec<(&str, Value)> =
         std::iter::once(("genesis", json!(entry.genesis.as_ref().map(Hash::as_str))))
             .chain(keyed::<E>(schema, &entry.key))
@@ -1557,6 +1560,7 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
                 ("stream", names(&entry.stream)),
                 ("begun", json!(iso(instant_of(entry.begun)))),
             ])
+            .chain(prodrome_wire::json_calls(entry, words))
             .collect(),
     )
 }
@@ -1573,7 +1577,11 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
 /// function calls the bodies of its own prodrome ([`Sided::sides`]). A row
 /// whose call does not expand does not link, and `unlinked` gives the
 /// finding (`definition not held: <hash>`, a call that does not fit its
-/// body, or one that costs more than the limit).
+/// body, or one that costs more than the limit). Each row adds the keys
+/// of [`prodrome_wire::json_calls`], which name its calls by the names of
+/// its prodrome, and the answer adds `definitions`
+/// ([`prodrome_wire::json_definitions`]), as the command line's
+/// `list --json` does.
 pub fn entries<E>(
     replica: &SideReplica<E>,
     at: Option<String>,
@@ -1585,18 +1593,33 @@ where
     let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
+    let names = E::names(read.nodes, &policy);
     let mut rows =
         prodrome::view::entries(nodes, bodies, moment, &policy).map_err(|e| e.to_string())?;
     rows.sort_by(list_order);
     let schema = E::side_vocabulary(&replica.replica.schema);
+    let limit = Policy::<E::Side>::limit(&policy);
+    let entries = rows
+        .iter()
+        .map(|entry| {
+            let home = prodrome_of(entry.genesis.as_ref());
+            let words = Words {
+                named: names.of(&home),
+                bodies: bodies.get(&home).unwrap_or(&NO_BODIES),
+                limit,
+            };
+            json_entry(schema, entry, &words)
+        })
+        .collect();
     read.answer(vec![
         ("at", Value::String(iso(instant_of(moment)))),
-        (
-            "entries",
-            Value::Array(rows.iter().map(|entry| json_entry(schema, entry)).collect()),
-        ),
+        ("entries", Value::Array(entries)),
+        ("definitions", prodrome_wire::json_definitions(&names)),
     ])
 }
+
+/// The bodies of a prodrome that holds no `Defined`.
+static NO_BODIES: Bodies = Bodies::new();
 
 /// §6.1 and §6.4, per prodrome: the environment FPL's terms read at `at`
 /// under `untrusted`, and every entity's fulfillment function (`absent`

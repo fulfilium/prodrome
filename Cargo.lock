@@ -679,6 +679,7 @@ dependencies = [
  "prodrome-data",
  "prodrome-fpl",
  "prodrome-reading",
+ "prodrome-term",
  "prodrome-todo",
  "serde_json",
 ]

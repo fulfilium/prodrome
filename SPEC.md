@@ -853,11 +853,27 @@ every tip), and each todo change whose deps name a `Defined`. It keeps
 every other todo write. A store on disk at the todo schema alone refuses
 every append while it holds such a print, and its `receive` of a replica
 whose objects include a `Defined` refuses the receipt whole. The command
-line of this repository opens every store at the composed schema, writes
-no `Defined`, and says in its help text when a program at the todo schema
-alone stops writing. The WebAssembly module of this repository opens every
-replica at the composed schema too, so it reads every row of a store as the
-command line reads it (law 97).
+line of this repository opens every store at the composed schema. Its verb
+`define` writes a `Defined`. The first `Defined` of a store is a step that
+cannot be undone, so `define` writes it only with `--start-definitions`,
+and without the flag it refuses, writes nothing, and says what a program at
+the todo schema alone loses. The help text of the command line says the
+same. The WebAssembly module of this repository opens every replica at the
+composed schema too, so it reads every row of a store as the command line
+reads it (law 97).
+
+**A call by name.** A writer that names a body by its name, as the command
+line's `--call NAME` does, resolves the name once, at the write: the name
+reads the body that its register reads under the writer's policy, over
+every write that the writer's replica holds (§6, "The registers of a
+name"). The write holds the hash of that body and never the name. So a
+later `Defined` of the name, by any writer, changes no call that exists,
+and no reading of one (law 119): a todo follows a new body only when a
+writer writes a new call. A writer refuses a name whose register reads no
+body under its policy, or two bodies in a conflict, and the command line
+prints the hashes, so that a person can call one body by its hash. The
+store refuses none of these writes: the check is the writer's courtesy, by
+`mk_call` against the bodies that the writer holds (§7.5).
 
 ## 5. Standing
 
@@ -1194,6 +1210,34 @@ FPL, below. A content record joins whoever wrote it.
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
    or not linking, by `(genesis, id)`.
+   THE WORDS OF A ROW name each call of its `spec` (§7.5) by the names of
+   its prodrome (§6, "The registers of a name"), read under the policy over
+   every write; they change no value. A reader prints a call of the body
+   `h` as the first name whose register reads `h` alone; as a name and `?`
+   where no name reads `h` alone and a name reads it in a conflict; and as
+   `#` and the first 8 characters of `h` otherwise. It prints each argument
+   as the words that write it: a number, an ISO instant, a span of whole
+   days (`3d`) or hours (`12h`), a todo id, and, for a term, `0.7` for
+   `Flat(value=0.7)`, the id for `Ref` and `STORE/TODO` for `RefIn`; any
+   other argument prints as its term with its calls by name. The reader
+   never prints a body: `claim(0.7, 0.4)`, and not its expansion. The JSON
+   of a row (the command line's `list --json` and `show --json`, and the
+   WebAssembly module's `entries`) keeps every key of release 0.11.0 with
+   its value, `spec` the canonical print and `unlinked` the library's words
+   with no name, and adds three keys: `shown`, the function with each call
+   by its name, which is `spec` for a function with no call; `calls`, each
+   body that the function calls, in the order of its first call, as
+   `{definition, names, text, reads}`, with the names whose register reads
+   it, the line that the command line's `show` prints for it, and each
+   reference that the call reads once expanded, as `{store, entity}` with
+   `store` `null` for the row's own prodrome; and `unexpanded`, where the
+   row does not link at `t` for a call that did not expand, the finding of
+   each such call in the library's words with the name beside the hash,
+   and `null` otherwise. The answer that holds the rows adds
+   `definitions`: each name of the DAG's `Defined` events with the hashes of
+   the bodies that its register reads under the policy, sorted, none for a
+   name that the policy binds no `Defined` of. A program that reads 0.11.0's
+   keys reads this JSON.
    `confidence` says whether the
    answer is the confirmed reading whole: a claim refused, a candidate
    content record the policy does not `confirm`, or both. Checked against `conformance/view/*.py` — SEEDED, not
@@ -3789,6 +3833,26 @@ definitions", and §7.5, "The bodies of a prodrome").
     `definitions.rs::two_writers_who_define_one_name_unseen_conflict`,
     `definitions.rs::the_limit_of_a_reading_is_its_policys`,
     `define_vectors.rs::every_store_with_definitions_reads_its_rows_and_its_names`.
+
+Law 119 is the law of a call by name (§4, "A call by name").
+
+119. **A later definition of a name changes no reading of a call.** Over
+    every script of two writers, each with a replica of one store of todos
+    with definitions, whose steps are a `Defined` of one of two names with
+    a body of each sort, by a trusted or an untrusted writer, a write of a
+    todo's price as a call by name, which resolves the name under the
+    reader's policy over the writer's replica and writes nothing where the
+    name reads no body or two, and a sync of one replica into the other:
+    after every step that brings a replica no todo event, each row of that
+    replica reads, at every instant at which it linked before the step, the
+    value that it read before it. A call by name holds the hash that the
+    name read at the write. The word of each call is the name whose
+    register reads its body alone, and otherwise a hash or a name in
+    conflict. The law is over sequences, so it runs at 20,000 cases before
+    a change to names is ready.
+    `words.rs::a_later_define_changes_no_reading_of_a_call`,
+    `words.rs::a_long_run_of_later_defines`,
+    `cli/tests/verbs.rs::a_later_define_changes_no_call`.
 
 ## 10. Non-goals
 

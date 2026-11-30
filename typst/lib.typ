@@ -185,6 +185,15 @@
   }
 }
 
+/// A row's price where it calls a definition: the function as `prodrome show`
+/// prints it, each call by its word (`entry.shown`, "priced by claim(0.7,
+/// 0.4)"), and not the expansion of its body. Nothing for a row whose
+/// function calls nothing.
+#let _called(entry) = {
+  let calls = entry.at("calls", default: ())
+  if calls.len() > 0 { _span("call", [priced by #raw(entry.shown)]) }
+}
+
 /// THE THIRTY DAYS: a todo's marks (`data.marks`), drawn as the design's
 /// `trace` around the instant the data was read at. Nothing for a todo with
 /// no marks, or where HTML cannot hold a drawing.
@@ -196,6 +205,24 @@
 }
 
 // --- the list ----------------------------------------------------------------
+
+/// The words of the stores (`data.definitions`): each word with the first 12
+/// characters of the hash of each body that it names, two or more where
+/// writers who did not see each other gave it two bodies, and none where
+/// only a writer whom the reading does not trust defined it. Nothing for
+/// stores that define no word.
+#let _definitions(data) = {
+  let words = data.at("definitions", default: (:))
+  if words.len() > 0 {
+    heading(level: 2)[Definitions]
+    list(..words.pairs().map(((word, hashes)) => _sep(
+      raw(word),
+      if hashes.len() == 0 [defined only by an untrusted writer] else if hashes.len() == 1 {
+        raw(hashes.at(0).slice(0, 12))
+      } else [in conflict: #hashes.map(h => raw(h.slice(0, 12))).join([, ])],
+    )))
+  }
+}
 
 /// The roadmap: every open todo, most urgent first, each with its price and
 /// a link to its page. `href` turns a row's key into that link. The closed
@@ -220,7 +247,7 @@
     ..open
       .map(e => (
         price(e.value),
-        [#link(href(_key(e)), raw(_key(e))) \ #_text(_body(data, e), markup)#if e.loop != none [\ #_span("loop")[on a loop]]#_waits(e, "waits", [\ waits on])],
+        [#link(href(_key(e)), raw(_key(e))) \ #_text(_body(data, e), markup)#if e.at("calls", default: ()).len() > 0 [\ #_called(e)]#if e.loop != none [\ #_span("loop")[on a loop]]#_waits(e, "waits", [\ waits on])],
       ))
       .flatten(),
   ))
@@ -233,6 +260,8 @@
       if e.at != "" [since #when(e.at)],
     )))
   }
+
+  _definitions(data)
 })
 
 // --- one item ----------------------------------------------------------------
@@ -403,6 +432,10 @@
     if detail != "" { _div("detail", _text(detail, markup)) }
 
     heading(level: 2)[Price]
+    let calls = entry.at("calls", default: ())
+    if calls.len() > 0 {
+      _div("call", [Priced by #raw(entry.shown). #calls.map(c => raw(c.text)).join([; ])])
+    }
     let tree = data.at("explain", default: (:)).at(todo, default: none)
     if tree != none { _div("explanation", explanation(tree)) } else {
       let why = _unexplained(entry)
