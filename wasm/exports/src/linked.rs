@@ -132,7 +132,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use prodrome::event::Hash;
-    use prodrome::fpl::{instant_of, mk_flat, Node, Prodrome, Unknown};
+    use prodrome::fpl::{instant_of, mk_flat, Nesting, Node, Prodrome, Unknown};
     use prodrome::literal::Datetime;
     use prodrome::term::{Sort, Unexpanded, Unfit};
 
@@ -165,7 +165,9 @@ mod tests {
                             ),
                             Unexpanded::Unfit(genesis.clone(), Unfit::Bound("a bound".to_owned())),
                             Unexpanded::TooLarge(genesis.clone(), u128::MAX),
+                            Unexpanded::TooDeep(genesis.clone()),
                         ]),
+                        nesting: Nesting::TooDeep,
                     }),
                 ),
             ]),

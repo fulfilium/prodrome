@@ -1,4 +1,4 @@
-//! Law 119 on a fold: what the fold keeps for each entity, the basis that an
+//! Law 122 on a fold: what the fold keeps for each entity, the basis that an
 //! append reads, equals the basis read fresh from the entity's stream.
 
 use crate::fold::{read, Product};
@@ -17,7 +17,7 @@ use crate::schema::Schema;
 ///
 /// # Errors
 ///
-/// Law 119, with the entity and what differs.
+/// Law 122, with the entity and what differs.
 pub fn fresh<E: Schema>(folded: &Folded<E>) -> Result<(), Broken> {
     for (genesis, prodrome) in folded.prodromes() {
         for (key, stream) in prodrome {
@@ -25,7 +25,7 @@ pub fn fresh<E: Schema>(folded: &Folded<E>) -> Result<(), Broken> {
             let plain = heads(stream);
             if kept != plain {
                 return Err(Broken::of(
-                    119,
+                    122,
                     format!("the fold keeps the heads {kept:?} of {key:?}, and its stream's are {plain:?}"),
                 ));
             }
@@ -35,7 +35,7 @@ pub fn fresh<E: Schema>(folded: &Folded<E>) -> Result<(), Broken> {
                 .and_then(|()| every.climbed(&kept))
                 .map_err(|why| {
                     Broken::of(
-                        119,
+                        122,
                         format!(
                             "the kept product of {key:?} reads other values than its stream's: {why}"
                         ),
