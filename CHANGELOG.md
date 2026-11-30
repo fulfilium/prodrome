@@ -281,6 +281,101 @@ a host passes: no event of a store defines a body yet.
   and functions with calls of every finding. The vector vocabulary gains
   `Expansions`, `BodyCase` and `CallCase`.
 
+### Added: definitions as events, and readings that call them
+
+A store of todos holds definitions (`docs/design-kernel-definitions.md`,
+stage 3, the third pull request). A host opens every store of todos at the
+composed schema `Composed<P> = Both<TodoEvent<P>, Definitions>`, with the
+vocabulary of `composed::vocabulary()`, whatever the directory holds. A
+`Defined(name, at, actor, body, note)` gives a name a body. Every reading
+collects the body of every `Defined` of a prodrome, of every name and every
+writer, and each call of that prodrome calls those bodies. A store that
+holds no `Defined` reads at the composed schema as before, byte for byte
+(law 110). A program that opens a store at the todo schema alone reads it
+as before until some program writes the first `Defined` to it. From then,
+that program reads the `Defined` as a print that does not parse, and it
+refuses every write to the store (SPEC §4). THE STORED FORMAT gains one
+event constructor, `Defined`, in the new schema of definitions. No
+existing stored byte, print, hash, reading or vector changes.
+
+- **`prodrome-term`: the schema of definitions.** `definitions::Definitions`
+  is the event, `Definition` its body and note, `DefinitionsVocabulary` its
+  vocabulary, and `mk_defined` builds one. Its key is a `Name`, and its one
+  register is discrete. The parse of a `Defined` admits its body through
+  `mk_body`. `Body` implements `Literal`, with `Body::to_value` and
+  `Body::from_value`, which `parse_body` reads through.
+- **`prodrome-todo`: the store of todos with definitions.**
+  `composed::Composed`, `composed::ComposedVocabulary` and
+  `composed::vocabulary`, which refuses a payload whose names collide with
+  the schema of definitions.
+- **`prodrome-reading`: the bodies of a prodrome.** `fold::bodies` collects
+  the body of every `Defined` among the nodes of a composed store, by
+  prodrome, at no instant and under no policy. `sides::Sided` gives a
+  reader of one schema the nodes of its side and the bodies: the todo
+  schema alone holds none, and `Both<A, Definitions>` holds the bodies of
+  its right side.
+- **The limit of the gas of one call is the policy's.** `Policy::limit`
+  gives it, and its default is `policy::LIMIT`, 49,150 nodes.
+  `term::LIMIT` is the same constant. `Proven<P>` gives the limit of `P`.
+- **`prodrome-fpl`:** `fpl::Library` is the bodies of each prodrome.
+- **`prodrome-data`:** `Name` implements `Literal`. The trait
+  `schema::headed::Body` gains `nested` and `nested_names`, whose defaults
+  read `NESTED`, so that a schema can nest a vocabulary that is built at run
+  time.
+- **The command line opens every store at the composed schema.** It writes
+  no `Defined`, and its help text says when a program at the todo schema
+  alone stops writing. `prodrome_cli::open` opens a store.
+- Law 118, the law of the bodies that a reading holds, and the second
+  exception of law 2 (SPEC §9). Law 108 holds for the store of todos with
+  definitions, and law 110 for the store that the command line of release
+  0.11.0 wrote, which `core/tests/fixtures/todos-0.11` holds with the
+  answers of that release.
+- `conformance/define.py` is new: six stores of todos with definitions,
+  written by hand from the laws. The vector vocabulary gains `Defines`,
+  `DefineCase`, `Wrote`, `Priced` and `Named` (SPEC §2).
+
+Three rules that the review of the pull request asked for:
+
+- **A body that arrives never takes a number away.** A call whose plain
+  expansion reaches a callee that the reading does not hold, in its body or
+  in an argument that the expansion copies, does not expand: its leaf is
+  `Undefined` with the first such callee, because its gas is not defined
+  yet. Before, such a call was priced with the missing callee as one node,
+  so a `Defined` that arrived later could make the call `TooLarge` and take
+  away the value of a row whose leaf stood in a piece not in force. No
+  vector of `bodies.py` moves.
+- **The todo side reads every todo write.** `Node::left` and `Node::right`
+  keep every event of their side, also a change whose deps name an object
+  of the other side, and drop only the other side's events and the objects
+  with no event that rest on one. Before, a todo change with a dep on a
+  `Defined`, which any peer can deliver, was dropped with every later write
+  of its todo, while the composed append rested on it. The command line's
+  check of the todos that a store holds reads the todo side.
+- **The viewer does not read calls yet.** The WebAssembly module reads a
+  replica at the todo schema alone, so it reads a `Defined` as a print that
+  does not parse and every call as "definition not held". A next pull
+  request opens the replica at the composed schema.
+
+The public signatures that change:
+
+| Item | Before | After |
+|---|---|---|
+| `prodrome_reading::fold::stores` | `stores(folded, at, policy)` | `stores(folded, bodies: &Library, at, policy)` |
+| `prodrome_reading::view::entries` | `entries(nodes, t, policy)` | `entries(nodes, bodies: &Library, t, policy)` |
+| `prodrome_reading::view::entries_with`, `stores_with`, `read_with` | `(nodes, t, policy, others)` | `(nodes, bodies: &Library, t, policy, others)` |
+| `prodrome_wire::Rows` | `Rows<D, P>`, `dag() -> &Dag<TodoEvent<P>>` | `Rows<D, E>` with `E: Sided<Side = TodoEvent<P>>`, and `dag() -> &Dag<E>`; `Rows::of` and `Rows::with_stores` read the todo side and the bodies of the DAG |
+| `prodrome_wire::json_entries` | `json_entries<D, P>(&Rows<D, P>, …)` | `json_entries<D, E, P>(&Rows<D, E>, …)` |
+| `prodrome_cli::Store` | `EventStore<TodoEvent<Todo>, Untrusted>` | `EventStore<Composed<Todo>, Untrusted>` |
+| `prodrome_cli::Reading::rows` | `Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>` | `Rows<Arc<Dag<Composed<Todo>>>, Composed<Todo>>` |
+| `prodrome_cli::others::geneses` | `geneses(&Dag<TodoEvent<Todo>>)` | `geneses(&Dag<Composed<Todo>>)` |
+| `prodrome_github::plan` | `dag: &Dag<TodoEvent<Todo>>` | `dag: &Dag<Composed<Todo>>` |
+
+A reader of a store that holds no `Defined` passes the empty `Library`. The
+wasm exports read a replica at the todo schema alone, so they pass the
+empty `Library`, and their types do not change. `Body::to_value` and
+`Body::from_value` are new, and `Rows::nodes()` gives the nodes of the todo
+side alone.
+
 ## [0.11.0] - 2026-11-29
 
 A loop of references heals (`docs/design-loops-heal.md`, stages 1 to 3,

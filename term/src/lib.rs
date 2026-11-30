@@ -11,9 +11,13 @@
 //!   a [`literal::codec::Literal`](prodrome_data::literal::codec::Literal),
 //!   so a stored type can hold one in a field.
 //!
-//! `prodrome-core` re-exports [`term`] and [`schedule`] at the same paths,
-//! and each item of [`fpl`] at `prodrome::fpl`.
+//! - Define: [`definitions`] is the schema of the events that give a body
+//!   a name, `Defined(name, at, actor, body, note)`.
+//!
+//! `prodrome-core` re-exports [`term`], [`schedule`] and [`definitions`] at
+//! the same paths, and each item of [`fpl`] at `prodrome::fpl`.
 
+pub mod definitions;
 pub mod fpl;
 pub mod schedule;
 pub mod term;

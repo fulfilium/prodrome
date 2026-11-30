@@ -1,0 +1,13 @@
+todo       both
+read at    2027-01-10T09:00:00
+state      open
+confidence confirmed
+created    2027-01-04T09:15:00
+price      0.200
+spec       Least(terms=(Ref(todo='docs'), Ref(todo='tests')))
+stated     --as docs --as tests
+waits on   docs  1.000
+           tests  0.200
+body       the least of two
+stream     8023bfd7b2e3f17c3727396414066cb8cfd1f99db8841ac6c58fdd44424988f4
+           c087dbd655bcbb926f14d8dac0213292c9db86ae9f924ed4feb2ad5ff6af10f5

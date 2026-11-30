@@ -11,6 +11,10 @@ use crate::fpl::Env;
 use crate::lack::Lack;
 use crate::node::{Node, Prodrome};
 
+/// The bodies of each prodrome, which the calls of its functions call
+/// (SPEC §7.5). A prodrome that the map does not hold holds no body.
+pub type Library = BTreeMap<Prodrome, Bodies>;
+
 /// One prodrome as a reference reads it (SPEC §7.2): the function of each
 /// entity, under the key that an unqualified `Ref` inside the prodrome uses,
 /// and the environment that its `After` and `Recur` nodes read.

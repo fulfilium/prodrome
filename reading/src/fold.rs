@@ -10,10 +10,13 @@ pub use prodrome_dag::fold::*;
 pub use prodrome_todo::todo::{Kind, Registers, Write};
 
 use prodrome_dag::policy::Policy;
-use prodrome_dag::registers::{Folded, Prodrome};
+use prodrome_dag::registers::{Folded, Node, Prodrome};
 use prodrome_data::policy::Everything;
+use prodrome_data::schema::both::{Both, Listed};
+use prodrome_data::schema::side::Side;
 use prodrome_data::stamp::Stamp;
-use prodrome_fpl::fpl::{self, Env, FplError, Instant};
+use prodrome_fpl::fpl::{self, Env, FplError, Instant, Library};
+use prodrome_term::definitions::Definitions;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::Term;
 use prodrome_todo::event::{Authored, TodoEvent, TodoId};
@@ -230,21 +233,57 @@ pub fn member<E: History + Bind>(
 /// Each member reads from its own prodrome alone (law 23). No qualified
 /// reference names the legacy member, so only its own terms read it.
 ///
+/// Each member calls the bodies that `bodies` holds for its own prodrome
+/// ([`bodies`]), so a call that another member reads through a `RefIn`
+/// calls the bodies of the prodrome that holds the call. The limit of the
+/// gas of one call is the policy's ([`Policy::limit`]). A reader of a store
+/// that holds no `Defined` gives the empty [`Library`].
+///
 /// # Errors
 ///
 /// Returns an error where [`flatten`] cannot build a function.
 pub fn stores<E: History + Bind>(
     folded: &Folded<E>,
+    bodies: &Library,
     at: Instant,
     policy: &impl Policy<E>,
 ) -> Result<fpl::Stores, FplError> {
-    folded
-        .prodromes()
-        .iter()
-        .map(|(genesis, prodrome)| {
-            Ok((prodrome_of(genesis.as_ref()), member(prodrome, at, policy)?))
-        })
-        .collect()
+    let mut stores = fpl::Stores::new().limited(policy.limit());
+    for (genesis, prodrome) in folded.prodromes() {
+        let home = prodrome_of(genesis.as_ref());
+        if let Some(bodies) = bodies.get(&home) {
+            stores = stores.defining(home.clone(), bodies.clone());
+        }
+        stores = stores.with(home, member(prodrome, at, policy)?);
+    }
+    Ok(stores)
+}
+
+/// The bodies of each prodrome (SPEC §7.5, "The bodies of a prodrome"):
+/// the body of every `Defined` among `nodes`, of every name and every
+/// writer, under its hash.
+///
+/// The set grows with the objects and is joined by union. It is read at no
+/// instant and under no policy, as the deps of a change are (SPEC §5): a
+/// call holds the hash of the body that it calls, so neither the writer of
+/// the body nor the instant of its event changes what the call means. Two
+/// replicas that hold one object set hold the same bodies, whatever order
+/// the objects arrived in.
+#[must_use]
+pub fn bodies<A>(nodes: &[Node<Both<A, Definitions>>]) -> Library
+where
+    A: Schema<Vocabulary: Listed>,
+{
+    let mut library = Library::new();
+    for node in nodes {
+        if let Some(Side::Right(defined)) = node.event().map(Both::side) {
+            let held = library
+                .entry(prodrome_of(node.genesis().as_ref()))
+                .or_default();
+            *held = std::mem::take(held).with(defined.body().body().clone());
+        }
+    }
+    library
 }
 
 /// The prodrome that `genesis` begins: the legacy chain where it is `None`.

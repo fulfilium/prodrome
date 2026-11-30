@@ -86,11 +86,13 @@ fuzzed.
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
-`Changes`, `Husks`, `Hashes`, `Loops`, `Findings`; `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
+`Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Findings`;
+`FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
-`FindingCase`;
+`BodyCase`, `CallCase`, `DefineCase`, `FindingCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
+`Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
 `Knot`, `Asked`, `Row`, `Layer`, `Normal`; and, for an explanation's
 decoration, `Node`, `NoteEntry`, `One`, `Many`, `Maps`, `Fields`, `Pair`. A
@@ -791,9 +793,14 @@ whose events are the events of `A` and the events of `B`:
   reads at `Both<A, B>` as it reads at `A`.
 - A reader of one schema reads the nodes of that side alone, at the types of
   that schema. In a prodrome that a `Genesis` begins, the other side's
-  objects are not among them, and neither is an object that rests on one,
-  such as a signature of it: a store of the schema alone would not hold them
-  in its history. In the legacy prodrome, the other side's objects are nodes
+  objects are not among them, and neither is an object with no event that
+  rests on one, such as a signature of it or a snapshot above it: a store
+  of the schema alone would not hold them in its history. Every event of
+  the reader's own schema is among them, also a change whose deps name an
+  object of the other side: the fold reads such a dep as a dep on an object
+  of another entity (§3, a foreign dep), which places nothing, and `verify`
+  reports it. So every write that a composed append rests its deps on is a
+  write that the side reads (law 108). In the legacy prodrome, the other side's objects are nodes
   with no event, which keep the prodrome's order, so that a write above one
   still descends from the writes below it.
 - A reference (§3, "`verify`") requires an event of one constructor of its
@@ -813,6 +820,44 @@ Two limits stand at the edge of a composed store:
   that opens the directory at `A` alone reads that object as a print that
   does not parse, and refuses every write to the directory. Open the
   directory at `Both<A, B>` before the first event of `B` is written.
+
+**The schema of definitions.** A DEFINITION gives a name to a body of the
+body language (§7.5). It is an event of a schema of its own, `Definitions`:
+
+- `Defined(name, at, actor, body, note)`
+
+`name` is the event's key, a `Name` (§8): it matches
+`^[A-Za-z][A-Za-z0-9_]*$`. `body` is a body in the grammar of §7.5, and the
+parse admits it through the three rules of §7.5. So a print whose body
+breaks a rule is not an event of the schema, and a store reads its file as
+a print that does not parse (§3). `note` is text for people, such as the
+names that the writer gives the parameters. A `Defined` writes the one
+register of its name, whose order is discrete (§6, "The registers of a
+name"). The schema asks a policy about every `Defined` (§5), so a `Defined`
+by an actor whom the policy does not trust is a claim.
+
+**A store of todos with definitions.** A host opens every store of todos at
+the composed schema `Both<todo, Definitions>`, with the vocabulary that the
+union of the two vocabularies gives, whatever the directory holds. A reader
+of todos reads the todo side's nodes, at the types of the todo schema, and
+the bodies of each prodrome (§7.5, "The bodies of a prodrome"). A directory
+that holds no `Defined` reads at the composed schema as it reads at the todo
+schema alone: every object has its own bytes and its own name, `verify`
+finds the same, and the todo side lists the same rows (law 110). A program
+that opens the directory at the todo schema alone reads it as before until
+the first `Defined` is written to it. From then, by the second limit above,
+that program reads each `Defined` as a print that does not parse, and its
+reading leaves out each `Defined` and everything that rests on one: each
+signature of a `Defined`, each snapshot taken after it (a snapshot names
+every tip), and each todo change whose deps name a `Defined`. It keeps
+every other todo write. A store on disk at the todo schema alone refuses
+every append while it holds such a print, and its `receive` of a replica
+whose objects include a `Defined` refuses the receipt whole. The command
+line of this repository opens every store at the composed schema, writes
+no `Defined`, and says in its help text when a program at the todo schema
+alone stops writing. The WebAssembly module of this repository reads a
+replica at the todo schema alone, so it reads a store with a `Defined` as
+that program does, and a call there as "definition not held".
 
 ## 5. Standing
 
@@ -1161,6 +1206,16 @@ FPL, below. A content record joins whoever wrote it.
    No program writes these files. A row changes by hand, as
    `conformance/README.md` says.
 
+**The registers of a name.** An entity of the schema of definitions is a
+name, and it has one register, `definition`. Its value is the whole
+`Defined` event under the discrete order, as a register of the todo schema
+is. So a later `Defined` of a name replaces each earlier one that its
+writer saw, and two writers who define one name without seeing each other
+give the register two candidates: a conflict (laws 31 and 37). The names of
+a body are the names whose reading holds it. A call holds the hash of its
+body and never a name (§7.5), so a `Defined` that gives a name a new body
+changes no call.
+
 **A cache is a tabulation of a pure function.** A CACHE is a set of pairs
 of a KEY and a value. A key is two names: the name of a function, which
 covers its code and every input that the code reads besides its argument,
@@ -1479,7 +1534,8 @@ Standing = Term(Closed) | OnLoop | Unknown(nodes, calls)
 ```
 
 `link` reads the function of each node EXPANDED (§7.5) with the bodies of
-the node's own prodrome, under the limit of the gas of the set. The leaf of
+the node's own prodrome, under the limit of the gas of the set, which is
+the limit of the reading's policy. The leaf of
 a call that did not expand reads exactly as a reference to a node that
 `stores` does not hold: the walk steps to it and stops there, and a node
 whose walk meets it is `Unknown`, with the finding of the call in `calls`
@@ -1847,8 +1903,19 @@ does not expand where:
 
 A leaf with the finding takes the call's place. Only `link` reads it
 (§7.2), so a row whose walk reaches the leaf does not link, with the
-finding. A call inside a body that names no body, or that has a wrong count
-or sort of arguments, is a leaf in its own place: the body's text alone
+finding. A call whose PLAIN EXPANSION REACHES a callee that `bodies` does
+not hold, in its body, in a body that the body calls, or in a term
+argument that the plain expansion copies, does not expand either: its gas
+is not defined yet, because the body that arrives adds its nodes. Its leaf
+is `Undefined` with the first such callee in declaration order. So the
+readings are monotone in the set of bodies: a body that arrives changes
+only rows that did not link, into a value or into another finding, at
+every instant, under every limit. The cost is locality inside one call: an
+unheld callee in a piece of an argument that is not in force blocks the
+call that holds the argument, where it is read. A call of the term that
+stands in a piece not in force still decides nothing of the rest. A call
+inside a body that has a wrong count or sort of arguments, of a callee
+that is held, is a leaf in its own place: the body's text alone
 decides it. A value that a sort or a smart constructor refuses inside a
 body depends on the arguments of the call of the term that reached it, so
 it makes that call `Unfit`, as the plain substitution of that call is
@@ -1895,7 +1962,45 @@ largest expansion of nested complements, 14 deep, that a reader built
 through the smart constructors and evaluated once within the time of one
 `prodrome list` of 1,000 todos, as the design note's section 3 measured.
 
-Laws 100 to 103.
+**Where the limit lives.** The limit is a part of the reading's POLICY
+(§5): a policy gives it beside the standing of each event, and every policy
+gives the default unless its host says otherwise. So two readers of the
+same events at the same instant under the same policy read the same, and
+the limit is no part of the stored format: nothing is refused at a write.
+
+**The bodies of a prodrome.** The bodies that the calls of a prodrome call
+are the body of every `Defined` of the prodrome (§4), of every name and
+every writer, each under its hash: a set that grows with the objects and
+that the union joins. The set is read at no instant and under no policy, as
+the deps of a change are (§5, "Naming is structural, belief is not"). A
+call holds the hash of the syntax that it calls, so neither the writer of
+the body nor the instant of its event changes what the call means. A
+policy decides which body a NAME reads (§6, "The registers of a name"), and
+which events that write calls bind. So two replicas that hold one object
+set read every call alike, whatever order the objects arrived in (law 118).
+
+A `Defined` is an object of the DAG like any other, so a `Defined` whose
+deps name an object that the store does not hold, or one that it cannot
+read, waits outside the interior (§3, law 40): its body is not held until
+its parents are. The bodies stay a function of the object set, and they
+only grow with it.
+
+The store refuses nothing. A row whose walk reaches a call of a body that
+the set does not hold does not link, with `Undefined`, whoever wrote the
+call, as a row with a reference to a todo that the prodrome does not hold
+does not link. A receipt, a pull of a frontier and a selective accept do
+not change. To carry a definition into another store, a writer writes the
+same body there in a `Defined`; the body has one hash in both stores. A
+store that holds no `Defined` holds no body, and its rows read as the rows
+of its todos read with no call expanded.
+
+So a `Defined` that arrives or is appended changes the earlier readings of
+the rows that did not link for "definition not held" to their readings
+with the body, at every instant, also before the `Defined`'s `at`. It
+changes nothing else, and it changes no number into another number. This
+is the second exception of law 2.
+
+Laws 100 to 103 and law 118.
 
 ## 8. Types an implementation must have
 
@@ -1969,9 +2074,14 @@ Against `conformance/*.py` and on generated inputs:
    `verify_prints` checks the law over the files of a directory (§3).
    `finding_kinds.rs::a_print_that_is_not_canonical_is_read_and_breaks_law_1`.
 2. **Prefix.** Appending a later event changes no earlier moment's reading,
-   except the head's unit (§6.4): a todo's first spec or first checklist,
-   recorded late, re-heads its curve before it. With both halves recorded,
-   exact.
+   with two exceptions. The first is the head's unit (§6.4): a todo's first
+   spec or first checklist, recorded late, re-heads its curve before it.
+   The second is a body (§7.5, "The bodies of a prodrome"): a `Defined`
+   that arrives or is appended changes the earlier readings of the rows
+   that did not link for "definition not held" to their readings with the
+   body, at every instant, also before the `Defined`'s `at`, and changes no
+   other reading and no number into another number (law 118). With both
+   halves recorded, exact.
 3. Independent events commute; a uniform shift of every `at` changes no
    reading.
 4. `history.at(t) == env(t)`: by definition, since both are the registers
@@ -3502,6 +3612,14 @@ schema").
     `both.rs::an_untrusted_writer_claims_on_either_side`,
     `both.rs::a_composed_store_holds_its_inflationary_side_to_its_reading`,
     `both.rs::a_reference_to_the_other_side_is_refused_where_the_side_alone_takes_it`.
+    The law holds for the store of todos with definitions (§4): over a log
+    of todo events and `Defined` events by two writers, with syncs halfway
+    and at the end, the todo side lists the rows of the store of todos
+    alone, read with the same bodies, at every instant of the log, and each
+    name reads the same writes, confirmed and claimed, as a store of
+    definitions alone.
+    `definitions.rs::each_side_of_a_store_of_todos_reads_as_its_schema_alone`,
+    `definitions.rs::a_defined_prints_and_parses_and_a_refused_body_is_unread`.
 
 109. **A composed vocabulary is disjoint, and a print holds no side.**
     `Union::new` refuses two vocabularies where one schema names an event
@@ -3526,6 +3644,16 @@ schema").
     todo side lists the same entries.
     `both.rs::a_reader_of_todos_reads_the_todo_side_of_a_composed_store`,
     `both.rs::a_store_of_todos_opened_at_a_composed_schema_reads_as_before`.
+    The store of todos that the command line of release 0.11.0 wrote,
+    `core/tests/fixtures/todos-0.11`, opened at `Both<todo, Definitions>`,
+    reads every object with its own bytes, verifies as before, and lists
+    the same rows; the command line of this release answers `list`, `list
+    --json`, `show` and `verify` on it byte for byte as release 0.11.0
+    answered. After the first `Defined`, a program at the todo schema alone
+    reads that object as a print that does not parse and refuses every
+    write, and the composed store takes every write.
+    `definitions.rs::a_store_of_todos_written_before_definitions_opens_at_the_composed_schema`,
+    `verbs.rs::a_store_written_by_release_0_11_reads_as_it_did`.
 
 111. **The short form holds no content.** A store whose every text field,
     name of an entity, actor, number and instant, and the path of the
@@ -3630,6 +3758,32 @@ out of the set.
     once. Generator: `a_set_with_loops()` and a sequence of up to 15
     questions.
     `link_laws.rs::the_links_of_a_set_answer_as_a_link_made_alone`.
+
+Law 118 is the law of the bodies that a reading holds (§4, "The schema of
+definitions", and §7.5, "The bodies of a prodrome").
+
+118. **A reading calls exactly the bodies that it holds.** Over every script
+    of law 68's machine at `Both<todo, Definitions>`, with `Defined` events
+    of three names and nine bodies and calls of each shape among the
+    writes, faults among them, and syncs in any order: after every step,
+    at every replica, and at every instant, a row whose walk reaches a call
+    of a body that the replica does not hold does not link, with
+    `Undefined`, whoever wrote the call, and every other row reads as
+    before. The bodies that arrived since the step before change only the
+    readings of rows that did not link, and no row reads one number before
+    and another after. Two replicas that hold one object set read every
+    row alike. Every invariant of law 68 holds over the script. Against
+    `conformance/define.py`, each store of todos with definitions reads its
+    rows, the finding of each row that does not link, and the confirmed and
+    claimed bodies of each name.
+    The law is over sequences, so it runs at 20,000 cases before a change
+    to definitions is ready.
+    `definitions.rs::a_reading_calls_exactly_the_bodies_that_it_holds`,
+    `definitions.rs::a_long_run_of_held_bodies`,
+    `definitions.rs::a_call_read_through_a_ref_in_calls_the_bodies_of_its_own_prodrome`,
+    `definitions.rs::two_writers_who_define_one_name_unseen_conflict`,
+    `definitions.rs::the_limit_of_a_reading_is_its_policys`,
+    `define_vectors.rs::every_store_with_definitions_reads_its_rows_and_its_names`.
 
 ## 10. Non-goals
 
