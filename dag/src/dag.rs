@@ -27,7 +27,7 @@ use crate::sign::{Proof, Proved, Registrar};
 use crate::spread::spread;
 use prodrome_data::change::Change;
 use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
-use prodrome_data::husk::{HuskObject, Sender, Stored};
+use prodrome_data::husk::{Form, HuskObject, Sender, Stored};
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::schema::Schema;
 
@@ -96,6 +96,16 @@ impl<E> Dag<E> {
     /// (SPEC §3).
     pub fn husks(&self) -> &BTreeSet<Hash> {
         &self.husks
+    }
+
+    /// The form of the print held under `name`: a husk where [`Dag::husks`]
+    /// holds the name, and a whole for any other name.
+    pub fn form(&self, name: &Hash) -> Form {
+        if self.husks.contains(name) {
+            Form::Husk
+        } else {
+            Form::Whole
+        }
     }
 
     pub fn get(&self, name: &Hash) -> Option<&Envelope<E>> {

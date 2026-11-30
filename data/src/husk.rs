@@ -180,6 +180,13 @@ impl<E: Schema> HuskObject<E> {
     }
 }
 
+/// Which print an object was read from: the whole that its name is the hash of, or a husk of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    Whole,
+    Husk,
+}
+
 /// What a name holds: the whole that it is the hash of, or its husk.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stored<E> {
@@ -188,6 +195,14 @@ pub enum Stored<E> {
 }
 
 impl<E> Stored<E> {
+    #[must_use]
+    pub fn form(&self) -> Form {
+        match self {
+            Stored::Whole(_) => Form::Whole,
+            Stored::Husk(_) => Form::Husk,
+        }
+    }
+
     #[must_use]
     pub fn object(&self) -> &Envelope<E> {
         match self {
