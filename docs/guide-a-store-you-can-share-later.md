@@ -491,9 +491,20 @@ evaluate the term, because a declared schema has no price. To read the
 term at an instant, a program gives it to `fpl::link_term` with the stores
 that its references name, and `fpl::steps` lists the todos that it reads
 and the stores that are missing. A register reads a term field only under
-`Discrete()`, or a list of terms under `Inclusion()`. Where a field is a
-term, an event cannot take the name of a term's constructor, such as
-`Least` or `Ref`.
+`Discrete()`, or a list of terms under `Inclusion()`. Two terms are one
+value when their canonical prints are equal, so `Flat(value=0.0)` and
+`Flat(value=-0.0)` are two values, and two writers who state them at once
+have a conflict. The store refuses to append an event whose object would
+nest deeper than a reader parses: a term in a field nests at most 126
+levels, and one level less in a list.
+
+Where a field is a term, no event can take the name of one of the 22
+constructors of a term: `Absent`, `After`, `Arg`, `Call`, `Conj`, `Curve`,
+`CurvePoint`, `Decay`, `Flat`, `Gate`, `Importance`, `Least`, `Offset`,
+`OffsetBy`, `Periodic`, `Piece`, `Piecewise`, `Recur`, `Ref`, `RefIn`,
+`Shift` and `Within`. A program of a version before `Term()` refuses a
+schema text that names `Term()`, so publish such a schema only to readers
+of this version or later.
 
 If an application already stores the print of a term in a `Text()` field,
 do not change that field, because the store holds events with it. Declare
@@ -501,7 +512,10 @@ a new event with a `Term()` field in a new text, and keep the old event in
 the text. A reader then reads both events: it parses the old text with
 `fpl::parse_term`, and it takes the term of the new event as the parse gives
 it. To move an entity to the new form, append the new event for it. Its
-old events stay in the store unchanged.
+old events stay in the store unchanged. If an event of the old text takes
+one of the 22 names above, the new text cannot keep it beside a term field.
+Then keep the old store at its old schema, and write the new events, with
+new names, in a new store at the new schema.
 
 Write a real as a float, so write `1.0` and not `1`. The parse refuses an
 integer literal in a real field, and it refuses `-0.0`, because the zero
@@ -517,7 +531,7 @@ Each register has one of these orders:
 
 | Order | It reads | The reading |
 |---|---|---|
-| `Discrete()` | a field of any type; two terms are one value when their hashes are equal | each value that no later write replaced; two such values are a conflict |
+| `Discrete()` | a field of any type; two terms are one value when their prints are equal | each value that no later write replaced; two such values are a conflict |
 | `Total()` | an `Integer()` or a `Real()` field | the greatest value |
 | `Total(least=0)` | an `Integer()` field, or a `Real()` field with a real least value such as `0.0` | the greatest value; the parse refuses a value below the least value |
 | `Machine(covers=(…))` | an `Enum()` field | the highest states, where each pair `(lower, upper)` puts `upper` above `lower` |

@@ -5,11 +5,15 @@
 use prodrome::declared::{Datum, Declaration, Declared, Law};
 use prodrome::event::{canonical_envelope, parse_event, seal_hash, Envelope};
 use prodrome::fold::{read, Product};
+use prodrome::fpl::print_term;
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::{print_literal, Finite, Value};
 use prodrome::policy::Everything;
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
+use prodrome::term::Term;
 use proptest::prelude::*;
+
+use crate::common::calls::a_written_term;
 
 /// The type of the count: an integer, or a real in steps of a quarter.
 #[derive(Debug, Clone, Copy)]
@@ -47,7 +51,8 @@ impl Kind {
 
 /// A schema with one event, `Counted`, whose field `count` writes the
 /// register `count` under `order`. Its term field `aim` writes no register,
-/// so that law 106 holds over a schema with a term field.
+/// so that law 106 holds over a schema with a term field: each law draws
+/// the term (law 124).
 fn counts(kind: Kind, order: &str, inflationary: bool) -> String {
     let inflationary = if inflationary { "True" } else { "False" };
     format!(
@@ -62,15 +67,22 @@ fn counts(kind: Kind, order: &str, inflationary: bool) -> String {
 }
 
 /// The event that `actor` writes at the minute `minute`, with the count
-/// `literal`.
-fn counted(schema: &Declaration, actor: &str, minute: usize, literal: &str) -> Option<Declared> {
+/// `literal` and the term `aim`.
+fn counted(
+    schema: &Declaration,
+    actor: &str,
+    minute: usize,
+    literal: &str,
+    aim: &Term,
+) -> Option<Declared> {
     parse_event::<Declared>(
         schema,
         &format!(
             "Counted(tally='t', at=datetime(2026, 10, 1, {}, {}, 0), actor='{actor}', \
-             count={literal}, aim=Ref(todo='{actor}'))",
+             count={literal}, aim={})",
             minute / 60,
-            minute % 60
+            minute % 60,
+            print_term(aim)
         ),
     )
     .ok()
@@ -119,10 +131,17 @@ fn a_kind() -> impl Strategy<Value = Kind> {
     prop_oneof![Just(Kind::Integer), Just(Kind::Real)]
 }
 
-/// A step of a script: the replica `.0` writes the count `least + .1`, or,
-/// with `None`, receives what the other replica holds.
-fn a_script() -> impl Strategy<Value = Vec<(usize, Option<i64>)>> {
-    prop::collection::vec((0usize..2, prop::option::weighted(0.75, -2i64..6)), 0..16)
+/// A step of a script: the replica `.0` writes the count `least + .1` with
+/// the term `.2`, or, with `None`, receives what the other replica holds.
+fn a_script() -> impl Strategy<Value = Vec<(usize, Option<i64>, Term)>> {
+    prop::collection::vec(
+        (
+            0usize..2,
+            prop::option::weighted(0.75, -2i64..6),
+            a_written_term(),
+        ),
+        0..16,
+    )
 }
 
 proptest! {
@@ -181,12 +200,12 @@ proptest! {
         // whose reading the least value stands for.
         let mut read_before: [f64; 2] = [b, b];
         let mut greatest = b;
-        for (minute, (at, step)) in script.into_iter().enumerate() {
+        for (minute, (at, step, aim)) in script.into_iter().enumerate() {
             match step {
                 Some(offset) => {
                     let actor = ["ada", "bo"][at];
                     let n = kind.number(least + offset);
-                    let event = counted(&schema, actor, minute, &kind.literal(least + offset));
+                    let event = counted(&schema, actor, minute, &kind.literal(least + offset), &aim);
                     let Some(event) = event else {
                         prop_assert!(n < b, "{} parses, at or above {}", n, b);
                         continue;
@@ -232,13 +251,16 @@ proptest! {
         least in -4i64..4,
         x in 0i64..6,
         y in 0i64..6,
+        aims in [a_written_term(), a_written_term()],
     ) {
         let text = counts(kind, &format!("Total(least={})", kind.literal(least)), true);
         let schema = Declaration::admit(&text).expect("admitted");
         let replicas = [begun(&schema), MemoryStore::at(schema.clone())];
         sync(&replicas[0], &replicas[1], Sender::Stranger).expect("syncs");
-        for (replica, (actor, step)) in replicas.iter().zip([("ada", x), ("bo", y)]) {
-            let event = counted(&schema, actor, 1, &kind.literal(least + step))
+        for ((replica, (actor, step)), aim) in
+            replicas.iter().zip([("ada", x), ("bo", y)]).zip(&aims)
+        {
+            let event = counted(&schema, actor, 1, &kind.literal(least + step), aim)
                 .expect("at or above the least value");
             replica.append(event).expect("the first write climbs from the least value");
         }
@@ -260,6 +282,7 @@ proptest! {
         kind in a_kind(),
         least in -4i64..4,
         offset in -4i64..4,
+        aim in a_written_term(),
     ) {
         let text = counts(kind, &format!("Total(least={})", kind.literal(least)), false);
         let schema = Declaration::admit(&text).expect("admitted");
@@ -268,7 +291,8 @@ proptest! {
             &schema,
             &format!(
                 "Counted(tally='t', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', \
-                 count={literal}, aim=Flat(value=0.5))"
+                 count={literal}, aim={})",
+                print_term(&aim)
             ),
         );
         if offset < 0 {

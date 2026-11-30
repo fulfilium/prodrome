@@ -1,20 +1,21 @@
 //! A `Term()` field of a declared schema (SPEC §6, law 124), law-tested over
 //! generated terms: the field round-trips byte for byte, through the parse
 //! and through a store; the parse refuses what the smart constructors
-//! refuse, in their words; the field nests as deep as a stored object can
-//! hold; and its references name no object of the store, so a reader links
-//! them.
+//! refuse, in their words; two terms are one value exactly when they print
+//! alike, so a reading's print does not depend on the order of the writes;
+//! a store writes a term as deep as a reader can parse back (law 125); and
+//! its references name no object of the store, so a reader links them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::declared::{Datum, Declaration, Declared, Law, TermDatum};
+use prodrome::declared::{Datum, Declaration, Declared, Form, Law, TermDatum};
 use prodrome::event::{
     canonical, canonical_envelope, parse_envelope, parse_event, seal_hash, Envelope, Hash,
 };
-use prodrome::fold::Order;
+use prodrome::fold::{read, Order, Product};
 use prodrome::fpl::{
-    self, link_term, mk_flat, mk_offset, parse_term, print_term, steps, First, Member, Prodrome,
-    Stores,
+    self, fulfillment, link_term, mk_flat, mk_offset, parse_term, print_term, steps, First, Member,
+    Prodrome, Standing, Stores,
 };
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Vocabulary;
@@ -22,13 +23,14 @@ use prodrome::policy::Everything;
 use prodrome::reference::Todo;
 use prodrome::schema::both::{Listed, Union};
 use prodrome::schema::Schema;
-use prodrome::store::{MemoryStore, Replica, Sender};
+use prodrome::store::{sync, MemoryStore, Replica, Sender};
+use prodrome::term::schema::signatures;
 use prodrome::term::Term;
 use prodrome::todo::TodoVocabulary;
 use proptest::prelude::*;
 
-use crate::common::calls::a_call;
-use crate::common::terms::{an_open_term, moment, ok, TODOS};
+use crate::common::calls::{a_written_term, call, library};
+use crate::common::terms::{moment, ok};
 use crate::common::vectors::{each, field, maybe_text, text_at, vectors};
 
 /// Aims of an application: `Aimed` states the term of an aim, and `Weighed`
@@ -43,22 +45,59 @@ writes=(Write(event='Aimed', field='term'),)), \
 Register(name='terms', order=Inclusion(), inflationary=True, \
 writes=(Write(event='Weighed', field='terms'),))))";
 
+/// The 22 constructors of SPEC §7 that a field of a term may hold, and that
+/// no event of a schema with a term field may take as its name.
+const CONSTRUCTORS: [&str; 22] = [
+    "Absent",
+    "After",
+    "Arg",
+    "Call",
+    "Conj",
+    "Curve",
+    "CurvePoint",
+    "Decay",
+    "Flat",
+    "Gate",
+    "Importance",
+    "Least",
+    "Offset",
+    "OffsetBy",
+    "Periodic",
+    "Piece",
+    "Piecewise",
+    "Recur",
+    "Ref",
+    "RefIn",
+    "Shift",
+    "Within",
+];
+
 fn aims() -> Declaration {
     Declaration::admit(AIMS).expect("the schema of aims is lawful")
 }
 
-/// The text of the event `Aimed` with the term `literal`.
-fn aimed(literal: &str) -> String {
-    format!("Aimed(aim='a', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', term={literal})")
+/// The text of the event `Aimed` by `actor` with the term `literal`.
+fn aimed_by(actor: &str, literal: &str) -> String {
+    format!("Aimed(aim='a', at=datetime(2026, 10, 1, 12, 0, 0), actor='{actor}', term={literal})")
 }
 
-/// The text of the event `Weighed` with the terms `literals`.
-fn weighed(literals: &[String]) -> String {
+fn aimed(literal: &str) -> String {
+    aimed_by("ada", literal)
+}
+
+/// The text of the event `Weighed` by `actor` with the terms `literals`.
+fn weighed_by(actor: &str, literals: &[String]) -> String {
     let terms = match literals {
         [one] => format!("{one},"),
         many => many.join(", "),
     };
-    format!("Weighed(aim='a', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', terms=({terms}))")
+    format!(
+        "Weighed(aim='a', at=datetime(2026, 10, 1, 12, 0, 0), actor='{actor}', terms=({terms}))"
+    )
+}
+
+fn weighed(literals: &[String]) -> String {
+    weighed_by("ada", literals)
 }
 
 /// The term of the field `term` of an `Aimed` event.
@@ -75,6 +114,15 @@ pub(crate) fn term_datum(term: &Term) -> Datum {
     let event = parse_event::<Declared>(&aims(), &aimed(&print_term(term)))
         .unwrap_or_else(|e| panic!("{}: {e}", print_term(term)));
     Datum::Term(term_of(&event).clone())
+}
+
+/// The prints of the terms in `datum`, a term or a list of terms, in order.
+fn prints(datum: &Datum) -> Vec<String> {
+    match datum {
+        Datum::Term(term) => vec![term.print().to_owned()],
+        Datum::List(items) => items.iter().flat_map(prints).collect(),
+        other => panic!("a term or a list of terms, got {other:?}"),
+    }
 }
 
 /// A store in memory that holds one genesis.
@@ -104,13 +152,25 @@ fn stored(store: &MemoryStore<Declared>, name: &Hash) -> Declared {
     }
 }
 
-/// A term with references and calls: an open term, or a call over one.
-fn a_stated_term() -> BoxedStrategy<Term> {
-    prop_oneof![
-        3 => an_open_term().boxed(),
-        1 => a_call(an_open_term().boxed(), TODOS.to_vec()),
-    ]
-    .boxed()
+/// The print of the reading of the register `register` of the aim at
+/// `store`: for each value of the reading, as the register's order gives
+/// it, the prints of its terms.
+fn reading(
+    schema: &Declaration,
+    store: &MemoryStore<Declared>,
+    register: &str,
+) -> Vec<Vec<String>> {
+    let slot = schema.register(register).expect("a register");
+    let held = store.held().expect("holds");
+    let Some((_, stream)) = held.folded.entities().next() else {
+        return Vec::new();
+    };
+    read(stream, None, &Everything)
+        .reading(slot)
+        .into_iter()
+        .filter_map(|stamp| stamp.event.written(slot))
+        .map(|datum| prints(&schema.value(slot, datum).value()))
+        .collect()
 }
 
 /// A literal that a smart constructor refuses, with the place where it
@@ -146,21 +206,21 @@ proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
     /// Law 124: a term field round-trips byte for byte. The parse of an
-    /// event whose field is the canonical print of a term gives that term,
-    /// with its hash, and the event prints back the same text; the store
+    /// event whose field is the canonical print of a term gives that term
+    /// and that print, and the event prints back the same text; the store
     /// writes the event as an object whose parse gives the same event. The
     /// same holds for a list of terms.
     #[test]
     fn a_term_field_round_trips_byte_for_byte(
-        term in a_stated_term(),
-        terms in prop::collection::vec(a_stated_term(), 0..3),
+        term in a_written_term(),
+        terms in prop::collection::vec(a_written_term(), 0..3),
     ) {
         let schema = aims();
         let store = begun(&schema);
         let text = aimed(&print_term(&term));
         let event = parse_event::<Declared>(&schema, &text).map_err(|e| TestCaseError::fail(format!("{text}: {e}")))?;
         prop_assert_eq!(term_of(&event).term(), &term);
-        prop_assert_eq!(term_of(&event).hash(), &term.hash());
+        prop_assert_eq!(term_of(&event).print(), print_term(&term));
         prop_assert_eq!(canonical(&event), text.clone());
         let name = store.append(event.clone()).expect("an aim is written");
         let held = stored(&store, &name);
@@ -170,13 +230,10 @@ proptest! {
         let literals: Vec<String> = terms.iter().map(print_term).collect();
         let text = weighed(&literals);
         let event = parse_event::<Declared>(&schema, &text).map_err(|e| TestCaseError::fail(format!("{text}: {e}")))?;
-        let Datum::List(items) = &event.data()[3] else { panic!("Weighed holds a list") };
-        let parsed: Vec<&Term> = items.iter().map(|item| match item {
-            Datum::Term(term) => term.term(),
-            other => panic!("a list of terms, got {other:?}"),
-        }).collect();
-        prop_assert_eq!(parsed, terms.iter().collect::<Vec<_>>());
+        prop_assert_eq!(prints(&event.data()[3]), literals);
         prop_assert_eq!(canonical(&event), text.clone());
+        let name = store.append(event.clone()).expect("a weighing is written");
+        prop_assert_eq!(canonical(&stored(&store, &name)), text);
     }
 
     /// Law 124: the parse of an event refuses a term that the smart
@@ -195,12 +252,14 @@ proptest! {
     }
 
     /// Law 124, with laws 30 and 112: the orders of the registers of terms
-    /// are partial orders. Under `Discrete()` two terms are one value
-    /// exactly when they have one hash, and under `Inclusion()` a list of
-    /// terms reads as the set of their hashes.
+    /// are partial orders over terms that hold `0.0` and `-0.0`. Under
+    /// `Discrete()` two terms are one value exactly when their prints are
+    /// equal, also where their hashes are equal; under `Inclusion()` two
+    /// lists are one value exactly when they hold the same prints, and that
+    /// value prints alike whatever the order of the list.
     #[test]
-    fn the_orders_over_terms_are_partial_orders(
-        terms in prop::collection::vec(a_stated_term(), 1..4),
+    fn the_orders_over_terms_compare_prints(
+        terms in prop::collection::vec(a_written_term(), 1..5),
     ) {
         let schema = aims();
         let (term, set) = (
@@ -211,20 +270,29 @@ proptest! {
         for (a, x) in data.iter().zip(&terms) {
             for (b, y) in data.iter().zip(&terms) {
                 let le = schema.value(term, a).le(&schema.value(term, b));
-                prop_assert_eq!(le, x.hash() == y.hash());
+                prop_assert_eq!(le, print_term(x) == print_term(y));
             }
         }
         let lists: Vec<Datum> = (0..=data.len())
-            .map(|n| Datum::List(data[..n].iter().rev().cloned().collect()))
+            .flat_map(|n| {
+                let forward: Vec<Datum> = data[..n].to_vec();
+                let mut backward = forward.clone();
+                backward.reverse();
+                [Datum::List(forward), Datum::List(backward)]
+            })
             .collect();
+        let held = |list: &Datum| prints(list).into_iter().collect::<BTreeSet<_>>();
         for a in &lists {
-            prop_assert!(schema.value(set, a).le(&schema.value(set, a)));
             for b in &lists {
+                let le = |x: &Datum, y: &Datum| schema.value(set, x).le(&schema.value(set, y));
+                prop_assert_eq!(le(a, b), held(a).is_subset(&held(b)));
+                if le(a, b) && le(b, a) {
+                    prop_assert_eq!(
+                        prints(&schema.value(set, a).value()),
+                        prints(&schema.value(set, b).value())
+                    );
+                }
                 for c in &lists {
-                    let le = |x: &Datum, y: &Datum| schema.value(set, x).le(&schema.value(set, y));
-                    if le(a, b) && le(b, a) {
-                        prop_assert_eq!(schema.value(set, a).value(), schema.value(set, b).value());
-                    }
                     if le(a, b) && le(b, c) {
                         prop_assert!(le(a, c));
                     }
@@ -232,59 +300,105 @@ proptest! {
             }
         }
     }
+
+    /// Law 124: two writers who state two terms of one aim at once, each at
+    /// its replica, read after a sync one value where the terms print alike
+    /// and a conflict of two values where they do not, also where the two
+    /// terms have one hash. Two writers who state one set of terms in two
+    /// orders read one set. Each replica reads the same prints, whichever
+    /// write it took first.
+    #[test]
+    fn concurrent_terms_read_by_their_prints(
+        a in a_written_term(),
+        b in a_written_term(),
+        set in prop::collection::vec(a_written_term(), 1..4),
+    ) {
+        let schema = aims();
+        let replicas = [begun(&schema), begun(&schema)];
+        let parsed = |text: String| parse_event::<Declared>(&schema, &text).expect("parses");
+        replicas[0].append(parsed(aimed_by("ada", &print_term(&a)))).expect("written");
+        replicas[1].append(parsed(aimed_by("bo", &print_term(&b)))).expect("written");
+        let literals: Vec<String> = set.iter().map(print_term).collect();
+        let mut reversed = literals.clone();
+        reversed.reverse();
+        replicas[0].append(parsed(weighed_by("ada", &literals))).expect("written");
+        replicas[1].append(parsed(weighed_by("bo", &reversed))).expect("written");
+        sync(&replicas[0], &replicas[1], Sender::Stranger).expect("syncs");
+        sync(&replicas[1], &replicas[0], Sender::Stranger).expect("syncs");
+
+        let terms = reading(&schema, &replicas[0], "term");
+        prop_assert_eq!(&terms, &reading(&schema, &replicas[1], "term"));
+        let distinct: BTreeSet<&Vec<String>> = terms.iter().collect();
+        let expected: BTreeSet<Vec<String>> =
+            [vec![print_term(&a)], vec![print_term(&b)]].into();
+        prop_assert_eq!(distinct.into_iter().cloned().collect::<BTreeSet<_>>(), expected);
+
+        let sets = reading(&schema, &replicas[0], "terms");
+        prop_assert_eq!(&sets, &reading(&schema, &replicas[1], "terms"));
+        let distinct: BTreeSet<&Vec<String>> = sets.iter().collect();
+        prop_assert_eq!(distinct.len(), 1, "{:?}", sets);
+    }
 }
 
-/// Law 124: a term field nests as deep as a stored object can hold the
-/// event. A term whose print nests `TERM_NESTING` levels, the bound of a
-/// todo's spec, is written and read back from the store; one level more is
-/// refused by the parse, with the bound. In a list, the bound is one level
-/// less.
+/// Law 125, at a term field: a store writes a term as deep as a reader
+/// parses the object back, and refuses one level more, with the nesting of
+/// the object. A term whose print nests `TERM_NESTING` levels is written
+/// and read back; one level more parses as an event, and the append refuses
+/// it. In a list, the bound is one level less. A term in its positional
+/// form parses, and the store writes its canonical print.
 #[test]
-fn a_term_field_nests_as_deep_as_an_object_can_hold() {
+fn a_term_field_is_written_as_deep_as_a_reader_parses() {
     let schema = aims();
     let store = begun(&schema);
     let deepest = nested(fpl::TERM_NESTING - 1);
     assert_eq!(fpl::nesting(&deepest), fpl::TERM_NESTING);
-    let text = aimed(&print_term(&deepest));
-    let event = parse_event::<Declared>(&schema, &text).expect("the deepest term parses");
+    let event = parse_event::<Declared>(&schema, &aimed(&print_term(&deepest)))
+        .expect("the deepest term parses");
     let name = store
         .append(event.clone())
         .expect("the deepest term is written");
     assert_eq!(stored(&store, &name), event);
 
-    let deeper = nested(fpl::TERM_NESTING);
-    let refused = parse_event::<Declared>(&schema, &aimed(&print_term(&deeper)))
-        .expect_err("a deeper term is refused");
-    assert_eq!(
-        refused.to_string(),
+    let refusal = |levels: usize| {
         format!(
-            "Aimed.term nests {} levels deep, and an object that holds the event holds a term \
-             in this field to {} levels",
-            fpl::TERM_NESTING + 1,
-            fpl::TERM_NESTING
+            "the print of the object nests {levels} levels deep, and a reader parses an object \
+             to 128 levels: write a value that nests less deep"
         )
-    );
+    };
+    let deeper = parse_event::<Declared>(&schema, &aimed(&print_term(&nested(fpl::TERM_NESTING))))
+        .expect("a deeper term parses as an event");
+    let refused = store.append(deeper).expect_err("the store refuses it");
+    assert_eq!(refused.to_string(), refusal(129));
+
     let in_list = parse_event::<Declared>(&schema, &weighed(&[print_term(&deepest)]))
-        .expect_err("in a list, the deepest term of a field is one level too deep");
-    assert!(
-        in_list
-            .to_string()
-            .contains(&format!("to {} levels", fpl::TERM_NESTING - 1)),
-        "{in_list}"
-    );
+        .expect("a list of the deepest term parses as an event");
+    let refused = store
+        .append(in_list)
+        .expect_err("in a list, it is one level too deep");
+    assert_eq!(refused.to_string(), refusal(129));
     let shallower = nested(fpl::TERM_NESTING - 2);
-    let event = parse_event::<Declared>(&schema, &weighed(&[print_term(&shallower)]))
-        .expect("in a list, a term one level less deep parses");
+    let event =
+        parse_event::<Declared>(&schema, &weighed(&[print_term(&shallower)])).expect("parses");
     let name = store.append(event.clone()).expect("written");
     assert_eq!(stored(&store, &name), event);
+
+    let positional = aimed("Least((Ref('shared-data'), Ref('ring-625')))");
+    let event = parse_event::<Declared>(&schema, &positional).expect("a positional term parses");
+    assert_eq!(
+        canonical(&event),
+        aimed("Least(terms=(Ref(todo='shared-data'), Ref(todo='ring-625')))")
+    );
 }
 
 /// Law 124: a reference in a term field names an entity of a reading, not
 /// an object of the store. The event gives no reference to the append and
-/// to `verify`, so a store reports nothing of it, whatever it names. A
-/// reader links the term against the stores that it chooses: the walk of
-/// the term steps to each node that the set holds, and names each store
-/// that the set lacks.
+/// to `verify`, so a store reports nothing of it, whatever it names. The
+/// store does not expand a call of the term: it writes and reads a call
+/// that no store's bodies hold, and one whose expansion nests deeper than
+/// the bound of a term. A reader links the term against the stores that it
+/// chooses: the walk of the term steps to each node that the set holds and
+/// names each store that the set lacks, and where the term reads a node on
+/// a loop, it reads `∅` there.
 #[test]
 fn a_term_field_names_no_object_and_a_reader_links_it() {
     let schema = aims();
@@ -294,6 +408,16 @@ fn a_term_field_names_no_object_and_a_reader_links_it() {
     let event = parse_event::<Declared>(&schema, &aimed(literal)).expect("parses");
     assert!(event.references().is_empty());
     store.append(event.clone()).expect("written");
+    let lib = library();
+    for unexpanded in [
+        call(&lib.nest[8], &[print_term(&ok(mk_flat(0.5)))]),
+        crate::common::calls::call_of(&lib.unheld, &[print_term(&ok(mk_flat(0.5)))]),
+    ] {
+        let event = parse_event::<Declared>(&schema, &aimed_by("bo", &print_term(&unexpanded)))
+            .expect("a call parses in its literal form");
+        let name = store.append(event.clone()).expect("written");
+        assert_eq!(stored(&store, &name), event);
+    }
     assert!(store
         .held()
         .expect("holds")
@@ -305,6 +429,14 @@ fn a_term_field_names_no_object_and_a_reader_links_it() {
     let specs: BTreeMap<String, Term> = [
         ("shared-data".to_owned(), ok(mk_flat(0.25))),
         ("nowhere".to_owned(), ok(mk_flat(0.75))),
+        (
+            "loop-a".to_owned(),
+            parse_term("Ref(todo='loop-b')").expect("a term"),
+        ),
+        (
+            "loop-b".to_owned(),
+            parse_term("Ref(todo='loop-a')").expect("a term"),
+        ),
     ]
     .into();
     let stores = Stores::new().with(
@@ -335,19 +467,38 @@ fn a_term_field_names_no_object_and_a_reader_links_it() {
         link_term(term, &home, &stores),
         link_term(&parse_term(literal).expect("a term"), &home, &stores)
     );
+
+    let on_loop = parse_event::<Declared>(
+        &schema,
+        &aimed("Least(terms=(Ref(todo='loop-a'), Flat(value=0.5)))"),
+    )
+    .expect("parses");
+    let linked = link_term(term_of(&on_loop).term(), &home, &stores);
+    let Standing::Term(closed) = linked.at(moment(0)) else {
+        panic!("a term that reads a node on a loop links, got {linked:?}");
+    };
+    assert_eq!(
+        fulfillment(closed, moment(0), &fpl::Env::new()),
+        Some(0.5),
+        "the node on the loop reads ∅, which Least passes over"
+    );
 }
 
 /// Law 124 with law 112: a schema with a term field is refused under the
-/// unique law where an event takes the name of a constructor of a term, and
-/// a schema with no term field keeps every name it had. A term field may
-/// not write a register under an order that reads numbers, states or sets.
+/// unique law where an event takes the name of any of the 22 constructors of
+/// a term, and the same schema with no term field keeps every name it had.
+/// A term field may not write a register under an order that reads numbers,
+/// states or sets, nor an inflationary one under `Discrete()`.
 #[test]
 fn a_term_field_keeps_the_laws_of_admission() {
-    for constructor in ["Flat", "Least", "Ref", "Call", "Arg"] {
-        let text = AIMS.replace("'Weighed'", &format!("'{constructor}'"));
+    let names: BTreeSet<&str> = signatures().names().collect();
+    assert_eq!(names, CONSTRUCTORS.into_iter().collect::<BTreeSet<_>>());
+    for constructor in CONSTRUCTORS {
+        let canonical = |text: String| Form::parse(&text).expect("parses").print();
+        let text = canonical(AIMS.replace("'Weighed'", &format!("'{constructor}'")));
         let refused = Declaration::admit(&text).map(|_| ()).map_err(|r| r.law);
         assert_eq!(refused, Err(Law::Unique), "{constructor}");
-        let plain = text.replace("Term()", "Text()");
+        let plain = canonical(text.replace("Term()", "Text()"));
         assert!(Declaration::admit(&plain).is_ok(), "{plain}");
     }
     let total = AIMS.replace(
@@ -368,11 +519,12 @@ fn a_term_field_keeps_the_laws_of_admission() {
     );
 }
 
-/// The vectors of `conformance/declared_term.py` (law 124): each event that
-/// the parse takes prints as its canonical print, and a fresh store at the
-/// schema of the file writes it as the object of the file, under the name of
-/// the file. Each event that the parse refuses is refused, in the words of
-/// the file where it gives them.
+/// The vectors of `conformance/declared_term.py` (laws 124 and 125): each
+/// event that a store takes parses to its canonical print, and a fresh store
+/// at the schema of the file writes it as the object of the file, under the
+/// name of the file. Each event that a store does not take is refused by
+/// the parse, or else by the append, in the words of the file where it
+/// gives them.
 #[test]
 fn the_term_vectors_read_as_frozen() {
     let data = vectors("declared_term.py");
@@ -380,33 +532,36 @@ fn the_term_vectors_read_as_frozen() {
     let genesis_print = text_at(&data, "genesis");
     let genesis: Envelope<Declared> =
         parse_envelope(&schema, genesis_print).expect("the genesis parses");
+    let fresh = || {
+        let store = MemoryStore::at(schema.clone());
+        let print = genesis_print.as_bytes().to_vec();
+        store
+            .receive(
+                [seal_hash(&genesis)].into(),
+                &|_| Some(print.clone()),
+                Sender::Stranger,
+            )
+            .expect("begins");
+        store
+    };
     for case in each(&data, "cases") {
         let why = text_at(case, "why");
-        let parsed = parse_event::<Declared>(&schema, text_at(case, "event"));
+        let written = parse_event::<Declared>(&schema, text_at(case, "event")).and_then(|event| {
+            let printed = canonical(&event);
+            let store = fresh();
+            let name = store.append(event)?;
+            let object = store.print(&name).expect("held");
+            Ok((printed, name, String::from_utf8(object).expect("text")))
+        });
         match maybe_text(field(case, "canonical")) {
             Some(expected) => {
-                let event = parsed.unwrap_or_else(|e| panic!("{why}: {e}"));
-                assert_eq!(canonical(&event), expected, "{why}");
-                let store = MemoryStore::at(schema.clone());
-                let print = genesis_print.as_bytes().to_vec();
-                store
-                    .receive(
-                        [seal_hash(&genesis)].into(),
-                        &|_| Some(print.clone()),
-                        Sender::Stranger,
-                    )
-                    .expect("begins");
-                let name = store.append(event).expect("written");
+                let (printed, name, object) = written.unwrap_or_else(|e| panic!("{why}: {e}"));
+                assert_eq!(printed, expected, "{why}");
                 assert_eq!(name.as_str(), text_at(case, "name"), "{why}");
-                let object = store.print(&name).expect("held");
-                assert_eq!(
-                    String::from_utf8(object).expect("text"),
-                    text_at(case, "object"),
-                    "{why}"
-                );
+                assert_eq!(object, text_at(case, "object"), "{why}");
             }
             None => {
-                let refused = parsed.map(|_| ()).expect_err(why);
+                let refused = written.map(|_| ()).expect_err(why);
                 if let Some(says) = maybe_text(field(case, "says")) {
                     assert_eq!(refused.to_string(), says, "{why}");
                 }

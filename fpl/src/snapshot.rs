@@ -32,11 +32,14 @@ use crate::link::{Links, Standing};
 use crate::node::Node;
 use crate::unknown::Unknown;
 
-/// The greatest nesting (SPEC §2) of the print of a term that a stored
-/// event can hold: the parse reads [`MAX_DEPTH`] levels, and an object
-/// writes two levels above the term of its event,
-/// `Change(event=SpecRevised(spec=…))`. A deeper term prints, but a reader
-/// of the store leaves its object out.
+/// The greatest nesting (SPEC §2) of the print of a term in a field of a
+/// stored event: the parse reads [`MAX_DEPTH`] levels, and an object writes
+/// two levels above the term of its event, `Change(event=SpecRevised(spec=…))`
+/// or `Change(event=E(field=…))` for a declared event. The store refuses to
+/// write an object that nests deeper (law 125), and the command line and
+/// [`snapshot`] read this bound to refuse such a term first, with its
+/// nesting. Each layer of a term holds its children one level or more
+/// deeper in its print, so a term within this bound is within [`DEPTH`].
 pub const TERM_NESTING: usize = MAX_DEPTH - 2;
 
 /// The nesting of the print of `term` (SPEC §2), which a stored event can
@@ -85,7 +88,7 @@ pub enum Unsnapped {
     /// another member can hold after its normal form.
     Unprintable(FplError),
     /// The print of the term nests deeper than [`TERM_NESTING`], with its
-    /// nesting: a reader of a store would leave an event that holds it out.
+    /// nesting: the store refuses to write an event that holds it (law 125).
     Nests(usize),
 }
 
