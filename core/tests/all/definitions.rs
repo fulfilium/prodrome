@@ -607,12 +607,15 @@ fn held_bodies(
             }
             // The bodies that arrived change only rows that did not link for a
             // body that arrived, and never one number into another. A row that
-            // did not link for an unknown todo, a call that does not fit or a
-            // call too large, and for no body that arrived, reads as before.
+            // did not link for an unknown todo, a call that does not fit, a
+            // call too large or a call too deep, and for no body that arrived,
+            // reads as before.
             let waited = |unknown: &prodrome::fpl::Unknown| {
                 unknown.calls.iter().any(|call| match call {
                     Unexpanded::Undefined(hash) => arrived.contains(hash),
-                    Unexpanded::Unfit(..) | Unexpanded::TooLarge(..) => false,
+                    Unexpanded::Unfit(..) | Unexpanded::TooLarge(..) | Unexpanded::TooDeep(_) => {
+                        false
+                    }
                 })
             };
             let kept = match (was, is) {

@@ -254,32 +254,84 @@ fn each_step<'a, B>(
     }
 }
 
-impl Walk<'_, '_> {
+impl<'s> Walk<'_, 's> {
     /// The steps of `term`, a term of a function of `home`, read in `read`,
-    /// with each child in declaration order. The walk breaks with the steps
-    /// of the path where its goal is found.
-    fn term(&mut self, term: &Expanded, home: &Prodrome, read: Read) -> ControlFlow<Vec<Step>> {
-        let (stores, at) = (self.stores, self.at);
-        each_step(stores, term, home, read, at, &mut |met| match met {
-            Met::Step(step) => self.step(step),
-            Met::Lack(lack) => {
-                if !self.lacked.contains(&lack) {
-                    self.lacked.push(lack);
+    /// with each child in declaration order, and the steps of each node that
+    /// a step enters, depth first. The walk breaks with the steps of the path
+    /// where its goal is found.
+    ///
+    /// The walk keeps its own stack: one frame for each term that it has
+    /// entered and not yet left, with what the walk met in that term and has
+    /// not yet taken. So a long chain of references costs no depth of the
+    /// call stack, and the walk takes the steps in the order that a walk by
+    /// recursion takes them.
+    fn term<'a>(
+        &mut self,
+        term: &'a Expanded,
+        home: &Prodrome,
+        read: Read,
+    ) -> ControlFlow<Vec<Step>>
+    where
+        's: 'a,
+    {
+        let mut frames: Vec<Frame<'a>> = vec![Frame {
+            met: self.met(term, home, read).into_iter(),
+            entered: Entered::Root,
+        }];
+        while let Some(frame) = frames.last_mut() {
+            match frame.met.next() {
+                None => {
+                    match frame.entered {
+                        Entered::Root => {}
+                        Entered::Step => {
+                            self.chain.pop();
+                        }
+                    }
+                    frames.pop();
                 }
-                ControlFlow::Continue(())
+                Some(Met::Step(step)) => {
+                    if let Some((function, home, read)) = self.step(step)? {
+                        frames.push(Frame {
+                            met: self.met(function, &home, read).into_iter(),
+                            entered: Entered::Step,
+                        });
+                    }
+                }
+                Some(Met::Lack(lack)) => {
+                    if !self.lacked.contains(&lack) {
+                        self.lacked.push(lack);
+                    }
+                }
+                Some(Met::Call(_finding)) => {
+                    #[cfg(feature = "oracle")]
+                    self.unknown.calls.insert(_finding.clone());
+                }
             }
-            Met::Call(_finding) => {
-                #[cfg(feature = "oracle")]
-                self.unknown.calls.insert(_finding.clone());
-                ControlFlow::Continue(())
-            }
-        })
+        }
+        ControlFlow::Continue(())
     }
 
-    /// A step to a node. A pair that the walk has entered is a step, and the
-    /// walk does not enter it again. A node that the set does not hold has no
-    /// function: the walk steps to it and stops there.
-    fn step(&mut self, step: Step) -> ControlFlow<Vec<Step>> {
+    /// What the walk meets in `term`, in the order of [`each_step`].
+    fn met<'a>(&self, term: &'a Expanded, home: &Prodrome, read: Read) -> Vec<Met<'a>> {
+        let mut met = Vec::new();
+        let ControlFlow::Continue(()) =
+            each_step(self.stores, term, home, read, self.at, &mut |one| {
+                met.push(one);
+                ControlFlow::<std::convert::Infallible>::Continue(())
+            });
+        met
+    }
+
+    /// A step to a node, and the function that the walk enters next, with
+    /// its home and its mode, where it enters one. A pair that the walk has
+    /// entered is a step, and the walk does not enter it again. A node that
+    /// the set does not hold has no function: the walk steps to it and stops
+    /// there. Where the walk enters the node, the step is on the chain until
+    /// the walk leaves the node's function.
+    fn step(
+        &mut self,
+        step: Step,
+    ) -> ControlFlow<Vec<Step>, Option<(&'s Expanded, Prodrome, Read)>> {
         if let Goal::Return(from) = &self.goal {
             if *from == step.to {
                 let mut path = self.chain.clone();
@@ -290,24 +342,36 @@ impl Walk<'_, '_> {
         let Some((function, _)) = self.stores.expanded(&step.to) else {
             #[cfg(feature = "oracle")]
             self.unknown.nodes.insert(step.to);
-            return ControlFlow::Continue(());
+            return ControlFlow::Continue(None);
         };
         if !self.seen.insert((step.to.clone(), step.read)) {
-            return ControlFlow::Continue(());
+            return ControlFlow::Continue(None);
         }
         let stops = match (&mut self.goal, step.read) {
             (Goal::Meet(loops), Read::SameInstant) => loops.on_loop(self.stores, &step.to, self.at),
             (Goal::Meet(_), Read::Moved) | (Goal::Return(_), _) => false,
         };
         if stops {
-            return ControlFlow::Continue(());
+            return ControlFlow::Continue(None);
         }
         let (home, read) = (step.to.prodrome.clone(), step.read);
         self.chain.push(step);
-        self.term(function, &home, read)?;
-        self.chain.pop();
-        ControlFlow::Continue(())
+        ControlFlow::Continue(Some((function, home, read)))
     }
+}
+
+/// A term that the walk has entered and not yet left: what the walk met in
+/// it and has not yet taken, and how the walk entered it.
+struct Frame<'a> {
+    met: std::vec::IntoIter<Met<'a>>,
+    entered: Entered,
+}
+
+/// How the walk entered a term: as the term that it walks, or by a step,
+/// which is on the chain until the walk leaves the term.
+enum Entered {
+    Root,
+    Step,
 }
 
 /// The path of a loop through `from` at `at`: the walk of [`returns`], depth

@@ -7,6 +7,7 @@ use std::fmt;
 
 use prodrome_data::event::Hash;
 
+use super::depth;
 use super::fix::{self, infallible, Fix};
 use super::{Closed, KernelF, Sort, Stage};
 use crate::schedule::Schedule;
@@ -36,6 +37,9 @@ pub enum Unexpanded {
     /// The call costs more gas than the reading's limit: its plain
     /// expansion has this many nodes.
     TooLarge(Hash, u128),
+    /// The plain expansion of the call nests deeper than
+    /// [`DEPTH`](super::DEPTH) levels (SPEC §7.5, "Nesting").
+    TooDeep(Hash),
 }
 
 /// How a call does not fit its body.
@@ -61,7 +65,8 @@ impl Unexpanded {
         match self {
             Unexpanded::Undefined(hash)
             | Unexpanded::Unfit(hash, _)
-            | Unexpanded::TooLarge(hash, _) => hash,
+            | Unexpanded::TooLarge(hash, _)
+            | Unexpanded::TooDeep(hash) => hash,
         }
     }
 }
@@ -97,6 +102,11 @@ impl fmt::Display for Said<'_> {
             Unexpanded::TooLarge(_, cost) => write!(
                 f,
                 "the call of definition {hash} costs {cost} nodes, more than the limit"
+            ),
+            Unexpanded::TooDeep(_) => write!(
+                f,
+                "the call of definition {hash} nests deeper than {} levels",
+                super::DEPTH
             ),
         }
     }
@@ -146,30 +156,51 @@ impl<A> ExpandedF<A> {
     /// The child positions, in declaration order.
     pub fn children(&self) -> Vec<&A> {
         let mut children = Vec::new();
-        self.map(|child| children.push(child));
+        if let ExpandedF::Kernel(layer) = self {
+            layer.each_child(|child| children.push(child));
+        }
         children
     }
 }
 
-/// The fixed point `Expanded ≅ ExpandedF Expanded`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Expanded(Box<ExpandedF<Expanded>>);
+/// The fixed point `Expanded ≅ ExpandedF Expanded`. Each node holds the
+/// depth of its term (SPEC §7, "Depth").
+#[derive(Clone, PartialEq)]
+pub struct Expanded {
+    layer: Box<ExpandedF<Expanded>>,
+    depth: usize,
+}
 
 impl Expanded {
-    /// An expanded term of one layer, built without checks.
-    #[inline]
+    /// An expanded term of one layer, built without checks. It is not
+    /// inlined, as [`Term::new`](super::Term::new) is not.
+    #[inline(never)]
     pub fn new(layer: ExpandedF<Expanded>) -> Expanded {
-        Expanded(Box::new(layer))
+        let depth = match &layer {
+            ExpandedF::Kernel(layer) => depth::of_kernel(layer, Expanded::depth),
+            ExpandedF::Ref { .. } | ExpandedF::Unexpanded(_) => 0,
+        };
+        Expanded {
+            layer: Box::new(layer),
+            depth,
+        }
     }
 
     #[inline]
     pub fn out(&self) -> &ExpandedF<Expanded> {
-        &self.0
+        &self.layer
     }
 
     #[inline]
     pub(crate) fn into_out(self) -> ExpandedF<Expanded> {
-        *self.0
+        *self.layer
+    }
+
+    /// The depth of the term (SPEC §7, "Depth").
+    #[inline]
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
     }
 
     /// The fold of `alg` over each layer, children first.
@@ -208,6 +239,14 @@ impl Expanded {
     }
 }
 
+/// The term as its layers, as a derived `Debug` of
+/// `Expanded(Box<ExpandedF<Expanded>>)` prints it.
+impl fmt::Debug for Expanded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Expanded").field(self.out()).finish()
+    }
+}
+
 impl Fix for Expanded {
     type Layer<B> = ExpandedF<B>;
 
@@ -233,5 +272,9 @@ impl Stage for Expanded {
             ExpandedF::Kernel(KernelF::Piecewise(schedule)) => Ok(schedule),
             layer => Err(Expanded::new(layer)),
         }
+    }
+
+    fn bounded(self) -> Result<Expanded, usize> {
+        Ok(self)
     }
 }

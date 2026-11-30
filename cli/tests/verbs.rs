@@ -3134,3 +3134,136 @@ fn the_help_names_call_and_define() {
         "{help}"
     );
 }
+
+/// Law 120 (SPEC §7.2, "Depth"): `list` and `show` of a store whose todos
+/// form a chain of 3,000, each the least of a flat and the next, and of a
+/// store whose todos form a ring of 1,200, each the reference to the next,
+/// answer on a stack of one MiB. The walk of a loop path overflowed one MiB
+/// at about 1,019 todos before it kept its own stack; the ring is no longer,
+/// because `list` prints the path of every row, which costs the square of
+/// its length. The head of the chain does not link, for a
+/// term too deep, and a row that does not link asks the walk of `lacks`
+/// what it waits on; each row of the ring is on a loop of 1,200 steps.
+#[test]
+fn a_long_chain_and_a_long_ring_list_and_show_on_one_mib() {
+    let at = Datetime::new(2026, 11, 4, 9, 0, 0, 0).expect("an instant");
+    for (ring, n) in [(false, 3_000), (true, 1_200)] {
+        let root = a_store();
+        said(&root, &["init", &root.display().to_string()]);
+        let store = Store::new(&root, Untrusted::none());
+        let records = (0..n).map(|i| {
+            let next = mk_ref(format!("t{}", (i + 1) % n)).expect("a todo id");
+            let spec = match (ring, i + 1 == n) {
+                (true, _) => next,
+                (false, true) => mk_flat(0.5).expect("a fulfillment"),
+                (false, false) => {
+                    prodrome::fpl::mk_least(vec![mk_flat(0.5).expect("a fulfillment"), next])
+                        .expect("a least")
+                }
+            };
+            mk_authored(
+                &format!("t{i}"),
+                at,
+                "ada",
+                "todo",
+                at,
+                "a step",
+                Some(spec),
+                vec![],
+                "",
+                "",
+                "",
+                None,
+                vec![],
+                vec![],
+                "",
+            )
+            .expect("an event")
+        });
+        store.append_all(records).expect("writes");
+        let (list, shown) = std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(1 << 20)
+                .spawn_scoped(scope, || {
+                    (
+                        said(&root, &["list", "--at", "2026-11-05T12:00:00"]),
+                        said(&root, &["show", "t0", "--at", "2026-11-05T12:00:00"]),
+                    )
+                })
+                .expect("a thread")
+                .join()
+                .expect("the verbs answer on a stack of one MiB")
+        });
+        assert!(list.starts_with(&format!("{n} open")), "{list}");
+        let expected = if ring {
+            "on a loop"
+        } else {
+            "nests deeper than 192 levels"
+        };
+        assert!(shown.contains(expected), "{shown}");
+    }
+}
+
+/// A CALL TOO DEEP FOR THE BOUND ON THE DEPTH OF A TERM (SPEC §7.5,
+/// "Nesting"): over a chain of words, each a call of the one before over an
+/// `Offset`, `--call` refuses the deep call in the library's words with the
+/// word beside the hash, and `show` of a call that a program wrote prints
+/// the same finding on its line `price`.
+#[test]
+fn a_call_too_deep_is_refused_and_shown_with_its_word() {
+    let root = store_of(&[]);
+    let mut hash = write(
+        &root,
+        &[
+            "define",
+            "b0",
+            "Arg(index=0, sort='term')",
+            "--start-definitions",
+        ],
+        1,
+    );
+    for k in 1..=100 {
+        hash = write(
+            &root,
+            &[
+                "define",
+                &format!("b{k}"),
+                &format!("Call(definition='{hash}', args=(Offset(delta=0.0, term=Arg(index=0, sort='term')),))"),
+            ],
+            1,
+        );
+    }
+    let words = format!("the call of definition {hash} (b100) nests deeper than 192 levels");
+    let before = objects(&root);
+    let (refusal, status) = refused(
+        &root,
+        &[
+            "add", "deep", "--body", "deep", "--call", "b100", "--arg", "0.5",
+        ],
+        2,
+    );
+    assert_eq!(status, 2);
+    assert_eq!(
+        refusal,
+        format!("--call b100: nothing was written: {words}")
+    );
+    assert_eq!(objects(&root), before);
+    let store = prodrome_cli::open(&root, Untrusted::none()).expect("opens");
+    let call = prodrome::fpl::parse_term(&format!(
+        "Call(definition='{hash}', args=(Flat(value=0.5),))"
+    ))
+    .expect("a call");
+    for event in [
+        mk_created("deep", noon(2), "ada", "deep", "").expect("an event"),
+        mk_spec_revised("deep", noon(2), "ada", call, "").expect("an event"),
+    ] {
+        store
+            .append(prodrome::schema::both::Both::of(
+                prodrome::schema::side::Side::Left(event),
+            ))
+            .expect("writes");
+    }
+    let show = shown(&root, "deep", 3);
+    assert_eq!(field(&show, "price"), format!("does not link: {words}"));
+    assert_eq!(field(&show, "spec"), "b100(0.5)");
+}

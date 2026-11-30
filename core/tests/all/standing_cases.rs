@@ -135,7 +135,7 @@ fn value(v: f64) -> Standing {
 fn unknown(nodes: &[Node]) -> Standing {
     Standing::Unknown(fpl::Unknown {
         nodes: nodes.iter().cloned().collect::<BTreeSet<_>>(),
-        calls: BTreeSet::new(),
+        ..fpl::Unknown::default()
     })
 }
 
@@ -1000,8 +1000,8 @@ fn case_7_a_loop_through_a_moved_read() {
 /// node.
 fn unexpanded(calls: &[prodrome::term::Unexpanded]) -> Standing {
     Standing::Unknown(fpl::Unknown {
-        nodes: BTreeSet::new(),
         calls: calls.iter().cloned().collect(),
+        ..fpl::Unknown::default()
     })
 }
 

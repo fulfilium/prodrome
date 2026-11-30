@@ -329,6 +329,42 @@ mod tests {
         }
     }
 
+    /// Law 121: the JSON of a term at the bound on the depth of a term
+    /// (SPEC §7, "Depth"), and the JSON of its explanation, are written and
+    /// printed on a stack of one MiB, the stack of a program built for
+    /// `wasm32-unknown-unknown`. The JSON of a term nests more than
+    /// `serde_json` reads, which refuses it with an error and does not
+    /// overflow. Each layer is one level of an `Offset` and one of a
+    /// `Least`, so the term is at the bound.
+    #[test]
+    fn a_term_at_the_bound_crosses_on_a_stack_of_one_mib() {
+        use prodrome::fpl::{mk_flat, mk_least, mk_offset};
+        use prodrome::term::DEPTH;
+        let flat = || mk_flat(0.5).expect("a unit");
+        let term = (0..DEPTH / 2).fold(flat(), |inner, _| {
+            let offset = mk_offset(0.0, inner).expect("an offset");
+            mk_least(vec![flat(), offset]).expect("a least")
+        });
+        assert_eq!(term.depth(), DEPTH);
+        let now = parse_iso("2026-09-01T00:00:00").expect("an instant");
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(1 << 20)
+                .spawn_scoped(scope, || {
+                    let json = to_json(&term);
+                    let text = serde_json::to_string(&json).expect("a print");
+                    assert!(serde_json::from_str::<Value>(&text).is_err());
+                    assert_eq!(from_json(&json), Ok(term.clone()));
+                    let closed = Closed::of(&term).expect("a closed term");
+                    let explained = explain(&closed, now, &Env::new());
+                    serde_json::to_string(&explained).expect("a print");
+                })
+                .expect("a thread")
+                .join()
+                .expect("the JSON crosses on a stack of one MiB");
+        });
+    }
+
     /// `Absent` crosses as its bare kind, and `∅` as `null` wherever a node
     /// has no value — never as a number.
     /// The JSON of a call holds the hash of its body and each argument

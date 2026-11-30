@@ -865,6 +865,43 @@ mod tests {
         assert_eq!(parse(elsewhere), json!({}));
     }
 
+    /// Law 120: `link_nodes` answers for a chain of 3,000 todos, each the
+    /// least of a flat and the next, and for a ring of 3,000, each the
+    /// reference to the next, on a stack of one MiB, the stack of the wasm
+    /// module. The head of the chain does not link, for a term too deep.
+    #[test]
+    fn the_links_of_a_long_chain_and_a_long_ring_answer_on_one_mib() {
+        let n = 3_000;
+        let flat = json!({"kind": "flat", "value": 0.5});
+        let reference = |i: usize| json!({"kind": "ref", "todo": format!("t{}", i % n)});
+        let chain: serde_json::Map<String, Value> = (0..n)
+            .map(|i| {
+                let spec = if i + 1 == n {
+                    flat.clone()
+                } else {
+                    json!({"kind": "least", "terms": [flat, reference(i + 1)]})
+                };
+                (format!("t{i}"), spec)
+            })
+            .collect();
+        let ring: serde_json::Map<String, Value> = (0..n)
+            .map(|i| (format!("t{i}"), reference(i + 1)))
+            .collect();
+        for (functions, needle) in [(chain, r#""tooDeep":true"#), (ring, "loop")] {
+            let stores = json!([{"genesis": null, "env": {}, "functions": functions}]).to_string();
+            let answer = std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .stack_size(1 << 20)
+                    .spawn_scoped(scope, || super::link_nodes(None, &stores).map_err(|_| ()))
+                    .expect("a thread")
+                    .join()
+                    .expect("the links answer on a stack of one MiB")
+            })
+            .expect("the links");
+            assert!(answer.contains(needle), "{needle}");
+        }
+    }
+
     /// A store of changes begins at its `Genesis`: a change with no deps
     /// names no parents, and is no beginning.
     #[test]
