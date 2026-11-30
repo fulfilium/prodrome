@@ -23,8 +23,10 @@ prodrome-data.workspace = true
 prodrome-dag.workspace = true
 # The print of a function, and the ISO text of an instant.
 prodrome-fpl.workspace = true
-# The row of a list, and the order of the rows.
+# The row of a list, the order of the rows, and the words of a call.
 prodrome-reading.workspace = true
+# The schema of definitions, whose names a reading reads under its policy.
+prodrome-term.workspace = true
 # The events and the payload that a row is read from.
 prodrome-todo.workspace = true
 serde_json = "1"

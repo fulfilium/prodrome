@@ -2,6 +2,7 @@
 //! alone, or the schema composed with the schema of definitions (SPEC §4, "A
 //! composed schema", and §7.5).
 
+use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Node;
 use prodrome_data::schema::both::{Both, Listed};
 use prodrome_data::schema::side::Side;
@@ -12,6 +13,7 @@ use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
 use crate::fold;
+use crate::names::Names;
 
 /// A schema whose store a reader of the schema [`Sided::Side`] reads: the
 /// events of `Side`, and the bodies that their calls call.
@@ -30,10 +32,14 @@ pub trait Sided: Schema {
     /// [`prodrome_dag::dag::Dag::nodes`] gives them, and the bodies of each
     /// prodrome ([`fold::bodies`]).
     fn sides(nodes: Vec<Node<Self>>) -> (Vec<Node<Self::Side>>, Library);
+
+    /// The names of the bodies of each prodrome among `nodes`, which come
+    /// parents first, read under `policy` ([`Names::read`]).
+    fn names(nodes: &[Node<Self>], policy: &impl Policy<Definitions>) -> Names;
 }
 
 /// A store of todos opened at the todo schema alone holds no `Defined`, so it
-/// holds no body.
+/// holds no body and no name.
 impl<P: Payload> Sided for TodoEvent<P> {
     type Side = TodoEvent<P>;
 
@@ -47,6 +53,10 @@ impl<P: Payload> Sided for TodoEvent<P> {
 
     fn sides(nodes: Vec<Node<Self>>) -> (Vec<Node<Self>>, Library) {
         (nodes, Library::new())
+    }
+
+    fn names(_: &[Node<Self>], _: &impl Policy<Definitions>) -> Names {
+        Names::default()
     }
 }
 
@@ -69,5 +79,9 @@ impl<A: Schema<Vocabulary: Listed>> Sided for Both<A, Definitions> {
     fn sides(nodes: Vec<Node<Self>>) -> (Vec<Node<A>>, Library) {
         let bodies = fold::bodies(&nodes);
         (Node::left(nodes), bodies)
+    }
+
+    fn names(nodes: &[Node<Self>], policy: &impl Policy<Definitions>) -> Names {
+        Names::read(nodes, policy)
     }
 }

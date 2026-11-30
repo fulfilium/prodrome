@@ -56,6 +56,10 @@ function row(todo: string, value: Entry["value"], loop: LoopPath | null): Entry 
     spec: "",
     stream: [],
     begun: "2026-09-01T12:00:00",
+    shown: "",
+    calls: [],
+    unexpanded: null,
+    waits: [],
   };
 }
 
@@ -68,6 +72,7 @@ function standIn(
   links: Record<string, unknown>,
   entries: Entry[],
   reading: Term = { value: 0.5, tree: flat },
+  definitions: { genesis: string | null; names: Record<string, string[]> }[] = [],
 ): Core {
   return {
     Todos: class {
@@ -76,7 +81,7 @@ function standIn(
       }
     } as unknown as Core["Todos"],
     entries: () =>
-      JSON.stringify({ at: AT, entries, order: entries.map((entry) => entry.todo), records: {}, created: {} }),
+      JSON.stringify({ at: AT, entries, order: entries.map((entry) => entry.todo), records: {}, created: {}, definitions }),
     fold: () => JSON.stringify({ env: {}, functions, history: {}, stream: {} }),
     link_nodes: () => JSON.stringify(links),
     fulfillment: (term) => {
@@ -192,9 +197,10 @@ for (const { name, functions, genesis, loop } of loops) {
 // pins in `wasm/snapshots/defined.txt`: `claimed` is `claim(0.7, 0.4)`, whose
 // link is its expanded term; `orphan` calls a body that the store does not
 // hold, `misfit` calls `not` with a number, and `huge` calls `d4`, which
-// costs more than the limit. A row priced by a call shows its value and the
-// explanation of the expanded term. A row whose call does not expand keeps
-// the library's words for why, and has no explanation tree and no value.
+// costs more than the limit. A row priced by a call shows its value, the
+// call by its word, and the explanation of the expanded term. A row whose
+// call does not expand keeps the library's words for why, and has no
+// explanation tree and no value. The page holds the words of the store.
 const CLAIMED = {"body":{"delta":-1.0,"kind":"offset","term":{"kind":"conj","p":0.0,"terms":[{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.7}},"gate":{"kind":"flat","value":0.7},"kind":"gate"},{"body":{"delta":-1.0,"kind":"offset","term":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"}},"gate":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"},"kind":"gate"}]}},"gate":{"kind":"conj","p":0.0,"terms":[{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.7}},"gate":{"kind":"flat","value":0.7},"kind":"gate"},{"body":{"delta":-1.0,"kind":"offset","term":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"}},"gate":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"},"kind":"gate"}]},"kind":"gate"};
 const CLAIM_VALUE = 0.6535898384862245;
 const calls: Record<string, unknown> = {"claimed":{"args":[{"number":0.7},{"number":0.4}],"definition":"8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a","kind":"call"},"orphan":{"args":[{"term":{"kind":"flat","value":0.5}}],"definition":"ca09899d9e48342345c173ffc0920744dc8404323df6790fc71d42b64cec98c8","kind":"call"},"misfit":{"args":[{"number":0.5}],"definition":"1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67","kind":"call"},"huge":{"args":[{"term":{"kind":"flat","value":0.5}}],"definition":"13b2a3373698d0b7561b73f58ee08cde6368bc0c98e1704f3c4dbf8c5a71b197","kind":"call"}};
@@ -208,14 +214,38 @@ const unexpanded = (todo: string) => ({
   head: { standing: "unknown", nodes: [], calls: [{ text: why[todo] }] },
   knots: [],
 });
+// `waiter` calls `refer`, `Ref(todo=Arg(0, entity))`, with the entity
+// `claimed`: its stored function holds no reference, and its row's `waits`
+// names what the walk of the expansion reads, so the page shows a wait on
+// `claimed`.
+const REFER = "c".repeat(64);
+const CLAIM = "8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a";
+const definitions = [{ genesis: null, names: { claim: [CLAIM], refer: [REFER] } }];
 const defined = standIn(
-  calls,
-  { claimed: CLAIMED, orphan: unexpanded("orphan"), misfit: unexpanded("misfit"), huge: unexpanded("huge") },
+  { ...calls, waiter: { args: [{ entity: "claimed" }], definition: REFER, kind: "call" } },
+  {
+    claimed: CLAIMED,
+    orphan: unexpanded("orphan"),
+    misfit: unexpanded("misfit"),
+    huge: unexpanded("huge"),
+    waiter: CLAIMED,
+  },
   [
-    row("claimed", CLAIM_VALUE, null),
+    {
+      ...row("claimed", CLAIM_VALUE, null),
+      shown: "claim(0.7, 0.4)",
+      calls: [{ definition: CLAIM, head: { kind: "name", word: "claim" }, names: ["claim"], text: "claim: 8d007a77…" }],
+    },
+    {
+      ...row("waiter", CLAIM_VALUE, null),
+      shown: "refer(claimed)",
+      calls: [{ definition: REFER, head: { kind: "name", word: "refer" }, names: ["refer"], text: "refer: cccccccc…" }],
+      waits: [{ store: null, entity: "claimed" }],
+    },
     ...Object.entries(why).map(([todo, text]) => ({ ...row(todo, null, null), unlinked: text })),
   ],
   { value: CLAIM_VALUE, tree: { kind: "gate", value: CLAIM_VALUE } },
+  definitions,
 );
 const { view: page, targets: refers } = read(defined, [], naive(AT), "claimed", "every", "[]", null);
 const claimed = page.entries.find((entry) => entry.todo === "claimed");
@@ -226,6 +256,12 @@ check(
 );
 check(page.marks.claimed?.values.every((v) => v === CLAIM_VALUE) === true, "a call: its value on the trace");
 check(refers.claimed?.length === 0, "a call with numbers for arguments waits on no todo");
+check(
+  JSON.stringify(refers.waiter) === JSON.stringify([{ kind: "home", todo: "claimed" }]),
+  "a call waits on the todo that an entity argument names",
+);
+check(claimed?.shown === "claim(0.7, 0.4)", "a call: the row keeps the call by its word");
+check(JSON.stringify(page.definitions) === JSON.stringify(definitions), "the page holds the words of the store");
 for (const [todo, text] of Object.entries(why)) {
   const shown = page.entries.find((entry) => entry.todo === todo);
   check(shown?.value === null && shown.unlinked === text, `${todo}: the row keeps the library's words`);

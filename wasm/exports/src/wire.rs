@@ -775,7 +775,13 @@ mod tests {
             stream: vec![],
             begun: at(1),
         };
-        let json = json_entry(&entry);
+        let stores = prodrome::fpl::Stores::new();
+        let words = prodrome::words::Words::of(
+            &stores,
+            prodrome::fpl::Prodrome::Legacy,
+            prodrome::names::Named::none(),
+        );
+        let json = json_entry(&entry, &words, prodrome::fpl::instant_of(entry.begun));
         assert_eq!(json["state"], "open|completed");
         assert_eq!(json["at"], "2026-09-03 12:00:00");
         assert_eq!(json["content"], json!(["a".repeat(64), "b".repeat(64)]));

@@ -76,6 +76,7 @@ mod schema_laws;
 mod script;
 mod series_vectors;
 mod sets;
+mod shown;
 mod sign;
 mod signatures;
 mod standing_cases;

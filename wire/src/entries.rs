@@ -14,7 +14,7 @@ use prodrome_todo::event::{Authored, Created, Envelope, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 use serde_json::{json, Map, Value};
 
-use crate::entry::json_entry;
+use crate::entry::{json_definitions, json_entry};
 use crate::record::json_record;
 use crate::rows::Rows;
 
@@ -62,7 +62,7 @@ impl fmt::Display for Ambiguous {
 
 impl std::error::Error for Ambiguous {}
 
-/// The answer, as a JSON object with five keys:
+/// The answer, as a JSON object with six keys:
 ///
 /// - `at`: the instant of the reading, as ISO text.
 /// - `entries`: the selected rows, each in the shape of [`json_entry`], in
@@ -77,6 +77,9 @@ impl std::error::Error for Ambiguous {}
 ///   this as the body of a todo that has no record. Every `Created` event of
 ///   the todo counts, whether it is dated before the instant of the reading
 ///   or after.
+/// - `definitions`: for each prodrome of the DAG that holds a `Defined`,
+///   each of its words, with the hash of each body that its register reads
+///   under the policy of the reading ([`crate::json_definitions`]).
 ///
 /// # Errors
 ///
@@ -125,10 +128,11 @@ where
 
     Ok(json!({
         "at": fpl::iso(instant_of(rows.at())),
-        "entries": kept.iter().map(|entry| json_entry(entry)).collect::<Vec<_>>(),
+        "entries": kept.iter().map(|entry| json_entry(entry, &rows.words(entry), instant_of(rows.at()))).collect::<Vec<_>>(),
         "order": listed.iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(),
         "records": records,
         "created": created,
+        "definitions": json_definitions(rows.names()),
     }))
 }
 
@@ -299,11 +303,11 @@ mod tests {
         TodoId::new(id).expect("valid")
     }
 
-    /// The answer has five keys for every selection, and `Every` holds every
+    /// The answer has six keys for every selection, and `Every` holds every
     /// todo the store mentions, the future's included. No todo has a price,
     /// so `order` is by id.
     #[test]
-    fn every_selection_has_the_same_five_keys() {
+    fn every_selection_has_the_same_six_keys() {
         for select in [Select::Every, Select::Open, Select::One(todo("alpha"))] {
             let keys: Vec<String> = answer(&select, 4)
                 .as_object()
@@ -311,7 +315,17 @@ mod tests {
                 .keys()
                 .cloned()
                 .collect();
-            assert_eq!(keys, ["at", "created", "entries", "order", "records"]);
+            assert_eq!(
+                keys,
+                [
+                    "at",
+                    "created",
+                    "definitions",
+                    "entries",
+                    "order",
+                    "records"
+                ]
+            );
         }
         assert_eq!(
             ids(&answer(&Select::Every, 4), "order"),
