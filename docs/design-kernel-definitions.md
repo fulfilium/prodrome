@@ -938,9 +938,19 @@ Each stage is one pull request that leaves the tree releasable, after
 |---|---|---|---|
 | 1. The hash | the encoding of section 1 and `Term::hash`, cached by object name; law 99 | no change | 0.11.0 |
 | 2. The stages | `KernelF` generic over its fields, `Schedule` and `CurvePoint` with it, `TermF` as the kernel plus `Ref`, `Closed` over the kernel; `eval` loses its `unreachable!` | no change; the API of `prodrome-term` and `prodrome-fpl` breaks | 0.11.0 |
-| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103 and the law of held bodies; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | a later release |
-| 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | a later release |
-| 5. The snapshot | the expanded term of a todo, written with no call, its words, law 104 | no new constructor or event | a later release |
+| 3. Definitions and calls | `Both` and `Side` in `prodrome-data`, the schema `Definitions`, `Body` and `mk_body`, the term `Call` and `mk_call`, `expand` with its findings before every link, the gas fold and the limit in the reading's policy; laws 100 to 103 and the law of held bodies; define.py; SPEC §4, §6, §7 and §9, law 2's exception included | new constructors and events only; no existing byte or reading changes | 0.12.0 |
+| 4. The words | `define`, `--call` and its courtesy check, `show`'s names, the keys of `prodrome-wire` | no change | 0.12.0 |
+| 5. The snapshot | the expanded term of a todo, written with no call, its words, law 104 | no new constructor or event | 0.12.0 |
+
+**Status.** All five stages are merged and released. Stage 1 is pull
+request 141, and stage 2 is pull request 147. Release 0.11.0 holds them.
+Stage 3 is in three pull requests: 151 (bodies, calls and `expand`), 159
+(definitions as events) and 163 (the WebAssembly module and the viewer
+read a store with its definitions). Stage 4 is pull request 166, and stage 5
+is pull request 167. Release 0.12.0 holds stages 3 to 5. The section
+`[0.12.0]` of `CHANGELOG.md` lists what changed, and section 14 of
+`docs/guide.md` is the check that a host runs to list the rows of its
+stores that change between 0.11.0 and 0.12.0.
 
 **Stage 3 first lets the worked case drop its outside computation.** From
 it, an application writes the three `Defined` events once, writes
