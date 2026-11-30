@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::twins::Twins;
-use crate::store::{HuskObject, Sender, Stored};
+use crate::store::{Form, HuskObject, Sender};
 use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
@@ -74,15 +74,6 @@ pub struct Verified<E> {
     form: Form,
 }
 
-/// Which print an object was read from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Form {
-    /// The print its name is the hash of.
-    Whole,
-    /// A husk of that print.
-    Husk,
-}
-
 impl<E: Schema> Verified<E> {
     /// An object sealed here, and the print it is named by, which is what
     /// its file holds.
@@ -115,16 +106,10 @@ impl<E: Schema> Verified<E> {
         bytes: &[u8],
         sender: Sender,
     ) -> Result<Verified<E>, Unread> {
-        decode(schema, name, bytes, sender).map(|stored| {
-            let form = match stored {
-                Stored::Whole(_) => Form::Whole,
-                Stored::Husk(_) => Form::Husk,
-            };
-            Verified {
-                name: name.clone(),
-                object: stored.into_object(),
-                form,
-            }
+        decode(schema, name, bytes, sender).map(|stored| Verified {
+            name: name.clone(),
+            form: stored.form(),
+            object: stored.into_object(),
         })
     }
 }
@@ -388,8 +373,7 @@ impl<E: Schema> Memory<E> {
             } else {
                 Form::Whole
             };
-            let held = self.dag.husks().contains(&name);
-            if self.files.contains_key(&name) && held == (form == Form::Husk) {
+            if self.files.contains_key(&name) && self.dag.form(&name) == form {
                 self.reseen(&name, at);
             } else {
                 // A held file now read in the other form (a whole replaced
