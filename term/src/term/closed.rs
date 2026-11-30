@@ -9,6 +9,7 @@ use std::fmt;
 use super::depth;
 use super::fix::{self, infallible, Fix};
 use super::{normalize, KernelF, Term, TermF};
+use crate::fpl::{made, FplError};
 
 /// The fixed point `Closed ≅ KernelF Closed`. Each node holds the depth of
 /// its term (SPEC §7, "Depth").
@@ -65,6 +66,22 @@ impl Closed {
     #[must_use]
     pub fn term(&self) -> Term {
         self.cata(|layer| Term::new(TermF::Kernel(layer)))
+    }
+
+    /// The closed term as a term of a store that prints: each layer rebuilt
+    /// by its smart constructor, as the parse of its print rebuilds it. A
+    /// program that stores a closed term, such as the writer of a snapshot
+    /// (SPEC §7.2, "A snapshot"), calls this function first, because
+    /// [`Closed::term`] keeps no bound of the grammar.
+    ///
+    /// # Errors
+    ///
+    /// The first refusal of a smart constructor, from the leaves up: an
+    /// instant outside the years 1 to 9999, which the normal form or the
+    /// chain compiler can build, or a term deeper than
+    /// [`DEPTH`](super::DEPTH).
+    pub fn printable(&self) -> Result<Term, FplError> {
+        fix::try_cata(self, &mut |layer| made(layer))
     }
 
     /// The term in normal form (SPEC §7), for evaluation and analysis. A shift

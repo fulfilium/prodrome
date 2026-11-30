@@ -50,6 +50,7 @@ pub const VECTORS: Table = Table(&[
     ("Hashes", &["cases"]),
     ("Expansions", &["bodies", "calls", "gas"]),
     ("Defines", &["untrusted", "cases", "unread"]),
+    ("Snapshots", &["cases"]),
     ("Findings", &["schema", "untrusted", "cases"]),
     // --- one case of each ---------------------------------------------------
     (
@@ -141,6 +142,14 @@ pub const VECTORS: Table = Table(&[
     // A store of todos with definitions: its writes, the rows that it reads,
     // and the registers of its names (`define.py`).
     ("DefineCase", &["why", "events", "reads", "names"]),
+    // A snapshot of a todo of one store, written in another, and what it
+    // reads after later writes (`snapshot.py`).
+    (
+        "SnapshotCase",
+        &[
+            "why", "events", "source", "at", "term", "samples", "written", "later", "reads",
+        ],
+    ),
     // A tiny store broken in one way, the check that reads it (`verify` or
     // `prints`), and the findings that the check reports (law 111).
     (
