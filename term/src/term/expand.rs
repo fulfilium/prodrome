@@ -10,11 +10,12 @@ use prodrome_data::event::Hash;
 
 use super::fields_map::FieldsMap;
 use super::fit::{fit, sorted};
+use super::fix::infallible;
 use super::gas::Gas;
 use super::scalars::{At, Holed, Number, Param, Span};
 use super::{
     Argument, Body, BodyF, Draft, Expanded, ExpandedF, Given, KernelF, Sort, Stage, Term, TermF,
-    Unexpanded, Unfit,
+    Unexpanded, Unfit, DEPTH,
 };
 use crate::fpl::{admit, rebuilt, Delta, Instant};
 use crate::schedule::Schedule;
@@ -100,19 +101,27 @@ pub fn expand_counted(term: &Term, bodies: &Bodies, limit: u128) -> (Expanded, u
 
 /// A call of the body `definition` with `args`, at a writer's edge: it
 /// expands the call once under `bodies` and no limit, and refuses the call
-/// where the expansion holds a finding.
+/// where the expansion holds a finding, or where the call, as a term, is
+/// deeper than [`DEPTH`].
 ///
 /// # Errors
 ///
 /// Returns the first finding of the expansion, in declaration order: a body
 /// that `bodies` does not hold, or arguments of a wrong count, sort or
-/// value, or a value that a field's smart constructor refuses.
+/// value, or a value that a field's smart constructor refuses, or a nesting
+/// deeper than [`DEPTH`]. Returns [`Unexpanded::TooDeep`] for a call
+/// deeper than [`DEPTH`] as a term.
 pub fn mk_call(
     bodies: &Bodies,
     definition: Hash,
     args: Vec<Argument<Term>>,
 ) -> Result<Term, Unexpanded> {
-    let call = Term::new(TermF::Call { definition, args });
+    let call = Term::new(TermF::Call {
+        definition: definition.clone(),
+        args,
+    })
+    .bounded()
+    .map_err(|_| Unexpanded::TooDeep(definition))?;
     match expand(&call, bodies, u128::MAX).finding() {
         Some(finding) => Err(finding),
         None => Ok(call),
@@ -153,41 +162,64 @@ impl Expander<'_> {
         Expanded::new(ExpandedF::Unexpanded(finding))
     }
 
-    /// The expansion of `term`, and whether a call stood beneath it.
+    /// The expansion of `term`, a stored term outside every call, and
+    /// whether a call stood beneath it. Each call of `term` is level 1 of
+    /// its own nesting.
     fn term(&self, term: &Term) -> (Expanded, bool) {
         match term.out() {
-            TermF::Kernel(layer) => {
-                let mut called = false;
-                let layer = layer.map(|child| {
-                    let (child, beneath) = self.term(child);
-                    called |= beneath;
-                    child
-                });
-                self.built(1);
-                let layer = if called {
-                    kept(layer)
-                } else {
-                    Expanded::layer(layer)
-                };
-                (layer, called)
-            }
-            TermF::Ref { store, entity } => {
-                self.built(1);
-                (
-                    Expanded::new(ExpandedF::Ref {
-                        store: store.clone(),
-                        entity: entity.clone(),
-                    }),
-                    false,
-                )
-            }
-            TermF::Call { definition, args } => (self.call(definition, args), true),
+            TermF::Kernel(layer) => infallible(self.layer(layer, |child| Ok(self.term(child)))),
+            TermF::Ref { store, entity } => (self.reference(store, entity), false),
+            TermF::Call { definition, args } => (self.call(definition, args, 1), true),
         }
     }
 
-    /// A call of the term. Its fit and its gas are decided before any of it
-    /// is built.
-    fn call(&self, definition: &Hash, args: &[Argument<Term>]) -> Expanded {
+    /// The expansion of `term`, a stored term in an argument of a call, whose
+    /// root stands at `level` of the nesting of that call, and whether a
+    /// call stood beneath it. A call in it continues the nesting.
+    fn argument(&self, term: &Term, level: usize) -> Result<(Expanded, bool), Deep> {
+        if level > DEPTH {
+            return Err(Deep);
+        }
+        match term.out() {
+            TermF::Kernel(layer) => self.layer(layer, |child| self.argument(child, level + 1)),
+            TermF::Ref { store, entity } => Ok((self.reference(store, entity), false)),
+            TermF::Call { definition, args } => Ok((self.call(definition, args, level), true)),
+        }
+    }
+
+    /// A layer of a stored term, with each child expanded by `child`, and
+    /// whether a call stood beneath it.
+    fn layer<E>(
+        &self,
+        layer: &KernelF<Term>,
+        mut child: impl FnMut(&Term) -> Result<(Expanded, bool), E>,
+    ) -> Result<(Expanded, bool), E> {
+        let mut called = false;
+        let layer = layer.traverse(|term| {
+            let (term, beneath) = child(term)?;
+            called |= beneath;
+            Ok(term)
+        })?;
+        self.built(1);
+        let layer = if called {
+            kept(layer)
+        } else {
+            Expanded::layer(layer)
+        };
+        Ok((layer, called))
+    }
+
+    fn reference(&self, store: &Option<String>, entity: &str) -> Expanded {
+        self.built(1);
+        Expanded::new(ExpandedF::Ref {
+            store: store.clone(),
+            entity: entity.to_owned(),
+        })
+    }
+
+    /// A call of the term, which stands at `level` of the nesting. Its fit
+    /// and its gas are decided before any of it is built.
+    fn call(&self, definition: &Hash, args: &[Argument<Term>], level: usize) -> Expanded {
         let Some(body) = self.bodies.get(definition) else {
             return self.leaf(Unexpanded::Undefined(definition.clone()));
         };
@@ -208,28 +240,40 @@ impl Expander<'_> {
                 Argument::Entity(entity) => Argument::Entity(entity.clone()),
             })
             .collect();
-        self.fitted(body, &pending)
+        self.fitted(body, &pending, level + 1)
     }
 
-    /// The body with `args`, which fit it, in place of its parameters, or
-    /// the leaf of a value that a field's smart constructor refuses.
+    /// The body with `args`, which fit it, in place of its parameters, its
+    /// root at `level` of the nesting, or the leaf of a value that a field's
+    /// smart constructor refuses or of a nesting deeper than [`DEPTH`].
     ///
     /// A call inside a body is not compared with the limit: its plain
     /// expansion is a part of the plain expansion of the call of the term
     /// that reached it, whose gas was compared, so its gas is at most that
     /// call's.
-    fn fitted(&self, body: &Body, args: &[Argument<Pending>]) -> Expanded {
-        match self.fill(body.draft(), args) {
+    fn fitted(&self, body: &Body, args: &[Argument<Pending>], level: usize) -> Expanded {
+        match self.fill(body.draft(), args, level) {
             Ok(expanded) => expanded,
-            Err(unfit) => self.leaf(Unexpanded::Unfit(body.hash().clone(), unfit)),
+            Err(Refusal::Unfit(unfit)) => self.leaf(Unexpanded::Unfit(body.hash().clone(), unfit)),
+            Err(Refusal::Deep) => self.leaf(Unexpanded::TooDeep(body.hash().clone())),
         }
     }
 
-    /// `draft` with each parameter replaced by its argument.
-    fn fill(&self, draft: &Draft, args: &[Argument<Pending>]) -> Result<Expanded, Unfit> {
+    /// `draft` with each parameter replaced by its argument, its root at
+    /// `level` of the nesting. A parameter takes the level of its place, and
+    /// a call is one level above its body.
+    fn fill(
+        &self,
+        draft: &Draft,
+        args: &[Argument<Pending>],
+        level: usize,
+    ) -> Result<Expanded, Refusal> {
+        if level > DEPTH {
+            return Err(Refusal::Deep);
+        }
         match draft.out() {
             BodyF::Kernel(layer) => {
-                let layer = layer.traverse(|child| self.fill(child, args))?;
+                let layer = layer.traverse(|child| self.fill(child, args, level + 1))?;
                 let layer = layer.map_fields(&mut Fill(args))?;
                 // A layer that its smart constructor refuses is not built:
                 // the leaf of the call takes the place of the call.
@@ -246,13 +290,13 @@ impl Expander<'_> {
                 }))
             }
             BodyF::Arg(param) => Ok(match Fill(args).term(*param)? {
-                Pending::Stored(term) => self.term(term).0,
-                Pending::Drafted { draft, args } => self.fill(draft, args)?,
+                Pending::Stored(term) => self.argument(term, level)?.0,
+                Pending::Drafted { draft, args } => self.fill(draft, args, level)?,
             }),
             BodyF::Call {
                 definition,
                 args: inner,
-            } => self.inner(definition, inner, args),
+            } => self.inner(definition, inner, args, level),
         }
     }
 
@@ -271,7 +315,8 @@ impl Expander<'_> {
         definition: &Hash,
         inner: &[Argument<Draft, Holed>],
         args: &[Argument<Pending>],
-    ) -> Result<Expanded, Unfit> {
+        level: usize,
+    ) -> Result<Expanded, Refusal> {
         let Some(callee) = self.bodies.get(definition) else {
             return Ok(self.leaf(Unexpanded::Undefined(definition.clone())));
         };
@@ -292,7 +337,29 @@ impl Expander<'_> {
             })
             .collect::<Result<Vec<_>, Unfit>>()?;
         fit(callee.sorts(), &filled)?;
-        self.fill(callee.draft(), &filled)
+        self.fill(callee.draft(), &filled, level + 1)
+    }
+}
+
+/// Why a call of the term does not fill its body: an argument or a value
+/// that does not fit, or a nesting deeper than [`DEPTH`].
+enum Refusal {
+    Unfit(Unfit),
+    Deep,
+}
+
+impl From<Unfit> for Refusal {
+    fn from(unfit: Unfit) -> Refusal {
+        Refusal::Unfit(unfit)
+    }
+}
+
+/// A nesting deeper than [`DEPTH`].
+struct Deep;
+
+impl From<Deep> for Refusal {
+    fn from(Deep: Deep) -> Refusal {
+        Refusal::Deep
     }
 }
 

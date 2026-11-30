@@ -10,6 +10,35 @@ constructor's fields never change, in any release.
 
 ### Fixed
 
+- **No term that a program is given can stop a reader by its depth**
+  (issue 162). Every reader of a term reads each layer by one call of its
+  own, and a program built for `wasm32-unknown-unknown` has a stack of one
+  MiB. The link of a chain of todos `t(i) = Least(Flat, Ref(t(i+1)))`
+  built a term with one layer for each todo, and on that stack, in a
+  release build, a reader of it overflowed: the clone of the link at about
+  2,950 todos, and the expansion of a call at about 210 to 300 layers. A
+  term now has a DEPTH, which each node holds (SPEC §7, "Depth"): a layer
+  with no child is 0, any other layer is its deepest child plus 1, and a
+  `Piecewise` adds nothing, so the normal form never makes a term deeper.
+  The bound is 192 levels. The smart constructors refuse a deeper term; the
+  parse admits at most 128 levels, so no stored term is beyond the bound;
+  `expand` refuses a call whose plain expansion nests deeper, with the new
+  finding `Unexpanded::TooDeep` (SPEC §7.5, "Nesting"); and the link gives
+  no closed term deeper, so a row whose link would be deeper does not link,
+  with the new field `Unknown::nesting` (SPEC §7.2, "Depth"). A limit turns
+  a number into "does not link", and never one number into another. No
+  stored byte, print, hash or vector changes, and every reading within the
+  bound is the same (SPEC laws 119 to 121). On a stack of one MiB, at the
+  bound, the reader with the least margin is the hash of a nest of
+  schedules, which overflows at 364 levels of the test build and 483 of a
+  release build (`cargo run --release --example term_depth -p
+  prodrome-core` prints the table). The test build compiles the crates
+  `prodrome-term`, `prodrome-fpl` and `prodrome-data` at `opt-level = 1`,
+  so that the test of the stack measures frames close to the frames that a
+  program ships. The JSON of a row that does not link holds the key
+  `"tooDeep": true` where the link would be too deep, and a finding of a
+  call holds `"finding": "tooDeep"`.
+
 - **A run of appends that share one key and one instant takes time that
   grows linearly with its length, not with its square.** The twin check of
   an append (SPEC §3) printed every held event with the same key and

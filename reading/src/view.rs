@@ -15,7 +15,7 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
 use prodrome_fpl::fpl::{self, Candidates, Env, Instant, Linked, Outcome, Path, Stores};
-use prodrome_term::term::Term;
+use prodrome_term::term::{Term, DEPTH};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
@@ -106,7 +106,9 @@ impl Price {
 /// The nodes that an entity's walk meets and that the set of stores does
 /// not hold, as a reader prints them: one sentence for each node, a node of
 /// the entity's own prodrome by its key, and a node of another prodrome as
-/// `genesis/key`. One sentence follows for each call that did not expand.
+/// `genesis/key`. One sentence follows for each call that did not expand,
+/// and one where the link would be deeper than the bound on the depth of a
+/// term (SPEC §7.2, "Depth").
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Unlinked<'e> {
     pub nodes: &'e fpl::Unknown,
@@ -127,6 +129,15 @@ impl fmt::Display for Unlinked<'_> {
                 f.write_str("; ")?;
             }
             write!(f, "{call}")?;
+        }
+        match self.nodes.nesting {
+            fpl::Nesting::Within => {}
+            fpl::Nesting::TooDeep => {
+                if !self.nodes.nodes.is_empty() || !self.nodes.calls.is_empty() {
+                    f.write_str("; ")?;
+                }
+                write!(f, "the linked term nests deeper than {DEPTH} levels")?;
+            }
         }
         Ok(())
     }
