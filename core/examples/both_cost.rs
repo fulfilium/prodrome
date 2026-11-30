@@ -137,7 +137,8 @@ fn measure<E: prodrome::schema::Schema>(
         times[2].push(start.elapsed());
         assert_eq!(folded.entities().count(), TODOS);
         let start = Instant::now();
-        let entries = view::entries(&nodes, at, &policy).expect("folds");
+        let entries =
+            view::entries(&nodes, &prodrome::fpl::Library::new(), at, &policy).expect("folds");
         times[3].push(start.elapsed());
         assert_eq!(entries.len(), TODOS);
     }

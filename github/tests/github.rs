@@ -23,7 +23,7 @@ use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome_cli::command::Cli;
 use prodrome_cli::others::Others;
-use prodrome_cli::{read, run, Outcome, Store};
+use prodrome_cli::{open, read, run, Outcome, Store};
 use prodrome_github::completes::{Merge, Pull};
 use prodrome_github::{
     apply_delivery, apply_pull, instant_of, Action, Comment, Delivery, Issue, Standing, BOT, MIRROR,
@@ -599,18 +599,18 @@ proptest! {
         deliveries in prop::collection::vec(a_delivery(), 0..24),
     ) {
         let first = a_store();
-        let store = Store::new(&first, Untrusted::none());
+        let store = open(&first, Untrusted::none()).expect("opens");
         let applied = replay(&store, &deliveries);
         let once = objects(&first);
         replay(&store, &applied);
         prop_assert_eq!(&objects(&first), &once);
         prop_assert!(store.verify().is_empty(), "{:?}", store.verify());
         // The claims keep §3's clock rule for a reader who names the bot.
-        let guarded = Store::new(&first, Untrusted::of(vec![Actor::new(BOT).expect("an actor")]));
+        let guarded = open(&first, Untrusted::of(vec![Actor::new(BOT).expect("an actor")])).expect("opens");
         prop_assert!(guarded.verify().is_empty(), "{:?}", guarded.verify());
 
         let fresh = a_store();
-        let again = Store::new(&fresh, Untrusted::none());
+        let again = open(&fresh, Untrusted::none()).expect("opens");
         replay(&again, &applied);
         replay(&again, &applied);
         prop_assert_eq!(&objects(&fresh), &once);
@@ -626,7 +626,7 @@ proptest! {
         gap in 0u32..(24 * 60),
     ) {
         let root = a_store();
-        let store = Store::new(&root, Untrusted::none());
+        let store = open(&root, Untrusted::none()).expect("opens");
         replay(&store, &before);
 
         let mut closing = issue(1, "one", closed);
@@ -661,7 +661,7 @@ proptest! {
         pulls in prop::collection::vec(a_merge(), 0..8),
     ) {
         let root = a_store();
-        let store = Store::new(&root, Untrusted::none());
+        let store = open(&root, Untrusted::none()).expect("opens");
         for number in 1..4 {
             let opened = Delivery { issue: issue(number, "one", 0), action: Action::Opened, pull_request: false };
             apply_delivery(&store, &opened, None).expect("an issue opens");

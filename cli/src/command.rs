@@ -7,9 +7,18 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+/// What the command line says of the schema that it opens a store at.
+pub const COMPOSED: &str = "\
+This command opens every store at the todo schema composed with the schema
+of definitions, and it writes no Defined event. A program that opens a store
+at the todo schema alone reads the store as before until some program writes
+the first Defined event to it. From then, that program reads the Defined
+event as a file that does not parse, and it refuses every write to the
+store.";
+
 /// `prodrome` — a store of todos, priced as functions of time.
 #[derive(Debug, Parser)]
-#[command(name = "prodrome", version, about, long_about = None)]
+#[command(name = "prodrome", version, about, long_about = None, after_help = COMPOSED)]
 pub struct Cli {
     /// The store to read or write. Defaults to `./roadmap` when that directory
     /// exists, and to the current directory otherwise.

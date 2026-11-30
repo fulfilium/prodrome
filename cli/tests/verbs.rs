@@ -7,16 +7,24 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use prodrome::event::TodoEvent;
 use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised, seal_hash};
 use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::mk_authored;
-use prodrome::store::Sender;
+use prodrome::reference::Todo;
+use prodrome::store::{EventStore, Sender};
 use prodrome_cli::command::Cli;
-use prodrome_cli::{run, Outcome, Store};
+use prodrome_cli::{run, Outcome};
 
 use clap::Parser;
+
+/// A program that writes a store of todos at the todo schema alone. The
+/// command line opens each directory that it writes at the todo schema
+/// composed with definitions, and a directory that holds no `Defined` reads
+/// alike at both (SPEC law 110).
+type Store = EventStore<TodoEvent<Todo>, Untrusted>;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -918,8 +926,6 @@ fn json_refuses_a_todo_that_two_prodromes_hold() {
     use prodrome::change::mk_change;
     use prodrome::event::{mk_created, Envelope};
     use prodrome::genesis::mk_genesis;
-    use prodrome::reference::Todo;
-    use prodrome::store::Sender;
 
     let root = a_store();
     said(&root, &["init", &root.display().to_string()]);
@@ -1591,11 +1597,58 @@ fn the_help_of_a_price_names_as() {
     }
 }
 
+/// A STORE WRITTEN BEFORE DEFINITIONS READS AS IT DID (SPEC law 110). The
+/// command line of release 0.11.0 wrote the store
+/// `core/tests/fixtures/todos-0.11` and recorded its answers beside it. This
+/// command line opens a copy at the todo schema composed with definitions,
+/// and gives the same answers byte for byte: `list`, `list --json`, `list`
+/// under a roster, `show` and `verify`.
+#[test]
+fn a_store_written_by_release_0_11_reads_as_it_did() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures");
+    let root = a_store();
+    std::fs::create_dir_all(root.join("objects")).expect("a directory");
+    for file in std::fs::read_dir(fixtures.join("todos-0.11/objects")).expect("the fixture") {
+        let file = file.expect("a file").path();
+        std::fs::copy(
+            &file,
+            root.join("objects").join(file.file_name().expect("a name")),
+        )
+        .expect("copies");
+    }
+    let recorded = |name: &str| {
+        let text = std::fs::read_to_string(fixtures.join(name)).expect("an answer of 0.11.0");
+        text.strip_suffix('\n').unwrap_or(&text).to_owned()
+    };
+    let at = "2027-01-10T09:00:00";
+    assert_eq!(
+        said(&root, &["list", "--at", at]),
+        recorded("todos-0.11.list.txt")
+    );
+    assert_eq!(
+        said(&root, &["list", "--json", "--at", at]),
+        recorded("todos-0.11.list.json")
+    );
+    assert_eq!(
+        said(&root, &["--untrusted", "triage", "list", "--at", at]),
+        recorded("todos-0.11.untrusted.txt")
+    );
+    assert_eq!(
+        said(&root, &["show", "both", "--at", at]),
+        recorded("todos-0.11.show.txt")
+    );
+    assert_eq!(said(&root, &["verify"]), "ok: 14 objects, 5 heads");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 // --- Another store: `--as STORE/TODO` and `--with` ----------------------------
 
 /// The one genesis of the store at `root`.
 fn genesis(root: &Path) -> String {
-    let dag = Store::new(root, Untrusted::none()).dag().expect("reads");
+    let dag = prodrome_cli::open(root, Untrusted::none())
+        .expect("opens")
+        .dag()
+        .expect("reads");
     let (geneses, _) = prodrome_cli::others::geneses(&dag);
     let [one] = &geneses.into_iter().collect::<Vec<_>>()[..] else {
         panic!("one prodrome")
@@ -1905,7 +1958,10 @@ fn as_refuses_a_store_that_it_can_prove_wrong_and_writes_nothing() {
     std::fs::write(damaged.join("objects").join(&victim), bytes).expect("damages");
     let before = objects(&root);
     let geneses: Vec<String> = {
-        let dag = Store::new(&both, Untrusted::none()).dag().expect("reads");
+        let dag = prodrome_cli::open(&both, Untrusted::none())
+            .expect("opens")
+            .dag()
+            .expect("reads");
         prodrome_cli::others::geneses(&dag)
             .0
             .into_iter()
@@ -2049,7 +2105,13 @@ fn a_reading_with_another_store_is_the_reading_of_the_union() {
     let union = union_of(&[&root, &claims]);
     let dag = Store::new(&union, Untrusted::none()).dag().expect("reads");
     let home = Some(prodrome::event::Hash::new(genesis(&root)).expect("a genesis"));
-    let rows = entries(&dag.nodes().expect("whole"), noon(at), &Untrusted::none()).expect("reads");
+    let rows = entries(
+        &dag.nodes().expect("whole"),
+        &prodrome::fpl::Library::new(),
+        noon(at),
+        &Untrusted::none(),
+    )
+    .expect("reads");
     let ours: Vec<_> = rows.iter().filter(|row| row.genesis == home).collect();
     let listed_rows = listed["entries"].as_array().expect("rows");
     assert_eq!(listed_rows.len(), ours.len(), "{listed}");
@@ -2374,5 +2436,77 @@ fn as_refuses_a_loop_through_the_store_that_it_opens() {
     assert_eq!(
         field(&with_shown(&root, "p", 4, &[&claims]), "price"),
         format!("absent: on a loop: p → {g}/c → p; to end the loop, revise p or {g}/c to remove its reference")
+    );
+}
+
+/// TWO COPIES OF ONE STORE, EACH WITH ITS OWN `Defined`, READ AS ONE (SPEC
+/// §7.5, "The bodies of a prodrome"). The store `shared` prices its todo `a`
+/// with a call of the body `unit`; one copy holds a `Defined` of `not`, and
+/// the other a `Defined` of `unit`. The todo `item` of another store is
+/// priced as `shared/a`. Read with the first copy alone, `item` waits on the
+/// body of `unit`; read with both copies, whose objects are joined, it reads
+/// the call's value.
+#[test]
+fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
+    use prodrome::definitions::mk_defined;
+    use prodrome::event::{mk_created, Actor, Name};
+    use prodrome::fpl::{parse_body, parse_term};
+    use prodrome::schema::{both::Both, side::Side};
+
+    let unit = parse_body("Flat(value=Arg(index=0, sort='unit'))").expect("a body");
+    let not = parse_body(
+        "Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))",
+    )
+    .expect("a body");
+    let defined = |name: &str, body: &prodrome::term::Body| {
+        Both::of(Side::Right(mk_defined(
+            Name::new("name", name).expect("a name"),
+            noon(1),
+            Actor::new("ada").expect("an actor"),
+            body.clone(),
+            "",
+        )))
+    };
+    let shared = a_store();
+    said(&shared, &["init", &shared.display().to_string()]);
+    let open = |root: &Path| prodrome_cli::open(root, Untrusted::none()).expect("opens");
+    let call = parse_term(&format!(
+        "Call(definition='{}', args=(0.25,))",
+        unit.hash().as_str()
+    ))
+    .expect("a call");
+    for event in [
+        mk_created("a", noon(1), "ada", "a", "").expect("an event"),
+        mk_spec_revised("a", noon(1), "ada", call, "").expect("an event"),
+    ] {
+        open(&shared)
+            .append(Both::of(Side::Left(event)))
+            .expect("appends");
+    }
+    let copy = union_of(&[&shared]);
+    open(&shared).append(defined("not", &not)).expect("appends");
+    open(&copy).append(defined("unit", &unit)).expect("appends");
+
+    let home = store_of(&[]);
+    write(
+        &home,
+        &[
+            "add",
+            "item",
+            "--body",
+            "item",
+            "--as",
+            &format!("{}/a", shared.display()),
+        ],
+        2,
+    );
+    let alone = with_shown(&home, "item", 3, &[&shared]);
+    assert!(
+        field(&alone, "price").contains(&format!("definition not held: {}", unit.hash().as_str())),
+        "{alone}"
+    );
+    assert_eq!(
+        field(&with_shown(&home, "item", 3, &[&shared, &copy]), "price"),
+        "0.250"
     );
 }

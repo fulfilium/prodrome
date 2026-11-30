@@ -22,6 +22,8 @@ mod declared;
 mod declared_least;
 mod declared_real;
 mod declared_reference;
+mod define_vectors;
+mod definitions;
 mod derive;
 mod digest;
 mod digest_reference;

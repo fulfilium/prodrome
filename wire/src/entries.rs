@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use prodrome_dag::dag::Dag;
+use prodrome_data::event::Hash;
 use prodrome_data::literal::Datetime;
 use prodrome_fpl::fpl::{self, instant_of};
+use prodrome_reading::sides::Sided;
 use prodrome_reading::view::{list_order, Entry};
 use prodrome_todo::event::{Authored, Created, Envelope, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
@@ -79,9 +81,10 @@ impl std::error::Error for Ambiguous {}
 /// # Errors
 ///
 /// Returns [`Ambiguous`] where two selected rows have one todo id.
-pub fn json_entries<D, P>(rows: &Rows<D, P>, select: &Select) -> Result<Value, Ambiguous>
+pub fn json_entries<D, E, P>(rows: &Rows<D, E>, select: &Select) -> Result<Value, Ambiguous>
 where
-    D: Borrow<Dag<TodoEvent<P>>>,
+    D: Borrow<Dag<E>>,
+    E: Sided<Side = TodoEvent<P>>,
     P: Payload,
 {
     let kept: Vec<&Entry<TodoEvent<P>>> = rows
@@ -103,7 +106,7 @@ where
         .iter()
         .flat_map(|entry| entry.content())
         .filter_map(|name| {
-            let record = authored(dag.get(name).and_then(Envelope::event)?)?;
+            let record = authored(event_of(dag, name)?)?;
             Some((name.as_str().to_owned(), json_record(record)))
         })
         .collect();
@@ -130,14 +133,24 @@ where
 }
 
 /// The events of a row's todo, in causal order.
-fn events<'a, P: Payload>(
-    dag: &'a Dag<TodoEvent<P>>,
+fn events<'a, E, P>(
+    dag: &'a Dag<E>,
     entry: &'a Entry<TodoEvent<P>>,
-) -> impl Iterator<Item = &'a TodoEvent<P>> {
-    entry
-        .stream
-        .iter()
-        .filter_map(|name| dag.get(name).and_then(Envelope::event))
+) -> impl Iterator<Item = &'a TodoEvent<P>>
+where
+    E: Sided<Side = TodoEvent<P>>,
+    P: Payload,
+{
+    entry.stream.iter().filter_map(|name| event_of(dag, name))
+}
+
+/// The todo event of the object `name`, where the DAG holds one.
+fn event_of<'a, E, P>(dag: &'a Dag<E>, name: &Hash) -> Option<&'a TodoEvent<P>>
+where
+    E: Sided<Side = TodoEvent<P>>,
+    P: Payload,
+{
+    dag.get(name).and_then(Envelope::event).and_then(E::on_side)
 }
 
 fn authored<P>(event: &TodoEvent<P>) -> Option<&Authored<P>> {
