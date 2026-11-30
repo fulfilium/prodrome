@@ -138,7 +138,7 @@ pub fn a_call(inner: BoxedStrategy<Term>, keys: Vec<&'static str>) -> BoxedStrat
     .boxed()
 }
 
-/// A term as a program writes it into a field (SPEC law 124): an open term
+/// A term as a program writes it into a field (SPEC law 125): an open term
 /// with references, a call over one, or a term that holds `0.0` or `-0.0`,
 /// two numbers with one hash (SPEC §7.4) and two prints.
 pub fn a_written_term() -> BoxedStrategy<Term> {

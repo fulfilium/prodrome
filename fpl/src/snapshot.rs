@@ -36,7 +36,7 @@ use crate::unknown::Unknown;
 /// stored event: the parse reads [`MAX_DEPTH`] levels, and an object writes
 /// two levels above the term of its event, `Change(event=SpecRevised(spec=…))`
 /// or `Change(event=E(field=…))` for a declared event. The store refuses to
-/// write an object that nests deeper (law 125), and the command line and
+/// write an object that nests deeper (law 126), and the command line and
 /// [`snapshot`] read this bound to refuse such a term first, with its
 /// nesting. Each layer of a term holds its children one level or more
 /// deeper in its print, so a term within this bound is within [`DEPTH`].
@@ -88,7 +88,7 @@ pub enum Unsnapped {
     /// another member can hold after its normal form.
     Unprintable(FplError),
     /// The print of the term nests deeper than [`TERM_NESTING`], with its
-    /// nesting: the store refuses to write an event that holds it (law 125).
+    /// nesting: the store refuses to write an event that holds it (law 126).
     Nests(usize),
 }
 

@@ -38,7 +38,7 @@ store, broken in one way, and the findings that a person expects from it.
 No program read the findings from the code. The names of the objects in a
 row are the SHA-256 of their prints.
 
-A person also wrote `declared_term.py` (SPEC laws 124 and 125) by hand.
+A person also wrote `declared_term.py` (SPEC laws 125 and 126) by hand.
 Each row is one event at a declared schema with a term field, and either
 its canonical print, the object that a store writes and the name of that
 object, or the refusal of its parse or of its append. The person computed

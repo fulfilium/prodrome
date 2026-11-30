@@ -1,9 +1,9 @@
-//! A `Term()` field of a declared schema (SPEC §6, law 124), law-tested over
+//! A `Term()` field of a declared schema (SPEC §6, law 125), law-tested over
 //! generated terms: the field round-trips byte for byte, through the parse
 //! and through a store; the parse refuses what the smart constructors
 //! refuse, in their words; two terms are one value exactly when they print
 //! alike, so a reading's print does not depend on the order of the writes;
-//! a store writes a term as deep as a reader can parse back (law 125); and
+//! a store writes a term as deep as a reader can parse back (law 126); and
 //! its references name no object of the store, so a reader links them.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,7 +205,7 @@ fn nested(levels: usize) -> Term {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 124: a term field round-trips byte for byte. The parse of an
+    /// Law 125: a term field round-trips byte for byte. The parse of an
     /// event whose field is the canonical print of a term gives that term
     /// and that print, and the event prints back the same text; the store
     /// writes the event as an object whose parse gives the same event. The
@@ -236,7 +236,7 @@ proptest! {
         prop_assert_eq!(canonical(&stored(&store, &name)), text);
     }
 
-    /// Law 124: the parse of an event refuses a term that the smart
+    /// Law 125: the parse of an event refuses a term that the smart
     /// constructors refuse, where the term stands in the field or deeper,
     /// with the words of the constructor after the name of the field.
     #[test]
@@ -251,7 +251,7 @@ proptest! {
         prop_assert_eq!(refused.to_string(), format!("Weighed.terms: {}", why.0));
     }
 
-    /// Law 124, with laws 30 and 112: the orders of the registers of terms
+    /// Law 125, with laws 30 and 112: the orders of the registers of terms
     /// are partial orders over terms that hold `0.0` and `-0.0`. Under
     /// `Discrete()` two terms are one value exactly when their prints are
     /// equal, also where their hashes are equal; under `Inclusion()` two
@@ -301,7 +301,7 @@ proptest! {
         }
     }
 
-    /// Law 124: two writers who state two terms of one aim at once, each at
+    /// Law 125: two writers who state two terms of one aim at once, each at
     /// its replica, read after a sync one value where the terms print alike
     /// and a conflict of two values where they do not, also where the two
     /// terms have one hash. Two writers who state one set of terms in two
@@ -340,7 +340,7 @@ proptest! {
     }
 }
 
-/// Law 125, at a term field: a store writes a term as deep as a reader
+/// Law 126, at a term field: a store writes a term as deep as a reader
 /// parses the object back, and refuses one level more, with the nesting of
 /// the object. A term whose print nests `TERM_NESTING` levels is written
 /// and read back; one level more parses as an event, and the append refuses
@@ -390,7 +390,7 @@ fn a_term_field_is_written_as_deep_as_a_reader_parses() {
     );
 }
 
-/// Law 124: a reference in a term field names an entity of a reading, not
+/// Law 125: a reference in a term field names an entity of a reading, not
 /// an object of the store. The event gives no reference to the append and
 /// to `verify`, so a store reports nothing of it, whatever it names. The
 /// store does not expand a call of the term: it writes and reads a call
@@ -484,7 +484,7 @@ fn a_term_field_names_no_object_and_a_reader_links_it() {
     );
 }
 
-/// Law 124 with law 112: a schema with a term field is refused under the
+/// Law 125 with law 112: a schema with a term field is refused under the
 /// unique law where an event takes the name of any of the 22 constructors of
 /// a term, and the same schema with no term field keeps every name it had.
 /// A term field may not write a register under an order that reads numbers,
@@ -519,7 +519,7 @@ fn a_term_field_keeps_the_laws_of_admission() {
     );
 }
 
-/// The vectors of `conformance/declared_term.py` (laws 124 and 125): each
+/// The vectors of `conformance/declared_term.py` (laws 125 and 126): each
 /// event that a store takes parses to its canonical print, and a fresh store
 /// at the schema of the file writes it as the object of the file, under the
 /// name of the file. Each event that a store does not take is refused by
@@ -570,7 +570,7 @@ fn the_term_vectors_read_as_frozen() {
     }
 }
 
-/// Law 124 with law 109: a declared schema with a term field nests the
+/// Law 125 with law 109: a declared schema with a term field nests the
 /// constructors of the terms of SPEC §7 with the fields that the todo
 /// schema nests them with, so the two schemas compose, and a print of a
 /// term reads alike at each. A declared schema with no term field nests no

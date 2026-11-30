@@ -81,7 +81,7 @@ impl<E: Schema> Verified<E> {
     /// # Errors
     ///
     /// The print nests deeper than a reader parses ([`readable`]): a store
-    /// writes no object that it cannot read back (SPEC §3, law 125).
+    /// writes no object that it cannot read back (SPEC §3, law 126).
     pub fn sealed(object: Envelope<E>) -> Result<Printed<E>, ProdromeError> {
         let print = print_literal(readable(&object.to_value())?).into_bytes();
         let name = Hash::of_bytes(&print);

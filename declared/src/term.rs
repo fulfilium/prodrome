@@ -1,5 +1,5 @@
 //! The value of a `Term()` field (SPEC §6, "A schema may be declared"; law
-//! 124): a term of SPEC §7, which the parse of the event builds with the
+//! 125): a term of SPEC §7, which the parse of the event builds with the
 //! smart constructors of a todo's spec.
 
 use std::cmp::Ordering;

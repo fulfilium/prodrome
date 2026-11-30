@@ -52,7 +52,7 @@ impl Kind {
 /// A schema with one event, `Counted`, whose field `count` writes the
 /// register `count` under `order`. Its term field `aim` writes no register,
 /// so that law 106 holds over a schema with a term field: each law draws
-/// the term (law 124).
+/// the term (law 125).
 fn counts(kind: Kind, order: &str, inflationary: bool) -> String {
     let inflationary = if inflationary { "True" } else { "False" };
     format!(
