@@ -33,6 +33,25 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
             .map_or_else(Self::default, |stamp| Self::of(stamp.event.key()))
     }
 
+    /// The product of the entity whose writes are `stream`, joined with
+    /// `writes` alone, which must be writes of `stream`.
+    ///
+    /// Where `writes` are the writes of the readings of the inflationary
+    /// registers of some products ([`Product::readings`]), this product
+    /// refuses what the join of those products refuses: `verify` asks it of
+    /// the writes beneath a write, and the append of the writes of its
+    /// entity.
+    fn of_writes(
+        stream: &'a [Stamp<Self::Schema>],
+        writes: impl IntoIterator<Item = &'a Stamp<Self::Schema>>,
+    ) -> Self {
+        let mut product = Self::of_stream(stream);
+        for write in writes {
+            product.join(write);
+        }
+        product
+    }
+
     /// The registers that a write supersedes in, in the order that a reading
     /// lists them. A declared schema's product lists the registers of the
     /// declaration of its writes, and an empty one lists none.
@@ -63,6 +82,23 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     /// only a register's name can read any schema.
     fn reading(&self, register: <Self::Schema as Schema>::Register)
         -> Vec<&'a Stamp<Self::Schema>>;
+
+    /// The writes of the readings of `registers`, register by register.
+    ///
+    /// [`Product::grows`] reads only the readings of the inflationary
+    /// registers ([`Product::climbing`]), and the reading of a union of
+    /// writes is the join of the readings (law 32). So a product that joins
+    /// the writes of those readings, and nothing more, refuses what this
+    /// product refuses ([`Product::of_writes`]).
+    fn readings(
+        &self,
+        registers: &[<Self::Schema as Schema>::Register],
+    ) -> Vec<&'a Stamp<Self::Schema>> {
+        registers
+            .iter()
+            .flat_map(|register| self.reading(*register))
+            .collect()
+    }
 
     /// Refuses an append whose value in an inflationary register stands below
     /// the reading of that register (law 70; SPEC §3).

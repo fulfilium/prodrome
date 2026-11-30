@@ -2,7 +2,7 @@
 //! law 32), in one pass over each entity's stream.
 
 use crate::dag::Finding;
-use crate::registers::{Folded, Stamp};
+use crate::registers::{inflationary, Folded, Stamp};
 use prodrome_data::bitset::BitSet;
 use prodrome_data::fold::Product;
 use prodrome_data::schema::Schema;
@@ -15,14 +15,16 @@ use prodrome_data::schema::Schema;
 /// An entity whose product has no inflationary register
 /// ([`Product::climbing`]) costs one join. Otherwise each write to an
 /// inflationary register is checked against the product of the writes to
-/// those registers beneath it. That product is the one of its nearest such
-/// writes, each kept as it was made, so each write costs a join for each of
-/// its nearest writes and not for each write beneath it. In a chain, a write
-/// has one nearest write, and the pass is linear in the writes.
+/// those registers beneath it. That product is the product of the writes of
+/// the readings of its nearest such writes' products, each kept as it was
+/// made ([`Product::of_writes`]), so each write costs a join for each write
+/// of those readings and not for each write beneath it. In a chain, a write
+/// has one nearest write, whose reading holds one write for each value it
+/// reads, and the pass is linear in the writes.
 pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
     let mut findings = Vec::new();
     for (_, stream) in folded.entities() {
-        let climbing = written(stream);
+        let climbing = inflationary(stream);
         if climbing.is_empty() {
             continue;
         }
@@ -37,20 +39,14 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
         // Each write's product: of every write beneath it, and itself.
         let mut closed: Vec<E::Registers<'_>> = Vec::with_capacity(writes.len());
         for (at, write) in writes.iter().enumerate() {
-            let mut nearest = nearest(&writes, at, &held).into_iter();
-            let mut beneath = nearest.next().map_or_else(
-                || E::Registers::of_stream(stream),
-                |first| closed[first].clone(),
-            );
-            for other in nearest {
-                // The reading of each inflationary register is what the
-                // check compares, so the reading's writes are enough.
-                for register in &climbing {
-                    for stamp in closed[other].reading(*register) {
-                        beneath.join(stamp);
-                    }
-                }
-            }
+            // The reading of each inflationary register is what the check
+            // compares, so the readings' writes of the nearest products are
+            // enough.
+            let readings: Vec<&Stamp<E>> = nearest(&writes, at, &held)
+                .into_iter()
+                .flat_map(|other| closed[other].readings(&climbing))
+                .collect();
+            let mut beneath = E::Registers::of_writes(stream, readings);
             if let Err(why) = beneath.grows(&write.event) {
                 findings.push(Finding::Below {
                     write: write.name.clone(),
@@ -69,17 +65,8 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
 pub(super) fn climbing<E: Schema>(folded: &Folded<E>) -> Vec<E::Register> {
     folded
         .entities()
-        .flat_map(|(_, stream)| written(stream))
+        .flat_map(|(_, stream)| inflationary(stream))
         .collect()
-}
-
-/// The inflationary registers of the product of `stream`'s first write.
-fn written<E: Schema>(stream: &[Stamp<E>]) -> Vec<E::Register> {
-    let mut probe = E::Registers::of_stream(stream);
-    if let Some(first) = stream.first() {
-        probe.join(first);
-    }
-    probe.climbing()
 }
 
 /// The positions in `writes` of the writes that `writes[at]` rests on and

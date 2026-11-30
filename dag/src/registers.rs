@@ -5,21 +5,27 @@
 //! `extend(extend(s, xs), ys) == extend(s, xs ++ ys)`, so a consumer can keep
 //! the state for a tip and apply only the newer objects.
 //!
+//! The fold also keeps, for each entity, what an append to it reads
+//! (`registers/basis.rs`), and updates it as it places each write.
+//!
 //! Ancestry is a [`BitSet`] over positions. A legacy object is placed among
 //! every legacy object, which costs O(n²) bits for the store. A change's deps
 //! never leave its entity, so a change is placed within its `(genesis, key)`,
 //! which costs O(Σ kᵢ²) bits.
+
+mod basis;
+
+pub(crate) use basis::inflationary;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use prodrome_data::stamp::Stamp;
 
-use crate::fold::read;
-use crate::policy::Everything;
+use basis::Basis;
 use prodrome_data::bitset::BitSet;
 use prodrome_data::event::{Envelope, Hash};
-use prodrome_data::fold::Product;
+use prodrome_data::fold::{Frontier, Product, Register as _};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::both::{Both, Listed};
 use prodrome_data::schema::side::Side;
@@ -35,6 +41,9 @@ pub struct Folded<E: Schema> {
     legacy: Vec<(Hash, Option<E::Key>)>,
     attestations: BTreeSet<Hash>,
     prodromes: BTreeMap<Genesis, Prodrome<E>>,
+    /// What an append to each entity of each prodrome reads, beside the
+    /// entity's stream in `prodromes`.
+    bases: BTreeMap<Genesis, BTreeMap<E::Key, Basis<E::Register>>>,
     local: bool,
 }
 
@@ -197,6 +206,7 @@ impl<E: Schema> Folded<E> {
             legacy: Vec::new(),
             attestations: BTreeSet::new(),
             prodromes: BTreeMap::new(),
+            bases: BTreeMap::new(),
             local: true,
         }
     }
@@ -210,13 +220,22 @@ impl<E: Schema> Folded<E> {
     /// with no stamp, or with a stamp of another key or instant, is passed over.
     #[doc(hidden)]
     pub fn rewrite(&mut self, name: &Hash, event: &E) {
-        for prodrome in self.prodromes.values_mut() {
-            if let Some(stamp) = prodrome.get_mut(event.key()).and_then(|stream| {
-                stream
-                    .iter_mut()
-                    .find(|stamp| stamp.name == *name && stamp.event.at() == event.at())
-            }) {
+        for (genesis, prodrome) in &mut self.prodromes {
+            let Some(stream) = prodrome.get_mut(event.key()) else {
+                continue;
+            };
+            if let Some(stamp) = stream
+                .iter_mut()
+                .find(|stamp| stamp.name == *name && stamp.event.at() == event.at())
+            {
                 stamp.rewrite(Arc::new(event.clone()));
+                if let Some(basis) = self
+                    .bases
+                    .get_mut(genesis)
+                    .and_then(|entities| entities.get_mut(event.key()))
+                {
+                    basis.rewritten(stream);
+                }
                 return;
             }
         }
@@ -254,6 +273,36 @@ impl<E: Schema> Folded<E> {
             .get(genesis)
             .and_then(|entities| entities.get(key))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// What an append to the entity `key` in the prodrome `genesis` reads.
+    fn basis(&self, genesis: &Genesis, key: &E::Key) -> Option<&Basis<E::Register>> {
+        self.bases
+            .get(genesis)
+            .and_then(|entities| entities.get(key))
+    }
+
+    /// For this library's own code; no promise. The heads of the entity `key`
+    /// in the prodrome `genesis`, as the fold keeps them: the deps of an
+    /// append, which law 123 holds to [`heads`] of the entity's stream.
+    #[doc(hidden)]
+    pub fn kept_heads(&self, genesis: &Genesis, key: &E::Key) -> Vec<Hash> {
+        let stream = self.stream(genesis, key);
+        self.basis(genesis, key)
+            .map_or_else(Vec::new, |basis| basis.heads(stream))
+    }
+
+    /// For this library's own code; no promise. The product whose refusal an
+    /// append to the entity `key` in the prodrome `genesis` asks, of the
+    /// writes that the fold keeps: law 123 holds its inflationary readings to
+    /// the values of the product of every write.
+    #[doc(hidden)]
+    pub fn kept_product(&self, genesis: &Genesis, key: &E::Key) -> E::Registers<'_> {
+        let stream = self.stream(genesis, key);
+        self.basis(genesis, key).map_or_else(
+            || E::Registers::of_stream(stream),
+            |basis| basis.product(stream),
+        )
     }
 
     /// Every prodrome's entities, for a reader keyed by entity alone.
@@ -423,6 +472,12 @@ impl<E: Schema> Folded<E> {
                 at,
                 Stamp::placed(node.name.clone(), Arc::new(event.clone()), place),
             );
+            self.bases
+                .entry(node.genesis.clone())
+                .or_default()
+                .entry(event.key().clone())
+                .or_default()
+                .placed(stream, at);
         }
     }
 }
@@ -464,7 +519,10 @@ pub fn since<'a, E: Schema>(state: &Folded<E>, nodes: &'a [Node<E>]) -> Vec<&'a 
 ///
 /// The function reads the heads under the policy that binds everything and
 /// at no moment, so the deps cover every write to the entity that the writer
-/// holds.
+/// holds. It reads them, and the readings that the refusal asks, from what
+/// the fold keeps for the entity, so its cost grows with the number of heads
+/// and of the writes of those readings, and not with the number of writes
+/// to the entity (law 123).
 ///
 /// # Errors
 ///
@@ -478,23 +536,16 @@ pub fn deps_for<E: Schema>(
     genesis: &Genesis,
     event: &E,
 ) -> Result<Vec<Hash>, ProdromeError> {
-    let stream = state.stream(genesis, event.key());
-    read(stream, None, &Everything).grows(event)?;
-    Ok(heads(stream))
+    state.kept_product(genesis, event.key()).grows(event)?;
+    Ok(state.kept_heads(genesis, event.key()))
 }
 
 /// The writes of one entity's stream that no other write of it descends
-/// from, by name.
+/// from, by name: the [`Frontier`] of every write.
 pub fn heads<E: Schema>(stream: &[Stamp<E>]) -> Vec<Hash> {
-    let mut beneath = BitSet::default();
+    let mut frontier = Frontier::default();
     for stamp in stream {
-        beneath.union_with(stamp.ancestry());
+        frontier.join(stamp);
     }
-    let mut heads: Vec<Hash> = stream
-        .iter()
-        .filter(|stamp| !beneath.contains(stamp.position()))
-        .map(|stamp| stamp.name.clone())
-        .collect();
-    heads.sort();
-    heads
+    frontier.names()
 }
