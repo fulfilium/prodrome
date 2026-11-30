@@ -25,7 +25,7 @@ export interface Core {
   Todos: new (objects: string) => Replica;
   entries(objects: string, at: string | null | undefined, untrusted: string): string;
   fold(objects: string, at: string | null | undefined, untrusted: string): string;
-  link_node(genesis: string | null, key: string, stores: string): string;
+  link_nodes(genesis: string | null, stores: string): string;
   fulfillment(term: string, now: string, env: string): number | undefined;
   explain(term: string, now: string, env: string): string;
   series_knots(term: string, from: string, to: string, history: string): string;
@@ -281,17 +281,21 @@ export function read(
   const marks: View["marks"] = {};
   const explain: View["explain"] = {};
   const refers: Folded["targets"] = {};
+  // The link of every todo of the store, from one reading of the set: each
+  // a closed term, or the schedule of its standings, which `fulfillment`,
+  // `series_knots` and `explain` read. A set that the core refuses gives no
+  // link here; each row says why it has no value.
+  let links: Record<string, unknown>;
+  try {
+    links = JSON.parse(core.link_nodes(genesis, stores)) as Record<string, unknown>;
+  } catch {
+    links = {};
+  }
   for (const [todo, term] of Object.entries(fold.functions)) {
     refers[todo] = targets(term);
-    // The link of the todo: a closed term, or the schedule of its standings,
-    // which `fulfillment`, `series_knots` and `explain` read. A store that
-    // the set lacks has no link here; its row says why it has no value.
-    let closed: string;
-    try {
-      closed = core.link_node(genesis, todo, stores);
-    } catch {
-      continue;
-    }
+    const linked = links[todo];
+    if (linked === undefined) continue;
+    const closed = JSON.stringify(linked);
     marks[todo] = marksOf(core, closed, now, env, history);
     if (explained === "every" || todo === focus) {
       const tree = treeOf(JSON.parse(core.explain(closed, at, env)) as ExplainAnswer);
