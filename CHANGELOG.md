@@ -31,6 +31,19 @@ constructor's fields never change, in any release.
   the fault in 110 cases with two holders and in 248 with three, and the
   former generator found it in none.
 
+### Changed
+
+- **A sync or an adoption from an overlay parses each print of the base
+  once, not twice** (issue 79). `Overlay::kept` parsed the print that its
+  base keeps under a name, to decide whether to answer it, and the receiver
+  parsed the same print again. A print that hashes to its name is now
+  answered without a parse, and only a print that does not hash to its name
+  is parsed, to tell a husk from a damaged file. The answers do not change.
+  Over a base of 10,000 generated objects, in a release build, the median
+  time of a sync from the overlay falls from 117 ms to 86 ms, and of an
+  adoption from 122 ms to 87 ms. A flush takes the overlay's own prints,
+  where the base keeps none, so it costs the same as before.
+
 ## [0.12.0] - 2026-11-30
 
 A todo can be priced by a call: a program writes a definition (a name for a
