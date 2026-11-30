@@ -54,7 +54,9 @@ use memory::{Memory, Seen, Verified};
 pub use memory_store::MemoryStore;
 pub use overlay::Overlay;
 pub use prints::verify_prints;
-pub use prodrome_data::husk::{Hashed, Husk, HuskObject, Husking, NotAHusk, Other, Sender, Stored};
+pub use prodrome_data::husk::{
+    Form, Hashed, Husk, HuskObject, Husking, NotAHusk, Other, Sender, Stored,
+};
 use record::Record;
 pub use replica::{accept, sync, Held, Replica};
 

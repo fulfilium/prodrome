@@ -31,6 +31,14 @@ constructor's fields never change, in any release.
   the fault in 110 cases with two holders and in 248 with three, and the
   former generator found it in none.
 
+### Added
+
+- **`Form`, the form of a read object** (issue 79). `Form` says whether a
+  print is the whole that its name is the hash of, or a husk of it. The
+  store and the wasm exports each kept a private copy of it. The library
+  now has one: `prodrome::store::Form`, which `Stored::form` and
+  `Dag::form` answer. No stored byte, print, hash or reading changes.
+
 ### Changed
 
 - **A sync or an adoption from an overlay parses each print of the base
