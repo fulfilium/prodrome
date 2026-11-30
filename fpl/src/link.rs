@@ -46,7 +46,7 @@ use std::rc::Rc;
 
 use prodrome_data::topo::components;
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded};
+use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded, DEPTH};
 
 use crate::chain;
 use crate::fpl::{piecewise, Closed, Env, Instant, FIRST};
@@ -489,7 +489,7 @@ impl<'s> Links<'s> {
             ))));
         };
         if let Some(closed) = function.closed() {
-            return Linked::from(closed);
+            return Linked(Schedule::constant(standing_of(bounded(closed))));
         }
         self.settle([(node.clone(), Place::Root)]);
         Rc::unwrap_or_clone(self.linked(node, Place::Root))
@@ -501,7 +501,7 @@ impl<'s> Links<'s> {
         let stores = self.stores;
         let term = &expand(term, stores.bodies(prodrome), stores.limit());
         if let Some(closed) = term.closed() {
-            return Linked::from(closed);
+            return Linked(Schedule::constant(standing_of(bounded(closed))));
         }
         let mut found = Vec::new();
         steps(stores, term, prodrome, Read::Moved, FIRST, &mut found);
@@ -937,7 +937,7 @@ impl<'s> Links<'s> {
                         let resolved = self.cut(child, home, place, *read, scope);
                         blocked.take(resolved)
                     });
-                    blocked.into_result(Closed::new(rebuilt))
+                    blocked.into_result(Closed::new(rebuilt)).and_then(bounded)
                 }
             },
         }
@@ -975,13 +975,25 @@ impl<'s> Links<'s> {
 }
 
 /// The standing of a resolved term read in `place`: compiled against `env`
-/// in a member.
+/// in a member. The compiled term of a conflict can be deeper than the term
+/// it compiles, so it keeps the bound too.
 fn close(resolved: Resolved, place: Place, env: &Env) -> Standing {
-    match (standing_of(resolved), place) {
-        (Standing::Term(closed), Place::Member) => {
-            Standing::Term(chain::compile(&closed, env).into_term())
+    match (resolved, place) {
+        (Ok(closed), Place::Member) => {
+            standing_of(bounded(chain::compile(&closed, env).into_term()))
         }
-        (standing, Place::Root | Place::Member) => standing,
+        (resolved, Place::Root | Place::Member) => standing_of(resolved),
+    }
+}
+
+/// `term`, where it is no deeper than [`DEPTH`]: the link gives no closed
+/// term deeper (SPEC §7.2, "Depth"). A term too deep blocks the term that
+/// holds it, as an unknown node does.
+fn bounded(term: Closed) -> Resolved {
+    if term.depth() > DEPTH {
+        Err(Blocked::Unknown(Unknown::too_deep()))
+    } else {
+        Ok(term)
     }
 }
 

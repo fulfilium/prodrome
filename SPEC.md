@@ -82,6 +82,12 @@ attribute access. A call dispatches to its smart constructor, whose error is
 the parse error. Anything else is a refusal, never a crash; the parser is
 fuzzed.
 
+A literal nests at most 128 levels. The outermost expression is at level 0,
+and each argument of a call and each member of a tuple is one level below
+the call or the tuple that holds it. The parser refuses an expression below
+level 128, so a parser that reads by recursion needs a bounded stack. This
+sentence states what the reference parser does, and it changes no object.
+
 **The vector vocabulary.** `conformance/*.py` — the evidence §9 is checked
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
@@ -868,7 +874,7 @@ reads the body that its register reads under the writer's policy, over
 every write that the writer's replica holds (§6, "The registers of a
 name"). The write holds the hash of that body and never the name. So a
 later `Defined` of the name, by any writer, changes no call that exists,
-and no reading of one (law 119): a todo follows a new body only when a
+and no reading of one (law 122): a todo follows a new body only when a
 writer writes a new call. A writer refuses a name whose register reads no
 body under its policy, or two bodies in a conflict, and the command line
 prints the hashes, so that a person can call one body by its hash. The
@@ -1457,6 +1463,44 @@ lowers anything it is composed with.
   inside the grammar's 999,999,999 days) and only instants of the grammar's
   years. Each smart constructor refuses the rest, so a stored term needs no
   check when it is read. Law 92.
+- **Depth.** A reader of a term reads each layer by one call of its own, so
+  the depth of a term decides the stack that the reader needs. The DEPTH of
+  a layer with no child is 0. The depth of any other layer is the depth of
+  its deepest child plus 1, and the depth of a `Piecewise` is the depth of
+  its deepest piece. A reference and the leaf of a call that did not expand
+  have no child, and a call is one level above its term arguments. The
+  normal form never makes a term deeper: it moves a layer beneath a
+  `Piecewise`, which adds no level, and it splices nested schedules. The
+  chain compiler (§7.1) makes a term at most one level deeper for each
+  `After` on a path, where it writes the `Least` of the candidates of a
+  conflict, and each such level holds a copy of the body for each
+  candidate.
+  THE BOUND is 192 levels: the level of the deepest expression that the
+  parse reads (§2, 128), and 64 levels more for the layers that a schema
+  writes above a stored term, such as a checklist or the `Least` of a
+  conflict, and for the link of a short chain. Each level of depth is a
+  level of the literal, so a parsed term is never deeper than 128, and no
+  stored term is beyond the bound. These keep the bound: each smart
+  constructor refuses a deeper term and states its depth; `mk_body` refuses
+  a body whose draft nests more than 192 levels, each constructor, call,
+  reference and parameter one level; `expand` gives no expanded term deeper
+  than the term that it expands or than the bound (§7.5, "Nesting"); and
+  the link gives no closed term deeper (§7.2, "Depth"). A `Piecewise`
+  stands directly in a `Piecewise` only in the expansion of a call, where a
+  piece holds a finding, and the nesting counts each such layer, so a term
+  that a program is given has at most twice its depth in layers, and one
+  bound more.
+  The bound is a rule of the language, and it is measured for the smallest
+  stack that reads a term: the stack of one MiB of a program built for
+  `wasm32-unknown-unknown`, in a build that optimizes the crates that read
+  a term (a release build, or `opt-level = 1`, which this repository's tests
+  use). Each reader returns at the bound on that stack with a margin of 1.9
+  or more (law 121). A build at `opt-level = 0` takes five to eight times
+  the stack: a program built so, or one whose stack is smaller than one
+  MiB, runs a reader of a term on a thread whose stack is at least eight
+  MiB. A program that builds a term with `Term::new` builds it without the
+  bound, as it builds it without every other bound of the smart
+  constructors. Laws 119 to 121.
 - A term has ONE serialization and it is §2's literal print. A JavaScript
   boundary may carry a JSON shape of the same term — the reference one is
   `prodrome-wasm-exports`'s `json` module, lowercase kind tags and spans in
@@ -1574,7 +1618,7 @@ error and not a wrong number, and an evaluator has no case for a reference.
 link(node, stores) : Linked
 link_term(term, prodrome, stores) : Linked
 Linked   = a schedule over the time axis, with finitely many knots, of Standing
-Standing = Term(Closed) | OnLoop | Unknown(nodes, calls)
+Standing = Term(Closed) | OnLoop | Unknown(nodes, calls, tooDeep)
 ```
 
 `link` reads the function of each node EXPANDED (§7.5) with the bodies of
@@ -1614,6 +1658,30 @@ schedule of a node depends only on `stores` and on the schedules of the
 nodes that it reads. `link(node, stores)` is `Links::new(stores)` asked
 once. A reader that links every row of a reading makes one value, so that
 it builds each schedule once and not once for each row that reads it.
+
+**Depth.** The link gives no closed term deeper than the bound (§7,
+"Depth"). Where the term of a stretch would be deeper, the stretch is
+`Unknown` with the finding `tooDeep`. The term of a stretch is the function
+of the node with each reference replaced, and, in a member that a qualified
+reference reaches, compiled. A term that reads such a stretch does not link
+there either, as a term that reads a node that the set does not hold does
+not link. So in a chain of references, each todo a layer over the next, the
+rows that are more than 192 todos from the end of the chain do not link,
+with the finding, and every other row reads what it read before. A program
+with a larger stack read a number for those rows before this rule: the
+rule turns a number into "does not link", and never one number into
+another (law 120). The definition of the standing at an instant builds no
+term, so a link reads the definition where no term that it builds is
+deeper than the bound (law 94). The walk of `lacks` and `loop_path`
+keeps its own stack, so a chain or a loop of any length costs
+it no depth of the call stack (law 120).
+
+The JSON of a term that a JavaScript boundary reads back (§7, the
+serialization) nests at most 128 levels in the reference's reader, which
+`serde_json` bounds, so a linked term deeper than about 64 levels, which
+the link gives, cannot be sent back through that boundary: the boundary
+refuses it with an error. This is older than the bound, and it is the one
+place where a term that a program is given cannot be read again.
 
 **The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
 defines what a node reads at an instant `s`, and the link is a schedule
@@ -2001,7 +2069,33 @@ were built before it are part of the plain expansion of the call, whose gas
 was compared, so the work stays within that gas. A call inside a body is part of the plain
 expansion of the call that reached it, so its gas is never more, and it is
 not compared again. Under a lower limit, a row reads the same value
-or does not link (law 101). **The default limit is 49,150 nodes**: the
+or does not link (law 101).
+
+**Nesting.** The NESTING of a call is the depth of its plain expansion in
+which each call stays a node above the expansion of its body. Each
+constructor, each reference and each call is one level, and a parameter
+takes the level of the place where it stands. A call of the term stands one
+level below its place: a call at depth `d` of the term is level `d + 1`. A
+call written in a term argument of another call continues the levels of
+that call. A call whose expansion has a node below level 192, the bound of
+§7 "Depth", does not expand: `TooDeep(hash)`, shown as `the call of
+definition <hash> nests deeper than 192 levels`, takes the place of the
+call of the term, outside every other call, whose expansion holds the node,
+and names its body. So an expanded term is no deeper than the bound. The
+nesting counts the calls, because a chain of calls that writes no layer is
+still a chain of steps for a program that expands it, and it counts each
+`Piecewise`, because a body can nest one `Piecewise` directly in another
+before the smart constructor splices them. The gas of a call (below) is
+computed from the bottom of the chain of bodies up, each body once, so a
+chain of any length costs it no depth of the call stack; a call whose
+chain reaches a body that the reading does not hold names that body
+(`Undefined`) at any depth, and a body that arrives turns such a call into
+a number or into the finding `TooLarge` or `TooDeep`, and never one number
+into another.
+`mk_call` refuses a call whose expansion holds a finding, and a call that
+is deeper than the bound as a term. `expand` checks the level of each node
+before it builds the node, so it builds nothing below the bound. A row
+whose walk reaches the leaf does not link, as for any other finding. **The default limit is 49,150 nodes**: the
 largest expansion of nested complements, 14 deep, that a reader built
 through the smart constructors and evaluated once within the time of one
 `prodrome list` of 1,000 todos, as the design note's section 3 measured.
@@ -3413,7 +3507,8 @@ instants and not at others.
     that the walk of `p` at `t` does not reach decides nothing.
     `fold_laws.rs::a_todo_priced_as_another_reads_its_row`,
     `fold_laws.rs::an_earlier_piece_decides_nothing`.
-94. **The schedule is the definition.** For every generated set of stores,
+94. **The schedule is the definition.** For every generated set of stores
+    whose links build no term deeper than the bound (§7.2, "Depth"),
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
     standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
     same case, the same set of unknown nodes and of the findings of the
@@ -3807,10 +3902,6 @@ out of the set.
     once. Generator: `a_set_with_loops()` and a sequence of up to 15
     questions.
     `link_laws.rs::the_links_of_a_set_answer_as_a_link_made_alone`.
-
-Law 118 is the law of the bodies that a reading holds (§4, "The schema of
-definitions", and §7.5, "The bodies of a prodrome").
-
 118. **A reading calls exactly the bodies that it holds.** Over every script
     of law 68's machine at `Both<todo, Definitions>`, with `Defined` events
     of three names and nine bodies and calls of each shape among the
@@ -3834,9 +3925,81 @@ definitions", and §7.5, "The bodies of a prodrome").
     `definitions.rs::the_limit_of_a_reading_is_its_policys`,
     `define_vectors.rs::every_store_with_definitions_reads_its_rows_and_its_names`.
 
-Law 119 is the law of a call by name (§4, "A call by name").
+119. **Every term that a program is given is within the bound.** Each node
+    of a term holds the depth of its definition (§7, "Depth"). The smart
+    constructors build a term of each of three shapes (a `Least`, a `Shift`
+    and a `Piecewise` of an `Offset`, one layer for each step) at the bound,
+    and refuse it one level deeper, with the depth. The parse gives a term
+    of depth 128 and refuses one of 129. `mk_body` admits a draft of 192
+    levels and refuses one of 193. For every generated term, the normal form
+    is no deeper, and the chain compiler is at most one level deeper for
+    each `After` on a path. `children` gives the children of `traverse`, in
+    its order. On a stack of one MiB: a call of `n(k)`, the body that calls
+    `n(k-1)` twice, expands where its nesting, `3 · 2^k` levels over a
+    `Flat`, is within the bound, and is `TooDeep` beyond it; a linear chain
+    of bodies, `b(k) = Call(b(k-1), (Arg(0),))`, of 189 to 193 and of 5,000
+    bodies, expands exactly where its nesting `n + 2` is within the bound,
+    and is `TooDeep` beyond it, alike through `expand`, `mk_call` and the
+    link of a store, and names the body at its bottom where that body is not
+    held; a chain of drafted arguments, each body passing its argument on
+    inside one more `Offset`, expands exactly where `2n + 2` is within the
+    bound; `k` shifts around a call over `m` shifts expand exactly where
+    `k + m + 2` is within the bound, and no expanded term is deeper than the
+    bound, also around a call below 192 shifts; a call too deep inside an
+    argument of another call names the call of the term outside it; and a
+    nest of 95 schedules around a finding, each directly in the next,
+    expands, holds the finding, and its row does not link.
+    `depth.rs::the_smart_constructors_keep_the_bound`,
+    `depth.rs::the_parse_gives_no_term_deeper_than_the_literal`,
+    `depth.rs::the_normal_form_never_makes_a_term_deeper`,
+    `depth.rs::an_open_term_holds_its_depth`,
+    `depth.rs::a_call_that_nests_too_deep_does_not_expand`, and each test of
+    `depth_calls.rs`; the generated sets of law 94 call `n8`, and their links
+    agree with the definition there.
+120. **A bound never changes a number.** For chains of todos of the three
+    shapes of law 119, of 191, 192, 193, 194 and 3,000 todos, each todo
+    one layer over a reference to the next, at instants before, at and
+    after the knots of the schedules: the link of each probed todo reads a
+    closed term within the bound, with the value of the term of its depth
+    built by hand, where that depth is within the bound, and it does not
+    link, with the finding `tooDeep` and no unknown node or call, where the
+    depth is beyond. A term that reads a todo of such a chain links or does
+    not link alike. On a stack of one MiB, the rows of a chain of 3,000
+    todos read so through `view::entries`, through `prodrome list` and
+    `prodrome show`, and through the wasm export `link_nodes`; each row of a
+    ring of 3,000 todos reads its loop of 3,000 steps through
+    `view::entries` and `link_nodes` (and of 1,200 through `prodrome list`,
+    which prints every path), and `lacks` walks it. A row that lacks a node
+    and reads too deep holds both findings and prints both. A conflict that
+    the chain compiler makes one level deeper in a member does not link
+    through a `RefIn`, and links at home, where it is not compiled. The
+    test of law 94 checks that no generated link is too deep.
+    `depth.rs::a_chain_deeper_than_the_bound_does_not_link`,
+    `depth.rs::a_term_that_reads_a_chain_too_deep_does_not_link`, each test
+    of `depth_readers.rs`,
+    `cli/tests/verbs.rs::a_long_chain_and_a_long_ring_list_and_show_on_one_mib`,
+    `wasm/src/reference.rs::the_links_of_a_long_chain_and_a_long_ring_answer_on_one_mib`.
+121. **No reader overflows a stack of one MiB at the bound.** On a thread
+    with a stack of one MiB, for each shape of law 119 at the bound, every
+    reader returns: the print, the hash, the parse of the deepest literal,
+    `Closed::of`, the clone, the comparison, the drop, the normal form, the
+    fulfillment, the explanation, the breakpoints, the next change, the
+    chain compiler, and the link of the chain whose head is at the bound;
+    and the expansion of two calls that nest to the bound, and each reader
+    of their closed terms; and the JSON of a term at the bound, its print,
+    its read, and the JSON of its explanation. The test runs the crates that
+    read a term optimized, as a release build does (`Cargo.toml`, and §7,
+    "Depth"), and `core/examples/term_depth.rs` measures the depth at which
+    each reader overflows.
+    `depth.rs::no_reader_overflows_a_stack_of_one_mib_at_the_bound`,
+    `wasm/exports/src/json.rs::a_term_at_the_bound_crosses_on_a_stack_of_one_mib`.
 
-119. **A later definition of a name changes no reading of a call.** Over
+Law 118 is the law of the bodies that a reading holds (§4, "The schema of
+definitions", and §7.5, "The bodies of a prodrome").
+
+Law 122 is the law of a call by name (§4, "A call by name").
+
+122. **A later definition of a name changes no reading of a call.** Over
     every script of two writers, each with a replica of one store of todos
     with definitions, whose steps are a `Defined` of one of two names with
     a body of each sort, by a trusted or an untrusted writer, a write of a

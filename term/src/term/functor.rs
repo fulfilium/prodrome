@@ -1,5 +1,8 @@
+use std::fmt;
+
 use prodrome_data::event::Hash;
 
+use super::depth;
 use super::fix::{self, infallible, Fix};
 use super::scalars::{Given, Scalars};
 use crate::schedule::Schedule;
@@ -259,8 +262,38 @@ impl<A, S: Scalars> KernelF<A, S> {
     /// The child positions, in declaration order.
     pub fn children(&self) -> Vec<&A> {
         let mut children = Vec::new();
-        self.map(|child| children.push(child));
+        self.each_child(|child| children.push(child));
         children
+    }
+
+    /// `f` of each child, in the declaration order of [`KernelF::traverse`],
+    /// without a copy of the layer's own fields.
+    pub fn each_child<'a>(&'a self, mut f: impl FnMut(&'a A)) {
+        match self {
+            KernelF::Flat { .. }
+            | KernelF::Decay { .. }
+            | KernelF::Curve { .. }
+            | KernelF::Absent => {}
+            KernelF::Conj { terms, .. } | KernelF::Least { terms } => terms.iter().for_each(f),
+            KernelF::Offset { term, .. }
+            | KernelF::Shift { term, .. }
+            | KernelF::Within { term, .. }
+            | KernelF::Importance { term, .. }
+            | KernelF::Periodic { term, .. } => f(term),
+            KernelF::Gate { gate, body } => {
+                f(gate);
+                f(body);
+            }
+            KernelF::After { term, pending, .. } | KernelF::Recur { term, pending, .. } => {
+                f(term);
+                f(pending);
+            }
+            KernelF::Piecewise(schedule) => schedule.pieces().for_each(f),
+            KernelF::OffsetBy { delta, term } => {
+                f(delta);
+                f(term);
+            }
+        }
     }
 
     /// The kind tag the wasm JSON puts on this layer.
@@ -314,8 +347,41 @@ impl<A> TermF<A> {
     /// The child positions, in declaration order.
     pub fn children(&self) -> Vec<&A> {
         let mut children = Vec::new();
-        self.map(|child| children.push(child));
+        self.each_child(|child| children.push(child));
         children
+    }
+
+    /// `f` of each child, in the declaration order of [`TermF::traverse`].
+    pub fn each_child<'a>(&'a self, mut f: impl FnMut(&'a A)) {
+        match self {
+            TermF::Kernel(layer) => layer.each_child(f),
+            TermF::Ref { .. } => {}
+            TermF::Call { args, .. } => {
+                for arg in args {
+                    match arg {
+                        Argument::Term(term) => f(term),
+                        Argument::Number(_)
+                        | Argument::At(_)
+                        | Argument::Span(_)
+                        | Argument::Entity(_) => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// The depth of the term whose root is this layer (SPEC §7, "Depth"),
+    /// from the depth of each child that `depth` reads. A reference has
+    /// none, and a call is one level above its term arguments.
+    pub(crate) fn depth(&self, depth: impl Fn(&A) -> usize) -> usize {
+        match self {
+            TermF::Kernel(layer) => depth::of_kernel(layer, depth),
+            TermF::Ref { .. } | TermF::Call { .. } => {
+                let mut deepest = None;
+                self.each_child(|child| deepest = deepest.max(Some(depth(child))));
+                depth::above(1, deepest)
+            }
+        }
     }
 
     /// The kind tag the wasm JSON puts on this layer.
@@ -330,25 +396,43 @@ impl<A> TermF<A> {
 }
 
 /// The fixed point `Term ≅ TermF Term`, a deep embedding and never a closure.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Term(Box<TermF<Term>>);
+/// Each node holds the depth of its term (SPEC §7, "Depth").
+#[derive(Clone, PartialEq)]
+pub struct Term {
+    layer: Box<TermF<Term>>,
+    depth: usize,
+}
 
 impl Term {
     /// A term of one layer, built without checks; use the `mk_*`
-    /// constructors of `fpl` to build a checked term.
-    #[inline]
+    /// constructors of `fpl` to build a checked term. It is not inlined, so
+    /// that the depth that it computes adds nothing to the frame of a fold
+    /// that builds a term (`core/examples/term_depth.rs`).
+    #[inline(never)]
     pub fn new(layer: TermF<Term>) -> Self {
-        Term(Box::new(layer))
+        let depth = layer.depth(Term::depth);
+        Term {
+            layer: Box::new(layer),
+            depth,
+        }
     }
 
     #[inline]
     pub fn out(&self) -> &TermF<Term> {
-        &self.0
+        &self.layer
     }
 
     #[inline]
     pub fn into_out(self) -> TermF<Term> {
-        *self.0
+        *self.layer
+    }
+
+    /// The depth of the term (SPEC §7, "Depth"): the smart constructors
+    /// refuse a term deeper than [`DEPTH`](super::DEPTH).
+    #[inline]
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
     }
 
     /// The fold of `alg` over each layer, children first.
@@ -369,6 +453,14 @@ impl Term {
     /// Whether `node` holds of this term or of any term beneath it.
     pub fn any(&self, node: impl Fn(&TermF<bool>) -> bool) -> bool {
         fix::any(self, &node)
+    }
+}
+
+/// The term as its layers, as a derived `Debug` of `Term(Box<TermF<Term>>)`
+/// prints it.
+impl fmt::Debug for Term {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Term").field(self.out()).finish()
     }
 }
 

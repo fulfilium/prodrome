@@ -30,6 +30,22 @@ opt-level = 3
 [profile.dev.package.ed25519-dalek]
 opt-level = 3
 
+# THE READERS OF A TERM, OPTIMIZED EVEN IN A DEBUG BUILD. Law 121 checks
+# that no reader of a term overflows the stack of one MiB of a program built
+# for `wasm32-unknown-unknown`, on a term at the bound on the depth of a term
+# (SPEC §7, "Depth"). A frame of these crates at opt-level 0 is five to eight
+# times the frame of any build that ships them, and at opt-level 1 it is
+# close to the frame of a release build (`core/examples/term_depth.rs`), so
+# the test measures the stack that a program uses.
+[profile.dev.package.prodrome-term]
+opt-level = 1
+
+[profile.dev.package.prodrome-fpl]
+opt-level = 1
+
+[profile.dev.package.prodrome-data]
+opt-level = 1
+
 # The browser's build, and nothing else's.
 #
 # A profile of its own rather than settings on `[profile.release]`: the wasm is

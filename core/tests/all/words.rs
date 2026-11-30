@@ -1,4 +1,4 @@
-//! Law 119: a later `define` of a name changes no reading of a call that
+//! Law 122: a later `define` of a name changes no reading of a call that
 //! exists (SPEC §6, "The registers of a name"; `docs/design-kernel-definitions.md`,
 //! section 4).
 //!
@@ -320,7 +320,7 @@ fn run(script: &[Step]) -> Result<(), TestCaseError> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 119: a later `Defined` of a name changes no reading of a call
+    /// Law 122: a later `Defined` of a name changes no reading of a call
     /// that exists. After every step of a script of `Defined` events by two
     /// writers, writes of calls by name and syncs in any order, each row of
     /// each replica whose stream the step did not change reads, at every
@@ -337,7 +337,7 @@ proptest! {
     }
 }
 
-/// Law 119 over 20,000 scripts, run once before a change to names is
+/// Law 122 over 20,000 scripts, run once before a change to names is
 /// ready: `cargo test --release -p prodrome-core --test all
 /// words::a_long_run -- --ignored --nocapture`. It prints how many
 /// `Defined` events arrived where a row already linked.
