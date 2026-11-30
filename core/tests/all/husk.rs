@@ -243,19 +243,35 @@ proptest! {
     /// does not hold. `Secret::sign_whole` signs each object the history
     /// holds whole, and refuses each name held as a husk, in the history or
     /// waiting, and each name not held.
+    ///
+    /// The case husks a set of the objects, then deletes the file of each
+    /// object that `lost` chooses. An object that rests on a deleted name
+    /// waits outside the history, whole or as a husk, and the case reads
+    /// the store again as a fresh handle.
     #[test]
     fn no_signature_over_a_name_whose_whole_is_not_held(
         drafts in a_history(),
         choice in a_choice(),
+        lost in a_choice(),
     ) {
         let scratch = Scratch::new();
         let (store, chosen) = written(&scratch, &drafts, &choice);
         let done: BTreeSet<Hash> = store.husk(chosen).expect("husks").into_iter().collect();
+        let names: Vec<Hash> = store.dag().expect("reads").objects().keys().cloned().collect();
+        for (name, _) in names.iter().zip(lost.iter().cycle()).filter(|(_, lost)| **lost) {
+            std::fs::remove_file(store.root().join(format!("objects/{}.py", name.as_str())))
+                .expect("a file of the store");
+        }
+        let store = Store::new(store.root(), Untrusted::none());
         let ada = Secret::new(&"1".repeat(64)).expect("a seed");
         let dag = store.dag().expect("reads");
-        for name in dag.objects().keys() {
+        for name in &names {
+            let whole = dag.get(name).is_some() && !done.contains(name);
             let signed = ada.sign_whole(&dag, name);
-            prop_assert_eq!(signed.is_ok(), !done.contains(name), "{}", name);
+            prop_assert_eq!(signed.is_ok(), whole, "{}", name);
+            if whole {
+                prop_assert_eq!(signed.expect("signed"), ada.sign(name));
+            }
         }
         let absent = Hash::new("ab".repeat(32)).expect("a name");
         prop_assert!(ada.sign_whole(&dag, &absent).is_err());
