@@ -185,7 +185,7 @@ proptest! {
         let refused = parse_event::<Declared>(&schema, &aimed(&literal))
             .expect_err("the parse of the event refuses the term");
         prop_assert_eq!(refused.to_string(), format!("Aimed.term: {}", why.0));
-        let refused = parse_event::<Declared>(&schema, &weighed(&[literal.clone()]))
+        let refused = parse_event::<Declared>(&schema, &weighed(std::slice::from_ref(&literal)))
             .expect_err("the parse of the event refuses the term in a list");
         prop_assert_eq!(refused.to_string(), format!("Weighed.terms: {}", why.0));
     }
