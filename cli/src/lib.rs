@@ -46,6 +46,7 @@ use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
 use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
+use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::view::Entry;
 use prodrome_wire::{Ambiguous, Rows};
@@ -370,12 +371,13 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
             left.join("; ")
         ))));
     }
-    Ok(store
-        .events()?
+    // The todos that the reading reads: the events of the todo side.
+    let (nodes, _) = Composed::sides(dag.nodes()?);
+    Ok(nodes
         .iter()
-        .filter_map(|event| match event.side() {
-            Side::Left(TodoEvent::Created(e)) => Some(e.todo.clone()),
-            Side::Left(
+        .filter_map(|node| match node.event() {
+            Some(TodoEvent::Created(e)) => Some(e.todo.clone()),
+            Some(
                 TodoEvent::Completed(_)
                 | TodoEvent::Cancelled(_)
                 | TodoEvent::Reopened(_)
@@ -383,7 +385,7 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
                 | TodoEvent::SpecRevised(_)
                 | TodoEvent::Authored(_),
             )
-            | Side::Right(_) => None,
+            | None => None,
         })
         .collect())
 }

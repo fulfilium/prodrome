@@ -63,8 +63,9 @@ impl FromIterator<Body> for Bodies {
 /// `Piecewise` that a call brings into a piece is spliced. A layer with no
 /// call beneath it is kept as it is.
 ///
-/// A call does not expand where `bodies` does not hold its body
-/// ([`Unexpanded::Undefined`]), where its arguments do not fit the body or
+/// A call does not expand where `bodies` does not hold its body, or a body
+/// that its plain expansion reaches ([`Unexpanded::Undefined`], with the
+/// first such body), where its arguments do not fit the body or
 /// a field's bound ([`Unexpanded::Unfit`]), or where its gas is more than
 /// `limit` ([`Unexpanded::TooLarge`]). A leaf with the finding takes its
 /// place.
@@ -191,9 +192,15 @@ impl Expander<'_> {
         if let Err(unfit) = fit(body.sorts(), args) {
             return self.leaf(Unexpanded::Unfit(definition.clone(), unfit));
         }
-        let cost = self.gas.borrow_mut().call(definition, args);
-        if cost > self.limit {
-            return self.leaf(Unexpanded::TooLarge(definition.clone(), cost));
+        let priced = self.gas.borrow_mut().call(definition, args);
+        // A call whose plain expansion reaches a callee that the bodies do not
+        // hold has no gas yet: a body that arrives adds its nodes. So the
+        // call does not expand, and its leaf names the missing body.
+        if let Some(missing) = priced.missing {
+            return self.leaf(Unexpanded::Undefined(missing));
+        }
+        if priced.gas > self.limit {
+            return self.leaf(Unexpanded::TooLarge(definition.clone(), priced.gas));
         }
         let pending: Vec<Argument<Pending>> = args
             .iter()

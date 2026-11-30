@@ -12,6 +12,11 @@
 //! expansion. The pair is computed once for each body hash in one reading.
 //! The arithmetic saturates at `u128::MAX`, and only a comparison with the
 //! limit reads it.
+//!
+//! Beside the count, the fold finds the first callee in declaration order
+//! that the plain expansion reaches and that the bodies do not hold. The
+//! gas of a call that reaches one is not defined, because the body that
+//! arrives later adds its nodes, so `expand` does not expand such a call.
 
 use std::collections::BTreeMap;
 
@@ -26,16 +31,26 @@ use super::{Argument, Body, Term, TermF};
 /// of the plain expansion of `term`.
 #[must_use]
 pub fn gas(term: &Term, bodies: &Bodies) -> u128 {
-    Gas::new(bodies).term(term)
+    Gas::new(bodies).term(term).gas
 }
 
 /// The gas of a body as an affine function of the gas of its arguments:
 /// `constant + Σ coefficients[i]·cᵢ`. A parameter of a sort other than
-/// `term` has the coefficient 0.
+/// `term` has the coefficient 0. `missing` is the first callee that the
+/// body's own plain expansion reaches and that the bodies do not hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Affine {
     constant: u128,
     coefficients: Vec<u128>,
+    missing: Option<Hash>,
+}
+
+/// The gas of a term or of a call, and the first callee that its plain
+/// expansion reaches and that the bodies do not hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Priced {
+    pub(crate) gas: u128,
+    pub(crate) missing: Option<Hash>,
 }
 
 impl Affine {
@@ -43,11 +58,15 @@ impl Affine {
         Affine {
             constant,
             coefficients: Vec::new(),
+            missing: None,
         }
     }
 
     /// `self + other`.
     fn plus(mut self, other: &Affine) -> Affine {
+        if self.missing.is_none() {
+            self.missing.clone_from(&other.missing);
+        }
         self.constant = self.constant.saturating_add(other.constant);
         if self.coefficients.len() < other.coefficients.len() {
             self.coefficients.resize(other.coefficients.len(), 0);
@@ -58,7 +77,8 @@ impl Affine {
         self
     }
 
-    /// `factor · self`.
+    /// `factor · self`. A part that the plain expansion holds no copy of
+    /// reaches no callee.
     fn times(&self, factor: u128) -> Affine {
         Affine {
             constant: self.constant.saturating_mul(factor),
@@ -67,6 +87,11 @@ impl Affine {
                 .iter()
                 .map(|n| n.saturating_mul(factor))
                 .collect(),
+            missing: if factor == 0 {
+                None
+            } else {
+                self.missing.clone()
+            },
         }
     }
 
@@ -89,7 +114,7 @@ impl Affine {
 pub(crate) struct Gas<'b> {
     bodies: &'b Bodies,
     priced: BTreeMap<Hash, Affine>,
-    terms: BTreeMap<*const Term, u128>,
+    terms: BTreeMap<*const Term, Priced>,
 }
 
 impl<'b> Gas<'b> {
@@ -102,42 +127,78 @@ impl<'b> Gas<'b> {
     }
 
     /// The gas of `term`.
-    pub(crate) fn term(&mut self, term: &Term) -> u128 {
+    fn term(&mut self, term: &Term) -> Priced {
         let address: *const Term = term;
-        if let Some(gas) = self.terms.get(&address) {
-            return *gas;
+        if let Some(priced) = self.terms.get(&address) {
+            return priced.clone();
         }
-        let gas = match term.out() {
-            TermF::Kernel(layer) => layer
-                .children()
-                .into_iter()
-                .fold(1u128, |sum, child| sum.saturating_add(self.term(child))),
-            TermF::Ref { .. } => 1,
+        let priced = match term.out() {
+            TermF::Kernel(layer) => layer.children().into_iter().fold(
+                Priced {
+                    gas: 1,
+                    missing: None,
+                },
+                |sum, child| {
+                    let child = self.term(child);
+                    Priced {
+                        gas: sum.gas.saturating_add(child.gas),
+                        missing: sum.missing.or(child.missing),
+                    }
+                },
+            ),
+            TermF::Ref { .. } => Priced {
+                gas: 1,
+                missing: None,
+            },
             TermF::Call { definition, args } => self.call(definition, args),
         };
-        self.terms.insert(address, gas);
-        gas
+        self.terms.insert(address, priced.clone());
+        priced
     }
 
-    /// The gas of the call of `definition` with `args`.
-    pub(crate) fn call(&mut self, definition: &Hash, args: &[Argument<Term>]) -> u128 {
+    /// The gas of the call of `definition` with `args`. A call whose body is
+    /// not held reaches its own callee; a call that does not fit is one leaf
+    /// and reaches nothing of what it holds.
+    pub(crate) fn call(&mut self, definition: &Hash, args: &[Argument<Term>]) -> Priced {
         let bodies = self.bodies;
         let Some(body) = bodies.get(definition) else {
-            return 1;
+            return Priced {
+                gas: 1,
+                missing: Some(definition.clone()),
+            };
         };
         if sorted(body.sorts(), args).is_err() {
-            return 1;
+            return Priced {
+                gas: 1,
+                missing: None,
+            };
         }
-        let costs: Vec<u128> = args
+        let priced: Vec<Priced> = args
             .iter()
             .map(|arg| match arg {
                 Argument::Term(term) => self.term(term),
                 Argument::Number(_) | Argument::At(_) | Argument::Span(_) | Argument::Entity(_) => {
-                    0
+                    Priced {
+                        gas: 0,
+                        missing: None,
+                    }
                 }
             })
             .collect();
-        self.body(body).at(&costs)
+        let affine = self.body(body);
+        let costs: Vec<u128> = priced.iter().map(|arg| arg.gas).collect();
+        // The first missing callee in declaration order: the body's own, then
+        // each argument that the plain expansion holds a copy of.
+        let missing = affine.missing.clone().or_else(|| {
+            priced
+                .iter()
+                .zip(affine.coefficients.iter().chain(std::iter::repeat(&0)))
+                .find_map(|(arg, count)| (*count > 0).then(|| arg.missing.clone()).flatten())
+        });
+        Priced {
+            gas: affine.at(&costs),
+            missing,
+        }
     }
 
     /// The affine function of `body`, priced once.
@@ -166,12 +227,16 @@ impl<'b> Gas<'b> {
                 Affine {
                     constant: 0,
                     coefficients,
+                    missing: None,
                 }
             }
             BodyF::Call { definition, args } => {
                 let bodies = self.bodies;
                 let Some(callee) = bodies.get(&definition) else {
-                    return Affine::constant(1);
+                    return Affine {
+                        missing: Some(definition),
+                        ..Affine::constant(1)
+                    };
                 };
                 if sorted(callee.sorts(), &args).is_err() {
                     return Affine::constant(1);
@@ -180,7 +245,10 @@ impl<'b> Gas<'b> {
                 // The callee's constant, and each term argument times its
                 // parameter's count.
                 args.iter().zip(&callee.coefficients).fold(
-                    Affine::constant(callee.constant),
+                    Affine {
+                        missing: callee.missing.clone(),
+                        ..Affine::constant(callee.constant)
+                    },
                     |sum, (arg, count)| match arg {
                         Argument::Term(arg) => sum.plus(&arg.times(*count)),
                         Argument::Number(_)
