@@ -1505,6 +1505,16 @@ which a conjunction passes over. `link_term` links a term that is no node's
 function, as if it were the function of a node of `prodrome` that nothing
 refers to.
 
+**One value for the rows of a reading.** `Links::new(stores)` is a value
+that answers `link`, `link_term` and `lacks` for any node of `stores`, and
+keeps the schedules, the components and the stretches that it built for
+the next question. Each answer equals the answer of the function made for
+that question alone, in any order of the questions (law 117), because the
+schedule of a node depends only on `stores` and on the schedules of the
+nodes that it reads. `link(node, stores)` is `Links::new(stores)` asked
+once. A reader that links every row of a reading makes one value, so that
+it builds each schedule once and not once for each row that reads it.
+
 **The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
 defines what a node reads at an instant `s`, and the link is a schedule
 that reads that definition at every instant (law 94). The definition walks
@@ -3608,6 +3618,18 @@ out of the set.
     run makes is at most three for each event of the run, and one for each
     object held before it.
     `twins.rs::an_append_prints_each_object_once`.
+
+117. **The links of one set answer as a link made alone.** For every
+    generated set of stores and every sequence of questions to one
+    `Links` of the set, a node asked again included, each answer equals
+    the answer of a value made for that question alone: `Links::link(x)`
+    equals `link(x, stores)`, `Links::link_term(F(x), x's prodrome)` equals
+    `link_term(F(x), x's prodrome, stores)`, and `Links::lacks(x, s)`
+    equals `lacks(stores, x, s)`. The value keeps what it built between
+    questions, so a reading that links every row builds each schedule
+    once. Generator: `a_set_with_loops()` and a sequence of up to 15
+    questions.
+    `link_laws.rs::the_links_of_a_set_answer_as_a_link_made_alone`.
 
 ## 10. Non-goals
 
