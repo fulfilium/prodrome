@@ -556,6 +556,9 @@ pub fn read_with<E: Row + History + Bind>(
     let state = registers::fold(nodes);
     let now = fpl::instant_of(t);
     let set = set_of(nodes, bodies, &state, now, policy, others)?;
+    // One value links every row, so a function that many rows read is
+    // built once.
+    let mut links = fpl::Links::new(&set);
     let mut out = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let home = fold::prodrome_of(genesis.as_ref());
@@ -578,7 +581,7 @@ pub fn read_with<E: Row + History + Bind>(
                 .cloned()
                 .unwrap_or_else(fpl::mk_absent);
             let node = fpl::Node::new(home.clone(), key.as_ref());
-            let linked = fpl::link(&node, &set);
+            let linked = links.link(&node);
             out.push(Entry {
                 genesis: genesis.clone(),
                 key: key.clone(),

@@ -1,6 +1,6 @@
 # conformance/define.py — vectors for definitions as events and the
 # readings that call them (SPEC §4, "The schema of definitions", §7.5, "The
-# bodies of a prodrome", and laws 2 and 117), in the grammar of §2, read
+# bodies of a prodrome", and laws 2 and 118), in the grammar of §2, read
 # through `tests/common/vectors.rs`'s VECTORS vocabulary. WRITTEN BY HAND
 # from the laws, not generated. The bodies and their hashes are those of
 # `bodies.py`, and the hash of `Flat(value=Arg(index=0, sort='unit'))` is the

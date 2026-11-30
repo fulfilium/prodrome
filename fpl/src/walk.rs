@@ -10,6 +10,7 @@ use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded
 
 use crate::fpl::Instant;
 use crate::lack::Lack;
+use crate::link::Links;
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
 #[cfg(feature = "oracle")]
@@ -144,20 +145,44 @@ pub enum First {
 }
 
 /// What a walk looks for. The walk interprets it in [`Walk::step`].
-enum Goal {
+enum Goal<'w, 's> {
     /// The walk of `returns`: stop at the first step to the node, and enter
     /// every node that the set holds.
     Return(Node),
     /// The walk of `standing` and of `lacks`: do not enter by a
     /// same-instant read a node on a loop at the walk's instant, and keep
     /// what the walk meets.
-    Meet,
+    Meet(Loops<'w, 's>),
 }
 
-struct Walk<'w> {
-    stores: &'w Stores,
+/// How the walk of `standing` and of `lacks` finds that a node is on a loop
+/// at the walk's instant.
+enum Loops<'w, 's> {
+    /// By the walk of [`returns`], which is the definition that the oracle
+    /// reads.
+    #[cfg(feature = "oracle")]
+    Walked,
+    /// By the link of the node, which reads `OnLoop` exactly where that walk
+    /// comes back to the node (law 94). The links keep what they built for
+    /// the next question.
+    Linked(&'w mut Links<'s>),
+}
+
+impl Loops<'_, '_> {
+    /// Whether `node`, a node of `stores`, is on a loop at `at`.
+    fn on_loop(&mut self, _stores: &Stores, node: &Node, at: Instant) -> bool {
+        match self {
+            #[cfg(feature = "oracle")]
+            Loops::Walked => returns(_stores, node, at),
+            Loops::Linked(links) => links.on_loop(node, at),
+        }
+    }
+}
+
+struct Walk<'w, 's> {
+    stores: &'s Stores,
     at: Instant,
-    goal: Goal,
+    goal: Goal<'w, 's>,
     /// The pairs that the walk has entered. The walk enters each pair once.
     seen: BTreeSet<(Node, Read)>,
     /// The steps to the nodes that the walk has entered and not yet left.
@@ -171,8 +196,8 @@ struct Walk<'w> {
     unknown: Unknown,
 }
 
-impl<'w> Walk<'w> {
-    fn new(stores: &'w Stores, at: Instant, goal: Goal) -> Walk<'w> {
+impl<'w, 's> Walk<'w, 's> {
+    fn new(stores: &'s Stores, at: Instant, goal: Goal<'w, 's>) -> Walk<'w, 's> {
         Walk {
             stores,
             at,
@@ -229,7 +254,7 @@ fn each_step<'a, B>(
     }
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     /// The steps of `term`, a term of a function of `home`, read in `read`,
     /// with each child in declaration order. The walk breaks with the steps
     /// of the path where its goal is found.
@@ -270,9 +295,9 @@ impl Walk<'_> {
         if !self.seen.insert((step.to.clone(), step.read)) {
             return ControlFlow::Continue(());
         }
-        let stops = match (&self.goal, step.read) {
-            (Goal::Meet, Read::SameInstant) => returns(self.stores, &step.to, self.at),
-            (Goal::Meet, Read::Moved) | (Goal::Return(_), _) => false,
+        let stops = match (&mut self.goal, step.read) {
+            (Goal::Meet(loops), Read::SameInstant) => loops.on_loop(self.stores, &step.to, self.at),
+            (Goal::Meet(_), Read::Moved) | (Goal::Return(_), _) => false,
         };
         if stops {
             return ControlFlow::Continue(());
@@ -336,16 +361,29 @@ pub fn steps(stores: &Stores, term: &Term, home: &Prodrome, at: Instant) -> Vec<
 /// same-instant read a node on a loop at `at`. Each reads `∅` where it
 /// stands (law 41), and a reader names it so that a person can give the
 /// store. Empty where the set does not hold `node` (law 115).
+///
+/// The function is [`Links::lacks`] of a value made for this one node.
 #[must_use]
 pub fn lacks(stores: &Stores, node: &Node, at: Instant) -> Vec<Lack> {
-    let Some((function, _)) = stores.expanded(node) else {
-        return Vec::new();
-    };
-    let mut walk = Walk::new(stores, at, Goal::Meet);
-    // A walk that meets never breaks, so either answer leaves what it met.
-    let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =
-        walk.term(function, &node.prodrome, Read::SameInstant);
-    walk.lacked
+    Links::new(stores).lacks(node, at)
+}
+
+impl Links<'_> {
+    /// The qualified references that the walk of `node`'s function at `at`
+    /// meets and that the set does not hold, as [`lacks`] gives them. The
+    /// walk asks the links whether a node is on a loop, so the links keep
+    /// what they built for the next question.
+    pub fn lacks(&mut self, node: &Node, at: Instant) -> Vec<Lack> {
+        let stores = self.stores();
+        let Some((function, _)) = stores.expanded(node) else {
+            return Vec::new();
+        };
+        let mut walk = Walk::new(stores, at, Goal::Meet(Loops::Linked(self)));
+        // A walk that meets never breaks, so either answer leaves what it met.
+        let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =
+            walk.term(function, &node.prodrome, Read::SameInstant);
+        walk.lacked
+    }
 }
 
 /// Whether `node` is on a loop at `at`: whether the walk of its function at
@@ -361,7 +399,7 @@ pub fn returns(stores: &Stores, node: &Node, at: Instant) -> bool {
 /// node on a loop at `at`.
 #[cfg(feature = "oracle")]
 pub(crate) fn met(stores: &Stores, function: &Expanded, home: &Prodrome, at: Instant) -> Unknown {
-    let mut walk = Walk::new(stores, at, Goal::Meet);
+    let mut walk = Walk::new(stores, at, Goal::Meet(Loops::Walked));
     // A walk that meets never breaks, so either answer leaves what it met.
     let (ControlFlow::Continue(()) | ControlFlow::Break(_)) =
         walk.term(function, home, Read::SameInstant);

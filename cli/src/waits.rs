@@ -32,6 +32,9 @@ pub struct Waits<'r> {
     at: Instant,
     /// The set that every price of the reading reads.
     stores: &'r Stores,
+    /// The links of the nodes of the set, which every price and every walk
+    /// of the waits reads, so that each is built once.
+    links: fpl::Links<'r>,
     /// The geneses of every store of the reading. A store that holds only
     /// its `Genesis` is no member of the set, and it is read.
     held: BTreeSet<Hash>,
@@ -133,6 +136,7 @@ impl<'r> Waits<'r> {
         Ok(Waits {
             at,
             stores: reading.rows.stores(),
+            links: fpl::Links::new(reading.rows.stores()),
             held: reading.held(),
             specs,
         })
@@ -172,11 +176,11 @@ impl<'r> Waits<'r> {
     }
 
     /// The price of `node` in the reading, where the set holds it.
-    pub fn price(&self, node: &Node) -> Option<Price> {
+    pub fn price(&mut self, node: &Node) -> Option<Price> {
         let (function, env) = self.stores.function(node)?;
         Some(Price::read(
             function.clone(),
-            fpl::link(node, self.stores),
+            self.links.link(node),
             node,
             self.stores,
             self.at,
@@ -194,8 +198,9 @@ impl<'r> Waits<'r> {
     /// The first qualified reference that the walk of `node` at the
     /// reading's instant meets, to a store that the reading does not hold
     /// ([`fpl::lacks`]).
-    pub fn not_read(&self, node: &Node) -> Option<Lack> {
-        fpl::lacks(self.stores, node, self.at)
+    pub fn not_read(&mut self, node: &Node) -> Option<Lack> {
+        self.links
+            .lacks(node, self.at)
             .into_iter()
             .find(|lack| match lack {
                 Lack::Store { store, .. } => !self.holds(store),

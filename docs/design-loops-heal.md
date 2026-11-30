@@ -954,6 +954,14 @@ functions of a component `S`.
   `O(log K)`.
 - **`loop_path`** is one walk, `O(n + e)`, run only where a reader shows a
   loop.
+- **A reading of many rows** links every row through one `fpl::Links` of
+  its set (issue 144). The value keeps the graph, the components, the
+  stretches and the schedule of each node in each place, so the reading
+  builds each of them once: the cost of the whole reading is the cost of
+  one link that reaches every node, plus the size of the terms of the
+  rows. The value builds the components in the order of the search, from
+  the bottom up, so a chain of references costs no depth of the call
+  stack. `core/examples/link_cost.rs` measures it on generated sets.
 
 A component with a cycle is rare: today such a store does not link at all.
 So the cost of 0.11 for a store that links today is one more search of the

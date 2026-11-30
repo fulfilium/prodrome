@@ -1411,6 +1411,7 @@ pub fn next_changes<E: History + Bind>(
     let state = prodrome::registers::fold(read.nodes);
     let stores = prodrome::fold::stores(&state, &prodrome::fpl::Library::new(), now, &policy)
         .map_err(|e| e.0)?;
+    let mut links = prodrome::fpl::Links::new(&stores);
     let mut changes = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let home = prodrome::fold::prodrome_of(genesis.as_ref());
@@ -1419,7 +1420,7 @@ pub fn next_changes<E: History + Bind>(
             .keys()
             .map(|key| {
                 let node = prodrome::fpl::Node::new(home.clone(), key.as_ref());
-                let linked = prodrome::fpl::link(&node, &stores);
+                let linked = links.link(&node);
                 let next = json_next_change(prodrome::observe::linked_next_change(
                     &linked,
                     now,
