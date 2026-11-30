@@ -25,6 +25,8 @@ mod declared_reference;
 mod define_vectors;
 mod definitions;
 mod depth;
+mod depth_calls;
+mod depth_readers;
 mod derive;
 mod digest;
 mod digest_reference;

@@ -14,12 +14,14 @@
 
 use super::KernelF;
 
-/// The greatest depth of a term that the smart constructors build, and of a
-/// closed term that the link gives (SPEC §7, "Depth"). It is the depth that
-/// the parse admits (a literal nests at most 128 levels, and each level of
-/// depth is a level of the literal), and 64 levels more for the layers that
-/// a schema writes above a stored term and for the link of a short chain.
-pub const DEPTH: usize = 192;
+/// The greatest depth of a term that the smart constructors build, that
+/// `expand` gives, and of a closed term that the link gives, and the
+/// greatest depth of the draft of a body (SPEC §7, "Depth"): 192. It is the
+/// level of the deepest expression that the parse reads
+/// ([`MAX_DEPTH`](prodrome_data::literal::MAX_DEPTH), 128), so that no parsed
+/// term or body is beyond it, and 64 levels more for the layers that a
+/// schema writes above a stored term and for the link of a short chain.
+pub const DEPTH: usize = prodrome_data::literal::MAX_DEPTH + 64;
 
 /// The depth of a layer whose deepest child has the depth `deepest`, `None`
 /// where it has no child: 0 for no child, and otherwise `deepest + own`.
@@ -30,7 +32,15 @@ pub(crate) fn above(own: usize, deepest: Option<usize>) -> usize {
 /// The depth of a layer of the kernel whose children have the depths that
 /// `depth` reads.
 pub(crate) fn of_kernel<A>(layer: &KernelF<A>, depth: impl Fn(&A) -> usize) -> usize {
-    let own = match layer {
+    let mut deepest = None;
+    layer.each_child(|child| deepest = deepest.max(Some(depth(child))));
+    above(own(layer), deepest)
+}
+
+/// The level that a layer of the kernel adds above its children: none for a
+/// `Piecewise`, and one for any other layer.
+pub(crate) fn own<A>(layer: &KernelF<A>) -> usize {
+    match layer {
         KernelF::Piecewise(_) => 0,
         KernelF::Flat { .. }
         | KernelF::Decay { .. }
@@ -47,8 +57,5 @@ pub(crate) fn of_kernel<A>(layer: &KernelF<A>, depth: impl Fn(&A) -> usize) -> u
         | KernelF::Periodic { .. }
         | KernelF::OffsetBy { .. }
         | KernelF::Absent => 1,
-    };
-    let mut deepest = None;
-    layer.each_child(|child| deepest = deepest.max(Some(depth(child))));
-    above(own, deepest)
+    }
 }

@@ -15,7 +15,7 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
 use prodrome_fpl::fpl::{self, Candidates, Env, Instant, Linked, Outcome, Path, Stores};
-use prodrome_term::term::{Bodies, Term, DEPTH};
+use prodrome_term::term::{Bodies, Term};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
@@ -136,7 +136,7 @@ impl fmt::Display for Unlinked<'_> {
                 if !self.nodes.nodes.is_empty() || !self.nodes.calls.is_empty() {
                     f.write_str("; ")?;
                 }
-                write!(f, "the linked term nests deeper than {DEPTH} levels")?;
+                write!(f, "{}", self.nodes.nesting)?;
             }
         }
         Ok(())

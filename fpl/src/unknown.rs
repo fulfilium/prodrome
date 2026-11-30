@@ -4,8 +4,9 @@
 //! would be deeper than the bound on the depth of a term (SPEC §7.2).
 
 use std::collections::BTreeSet;
+use std::fmt;
 
-use prodrome_term::term::Unexpanded;
+use prodrome_term::term::{Unexpanded, DEPTH};
 
 use crate::node::Node;
 
@@ -30,6 +31,16 @@ pub enum Nesting {
     #[default]
     Within,
     TooDeep,
+}
+
+/// The sentence that a reader prints for the nesting of a link.
+impl fmt::Display for Nesting {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Nesting::Within => write!(f, "the linked term nests within {DEPTH} levels"),
+            Nesting::TooDeep => write!(f, "the linked term nests deeper than {DEPTH} levels"),
+        }
+    }
 }
 
 impl Unknown {

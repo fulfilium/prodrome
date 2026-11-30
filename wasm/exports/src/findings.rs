@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use prodrome::event::Hash;
 use prodrome::fpl::{Nesting, Node, Prodrome, Unknown};
-use prodrome::term::{Sort, Unexpanded, Unfit, DEPTH};
+use prodrome::term::{Sort, Unexpanded, Unfit};
 use serde_json::{json, Map, Value};
 
 /// The keys of an `Unknown`: `"nodes"`, `"calls"` where a call did not
@@ -86,9 +86,7 @@ pub fn unknown_text(unknown: &Unknown) -> String {
     match unknown.nesting {
         Nesting::Within => {}
         Nesting::TooDeep => {
-            text.push_str(&format!(
-                "; the linked term nests deeper than {DEPTH} levels"
-            ));
+            text.push_str(&format!("; {}", unknown.nesting));
         }
     }
     text
