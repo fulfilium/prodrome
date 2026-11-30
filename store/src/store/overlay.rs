@@ -143,14 +143,20 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
     /// dropped part is never answered again (SPEC §3). Elsewhere (the base
     /// lacks the name, or its print there is no object) it is the
     /// overlay's own. The base's print is read as it is now, whatever the
-    /// overlay read before, and is read as the base reads its own prints.
-    /// Never waits on the base's lock: a flush reads it while the base
-    /// holds its lock.
+    /// overlay read before.
+    ///
+    /// A print that hashes to its name is the whole print of an object,
+    /// because the base places a print only after it parses; the overlay
+    /// answers it without a parse, and the receiver parses it. Only a print
+    /// that does not hash to its name is parsed here, to tell a husk from a
+    /// damaged file. Never waits on the base's lock: a flush reads it while
+    /// the base holds its lock.
     fn kept(&self, name: &Hash) -> Option<Vec<u8>> {
         self.base
             .kept(name)
             .filter(|print| {
-                Verified::<E>::read(self.base.schema(), name, print, Sender::Keeper).is_ok()
+                Hash::of_bytes(print) == *name
+                    || Verified::<E>::read(self.base.schema(), name, print, Sender::Keeper).is_ok()
             })
             .or_else(|| self.lock().own.get(name).cloned())
     }

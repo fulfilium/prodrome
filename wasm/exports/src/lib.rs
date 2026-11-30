@@ -120,7 +120,7 @@ use prodrome::schema::{self, Bind, History, Schema};
 use prodrome::sides::Sided;
 use prodrome::sign::{Proof, Registrar, Secret};
 pub use prodrome::store::Sender;
-use prodrome::store::{MemoryStore, Replica as _};
+use prodrome::store::{Form, MemoryStore, Replica as _};
 use prodrome::todo::{self, TodoVocabulary};
 use prodrome::view::{list_order, Entry};
 use prodrome::word::Word;
@@ -1219,13 +1219,13 @@ impl Row {
     /// (SPEC §3), whose bytes do not hash to its name, says `husk: true`;
     /// every other row has no `husk` field, so a store without husks
     /// answers as it did before husks.
-    fn json(&self, husk: Form) -> Value {
+    fn json(&self, form: Form) -> Value {
         let mut fields = vec![
             ("hash", json!(self.hash)),
             ("computed", json!(self.computed)),
             ("hashOk", json!(self.hash_ok())),
         ];
-        match husk {
+        match form {
             Form::Husk => fields.push(("husk", json!(true))),
             Form::Whole => {}
         }
@@ -1246,13 +1246,6 @@ impl Row {
         ]);
         object(fields)
     }
-}
-
-/// Which print a row's object was read from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Form {
-    Whole,
-    Husk,
 }
 
 /// Each field that names the entity `key`, under its name, with its value.
@@ -1383,9 +1376,8 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
                     .iter()
                     .map(|at| {
                         let row = &rows[*at];
-                        let husk = Hash::new(row.hash.clone())
-                            .is_ok_and(|name| dag.husks().contains(&name));
-                        let form = if husk { Form::Husk } else { Form::Whole };
+                        let form =
+                            Hash::new(row.hash.clone()).map_or(Form::Whole, |name| dag.form(&name));
                         row.json(form)
                     })
                     .collect(),
