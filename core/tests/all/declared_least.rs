@@ -160,7 +160,8 @@ proptest! {
     /// of writes and receipts by two replicas. A write below `b` does not
     /// parse; a write below the replica's reading is refused by the append;
     /// every other write is taken. Once the replicas have synced, both read
-    /// the greatest value that was written.
+    /// the greatest value that was written. After each step, each replica's
+    /// fold keeps what an append reads (law 119).
     #[test]
     fn an_inflationary_count_never_reads_below_its_least(
         kind in a_kind(),
@@ -198,6 +199,14 @@ proptest! {
                 None => {
                     sync(&replicas[1 - at], &replicas[at], Sender::Stranger).expect("syncs");
                 }
+            }
+            // Law 119 for the declared schema, whose product learns its
+            // inflationary registers from a write: each replica's fold keeps
+            // what an append reads.
+            for replica in &replicas {
+                let held = replica.held().expect("reads");
+                let fresh = prodrome::laws::basis::fresh(&held.folded);
+                prop_assert!(fresh.is_ok(), "{:?}", fresh);
             }
             let now = reading(&schema, &replicas[at]);
             let top = now.iter().copied().fold(b, f64::max);

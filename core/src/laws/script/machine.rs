@@ -766,6 +766,9 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
         }
         self.clean(&seen)?;
         self.climb(&seen)?;
+        for view in &seen {
+            crate::laws::basis::fresh(&view.folded)?;
+        }
         alike(&seen)?;
         self.recorded(&seen)?;
         self.cached(&seen)?;

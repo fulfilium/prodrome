@@ -3,7 +3,7 @@
 //! fold places its writes.
 
 use prodrome_data::event::Hash;
-use prodrome_data::fold::{Frontier, Product, Register as _};
+use prodrome_data::fold::Product;
 use prodrome_data::schema::Schema;
 use prodrome_data::stamp::Stamp;
 
@@ -11,109 +11,176 @@ use crate::fold::read;
 use crate::policy::Everything;
 
 /// The writes of one entity's stream that an append reads in place of the
-/// whole stream, each held by its index in the stream.
+/// whole stream, each held by its index in the stream. `R` is the schema's
+/// type of register.
 ///
 /// An append needs two facts about the entity. The first fact is its heads:
 /// the writes that no other write of the entity descends from, which are the
 /// deps of the change. The second fact is whether the event stands on the
 /// readings of the inflationary registers, which [`Product::grows`] asks of
-/// the product of every write. The heads are a [`Frontier`] of every write,
-/// so the heads of a stream with one more write are the join of the old heads
-/// and that write. By law 32, the readings of a union are the maximal values
-/// of the readings of its parts, so the writes of the readings, joined with
-/// one more write, read what every write and that write read. A basis keeps
-/// these two sets of writes, and the fold updates them as it places each
-/// write, at a cost that grows with their size and not with the stream's.
-#[derive(Debug, Clone, Default)]
-pub(super) struct Basis {
-    /// The heads, sorted by name, as [`Frontier`] sorts its writes.
+/// the product of every write. A basis keeps the heads, and for each
+/// inflationary register the writes of its reading. The fold updates both
+/// as it places each write, at a cost that grows with their size and not
+/// with the stream's.
+#[derive(Debug, Clone)]
+pub(super) struct Basis<R> {
+    /// The heads, sorted by name.
     heads: Vec<usize>,
-    /// The writes of the readings of the inflationary registers
-    /// ([`Product::readings`] of [`Product::climbing`]), in the order of the
-    /// stream, each once.
-    climbing: Vec<usize>,
+    /// For each inflationary register that a write of the entity wrote, the
+    /// writes of its reading, in the order of the stream.
+    readings: Vec<(R, Vec<usize>)>,
 }
 
-/// The basis of an entity with no write.
-pub(super) static UNWRITTEN: Basis = Basis {
-    heads: Vec::new(),
-    climbing: Vec::new(),
-};
+impl<R> Default for Basis<R> {
+    fn default() -> Self {
+        Basis {
+            heads: Vec::new(),
+            readings: Vec::new(),
+        }
+    }
+}
 
 /// Two bases are equal where their heads are equal.
 ///
 /// Two folds of one set of objects hold the same heads, because the heads are
-/// a function of the set. They can hold different writes in `climbing`: where
-/// concurrent writes carry one value, a reading names one of them, and which
-/// one depends on the order in which the writes arrived. Each fold holds a
-/// write of every value of each reading, so both refuse the same appends
-/// (law 119), and the folds are equal.
-impl PartialEq for Basis {
-    fn eq(&self, other: &Basis) -> bool {
+/// a function of the set. They can hold different writes in `readings`:
+/// where concurrent writes carry one value, a reading names one of them, and
+/// which one depends on the order in which the writes arrived. Each fold
+/// holds a write of every value of each reading, so both refuse the same
+/// appends (law 119), and the folds are equal.
+impl<R> PartialEq for Basis<R> {
+    fn eq(&self, other: &Basis<R>) -> bool {
         self.heads == other.heads
     }
 }
 
-impl Basis {
+impl<R: Copy + Eq> Basis<R> {
     /// The deps of an append: the names of the heads.
-    pub(super) fn heads<E: Schema>(&self, stream: &[Stamp<E>]) -> Vec<Hash> {
+    pub(super) fn heads<E: Schema<Register = R>>(&self, stream: &[Stamp<E>]) -> Vec<Hash> {
         self.heads
             .iter()
             .map(|&index| stream[index].name.clone())
             .collect()
     }
 
-    /// The product whose [`Product::grows`] an append asks: the empty product
-    /// of `stream`, joined with the stream's first write, from which a product
-    /// learns which of its registers are inflationary, and with the writes of
-    /// the readings of those registers.
-    pub(super) fn product<'s, E: Schema>(&self, stream: &'s [Stamp<E>]) -> E::Registers<'s> {
-        let mut product = E::Registers::of_stream(stream);
-        for stamp in stream
-            .first()
-            .into_iter()
-            .chain(self.climbing.iter().map(|&index| &stream[index]))
-        {
-            product.join(stamp);
-        }
-        product
+    /// The product whose [`Product::grows`] an append asks: the product of
+    /// the writes of the readings of the inflationary registers
+    /// ([`Product::of_writes`]). It costs a join for each of those writes,
+    /// and a join of a write to an inflationary register compares its value
+    /// with each value that the register reads: for c such writes, about c²
+    /// comparisons.
+    pub(super) fn product<'s, E: Schema<Register = R>>(
+        &self,
+        stream: &'s [Stamp<E>],
+    ) -> E::Registers<'s> {
+        E::Registers::of_writes(
+            stream,
+            self.readings
+                .iter()
+                .flat_map(|(_, writes)| writes.iter().map(|&index| &stream[index])),
+        )
     }
 
     /// Joins the write at the index `at` of `stream`, where the fold has just
     /// inserted it: every index at or after `at` moves up one.
-    pub(super) fn placed<E: Schema>(&mut self, stream: &[Stamp<E>], at: usize) {
-        for index in self.heads.iter_mut().chain(self.climbing.iter_mut()) {
+    ///
+    /// The fold takes objects parents first, so no write of the stream
+    /// descends from the new write. So the new write is a head, and the heads
+    /// that it descends from are heads no longer: the rule of
+    /// [`prodrome_data::fold::Frontier`], at a cost of one check for each head.
+    /// Each reading that the write joins costs a product of two writes for
+    /// each write of the reading ([`joined`]); a reading that it does not
+    /// join costs nothing.
+    pub(super) fn placed<E: Schema<Register = R>>(&mut self, stream: &[Stamp<E>], at: usize) {
+        let held = self
+            .heads
+            .iter_mut()
+            .chain(self.readings.iter_mut().flat_map(|(_, writes)| writes));
+        for index in held {
             if *index >= at {
                 *index += 1;
             }
         }
         let write = &stream[at];
-        let mut heads = Frontier::default();
-        for &index in &self.heads {
-            heads.join(&stream[index]);
+        self.heads.retain(|&index| !write.descends(&stream[index]));
+        let slot = self
+            .heads
+            .partition_point(|&index| stream[index].name < write.name);
+        self.heads.insert(slot, at);
+        for register in inflationary(stream) {
+            if !write.event.writes().any(|written| written == register) {
+                continue;
+            }
+            match self.readings.iter_mut().find(|(held, _)| *held == register) {
+                Some((_, writes)) => *writes = joined(stream, register, writes, at),
+                None => self.readings.push((register, vec![at])),
+            }
         }
-        heads.join(write);
-        self.heads = indices(stream, heads.writes());
-        let mut product = self.product(stream);
-        product.join(write);
-        self.climb(stream, &product);
     }
 
     /// Takes the writes of the readings from the product of every write of
     /// `stream`: after the event of a write changed in place, as a husk
     /// replaces a whole, so that a value that a reading held can change.
-    pub(super) fn rewritten<E: Schema>(&mut self, stream: &[Stamp<E>]) {
-        self.climb(stream, &read(stream, None, &Everything));
+    pub(super) fn rewritten<E: Schema<Register = R>>(&mut self, stream: &[Stamp<E>]) {
+        let product = read(stream, None, &Everything);
+        self.readings = inflationary(stream)
+            .into_iter()
+            .map(|register| {
+                let mut writes = indices(stream, &product.reading(register));
+                writes.sort_unstable();
+                (register, writes)
+            })
+            .collect();
     }
+}
 
-    /// Holds the writes of the readings of `product`'s inflationary
-    /// registers, of which `stream` holds every write.
-    fn climb<'s, E: Schema>(&mut self, stream: &'s [Stamp<E>], product: &E::Registers<'s>) {
-        let mut climbing = indices(stream, &product.readings(&product.climbing()));
-        climbing.sort_unstable();
-        climbing.dedup();
-        self.climbing = climbing;
+/// The writes of the reading of `register` once the write at `at` joins it,
+/// where `held` are the writes of its reading before, in the order of
+/// `stream`.
+///
+/// The values of a reading are an antichain, and by law 32 the reading of
+/// the writes with one more is the maximal values among the reading's values
+/// and the new one. So the reading is decided for each pair of the new write
+/// and a held write, by the reading of the product of the two: a held write
+/// stays where that reading holds it, and the new write enters where every
+/// such reading holds it. Where two writes carry one value, the product's
+/// reading names one of them.
+fn joined<E: Schema>(
+    stream: &[Stamp<E>],
+    register: E::Register,
+    held: &[usize],
+    at: usize,
+) -> Vec<usize> {
+    let write = &stream[at];
+    let mut enters = true;
+    let mut writes = Vec::with_capacity(held.len() + 1);
+    for &index in held {
+        let mut pair = E::Registers::of_stream(stream);
+        pair.join(&stream[index]);
+        pair.join(write);
+        let reading = pair.reading(register);
+        if reading.iter().any(|read| read.name == stream[index].name) {
+            writes.push(index);
+        }
+        enters &= reading.iter().any(|read| read.name == write.name);
     }
+    if enters {
+        let slot = writes.partition_point(|&index| index < at);
+        writes.insert(slot, at);
+    }
+    writes
+}
+
+/// The inflationary registers of the entity whose writes are `stream`: those
+/// of the product of its first write ([`Product::climbing`]). Every write of
+/// a store is read at the store's one vocabulary, so the product of any of
+/// its writes names the same registers.
+pub(crate) fn inflationary<E: Schema>(stream: &[Stamp<E>]) -> Vec<E::Register> {
+    let mut probe = E::Registers::of_stream(stream);
+    if let Some(first) = stream.first() {
+        probe.join(first);
+    }
+    probe.climbing()
 }
 
 /// The index of each of `writes` in `stream`, which is sorted by position, as
