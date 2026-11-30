@@ -297,6 +297,78 @@ that waits on an item of another loaded store reads that item's price and
 links to it ([`design-viewer-stores.md`](design-viewer-stores.md), section
 4).
 
+### A word for a price
+
+A store can hold words for prices. A DEFINITION gives a name to a body, a
+term of FPL in which some fields hold parameters (SPEC §7.5). A todo's price
+can be a CALL of the body: the hash of the body, and an argument for each
+parameter. The command line writes a definition with `define`, and a call
+with `--call` and `--arg`.
+
+The first definition of a store cannot be undone. After it, a program that
+opens the store at the todo schema alone, such as prodrome 0.11.0, reads
+the definition as a file that does not parse, and it refuses every write
+to the store (SPEC §4). So the first `define` asks for `--start-definitions`.
+Give the flag only when every program that writes the store reads
+definitions.
+
+The three words below price a claim that is 0.7 strong and 0.4 uncertain.
+`not` reads `1 − x`, `or` is `not(Conj([not(a), not(b)]))`, and `claim(s,
+u)` is `or(s, not(u))`. In a body, `Call(definition='not', …)` names a word
+of the store, and `define` writes the hash that the word names now. Each
+`define` prints the hash of its body:
+
+```console
+$ prodrome init claims
+initialised claims
+$ prodrome define --store claims --actor ada --at 2026-09-08T09:00:00 \
+    --start-definitions not \
+    "Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))"
+1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67
+$ prodrome define --store claims --actor ada --at 2026-09-08T09:00:00 or \
+    "Call(definition='not', args=(Conj(terms=(Call(definition='not', args=(Arg(index=0, sort='term'),)), Call(definition='not', args=(Arg(index=1, sort='term'),))), p=0.0),))"
+607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e
+$ prodrome define --store claims --actor ada --at 2026-09-08T09:00:00 claim \
+    "Call(definition='or', args=(Flat(value=Arg(index=0, sort='unit')), Call(definition='not', args=(Flat(value=Arg(index=1, sort='unit')),))))"
+8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a
+$ prodrome add --store claims --actor ada --at 2026-09-08T09:10:00 \
+    claim-9 --body "the bridge holds" --call claim --arg 0.7 --arg 0.4
+```
+
+`list` ends with the words of the store:
+
+```console
+$ prodrome list --store claims --at 2026-09-08T10:00:00
+1 open at 2026-09-08T10:00:00 — standing behind every writer
+0.654  claim-9  the bridge holds
+defined: claim, not, or
+```
+
+`prodrome show --store claims claim-9` prints the call by its word, and
+not the 32 nodes of its expansion. The line `calls` gives the hash of each
+body that the price calls, and the line `stated` gives the words that write
+the price again:
+
+```text
+price      0.654
+spec       claim(0.7, 0.4)
+calls      claim: 8d007a77…
+stated     --call claim --arg 0.7 --arg 0.4
+```
+
+The call holds the hash of the body, and never the word. So a later
+`define claim` gives the word a new body and changes no price that exists.
+`show` then prints the call as `#8d007a77(0.7, 0.4)`, says until when
+`claim` named that body, and states the words with the whole hash. To
+follow the new body, revise the todo with `--call claim` again.
+
+The store itself refuses no definition and no call: a program can write a
+call of a body that the store does not hold, and the row of its todo does
+not link. `--call` checks the call against the bodies of the store before
+it writes, and refuses a word that the store does not define, a word that
+two writers defined without seeing each other (it prints both hashes), a
+body that the store does not hold, and arguments that do not fit the body.
+
 ## 4. Schemas
 
 A SCHEMA is the type of a store: its events, the entity of each event, and

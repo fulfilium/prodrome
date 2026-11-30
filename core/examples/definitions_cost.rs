@@ -30,8 +30,7 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::Dag;
 use prodrome::definitions::mk_defined;
 use prodrome::event::{
-    canonical_envelope, mk_completed, mk_spec_revised, seal_hash, Actor, Envelope, Hash, Name,
-    TodoEvent,
+    canonical_envelope, mk_completed, mk_spec_revised, seal_hash, Actor, Envelope, Hash, TodoEvent,
 };
 use prodrome::fpl::{self, instant_of, mk_flat, parse_body, parse_term};
 use prodrome::genesis::mk_genesis;
@@ -217,7 +216,7 @@ fn prints(generator: Generator, defines: Defines) -> Vec<(Hash, Vec<u8>)> {
         Defines::Bodies | Defines::Calls => {
             for (name, body) in bodies() {
                 let event = mk_defined(
-                    Name::new("name", name).expect("a name"),
+                    prodrome::word::Word::new("name", name).expect("a name"),
                     day(0),
                     Actor::new("ada").expect("an actor"),
                     parse_body(&body).expect("a body"),

@@ -10,11 +10,12 @@ use clap::{Args, Parser, Subcommand};
 /// What the command line says of the schema that it opens a store at.
 pub const COMPOSED: &str = "\
 This command opens every store at the todo schema composed with the schema
-of definitions, and it writes no Defined event. A program that opens a store
-at the todo schema alone reads the store as before until some program writes
-the first Defined event to it. From then, that program reads the Defined
-event as a file that does not parse, and it refuses every write to the
-store.";
+of definitions. `define` writes a Defined event. A program that opens a
+store at the todo schema alone, such as prodrome 0.11.0, reads the store as
+before until some program writes the first Defined event to it. From then,
+that program reads the Defined event as a file that does not parse, and it
+refuses every write to the store. So `define` writes the first Defined event
+of a store only with --start-definitions.";
 
 /// `prodrome` — a store of todos, priced as functions of time.
 #[derive(Debug, Parser)]
@@ -60,18 +61,19 @@ pub enum Command {
     /// Append a todo: a `Created`, the `SpecRevised` that prices it, and a
     /// content record when there is a `--detail` to record.
     ///
-    /// Give the price in one of three forms: a number (`--priority`), a
-    /// decay onto a day (`--deadline`), or the price of another todo, of
-    /// this store or of another store (`--as`). With `--as`, the todo reads
-    /// the other todo's price at every instant, and nobody writes to it
-    /// when that price changes. A todo of another store is read only where
-    /// `list` and `show` are given that store with `--with`.
+    /// Give the price in one of four forms: a number (`--priority`), a
+    /// decay onto a day (`--deadline`), the price of another todo, of this
+    /// store or of another store (`--as`), or a call of a word that `define`
+    /// gave the store (`--call`). With `--as`, the todo reads the other
+    /// todo's price at every instant, and nobody writes to it when that
+    /// price changes. A todo of another store is read only where `list` and
+    /// `show` are given that store with `--with`.
     ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
     ///   2  the command refused: a bad argument, a todo that the store
-    ///      already holds, a price that `--as` refuses, or a store that
-    ///      cannot be read or written
+    ///      already holds, a price that `--as` or `--call` refuses, or a
+    ///      store that cannot be read or written
     #[command(verbatim_doc_comment)]
     Add {
         #[arg(value_name = "ID")]
@@ -147,10 +149,15 @@ pub enum Command {
     /// A revise that removes a reference of a loop from the current price of
     /// its todo ends the loop.
     ///
+    /// With `--call`, the todo reads the body that the word names now. The
+    /// call holds the body's hash, so a later `define` of the word changes
+    /// nothing that this revise wrote. To follow the new body, revise the
+    /// todo with `--call` again.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
-    ///   2  the command refused: a bad argument, a price that `--as`
-    ///      refuses, or a store that cannot be read or written
+    ///   2  the command refused: a bad argument, a price that `--as` or
+    ///      `--call` refuses, or a store that cannot be read or written
     ///   3  the store holds no todo with this id
     #[command(verbatim_doc_comment)]
     Revise {
@@ -158,6 +165,69 @@ pub enum Command {
         id: String,
         #[command(flatten)]
         price: Price,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
+    /// Append a `Defined`: give the word NAME the body BODY, and print the
+    /// body's hash.
+    ///
+    /// BODY is a term of FPL in the grammar of SPEC §2, in which a field can
+    /// hold a parameter, `Arg(index=N, sort='S')`. The sort S is one of
+    /// `term`, `unit`, `real`, `instant`, `span` and `entity`. The indices
+    /// are 0, 1, 2 and so on, each with one sort. A call of another body is
+    /// `Call(definition='WORD', args=(…))`: WORD is the hash of the body, or a
+    /// word of this store, which the command writes as the hash that the word
+    /// names now. For example:
+    ///
+    ///   prodrome define not "Gate(gate=Arg(index=0, sort='term'),
+    ///     body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))"
+    ///
+    /// A call in the body whose arguments hold no parameter must fit its
+    /// callee now, or the command refuses it, because it never fits. A call
+    /// whose arguments hold a parameter is checked at each call of the body.
+    /// The standard error names the hash that each word of the body named
+    /// (`not = 1767cb11…`).
+    ///
+    /// NAME is a letter, then letters, digits and `_`, and it is not 64
+    /// lowercase hex characters, which read as a hash.
+    ///
+    /// A todo calls the word with `add` or `revise` and `--call NAME --arg V`.
+    /// A call holds the hash of the body and never the word, so a later
+    /// `define` of the word changes no call that exists, and the command says
+    /// so on the standard error.
+    ///
+    /// The first `Defined` of a store is a step that cannot be undone. A
+    /// program that opens the store at the todo schema alone, such as
+    /// prodrome 0.11.0, then reads the store without the `Defined` and the
+    /// writes that rest on it, and it refuses every write to the store. So
+    /// the command writes the first `Defined` of a store only with
+    /// `--start-definitions`.
+    ///
+    /// The store itself refuses no `Defined` and no call: a program can
+    /// write a call of a body that the store does not hold, and a reading
+    /// shows that its todo does not link. The checks of this command and of
+    /// `--call` are a courtesy of the command line.
+    ///
+    /// Exit status:
+    ///   0  the hash of the body is on the standard output
+    ///   2  the command refused: a bad argument, a word that is no
+    ///      identifier, a body that does not parse, a word in the body that
+    ///      the store does not define or defines twice, the first `Defined`
+    ///      of the store without `--start-definitions`, or a store that
+    ///      cannot be read or written
+    #[command(verbatim_doc_comment)]
+    Define {
+        /// The word: a letter, then letters, digits and `_`, and not 64
+        /// lowercase hex characters.
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// The body, as one literal.
+        #[arg(value_name = "BODY")]
+        body: String,
+        /// Write the first `Defined` of the store (see above).
+        #[arg(long)]
+        start_definitions: bool,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -212,8 +282,15 @@ pub enum Command {
     /// every spec that the next todo has had, so revise the todo before that
     /// step, and not the next todo.
     ///
-    /// The line `stated` gives the words that write the todo's price again
-    /// with `add` or `revise`. The line `waits on` gives each todo whose
+    /// The line `spec` prints each call of a word by the word: `claim(0.7,
+    /// 0.4)`, and not the expansion of its body. A call whose body no word
+    /// names alone prints `WORD?(…)` where a word names it in a conflict, and
+    /// `#HASH(…)`, with the first 8 characters of the hash, otherwise. The
+    /// line `calls` says, for each body that the price calls, which word
+    /// names it, or why none does. The line `stated` gives the words that
+    /// write the todo's price again with `add` or `revise`: a call is written
+    /// `--call` with the word where the word names the call's body now, and
+    /// with the whole hash where it does not. The line `waits on` gives each todo whose
     /// price this todo reads at the instant, and what that todo reads. The
     /// line `waited on by` names the todos that read this todo's price at
     /// the instant, in this store and in each store of `--with`. A todo of
@@ -331,20 +408,20 @@ pub struct Stamp {
     pub note: String,
 }
 
-/// What a todo is worth as a function of time, in the three forms a command
-/// line can state: a constant, a decay onto a date, or the price of other
-/// todos of this store.
+/// What a todo is worth as a function of time, in the four forms a command
+/// line can state: a constant, a decay onto a date, the price of other
+/// todos, or a call of a word of this store.
 ///
-/// A GROUP AND NOT THREE OPTIONS: `--priority`, `--deadline` and `--as` are
-/// three ways to say one thing, and clap refuses two of them at once rather
-/// than this code choosing a winner. [`crate::price::Stated::of`] parses the
-/// group once into one sum.
+/// A GROUP AND NOT FOUR OPTIONS: `--priority`, `--deadline`, `--as` and
+/// `--call` are four ways to say one thing, and clap refuses two of them at
+/// once rather than this code choosing a winner.
+/// [`crate::price::Stated::of`] parses the group once into one sum.
 ///
-/// The group holds the three forms and not `--start`, `--end` and
-/// `--lead-up-days`, which only refine `--deadline`: each option names the
-/// group itself, and the group that clap makes from those names takes at
-/// most one of them.
-#[derive(Debug, Args)]
+/// The group holds the four forms and not `--start`, `--end`,
+/// `--lead-up-days` and `--arg`, which only refine `--deadline` and
+/// `--call`: each option names the group itself, and the group that clap
+/// makes from those names takes at most one of them.
+#[derive(Debug, Clone, Args)]
 #[group(skip)]
 pub struct Price {
     /// A constant fulfillment, 0–100, where LOW IS URGENT: 10 is
@@ -374,6 +451,39 @@ pub struct Price {
     /// does not check GENESIS/TODO, and it says so on the standard error.
     #[arg(long = "as", group = "price", value_name = "[STORE/]TODO")]
     pub priced_as: Vec<String>,
+
+    /// Priced by a call of the word NAME, which `define` gave this store,
+    /// or of the body whose hash is HASH (all 64 characters). The call holds
+    /// the hash of the body that NAME names now, so a later `define` of NAME
+    /// changes nothing that this write writes, and the standard error names
+    /// that hash (`claim = 2d9accbc…`). Give one `--arg` for each parameter
+    /// of the body.
+    ///
+    /// The command refuses a word that the store does not define, a word
+    /// that two writers defined without seeing each other (it prints both
+    /// hashes), a word that only an untrusted writer defines, a body that
+    /// the store does not hold, and a call that does not fit its body: a
+    /// wrong count of `--arg`, a value that its sort refuses, or a call
+    /// whose expansion a field refuses. The store itself refuses none of
+    /// these: the check is a courtesy of the command line.
+    #[arg(long, group = "price", value_name = "NAME|HASH")]
+    pub call: Option<String>,
+
+    /// One argument of `--call`, read by the sort of its parameter: a
+    /// number for `unit` (0 to 1) and `real`; an ISO instant for `instant`;
+    /// whole days (`3d`) or hours (`12h`) for `span`; a todo id for
+    /// `entity`. For `term`, a number writes `Flat`, a todo id writes `Ref`,
+    /// and `STORE/TODO` writes `RefIn`, as `--as` reads them. A text that
+    /// reads as a number is a number; `todo:ID` writes `Ref` of a todo whose
+    /// id reads as a number, such as `todo:12`. Give `--arg` once for each
+    /// parameter, in order. Only with `--call`.
+    #[arg(
+        long = "arg",
+        value_name = "V",
+        requires = "call",
+        allow_hyphen_values = true
+    )]
+    pub args: Vec<String>,
 
     /// Fulfillment before the lead-up begins, 0–98. Only with `--deadline`.
     #[arg(long, default_value_t = Price::DEFAULT_START, value_name = "N")]

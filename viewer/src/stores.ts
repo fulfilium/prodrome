@@ -103,6 +103,7 @@ interface Row {
   value: Entry["value"];
   unlinked: string | null;
   loop: Entry["loop"];
+  unexpanded: Entry["unexpanded"];
 }
 
 /** A member of the set of prodromes, as `Todos.prices` answers it. */
@@ -122,8 +123,12 @@ export type Wait =
   | { kind: "elsewhere"; label: string }
   | { kind: "unheld"; label: string };
 
-/** An §6.7 row as a page shows it: its key in the page, its store, and its waits. */
-export interface Shown extends Entry {
+/**
+ * An §6.7 row as a page shows it: its key in the page, its store, and its
+ * waits, each linked where the page shows it. These waits replace the row's
+ * `waits` of the wire, from which `read` takes them.
+ */
+export interface Shown extends Omit<Entry, "waits"> {
   key: string;
   store: string;
   waits: Wait[];
@@ -340,6 +345,7 @@ export function readStores(
     order: [],
     records: {},
     created: {},
+    definitions: [],
     marks: {},
     explain: {},
     history: {},
@@ -365,6 +371,7 @@ export function readStores(
     if (own !== null) page.objects = `${part.store.sources[0].source.base}objects/`;
     Object.assign(page.records, view.records);
     for (const [todo, value] of Object.entries(view.created)) page.created[keyOf(label, todo)] = value;
+    page.definitions.push(...view.definitions);
     for (const [todo, value] of Object.entries(view.marks)) page.marks[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.explain)) page.explain[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.history)) page.history[keyOf(label, todo)] = value;
@@ -384,6 +391,7 @@ export function readStores(
     entry.value = row.value;
     entry.unlinked = row.unlinked;
     entry.loop = row.loop;
+    entry.unexpanded = row.unexpanded;
     page.order.push(entry.key);
     page.entries.push(entry);
   }

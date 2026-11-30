@@ -86,4 +86,6 @@ Named(name='d1', confirmed=(), claimed=('b804d11a3d37733d36f4d22975c7b2e198680cf
 Named(name='not', confirmed=('1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67',), claimed=('1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67',)),
 Named(name='or', confirmed=('607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e', 'f3132cef89edd0dd0bc5886b908fc49c055e31fa5849162aa4abef3878eca23f'), claimed=('607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e', 'f3132cef89edd0dd0bc5886b908fc49c055e31fa5849162aa4abef3878eca23f')),
 )),
+), unread=(
+Unread(why="A Defined whose name is 64 lowercase hex characters is no event, although the text is an identifier: a reader reads such a text in Call(definition=...) and in --call as the hash of a body, so a word never has that form (SPEC §4, \"The schema of definitions\"). Here the name is the hash of the body Flat(value=Arg(index=0, sort='unit')) of the case of two writers, and the body is not's, so a reader that took the name for a hash would call another body.", event="Defined(name='f3132cef89edd0dd0bc5886b908fc49c055e31fa5849162aa4abef3878eca23f', at=datetime(2027, 1, 4, 9, 0, 0), actor='ada', body=Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term'))), note='')"),
 ))

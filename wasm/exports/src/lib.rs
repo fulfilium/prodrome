@@ -100,7 +100,7 @@ pub use prodrome::declared::Declared;
 use prodrome::declared::{Datum, Declaration, Slot};
 use prodrome::definitions::{Definitions, DefinitionsVocabulary};
 use prodrome::event::{
-    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, Name, TodoEvent,
+    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, TodoEvent,
 };
 use prodrome::fold::sole::Only;
 use prodrome::fold::{prodrome_of, Kind, Product};
@@ -118,6 +118,8 @@ pub use prodrome::store::Sender;
 use prodrome::store::{MemoryStore, Replica as _};
 use prodrome::todo::{self, TodoVocabulary};
 use prodrome::view::{list_order, Entry};
+use prodrome::word::Word;
+use prodrome::words::Words;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -238,7 +240,7 @@ impl Json for Definitions {
         vec!["name"]
     }
 
-    fn key_values(key: &Name) -> Vec<Value> {
+    fn key_values(key: &Word) -> Vec<Value> {
         vec![json!(key.as_str())]
     }
 
@@ -1511,7 +1513,12 @@ fn moment<E: Schema>(read: &Read<'_, E>, at: Option<String>) -> Result<Datetime,
     read.moment(parse_moment("at", at)?)
 }
 
-fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
+fn json_entry<E: RowJson>(
+    schema: &E::Vocabulary,
+    entry: &Entry<E>,
+    words: &Words<'_>,
+    at: Instant,
+) -> Value {
     let head: Vec<(&str, Value)> =
         std::iter::once(("genesis", json!(entry.genesis.as_ref().map(Hash::as_str))))
             .chain(keyed::<E>(schema, &entry.key))
@@ -1557,6 +1564,7 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
                 ("stream", names(&entry.stream)),
                 ("begun", json!(iso(instant_of(entry.begun)))),
             ])
+            .chain(prodrome_wire::json_calls(entry, words, at))
             .collect(),
     )
 }
@@ -1573,7 +1581,11 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
 /// function calls the bodies of its own prodrome ([`Sided::sides`]). A row
 /// whose call does not expand does not link, and `unlinked` gives the
 /// finding (`definition not held: <hash>`, a call that does not fit its
-/// body, or one that costs more than the limit).
+/// body, or one that costs more than the limit). Each row adds the keys
+/// of [`prodrome_wire::json_calls`], which name its calls by the names of
+/// its prodrome, and the answer adds `definitions`
+/// ([`prodrome_wire::json_definitions`]), as the command line's
+/// `list --json` does.
 pub fn entries<E>(
     replica: &SideReplica<E>,
     at: Option<String>,
@@ -1585,16 +1597,37 @@ where
     let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
-    let mut rows =
-        prodrome::view::entries(nodes, bodies, moment, &policy).map_err(|e| e.to_string())?;
+    let names = E::names(read.nodes, &policy);
+    let prodrome::view::Read {
+        set,
+        entries: mut rows,
+    } = prodrome::view::read_with(
+        nodes,
+        bodies,
+        moment,
+        &policy,
+        &prodrome::fpl::Stores::new(),
+    )
+    .map_err(|e| e.to_string())?;
     rows.sort_by(list_order);
     let schema = E::side_vocabulary(&replica.replica.schema);
+    let entries = rows
+        .iter()
+        .map(|entry| {
+            let home = prodrome_of(entry.genesis.as_ref());
+            let named = names.of(&home);
+            json_entry(
+                schema,
+                entry,
+                &Words::of(&set, home, named),
+                instant_of(moment),
+            )
+        })
+        .collect();
     read.answer(vec![
         ("at", Value::String(iso(instant_of(moment)))),
-        (
-            "entries",
-            Value::Array(rows.iter().map(|entry| json_entry(schema, entry)).collect()),
-        ),
+        ("entries", Value::Array(entries)),
+        ("definitions", prodrome_wire::json_definitions(&names)),
     ])
 }
 
