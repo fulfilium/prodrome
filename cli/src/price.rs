@@ -344,7 +344,7 @@ impl Stated {
 
     /// `--call callee --arg args…`: the call of the body that `callee`
     /// names, a word of `words` or a hash, with each of `args` read by the
-    /// sort of its parameter ([`argument`]), built by `mk_call` against the
+    /// sort of its parameter, built by `mk_call` against the
     /// bodies of `words`. This is the courtesy check of the command line:
     /// the store itself refuses no call.
     ///

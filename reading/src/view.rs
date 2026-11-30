@@ -111,7 +111,7 @@ impl Price {
 /// `genesis/key`. One sentence follows for each call that did not expand,
 /// in the library's words, with the name of `names` beside the hash where a
 /// name of the entity's own prodrome reads the body
-/// ([`Finding`](crate::words::Finding)).
+/// ([`crate::words::Finding`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Unlinked<'e> {
     pub nodes: &'e fpl::Unknown,
