@@ -80,10 +80,9 @@ pub enum Type {
     List(Box<Type>),
     /// `Term()`: a term of SPEC §7, such as `Least(terms=(Ref(todo='a'),
     /// Flat(value=0.5)))`. The parse of an event builds the term with the
-    /// smart constructors, and it refuses what they refuse. The parse also
-    /// refuses a term whose print nests deeper than a stored object can
-    /// hold. A reference in the term names an entity of a reading, not an
-    /// object, so neither an append nor `verify` checks it.
+    /// smart constructors, and it refuses what they refuse. A reference in
+    /// the term names an entity of a reading, not an object, so neither an
+    /// append nor `verify` checks it.
     Term,
 }
 

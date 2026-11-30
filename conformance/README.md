@@ -38,11 +38,13 @@ store, broken in one way, and the findings that a person expects from it.
 No program read the findings from the code. The names of the objects in a
 row are the SHA-256 of their prints.
 
-A person also wrote `declared_term.py` (SPEC law 124) by hand. Each row
-is one event at a declared schema with a term field, and either its
-canonical print, the object that a store writes and the name of that
-object, or the refusal of its parse. The person computed each name as the
-SHA-256 of the object's print, with a tool outside this crate.
+A person also wrote `declared_term.py` (SPEC laws 124 and 125) by hand.
+Each row is one event at a declared schema with a term field, and either
+its canonical print, the object that a store writes and the name of that
+object, or the refusal of its parse or of its append. The person computed
+each name as the SHA-256 of the object's print, and wrote the rows of the
+bound of nesting, which repeat one layer, with a loop, both with tools
+outside this crate.
 
 `bodies.py` (SPEC section 7.5) is a third kind. A person computed its rows
 once from the SPEC alone, with a second implementation of the hash, the

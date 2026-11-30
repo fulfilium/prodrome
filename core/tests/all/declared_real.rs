@@ -4,11 +4,16 @@
 use prodrome::declared::{Datum, Declaration, Declared, Real};
 use prodrome::event::{canonical, parse_event};
 use prodrome::fold::Order;
+use prodrome::fpl::print_term;
 use prodrome::literal::{print_literal, Finite, Value};
+use prodrome::term::Term;
 use proptest::prelude::*;
 
+use crate::common::calls::a_written_term;
+
 /// A schema with one real field, `level`, read by a total order, and a term
-/// field, `aim`, so that law 105 holds over a schema with a term field.
+/// field, `aim`, so that law 105 holds over a schema with a term field: each
+/// law draws the term (law 124).
 pub(crate) const LEVELS: &str = "Schema(key='probe', events=(Event(name='Measured', fields=(\
 Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='level', type=Real()), \
@@ -20,11 +25,13 @@ fn levels() -> Declaration {
     Declaration::admit(LEVELS).expect("the schema of levels is lawful")
 }
 
-/// The event `Measured` with `level` written as `literal`.
-fn measured(literal: &str) -> String {
+/// The event `Measured` with `level` written as `literal`, and the term
+/// `aim`.
+fn measured(literal: &str, aim: &Term) -> String {
     format!(
         "Measured(probe='p', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', level={literal}, \
-         aim=Least(terms=(Ref(todo='a'), Flat(value=0.5))))"
+         aim={})",
+        print_term(aim)
     )
 }
 
@@ -55,15 +62,15 @@ proptest! {
     /// print gives the same bits. `-0.0` is the real `0.0`, which prints
     /// `0.0`.
     #[test]
-    fn a_real_prints_and_parses_back_to_its_bits(x in a_finite()) {
+    fn a_real_prints_and_parses_back_to_its_bits(x in a_finite(), aim in a_written_term()) {
         let schema = levels();
         let real = Real::new(x).expect("finite");
         let expected = if x == 0.0 { 0.0 } else { x };
         prop_assert_eq!(real.get().to_bits(), expected.to_bits());
-        let event = parse_event::<Declared>(&schema, &measured(&printed(real.get())))
+        let event = parse_event::<Declared>(&schema, &measured(&printed(real.get()), &aim))
             .expect("a canonical real parses");
         prop_assert_eq!(level(&event).get().to_bits(), expected.to_bits());
-        prop_assert_eq!(canonical(&event), measured(&printed(expected)));
+        prop_assert_eq!(canonical(&event), measured(&printed(expected), &aim));
         let again = parse_event::<Declared>(&schema, &canonical(&event)).expect("parses");
         prop_assert_eq!(again, event);
     }
@@ -71,9 +78,9 @@ proptest! {
     /// Law 105: a literal that is not the print of a real is refused at the
     /// parse: an integer literal, `-0.0`, and a float that is not finite.
     #[test]
-    fn a_literal_that_is_no_real_is_refused(n in any::<i64>()) {
+    fn a_literal_that_is_no_real_is_refused(n in any::<i64>(), aim in a_written_term()) {
         let schema = levels();
-        let parse = |literal: &str| parse_event::<Declared>(&schema, &measured(literal));
+        let parse = |literal: &str| parse_event::<Declared>(&schema, &measured(literal, &aim));
         prop_assert!(parse(&n.to_string()).is_err(), "the integer {}", n);
         prop_assert!(parse("-0.0").is_err());
         let huge = format!("{}e999", n.unsigned_abs() % 1000 + 1);

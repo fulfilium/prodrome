@@ -11,7 +11,7 @@ use prodrome_data::stamp::Stamp;
 
 use super::language::Type;
 use super::order::{Climbing, Valued};
-use super::term::{TermDatum, FIELD_ROOM};
+use super::term::TermDatum;
 use super::{Declaration, Real, Slot};
 
 /// A field's value, of one of the declared types.
@@ -32,9 +32,7 @@ pub enum Datum {
 
 impl Datum {
     /// `value` as a value of the type `ty`, through every smart constructor.
-    /// The value may nest `room` levels below its own level in a stored
-    /// object.
-    fn parse(ty: &Type, value: &Value, room: usize, context: &str) -> Result<Datum, ProdromeError> {
+    fn parse(ty: &Type, value: &Value, context: &str) -> Result<Datum, ProdromeError> {
         let refused = || {
             ProdromeError::invalid(format!(
                 "{context} must be a value of {ty:?}, got {value:?}"
@@ -62,10 +60,10 @@ impl Datum {
             }
             (Type::List(item), Value::Tuple(items)) => items
                 .iter()
-                .map(|value| Datum::parse(item, value, room.saturating_sub(1), context))
+                .map(|value| Datum::parse(item, value, context))
                 .collect::<Result<_, _>>()
                 .map(Datum::List),
-            (Type::Term, value) => TermDatum::parse(value, room, context).map(Datum::Term),
+            (Type::Term, value) => TermDatum::parse(value, context).map(Datum::Term),
             _ => Err(refused()),
         }
     }
@@ -186,12 +184,7 @@ impl Schema for Declared {
             .iter()
             .zip(&shape.types)
             .map(|(name, ty)| {
-                Datum::parse(
-                    ty,
-                    required(call, name)?,
-                    FIELD_ROOM,
-                    &format!("{}.{name}", call.name),
-                )
+                Datum::parse(ty, required(call, name)?, &format!("{}.{name}", call.name))
             })
             .collect::<Result<Vec<_>, _>>()?;
         for (slot, field) in &shape.writes {
