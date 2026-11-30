@@ -38,10 +38,10 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_reopened, mk_sealed,
-    mk_spec_revised, parse_envelope, Actor, Hash, TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
+    TodoId,
 };
-use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped};
+use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
 use prodrome::policy::Untrusted;
@@ -61,7 +61,7 @@ use prodrome_wire::{Ambiguous, Rows};
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
 use others::{short, Others};
-use price::{Named, Stated, Taken, Target};
+use price::{Later, Named, Stated, Taken, Target};
 use waits::Waits;
 
 /// The store this binary reads and writes: the todo schema of the reference
@@ -547,7 +547,7 @@ fn taken(
             "{flag} {text}: nothing was written: {why}; to read {todo} at every instant as it changes, give --as {text}"
         ))
     };
-    let term = prodrome::fpl::snapshot(&mut links, &node).map_err(|why| match why {
+    let taken = prodrome::fpl::snapshot(&mut links, &node).map_err(|why| match why {
         Unsnapped::OnLoop(stretch) => refused(format!(
             "{todo} is on a loop {stretch}, and a snapshot holds a value at every instant"
         )),
@@ -565,69 +565,51 @@ fn taken(
         Unsnapped::Unprintable(why) => refused(format!(
             "the snapshot of {todo} holds a field that the grammar cannot print: {why}"
         )),
+        Unsnapped::Nests(nests) => refused(format!(
+            "the print of the snapshot of {todo} nests {nests} levels deep, and a reader of the store parses the term of an event to {TERM_NESTING} levels"
+        )),
     })?;
-    // A store that the reading lacks reads `∅` where it stands (law 41), so
-    // a snapshot would hold `∅` there for good. The command checks the
-    // instant of the write and the start of each stretch of the link.
-    let linked = links.link(&node);
-    let starts = std::iter::once(prodrome::fpl::instant_of(at))
-        .chain(std::iter::once(prodrome::fpl::FIRST))
-        .chain(linked.schedule().knots().iter().map(|(knot, _)| *knot));
-    for instant in starts {
-        let lacked = links
-            .lacks(&node, instant)
-            .into_iter()
-            .find_map(|lack| match lack {
-                Lack::Store { store, entity } => Some((store, entity)),
-                Lack::Entity(_) => None,
-            });
-        if let Some((store, entity)) = lacked {
-            return Err(refused(format!(
-                "at {} {todo} reads the todo {entity} of the store {}, which the command did not read, and the snapshot would hold absent there; give the directory of that store with --with DIR",
-                prodrome::fpl::iso(instant),
-                waits::store_name(&store)
-            )));
-        }
+    // A qualified reference that names no node of the set reads `∅` (law
+    // 41), so the snapshot would hold `∅` there for good. The library's walk
+    // reports each one over all of time, and the command refuses the first.
+    if let Some((instant, lack)) = taken.lacks().first() {
+        let when = match *instant {
+            prodrome::fpl::FIRST => "from the start of time".to_owned(),
+            instant => format!("at {}", prodrome::fpl::iso(instant)),
+        };
+        return Err(refused(match lack {
+            Lack::Store { store, entity } => format!(
+                "{when}, {todo} reads the todo {entity} of the store {}, which the command did not read, and the snapshot would hold absent there; give the directory of that store with --with DIR",
+                waits::store_name(store)
+            ),
+            Lack::Entity(missing) => format!(
+                "{when}, {todo} reads the todo {}, which its store does not hold, and the snapshot would hold absent there; add that todo to its store first",
+                waits::name(missing, &writable.home)
+            ),
+        }));
     }
-    Ok(Taken::new(target, at, term))
-}
-
-/// Succeeds where a reader of a store at [`Store`]'s schema parses the
-/// object that an append of `event` writes, to the same event: the
-/// reader's own parse, at the depth at which a stored object holds the
-/// event. A term that the smart constructors built prints, but its print
-/// can nest deeper than the levels that the parse reads (SPEC §2), and an
-/// object that does not parse is left out of every reading.
-///
-/// # Errors
-///
-/// The refusal of the parse, after the words of the price.
-fn reads_back(stated: &Stated, event: &TodoEvent<Todo>) -> Result<(), Error> {
-    let vocabulary = composed::vocabulary::<Todo>()
-        .map_err(|collision| ProdromeError::invalid(collision.to_string()))?;
-    let written = of_todos(event.clone());
-    let object = mk_sealed(None, written.clone());
-    let instead = match stated {
-        Stated::Snapshot(_) => {
-            "; to read the todo at every instant as it changes, give --as in place of --snapshot-of"
-        }
-        Stated::Priority(_)
-        | Stated::Deadline(_)
-        | Stated::As(_)
-        | Stated::MostUrgentOf(_)
-        | Stated::Call(_)
-        | Stated::Term(_) => "",
-    };
-    let refused = |why: String| {
-        Error::usage(format!(
-            "{stated}: nothing was written: a reader of the store could not parse the event: {why}{instead}"
-        ))
-    };
-    match parse_envelope::<Composed<Todo>>(&vocabulary, &canonical_envelope(&object)) {
-        Ok(read) if read == object => Ok(()),
-        Ok(_) => Err(refused("it parses to another event".to_owned())),
-        Err(why) => Err(refused(why.to_string())),
-    }
+    // The reading at `at` holds the writes dated at or before `at`, so a
+    // write that the stores hold and that is dated after it is no part of
+    // the snapshot. The command names the first such write to a todo that
+    // the snapshot read.
+    let mut held = rows.nodes().to_vec();
+    held.extend(others.todos()?);
+    let later = held
+        .iter()
+        .filter_map(|object| {
+            let event = object.event()?;
+            let read = prodrome::fpl::Node::new(
+                prodrome::fold::prodrome_of(object.genesis().as_ref()),
+                event.todo().as_str(),
+            );
+            (event.at() > at && taken.reads().contains(&read)).then_some((event.at(), read))
+        })
+        .min()
+        .map(|(written, read)| Later {
+            todo: waits::name(&read, &writable.home),
+            at: written,
+        });
+    Ok(Taken::new(target, at, taken.into_term(), later))
 }
 
 /// One line for each todo of another store that `stated` reads and that no
@@ -808,7 +790,6 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let actor = actor_of(stamp)?;
             let revised =
                 mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(&stamp.note))?;
-            reads_back(&stated, &revised)?;
             admit(
                 &store,
                 &todo,
@@ -831,7 +812,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 verified(&store, &reading)?;
                 return Ok(Outcome::said(json::list(&reading)?));
             }
-            let mut waits = Waits::of(&reading, store.policy())?;
+            let mut waits = Waits::of(&reading, store.policy());
             Ok(Outcome::said(render::list(&reading, &mut waits)).reading(&reading))
         }
 
@@ -841,11 +822,12 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
-                return json::show(&reading, &todo)?
+                let waits = Waits::of(&reading, store.policy());
+                return json::show(&reading, &waits, &todo)?
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
-            let mut waits = Waits::of(&reading, store.policy())?;
+            let mut waits = Waits::of(&reading, store.policy());
             render::show(&reading, &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
@@ -950,7 +932,6 @@ fn add(
     let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(""))?;
-            reads_back(&stated, &priced)?;
             admit(
                 store,
                 &todo,

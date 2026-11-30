@@ -304,7 +304,12 @@ pub enum Command {
     /// names it, or why none does. The line `stated` gives the words that
     /// write the todo's price again with `add` or `revise`: a call is written
     /// `--call` with the word where the word names the call's body now, and
-    /// with the whole hash where it does not. The line `waits on` gives each todo whose
+    /// with the whole hash where it does not, and a price with no reference
+    /// and no call that no shorter words write, such as a snapshot, is
+    /// written `--term` with its print. For such a price, the line `priced
+    /// by` gives the actor, the instant and the note of the write that the
+    /// reading names, one line for each candidate of a conflict: the note of
+    /// a snapshot says where the term came from. The line `waits on` gives each todo whose
     /// price this todo reads at the instant, and what that todo reads. The
     /// line `waited on by` names the todos that read this todo's price at
     /// the instant, in this store and in each store of `--with`. A todo of
@@ -316,7 +321,9 @@ pub enum Command {
     /// and its line `waits on` says which store to give.
     ///
     /// With `--json`, print one JSON object on one line, in the shape that
-    /// `list --json` prints, with this todo as its only row.
+    /// `list --json` prints, with this todo as its only row, and the key
+    /// `priced_by`: the writes of the price that the reading names, each
+    /// with its `actor`, `at` and `note`.
     ///
     /// Exit status:
     ///   0  the answer is on the standard output

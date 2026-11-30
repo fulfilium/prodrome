@@ -414,9 +414,14 @@ and the line `priced by`, from the note of the write.
 The command refuses a snapshot that it cannot take whole, and says what to
 type instead: a todo on a loop or a todo that does not link at some
 instant, because a snapshot holds a value at every instant; a todo that
-reads a store that the command did not read, which `--with DIR` gives; and
-a term that a reader of the store could not read back. In each case, `--as`
-follows the todo instead.
+reads, at any instant, a store that the command did not read, which
+`--with DIR` gives; and a term that nests deeper than a reader of the store
+reads. In each case, `--as` follows the todo instead.
+
+A snapshot reads the stores as they stand at the instant of the write, so
+a write dated after that instant is no part of it, even where the store
+already holds it. The command names the first such write on the standard
+error, with the `--at` that takes it.
 
 ## 4. Schemas
 

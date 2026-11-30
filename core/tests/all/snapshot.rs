@@ -16,12 +16,13 @@ use chrono::Duration;
 use prodrome::composed::{self, Composed, ComposedVocabulary};
 use prodrome::definitions::mk_defined;
 use prodrome::event::{
-    canonical, canonical_envelope, mk_completed, mk_spec_revised, parse_event, seal_hash, Actor,
-    Envelope, Hash, TodoEvent,
+    canonical, canonical_envelope, mk_completed, mk_created, mk_spec_revised, mk_tended,
+    parse_event, seal_hash, Actor, Envelope, Hash, TodoEvent,
 };
 use prodrome::fold;
 use prodrome::fpl::{
-    self, instant_of, Closed, Env, Instant, Links, Node, Prodrome, Standing, Stores, Unsnapped,
+    self, instant_of, Closed, Env, Instant, Lack, Links, Node, Prodrome, Standing, Stores,
+    Unsnapped,
 };
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
@@ -32,14 +33,14 @@ use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
-use prodrome::term::{Body, Term};
+use prodrome::term::{Body, KernelF, Term};
 use prodrome::view;
 use prodrome::word::Word;
 use proptest::prelude::*;
 
 use crate::common::calls::{a_call, library};
 use crate::common::terms::a_spec_onto;
-use crate::common::{a_draft_with, moment, Draft, TODOS, WINDOW};
+use crate::common::{a_draft_with, moment, Draft, ACTORS, TODOS, WINDOW};
 
 type Kept = Composed<Todo>;
 
@@ -68,22 +69,33 @@ fn replica(label: &str) -> (Hash, MemoryStore<Kept>) {
 /// The todos of `items`.
 const ITEMS: [&str; 2] = ["item", "other"];
 
-/// One member of the price of a todo of `items`: a number, a todo of
-/// `claims`, read where it stands or a day earlier, or a todo of `items`.
+/// One member of the price of a todo of `items`: a number; a todo of
+/// `claims`, read where it stands, a day earlier, after the completion of a
+/// todo of `items`, from the last tending of a todo of `items`, or beneath
+/// `n` offsets, so that some prints nest deeper than a stored event holds;
+/// or a todo of `items`.
 #[derive(Debug, Clone)]
 enum Member {
     Flat(f64),
     In(&'static str),
     Moved(&'static str),
+    After(&'static str, &'static str),
+    Recur(&'static str, &'static str),
+    Deep(usize, &'static str),
     Here(&'static str),
 }
 
 fn a_member() -> impl Strategy<Value = Member> {
+    let claim = || prop::sample::select(TODOS.to_vec());
+    let item = || prop::sample::select(ITEMS.to_vec());
     prop_oneof![
         2 => (0.02f64..0.98).prop_map(Member::Flat),
-        3 => prop::sample::select(TODOS.to_vec()).prop_map(Member::In),
-        1 => prop::sample::select(TODOS.to_vec()).prop_map(Member::Moved),
-        1 => prop::sample::select(ITEMS.to_vec()).prop_map(Member::Here),
+        3 => claim().prop_map(Member::In),
+        1 => claim().prop_map(Member::Moved),
+        1 => (item(), claim()).prop_map(|(event, todo)| Member::After(event, todo)),
+        1 => (item(), claim()).prop_map(|(tended, todo)| Member::Recur(tended, todo)),
+        1 => (118usize..132, claim()).prop_map(|(n, todo)| Member::Deep(n, todo)),
+        1 => item().prop_map(Member::Here),
     ]
 }
 
@@ -93,16 +105,25 @@ fn an_item_price() -> impl Strategy<Value = Vec<Member>> {
 }
 
 fn item_term(members: &[Member], claims: &Hash) -> Term {
+    let claim = |todo: &str| {
+        fpl::mk_ref_in(claims.as_str().to_owned(), todo.to_owned()).expect("a reference")
+    };
+    let pending = || fpl::mk_flat(0.4).expect("a fulfillment");
+    let anchor = instant_of(moment(86_400));
     let term = |member: &Member| match member {
         Member::Flat(value) => fpl::mk_flat(*value).expect("a fulfillment"),
-        Member::In(todo) => {
-            fpl::mk_ref_in(claims.as_str().to_owned(), (*todo).to_owned()).expect("a reference")
+        Member::In(todo) => claim(todo),
+        Member::Moved(todo) => fpl::mk_shift(Duration::days(-1), claim(todo)).expect("a shift"),
+        Member::After(event, todo) => {
+            fpl::mk_after((*event).to_owned(), anchor, claim(todo), pending(), None)
+                .expect("an after")
         }
-        Member::Moved(todo) => fpl::mk_shift(
-            Duration::days(-1),
-            fpl::mk_ref_in(claims.as_str().to_owned(), (*todo).to_owned()).expect("a reference"),
-        )
-        .expect("a shift"),
+        Member::Recur(tended, todo) => {
+            fpl::mk_recur((*tended).to_owned(), anchor, claim(todo), pending()).expect("a recur")
+        }
+        Member::Deep(n, todo) => (0..*n).fold(claim(todo), |inner, _| {
+            fpl::mk_offset(0.0, inner).expect("within the bound")
+        }),
         Member::Here(todo) => fpl::mk_ref((*todo).to_owned()).expect("a reference"),
     };
     match members {
@@ -147,28 +168,34 @@ fn todo(event: TodoEvent<Todo>) -> Kept {
     Both::of(Side::Left(event))
 }
 
-/// A write of `items`, to a todo that is not `snap`: a price, or a
-/// completion.
+/// A write of `items`, to a todo that is not `snap`: a price, a
+/// completion, or a tending, by `ada` or by the untrusted `triage`.
 #[derive(Debug, Clone)]
 enum ItemWrite {
     Price(&'static str, Vec<Member>),
     Done(&'static str),
+    Tended(&'static str),
 }
 
-fn an_item_write() -> impl Strategy<Value = ItemWrite> {
-    prop_oneof![
-        4 => (prop::sample::select(ITEMS.to_vec()), an_item_price())
-            .prop_map(|(todo, members)| ItemWrite::Price(todo, members)),
-        1 => prop::sample::select(ITEMS.to_vec()).prop_map(ItemWrite::Done),
-    ]
+fn an_item_write() -> impl Strategy<Value = (ItemWrite, &'static str)> {
+    (
+        prop_oneof![
+            4 => (prop::sample::select(ITEMS.to_vec()), an_item_price())
+                .prop_map(|(todo, members)| ItemWrite::Price(todo, members)),
+            1 => prop::sample::select(ITEMS.to_vec()).prop_map(ItemWrite::Done),
+            1 => prop::sample::select(ITEMS.to_vec()).prop_map(ItemWrite::Tended),
+        ],
+        prop::sample::select(ACTORS.to_vec()),
+    )
 }
 
-fn item_event(write: &ItemWrite, at: Datetime, claims: &Hash) -> Kept {
+fn item_event((write, actor): &(ItemWrite, &str), at: Datetime, claims: &Hash) -> Kept {
     todo(match write {
         ItemWrite::Price(key, members) => {
-            mk_spec_revised(key, at, "ada", item_term(members, claims), "").expect("an event")
+            mk_spec_revised(key, at, actor, item_term(members, claims), "").expect("an event")
         }
-        ItemWrite::Done(key) => mk_completed(key, at, "ada", "").expect("an event"),
+        ItemWrite::Done(key) => mk_completed(key, at, actor, "").expect("an event"),
+        ItemWrite::Tended(key) => mk_tended(key, at, actor, "").expect("an event"),
     })
 }
 
@@ -180,7 +207,7 @@ enum Step {
     /// The replica `0` or `1` of `claims` appends a `Defined`.
     Define(usize, usize, i64),
     /// `items` appends a write to a todo that is not `snap`.
-    Item(ItemWrite, i64),
+    Item((ItemWrite, &'static str), i64),
     /// The replica `0` or `1` of `claims` syncs into the other.
     Sync(usize),
 }
@@ -198,14 +225,18 @@ fn a_step() -> impl Strategy<Value = Step> {
 
 /// A history: the writes of `claims` before the snapshot, with the bodies
 /// that it defines first, the writes of `items`, the instant of the
-/// snapshot, its source, and the steps after it.
+/// snapshot, its source, whether the snapshot reads `claims` (`false` takes
+/// it with `claims` absent), whether the policy trusts `triage`, and the
+/// steps after it.
 #[derive(Debug, Clone)]
 struct History {
     defines: Vec<(usize, i64)>,
     claims: Vec<(Draft, i64)>,
-    items: Vec<(ItemWrite, i64)>,
+    items: Vec<((ItemWrite, &'static str), i64)>,
     taken: i64,
     source: (bool, &'static str),
+    through: bool,
+    trusting: bool,
     steps: Vec<Step>,
 }
 
@@ -220,16 +251,22 @@ fn a_history(steps: usize) -> impl Strategy<Value = History> {
             (Just(true), prop::sample::select(TODOS.to_vec())),
             (Just(false), prop::sample::select(ITEMS.to_vec())),
         ],
+        prop::bool::weighted(0.8),
+        any::<bool>(),
         prop::collection::vec(a_step(), 0..=steps),
     )
-        .prop_map(|(defines, claims, items, taken, source, steps)| History {
-            defines,
-            claims,
-            items,
-            taken,
-            source,
-            steps,
-        })
+        .prop_map(
+            |(defines, claims, items, taken, source, through, trusting, steps)| History {
+                defines,
+                claims,
+                items,
+                taken,
+                source,
+                through,
+                trusting,
+                steps,
+            },
+        )
 }
 
 /// The instants at which the readings are compared: a grid over the
@@ -253,29 +290,22 @@ fn nodes(store: &MemoryStore<Kept>) -> Vec<Object<Kept>> {
 /// The replicas `others` of `claims`, their objects joined, as the set of
 /// stores that a reading at `at` reads beside `items` (none for a reading of
 /// `items` alone).
-fn others_at(others: &[&MemoryStore<Kept>], at: Datetime) -> Stores {
+fn others_at(others: &[&MemoryStore<Kept>], at: Datetime, policy: &Untrusted) -> Stores {
     let union: Vec<Object<Kept>> = others.iter().flat_map(|store| nodes(store)).collect();
     let (theirs, bodies) = Kept::sides(union);
-    fold::stores(
-        &registers::fold(&theirs),
-        &bodies,
-        instant_of(at),
-        &Untrusted::none(),
-    )
-    .expect("functions")
+    fold::stores(&registers::fold(&theirs), &bodies, instant_of(at), policy).expect("functions")
 }
 
 /// The set of stores that `items` reads at `at`, through `others`.
-fn set(items: &MemoryStore<Kept>, others: &[&MemoryStore<Kept>], at: Datetime) -> Stores {
+fn set(
+    items: &MemoryStore<Kept>,
+    others: &[&MemoryStore<Kept>],
+    at: Datetime,
+    policy: &Untrusted,
+) -> Stores {
     let (mine, bodies) = Kept::sides(nodes(items));
-    view::stores_with(
-        &mine,
-        &bodies,
-        at,
-        &Untrusted::none(),
-        &others_at(others, at),
-    )
-    .expect("functions")
+    view::stores_with(&mine, &bodies, at, policy, &others_at(others, at, policy))
+        .expect("functions")
 }
 
 /// The value of the row `snap` of `items` at the moment `at`, through
@@ -284,17 +314,12 @@ fn snap_reads(
     items: &MemoryStore<Kept>,
     others: &[&MemoryStore<Kept>],
     at: Instant,
+    policy: &Untrusted,
 ) -> Option<f64> {
     let at = fpl::datetime_of(at).expect("inside the years");
     let (mine, bodies) = Kept::sides(nodes(items));
-    let rows = view::entries_with(
-        &mine,
-        &bodies,
-        at,
-        &Untrusted::none(),
-        &others_at(others, at),
-    )
-    .expect("folds");
+    let rows = view::entries_with(&mine, &bodies, at, policy, &others_at(others, at, policy))
+        .expect("folds");
     let row = rows
         .iter()
         .find(|row| row.key.as_str() == "snap")
@@ -311,8 +336,11 @@ fn close(one: Option<f64>, other: Option<f64>) -> bool {
 
 /// How many histories took a snapshot, and how many refused it.
 static TAKEN: AtomicUsize = AtomicUsize::new(0);
-/// The refusals by kind: on a loop, does not link, too deep, does not print.
-static REFUSED: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+/// The refusals by kind: on a loop, does not link, too deep, does not print,
+/// nests deeper than a stored event holds.
+static REFUSED: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
+/// The snapshots taken with `claims` absent that report a lack.
+static LACKED: AtomicUsize = AtomicUsize::new(0);
 
 /// Law 104 over one history.
 fn holds(history: &History) -> Result<(), TestCaseError> {
@@ -320,6 +348,19 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     let (_, two) = replica("claims");
     let (items_genesis, items) = replica("items");
     sync(&one, &two, Sender::Stranger).expect("syncs");
+    let policy = if history.trusting {
+        Untrusted::none()
+    } else {
+        Untrusted::of([Actor::new("triage").expect("an actor")])
+    };
+    // Every todo that a reference of the generator names is held, so that a
+    // reference reads the todo and not `∅`.
+    for key in TODOS {
+        one.append(todo(
+            mk_created(key, moment(0), "ada", key, "").expect("an event"),
+        ))
+        .expect("appends");
+    }
     for (which, at) in &history.defines {
         one.append(defined(*which, moment(*at))).expect("appends");
     }
@@ -333,9 +374,11 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     }
     sync(&one, &two, Sender::Stranger).expect("syncs");
 
-    // The snapshot, through both stores, at the moment `w`.
+    // The snapshot, through both stores or through `items` alone, at the
+    // moment `w`.
     let w = moment(history.taken);
-    let read = set(&items, &[&one], w);
+    let through: &[&MemoryStore<Kept>] = if history.through { &[&one] } else { &[] };
+    let read = set(&items, through, w, &policy);
     let node = match history.source {
         (true, key) => Node::new(Prodrome::Genesis(claims.clone()), key),
         (false, key) => Node::new(Prodrome::Genesis(items_genesis.clone()), key),
@@ -345,14 +388,15 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     let env = read
         .member(&node.prodrome)
         .map_or_else(Env::new, |member| member.env.clone());
-    let term = match fpl::snapshot(&mut links, &node) {
-        Ok(term) => term,
+    let taken = match fpl::snapshot(&mut links, &node) {
+        Ok(taken) => taken,
         Err(why) => {
             let kind = match &why {
                 Unsnapped::OnLoop(_) => 0,
                 Unsnapped::Unlinked(..) => 1,
                 Unsnapped::TooDeep(_) => 2,
                 Unsnapped::Unprintable(_) => 3,
+                Unsnapped::Nests(_) => 4,
             };
             REFUSED[kind].fetch_add(1, Ordering::Relaxed);
             // A refusal names a stretch that has no closed term, or a term
@@ -366,21 +410,47 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
                 }
                 Unsnapped::TooDeep(depth) => prop_assert!(*depth > prodrome::term::DEPTH),
                 Unsnapped::Unprintable(_) => {}
+                Unsnapped::Nests(nests) => prop_assert!(*nests > fpl::TERM_NESTING),
             }
             return Ok(());
         }
     };
     TAKEN.fetch_add(1, Ordering::Relaxed);
-    // The snapshot holds no reference and no call, prints, and parses back
-    // to the same term.
+    // Each lack names `claims`, where the snapshot does not read it, and
+    // there is none where it does: every todo that a reference names is
+    // held.
+    for (_, lack) in taken.lacks() {
+        let named = matches!(lack, Lack::Store { store, .. } if *store == claims.as_str());
+        prop_assert!(!history.through && named, "{:?}", lack);
+    }
+    if !taken.lacks().is_empty() {
+        LACKED.fetch_add(1, Ordering::Relaxed);
+    }
+    prop_assert!(taken.reads().contains(&node));
+    let term = taken.into_term();
+    // The snapshot holds no reference and no call, prints, parses back to
+    // the same term, and nests no deeper than a stored event holds.
     let closed = Closed::of(&term).expect("no reference and no call");
     prop_assert_eq!(fpl::parse_term(&fpl::print_term(&term)), Ok(term.clone()));
-    // It reads, against no environment, what the source read at `w`.
-    let expected: Vec<Option<f64>> = probes()
-        .into_iter()
-        .map(|t| fpl::fulfillment(&closed, t, &Env::new()))
+    prop_assert!(fpl::nesting(&term) <= fpl::TERM_NESTING);
+    // It reads, against no environment, what the source read at `w`, at the
+    // grid, at each knot of the term and one second before each.
+    let mut instants: Vec<Instant> = probes();
+    closed.cata(|layer: KernelF<()>| {
+        if let KernelF::Piecewise(schedule) = &layer {
+            for (knot, _) in schedule.knots() {
+                instants.push(*knot);
+                instants.push(*knot - Duration::seconds(1));
+            }
+        }
+    });
+    instants.sort();
+    instants.dedup();
+    let expected: Vec<Option<f64>> = instants
+        .iter()
+        .map(|t| fpl::fulfillment(&closed, *t, &Env::new()))
         .collect();
-    for (t, snapshot) in probes().into_iter().zip(&expected) {
+    for (t, snapshot) in instants.iter().copied().zip(&expected) {
         if let Standing::Term(source) = linked.at(t) {
             let source = fpl::fulfillment(source, t, &env);
             prop_assert!(
@@ -400,7 +470,7 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     prop_assert_eq!(parse_event::<Kept>(&kept(), &print), Ok(written.clone()));
     items.append(written).expect("appends");
 
-    let after: Vec<(Instant, Option<f64>)> = probes()
+    let after: Vec<(Instant, Option<f64>)> = instants
         .into_iter()
         .zip(expected)
         .filter(|(t, _)| *t >= instant_of(w))
@@ -413,7 +483,7 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
         let readers: [&[&MemoryStore<Kept>]; 4] = [&[one], &[two], &[one, two], &[]];
         for others in readers {
             for (t, value) in &after {
-                let read = snap_reads(items, others, *t);
+                let read = snap_reads(items, others, *t, &policy);
                 prop_assert_eq!(
                     read,
                     *value,
@@ -503,12 +573,14 @@ fn a_long_run_of_snapshots() {
         .each_ref()
         .map(|count| count.load(Ordering::Relaxed));
     println!(
-        "{} taken; refused: {} on a loop, {} that do not link, {} too deep, {} that do not print; in {:.1} s",
+        "{} taken, {} of them with claims absent and a lack reported; refused: {} on a loop, {} that do not link, {} too deep, {} that do not print, {} that nest too deep; in {:.1} s",
         TAKEN.load(Ordering::Relaxed),
+        LACKED.load(Ordering::Relaxed),
         refused[0],
         refused[1],
         refused[2],
         refused[3],
+        refused[4],
         started.elapsed().as_secs_f64()
     );
 }
@@ -565,7 +637,7 @@ fn a_snapshot_compiles_without_the_final_normal_form() {
     let mut links = Links::new(&stores);
     let taken = fpl::snapshot(&mut links, &Node::new(claims, "late")).expect("a snapshot");
     assert_eq!(
-        fpl::print_term(&taken),
+        fpl::print_term(taken.term()),
         LATE,
         "the snapshot is the term itself"
     );

@@ -89,8 +89,10 @@ fn every_snapshot_reads_its_value_and_does_not_follow() {
         let (mine, bodies) = sides(&items);
         let set = view::stores_with(&mine, &bodies, at, &policy, &others).expect("functions");
         let source = Node::new(Prodrome::Genesis(claims), text_at(case, "source"));
-        let term =
+        let taken =
             fpl::snapshot(&mut Links::new(&set), &source).unwrap_or_else(|why| panic!("{why:?}"));
+        assert!(taken.lacks().is_empty(), "{why}: every store is read");
+        let term = taken.into_term();
         assert_eq!(fpl::print_term(&term), text_at(case, "term"), "{why}");
         let closed = Closed::of(&term).expect("no reference and no call");
         assert_eq!(

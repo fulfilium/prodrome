@@ -6,7 +6,10 @@
 //! §4, `fpl` for §7). The printer copies CPython's `repr`.
 
 pub mod codec;
+mod nesting;
 pub mod printable;
+
+pub use nesting::nesting;
 
 use std::fmt::Write as _;
 

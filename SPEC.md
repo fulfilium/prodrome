@@ -1815,8 +1815,10 @@ arrives and no store that is absent changes what it reads, and two readers
 who hold the object read it alike (law 104).
 
 ```
-snapshot(links, node) : Term | Unsnapped
-Unsnapped = OnLoop(stretch) | Unlinked(stretch, unknown) | TooDeep(depth) | Unprintable(why)
+snapshot(links, node) : Taken | Unsnapped
+Taken     = (term, lacks, reads)
+Unsnapped = OnLoop(stretch) | Unlinked(stretch, unknown) | TooDeep(depth)
+          | Unprintable(why) | Nests(nesting)
 ```
 
 `snapshot` takes the link of `node` in the set of `links` (`Links::link`):
@@ -1830,10 +1832,35 @@ replaced, and each node that a qualified reference reaches compiled
 against its own member's environment. A stretch on a loop has no term,
 because a loop reads `∅` where a reader shows the loop and a term holds
 no loop; a stretch that does not link has no value. So a node with such a
-stretch has no snapshot, and the refusal names the first such stretch. A
-qualified reference to a store that the set does not hold reads `∅` in the
-link, and so in the snapshot; a writer that knows of it reads that store
-first.
+stretch has no snapshot, and the refusal names the first such stretch.
+
+**What the snapshot reports beside the term.** A qualified reference that
+names no node of the set, because the set holds no member of its store or
+the member holds no such entity, reads `∅` (law 41), in the link and so in
+the snapshot. That is the value that the reading read, so `snapshot` writes
+it, and it reports each such reference that the walk of the node meets at
+any instant (`Taken::lacks`), with the first instant at which the walk meets
+it. The walk takes the same steps between two knots of the schedules of
+the functions that it reaches, so `snapshot` asks the walk of §7.2 for its
+lacks (`lacks`) at the first instant of the axis and at each such knot: a
+store that only a past piece of the function reads is reported too. An
+unqualified `Ref` to a todo that the set does not hold does not link, so it
+is refused (`Unlinked`); a qualified reference that names no node is
+reported, and a writer refuses it as one rule with that one: each reference
+of the function that names no node of the set, at any instant, keeps the
+snapshot from being written. `Taken::reads` is the node and every node of
+the set that its function reads, in any piece.
+
+**What the reading at the write leaves out.** The reading at an instant `w`
+holds the writes dated at or before `w` (§6). A write that the store holds
+and that is dated after `w` is no part of that reading, and so no part of
+the snapshot. For example, a store holds a revise of `a` dated 10 January
+that puts `a` on a loop, and a snapshot of `a` is taken at 5 January: the
+snapshot reads a value on 11 January, where `show a --at 2027-01-11` shows
+the loop. A loop or a stretch that does not link is refused only where the
+reading at `w` holds it. The command line names, on the standard error, the
+first write that the stores hold, to the node or to a node of
+`Taken::reads`, and that is dated after `w`, and the `--at` that takes it.
 
 `chain::compile` normalises its result, and the normal form moves the
 knots of a `Piecewise` under a `Shift` by the shift, so it can build an
@@ -1850,7 +1877,13 @@ smart constructor that names the instant. The compiled term can be one
 level deeper for each `After` of a conflict, so a term deeper than the
 bound of §7, "Depth", is refused too (`TooDeep`). Each layer is rebuilt by
 its smart constructor (`Closed::printable`), as the parse of its print
-rebuilds it, so the term prints and its print parses to the same term.
+rebuilds it, so the term prints and its print parses to the same term. A
+term within the bound of depth can still print deeper than the parse reads
+(§2): an object writes two levels above the term of its event,
+`Change(event=SpecRevised(spec=…))`, so the NESTING of the print of the
+term (§2, the level of its deepest expression) is at most `MAX_DEPTH − 2`,
+126 (`TERM_NESTING`). A deeper snapshot is refused (`Nests`), because a
+reader of the store would leave its object out.
 
 The command line writes a snapshot with `--snapshot-of TODO` or
 `--snapshot-of DIR/TODO`, at the write's instant, and the note of the write
@@ -1860,10 +1893,14 @@ because the term holds no reference, a note is no part of any reading,
 and every program that holds the object reads it. The words of the term
 (the line `stated` of `show`) are `--term` with its print, because no
 other words write it again: the words `--snapshot-of TODO` write the
-price of `TODO` as it reads at their own write. The command line also
-refuses a snapshot whose event a reader of the store could not parse, and
-a snapshot of a todo that reads, at the write's instant or at the start of
-a stretch, a todo of a store that the command did not read.
+price of `TODO` as it reads at their own write. The command line refuses
+a snapshot that reports a lack, with `--with DIR` for a store that it did
+not read, and it refuses a `--term` whose print nests deeper than
+`TERM_NESTING`. `show` gives a price whose words are `--term` the line
+`priced by`: the actor, the instant and the note of each write that the
+reading of the spec register names under the policy at the instant, one
+line for each candidate of a conflict. `show --json` carries those writes
+of every price as the key `priced_by`, a list of `actor`, `at` and `note`.
 
 No stored byte moves: `Ref` is a new constructor (§1), and a store without one
 reads exactly what it read before. Nor does `RefIn`, a new constructor
@@ -3770,7 +3807,10 @@ the substituted term.
     snapshot exactly where its link has a stretch on a loop or a stretch
     that does not link, the first of which the refusal names, or where the
     term is deeper than the bound of §7, "Depth", or holds an instant that
-    the grammar does not print. The law is over sequences, so it runs at
+    the grammar does not print, or whose print nests deeper than
+    `TERM_NESTING`. Each qualified reference that the walk of the node
+    meets at any instant and that names no node of the set is reported
+    beside the term. The law is over sequences, so it runs at
     20,000 cases before a change to snapshots is ready.
     `snapshot.rs::a_snapshot_does_not_follow`,
     `snapshot.rs::a_long_run_of_snapshots`,
