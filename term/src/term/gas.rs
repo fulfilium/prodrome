@@ -22,6 +22,8 @@ use std::collections::BTreeMap;
 
 use prodrome_data::event::Hash;
 
+use prodrome_data::topo::components;
+
 use super::body::BodyF;
 use super::expand::Bodies;
 use super::fit::sorted;
@@ -201,11 +203,36 @@ impl<'b> Gas<'b> {
         }
     }
 
-    /// The affine function of `body`, priced once.
+    /// The affine function of `body`, priced once. The bodies that it calls,
+    /// body within body, are priced first, from the bottom up, in the order
+    /// of [`components`]: so the price of a call in a body reads the price
+    /// of its callee, which is priced already, and a chain of calls of any
+    /// length costs no depth of the call stack. A body cannot hold its own
+    /// hash, so the calls form no cycle, and each component is one body.
     fn body(&mut self, body: &Body) -> Affine {
         if let Some(affine) = self.priced.get(body.hash()) {
             return affine.clone();
         }
+        let bodies = self.bodies;
+        let below = components([body.hash().clone()], |hash| {
+            if self.priced.contains_key(hash) {
+                Vec::new()
+            } else {
+                bodies.get(hash).map(callees).unwrap_or_default()
+            }
+        });
+        for hash in below.into_iter().flatten() {
+            if let Some(callee) = bodies.get(&hash) {
+                if callee.hash() != body.hash() {
+                    self.price(callee);
+                }
+            }
+        }
+        self.price(body)
+    }
+
+    /// The affine function of `body`, whose callees are priced.
+    fn price(&mut self, body: &Body) -> Affine {
         let affine = body.draft().cata(|layer| self.layer(layer));
         self.priced.insert(body.hash().clone(), affine.clone());
         affine
@@ -260,4 +287,15 @@ impl<'b> Gas<'b> {
             }
         }
     }
+}
+
+/// The hash of each body that `body` calls, in declaration order.
+fn callees(body: &Body) -> Vec<Hash> {
+    let mut callees = Vec::new();
+    body.draft().cata(|layer| {
+        if let BodyF::Call { definition, .. } = layer {
+            callees.push(definition);
+        }
+    });
+    callees
 }
