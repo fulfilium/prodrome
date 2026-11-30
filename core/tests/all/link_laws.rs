@@ -545,6 +545,8 @@ enum Shape {
     UnfitByValue,
     /// ... of a call that costs more gas than the limit.
     TooLargeCall,
+    /// ... of a call whose expansion nests deeper than the bound.
+    TooDeepCall,
     /// A node that does not link at a probe because of a call that its own
     /// function does not hold: the finding spreads through a reference.
     FindingThroughARef,
@@ -668,6 +670,7 @@ fn census(drawn: &Drawn) -> Vec<Shape> {
                                 Shape::UnfitByValue
                             }
                             Unexpanded::TooLarge(..) => Shape::TooLargeCall,
+                            Unexpanded::TooDeep(_) => Shape::TooDeepCall,
                         });
                     }
                     if function.is_some_and(|function| !holds_call(function)) {
@@ -795,6 +798,7 @@ fn the_set_generator_draws_the_shapes_of_the_link() {
         Shape::UnfitBySort,
         Shape::UnfitByValue,
         Shape::TooLargeCall,
+        Shape::TooDeepCall,
         Shape::FindingThroughARef,
         Shape::CallOnALoop,
         Shape::CallReadThroughRefIn,

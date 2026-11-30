@@ -1,5 +1,6 @@
 pub(crate) mod body;
 mod closed;
+mod depth;
 mod expand;
 mod expanded;
 mod fields_map;
@@ -17,6 +18,7 @@ mod stage;
 
 pub use body::{mk_body, Body, BodyF, Draft, Inadmissible};
 pub use closed::Closed;
+pub use depth::DEPTH;
 #[doc(hidden)]
 pub use expand::expand_counted;
 pub use expand::{expand, mk_call, Bodies, LIMIT};

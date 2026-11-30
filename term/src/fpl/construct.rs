@@ -9,7 +9,7 @@ use prodrome_data::segment::Segment;
 use super::{admit_span, datetime_of, err, iso, Delta, FplError, Instant, PRIORITY_POWER};
 use crate::schedule::Schedule;
 use crate::term::schema::Written;
-use crate::term::{CurvePoint, Given, KernelF, Stage, Term, TermF};
+use crate::term::{CurvePoint, Given, KernelF, Stage, Term, TermF, DEPTH};
 
 /// The instant, if the grammar can print it: a year in 1..=9999 (SPEC §2).
 /// The literal reader accepts an instant only under this rule, so a term never
@@ -148,12 +148,16 @@ pub fn mk_periodic(period: Delta, anchor: Instant, term: Term) -> Result<Term, F
     })
 }
 
-/// The layer `layer` at any stage, if its fields keep the bounds of SPEC §7:
-/// the one smart constructor that every `mk_*` of the kernel calls, the
-/// parse of a term calls, and the expansion of a call calls on each layer
-/// that it fills. A `Piecewise` is in normal form.
+/// The layer `layer` at any stage, if its fields keep the bounds of SPEC §7
+/// and the term keeps the bound on the depth of its stage: the one smart
+/// constructor that every `mk_*` of the kernel calls and the parse of a term
+/// calls. A `Piecewise` is in normal form.
 pub(crate) fn made<T: Stage>(layer: KernelF<T>) -> Result<T, FplError> {
-    admit(layer).map(rebuilt)
+    rebuilt(admit(layer)?).bounded().map_err(|depth| {
+        FplError(format!(
+            "a term nests at most {DEPTH} levels deep, and this one nests {depth}"
+        ))
+    })
 }
 
 /// For this library's own code; no promise. A layer whose children are
