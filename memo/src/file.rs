@@ -27,6 +27,14 @@
 //! the file holds when the holder writes, a copy that another holder wrote
 //! included (law 57).
 //!
+//! The index of a holder describes the file as the holder last read it.
+//! Another holder can kill a record that the index names, or compact the
+//! file and put another record of the same key at the place that the index
+//! names. So a holder reads a value at a place only when the record there is
+//! the one that the index describes, with the same check. Otherwise the
+//! holder drops the slot from its index. Then it answers no value and skips
+//! no append on the word of a record that it did not read.
+//!
 //! The bound. When the dead bytes are more than the live bytes and more
 //! than [`SLACK`], the holder compacts the file in place under the
 //! exclusive lock. So a file is at most twice its live records, the slack
@@ -112,11 +120,27 @@ struct Seen {
 
 /// Where one record of a key is, and its check. Two records of one key
 /// hold one value exactly when their checks are equal.
+///
+/// A slot describes the record that the holder found at its place. Another
+/// holder can kill that record, or compact the file and put another record
+/// at the place. So a holder reads a value at a slot only when the bytes at
+/// the place are the record that the slot describes ([`Slot::header`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Slot {
     place: Place,
     length: usize,
     check: [u8; 32],
+}
+
+impl Slot {
+    /// The head of the record of key `names` that the slot describes.
+    fn header(self, names: Names) -> Header {
+        Header {
+            names,
+            length: self.length,
+            check: self.check,
+        }
+    }
 }
 
 /// Where a record's bytes are. A written record is older than a pending
@@ -350,7 +374,7 @@ impl<V> File<V> {
             for (at, header) in record::records(&bytes).found {
                 let checks = bytes
                     .get(at..at + header.length)
-                    .and_then(|record| record::value(record, &header.names))
+                    .and_then(|record| record::value(record, &header))
                     .is_some();
                 if checks && self.removed.contains(&header.names) {
                     self.kill(HEADER + at as u64, header.length)?;
@@ -440,7 +464,7 @@ impl<V> File<V> {
             let bytes = usize::try_from(at - HEADER)
                 .ok()
                 .and_then(|start| old.get(start..start + slot.length))
-                .filter(|bytes| !copied && record::value(bytes, &names).is_some());
+                .filter(|bytes| !copied && record::value(bytes, &slot.header(names)).is_some());
             if let Some(bytes) = bytes {
                 index.entry(names).or_default().push(Slot {
                     place: Place::Written(HEADER + new.len() as u64),
@@ -494,7 +518,7 @@ impl<V: Literal + Clone + Eq> File<V> {
         let mut moved = false;
         for slot in slots {
             let bytes = self.bytes(slot);
-            let print = record::value(&bytes, &names);
+            let print = record::value(&bytes, &slot.header(names));
             moved |= print.is_none();
             match print.and_then(decode::<V>) {
                 Some(value) => {

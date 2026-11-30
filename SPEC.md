@@ -1352,9 +1352,18 @@ key by making every record of that key dead, a copy that another writer
 appended included. A writer COMPACTS a file in place, under the exclusive
 lock: it raises the generation, writes the records that it keeps one after
 the other from the header, and truncates the rest. A reader that sees
-another generation reads the whole file again. A stop during a compaction
-can lose a live record: a record that moves toward the header by less than
-its own length is overwritten by the start of its own new copy. What the
+another generation reads the whole file again. A holder keeps an index: for
+each record that it read, the record's place, its length and its check.
+After another holder writes, the place can hold a dead record, or, after a
+compaction, another record of the same key with another value. So a holder
+reads a value at a place only when the bytes there are the record that its
+index describes: the same key, the same length and the same check.
+Otherwise it reads what changed in the file, or the whole file again at
+another generation. A holder skips the append of a pair that it already
+holds only when it read the record of that pair in this way. A stop during
+a compaction can lose a live record: a record that moves toward the header
+by less than its own length is overwritten by the start of its own new
+copy. What the
 file then holds is still a subset of what was written. A holder reads the
 whole file into memory to read it again, and a compaction holds the old
 file and the new one at once. So a holder needs memory of at most twice the
@@ -3048,10 +3057,15 @@ description.
     reads every key as the model does. A removal reaches every record of
     its key, a copy that the other holder wrote included. A holder that
     kills its newest record cuts no record that another holder appends
-    after it.
+    after it. A holder whose index names a place where another holder's
+    compaction put another record of the same key reads no value from that
+    record, and it appends its own pair. Three holders over one file obey
+    the same law.
     `memo_file.rs::every_holder_is_one_relation`,
     `memo_file.rs::two_holders_over_one_file_are_one_relation`,
-    `memo_file.rs::a_dead_tail_cuts_no_record_of_another_holder`.
+    `memo_file.rs::three_holders_over_one_file_are_one_relation`,
+    `memo_file.rs::a_dead_tail_cuts_no_record_of_another_holder`,
+    `memo_file.rs::a_holder_reads_no_record_that_a_compaction_moved`.
 58. **A policy bounds the file.** Under a policy that keeps at most `c`
     keys, a file holds at most `c` keys after every insert and after it is
     opened again. It is never longer than its header, twice its live
