@@ -13,7 +13,7 @@ use crate::common::calls::a_written_term;
 
 /// A schema with one real field, `level`, read by a total order, and a term
 /// field, `aim`, so that law 105 holds over a schema with a term field: each
-/// law draws the term (law 124).
+/// law draws the term (law 125).
 pub(crate) const LEVELS: &str = "Schema(key='probe', events=(Event(name='Measured', fields=(\
 Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='level', type=Real()), \

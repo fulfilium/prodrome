@@ -18,7 +18,7 @@ use crate::common::calls::a_written_term;
 
 /// Probes that are measured, and notes that cite measurements: `sources`
 /// must name `Measured` events, and `seen` may name any object, also of
-/// another store. The term `claim` of a citation is drawn (law 124): its
+/// another store. The term `claim` of a citation is drawn (law 125): its
 /// references name todos that no store of the script holds, and neither an
 /// append nor `verify` reads it.
 const CITATIONS: &str = "Schema(key='probe', events=(\

@@ -75,7 +75,7 @@ const ITEMS: [&str; 2] = ["item", "other"];
 /// `n` offsets, so that the price nests as deep as a stored event holds and
 /// some snapshots nest deeper once the link puts the claim's function in
 /// place of the reference; or a todo of `items`. A store refuses a price
-/// that nests deeper than it holds (law 125), so `n` is at most 123: the
+/// that nests deeper than it holds (law 126), so `n` is at most 123: the
 /// offsets, the reference and a `Least` around them nest 126 levels.
 #[derive(Debug, Clone)]
 enum Member {

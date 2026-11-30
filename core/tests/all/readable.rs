@@ -1,5 +1,5 @@
 //! A store writes only an object that a reader parses back (SPEC §3, law
-//! 125): an append refuses an event whose object would nest deeper than the
+//! 126): an append refuses an event whose object would nest deeper than the
 //! parser reads, at the todo schema as at a declared schema
 //! (`declared_term.rs`).
 
@@ -42,7 +42,7 @@ fn refusal(levels: usize) -> String {
     )
 }
 
-/// Law 125 at `store`: a spec at `TERM_NESTING` is written and its object
+/// Law 126 at `store`: a spec at `TERM_NESTING` is written and its object
 /// parses back to the event; a spec one level deeper is refused, and the
 /// store holds nothing more.
 fn writes_only_what_it_reads(store: &impl Replica<Event>) {
@@ -65,7 +65,7 @@ fn writes_only_what_it_reads(store: &impl Replica<Event>) {
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-/// Law 125: the store in memory and the store on disk write a todo's spec
+/// Law 126: the store in memory and the store on disk write a todo's spec
 /// that a program built, as deep as a reader parses the object back, and
 /// refuse one level more with the nesting of the object.
 #[test]

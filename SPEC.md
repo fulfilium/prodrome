@@ -508,7 +508,7 @@ since this grammar has tuples and no mapping.
   - An append writes only an object that a reader parses back: it refuses
     an event whose object would print nesting deeper than the 128 levels
     that the parser reads (§2), before any object carries it, with the
-    nesting of the object (law 125). The check is the store's, so it holds
+    nesting of the object (law 126). The check is the store's, so it holds
     for every schema and every event, also one that a program built
     without a parse, such as a `SpecRevised` whose spec nests too deep.
     Before this rule a store wrote such an object, and every reader left it
@@ -1128,7 +1128,7 @@ an event with a term field round-trips byte for byte, and the field adds no
 spelling to the grammar. A literal in another form, such as positional
 arguments, parses, and the event prints it in the canonical form. An append
 writes a term only as deep as a reader parses the object back (§3, law
-125): an object writes two levels above a field, `Change(event=E(field=…))`,
+126): an object writes two levels above a field, `Change(event=E(field=…))`,
 so the print of a term in a field nests at most 126 levels, the bound of a
 todo's spec, and one level less for each list around it.
 
@@ -1993,7 +1993,7 @@ term within the bound of depth can still print deeper than the parse reads
 term (§2, the level of its deepest expression) is at most `MAX_DEPTH − 2`,
 126 (`TERM_NESTING`). A deeper snapshot is refused (`Nests`), because the
 store refuses to write an object that nests deeper than the parse reads
-(§3, law 125). Each layer of a term holds its children one level or more
+(§3, law 126). Each layer of a term holds its children one level or more
 deeper in its print, so a term within `TERM_NESTING` is within the bound
 on depth.
 
@@ -4373,13 +4373,13 @@ refuse alike.
     `wasm/exports/src/json_text.rs::a_key_given_twice_is_refused`,
     `wasm/src/reference.rs::a_term_at_the_bound_crosses_every_export_on_one_mib`.
 
-Law 124 is the `Term()` field of a declared schema (§6, "A schema may be
+Law 125 is the `Term()` field of a declared schema (§6, "A schema may be
 declared"). A schema that declares no `Term()` keeps its text, its name and
 every reading, and laws 105 to 107 and 112 hold over schemas with term
 fields: their tests declare one and draw its terms from the generator of
-law 124.
+law 125.
 
-124. **A term field holds a term.** For every term of the smart
+125. **A term field holds a term.** For every term of the smart
     constructors, with references, calls, `0.0` and `-0.0`, the parse of an
     event whose `Term()` field is the canonical print of the term gives that
     term and that print, the event prints back the same text, and a store
@@ -4418,13 +4418,13 @@ law 124.
     with its canonical print, its object and the object's name, or its
     refusal: the record of issue 136, a positional form, `0.0` and `-0.0`,
     a `RefIn`, a call, a list, three refusals by a smart constructor, a
-    term written as a string, and the bound of law 125 in a field and in a
+    term written as a string, and the bound of law 126 in a field and in a
     list: `declared_term.rs::the_term_vectors_read_as_frozen`.
 
-Law 125 is the append's bound on the nesting of an object (§3,
+Law 126 is the append's bound on the nesting of an object (§3,
 "Appending writes a `Change`").
 
-125. **A store writes only an object that a reader parses.** An append
+126. **A store writes only an object that a reader parses.** An append
     refuses an event whose object would print nesting deeper than the 128
     levels that the parser reads, with the nesting of the object, and
     writes nothing; it writes every event within the bound, and the object

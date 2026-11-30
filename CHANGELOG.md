@@ -31,14 +31,14 @@ constructor's fields never change, in any release.
   declares no `Term()` keeps its text and its name, and every stored byte,
   print, hash and reading stays as it was. A program of an earlier version
   refuses a schema text that names `Term()` under the grammar law, so it
-  reads no store at such a schema. SPEC section 6 states the rules, law 124
+  reads no store at such a schema. SPEC section 6 states the rules, law 125
   checks them, and `conformance/declared_term.py` holds hand-written
   vectors.
 
 ### Fixed
 
 - **A store no longer writes an object that no reader can parse** (law
-  125). An append refuses an event whose object would print nesting deeper
+  126). An append refuses an event whose object would print nesting deeper
   than the 128 levels that the parser reads, with the nesting of the
   object, and writes nothing. Before, a program could append a todo's
   `SpecRevised` that it built without a parse, with a spec that nests more

@@ -21,7 +21,7 @@ pub fn nesting(value: &Value) -> usize {
 
 /// `value`, where the parser reads its print: where its nesting is at most
 /// [`MAX_DEPTH`]. A store calls it before it writes an object, so that it
-/// writes no object that a reader cannot parse (SPEC §3, law 125).
+/// writes no object that a reader cannot parse (SPEC §3, law 126).
 ///
 /// # Errors
 ///

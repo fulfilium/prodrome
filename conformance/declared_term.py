@@ -1,7 +1,7 @@
 # conformance/declared_term.py — a `Term()` field of a declared schema (SPEC
-# §6, "A schema may be declared"; law 124), in the grammar of §2, read
+# §6, "A schema may be declared"; law 125), in the grammar of §2, read
 # through `tests/common/vectors.rs`'s VECTORS vocabulary by
-# `declared_term.rs::the_term_vectors_read_as_frozen` (laws 124 and 125).
+# `declared_term.rs::the_term_vectors_read_as_frozen` (laws 125 and 126).
 # Frozen evidence: nothing under `cargo test` writes this file. A person
 # wrote each row by hand, and wrote the rows of the bound of nesting, which
 # repeat one `Offset` layer, with a loop outside this crate. Each case is
