@@ -351,10 +351,6 @@ Three rules that the review of the pull request asked for:
   `Defined`, which any peer can deliver, was dropped with every later write
   of its todo, while the composed append rested on it. The command line's
   check of the todos that a store holds reads the todo side.
-- **The viewer does not read calls yet.** The WebAssembly module reads a
-  replica at the todo schema alone, so it reads a `Defined` as a print that
-  does not parse and every call as "definition not held". A next pull
-  request opens the replica at the composed schema.
 
 The public signatures that change:
 
@@ -370,11 +366,46 @@ The public signatures that change:
 | `prodrome_cli::others::geneses` | `geneses(&Dag<TodoEvent<Todo>>)` | `geneses(&Dag<Composed<Todo>>)` |
 | `prodrome_github::plan` | `dag: &Dag<TodoEvent<Todo>>` | `dag: &Dag<Composed<Todo>>` |
 
-A reader of a store that holds no `Defined` passes the empty `Library`. The
-wasm exports read a replica at the todo schema alone, so they pass the
-empty `Library`, and their types do not change. `Body::to_value` and
-`Body::from_value` are new, and `Rows::nodes()` gives the nodes of the todo
-side alone.
+A reader of a store that holds no `Defined` passes the empty `Library`.
+`Body::to_value` and `Body::from_value` are new, and `Rows::nodes()` gives
+the nodes of the todo side alone.
+
+### Changed: the WebAssembly module reads the store with its definitions
+
+The WebAssembly module and the viewer read every store of todos at the
+composed schema `Composed<P>`, as the command line does, so a row priced
+by a call reads its value in the browser (SPEC §4, law 97). A row whose
+call does not expand does not link, and its `unlinked` text gives the
+finding in the library's words: `definition not held: <hash>`, a call that
+does not fit its body, or a call that costs more than the limit. The item
+page explains the expanded term of a call. A set of objects that holds no
+`Defined` answers every export with the same bytes as before
+(`wasm/snapshots/dag-1.txt` does not change). A new snapshot,
+`wasm/snapshots/defined.txt`, pins every answer over the store
+`core/tests/fixtures/todos-defined`, and a test reads each row of the
+module against the command line's recorded answers for that directory.
+
+For a host that embeds the module:
+
+| Item | Before | After |
+|---|---|---|
+| the macro `schema!` | `schema!(Todos = TodoEvent<P>, priced)` | `schema!(Todos = P, composed)`: the class reads the objects at `Composed<P>`; the arm `priced` is gone |
+| `Replica` | `Replica::of` for the todo schema | `Replica::composed(objects, sender)` for `Composed<P>`, whose vocabulary has no `Default` |
+| `entries`, `prices`, `next_changes` | `<E: RowJson + History + Bind>(&Replica<E>, …)` | `<E: Sided<Side: RowJson + History + Bind>>(&SideReplica<E>, …)` (`Side: History + Bind` for `prices` and `next_changes`); each reads the todo side's nodes and the bodies of each prodrome |
+| `Json` | `key_fields`, `key_values`, `register`, `value` | adds `fields_of(schema, key)` and `registers_of(schema, key)`, with defaults; `Json` is implemented for `Definitions` and for `Both<A, B>` |
+| `prodrome_reading::sides::Sided` | `on_side`, `sides` | adds `side_vocabulary(vocabulary)` |
+| the answer of `Todos.prices` | `{genesis, env, functions}` for each prodrome | the same, and `bodies`, the §2 print of each body of the prodrome, where the prodrome holds a `Defined` |
+| `link_in`, `link_node`, `link_nodes` (`stores`) | `[{genesis, env, functions}]` | each member can hold `bodies`, which the link calls |
+
+`Holds` and `SideReplica` are new: a class of `schema!(…, composed)` keeps
+its replica's todo side and bodies between questions, and lets them go at
+each write. On generated stores of 200 and 2,000 todos with no `Defined`,
+`Todos.entries`, `Todos.prices` and `link_nodes` take the same time as
+before, within the noise. The free `verify_objects`, `fold`, `registers`
+and `entries`, and `seal` and `merge_object`, read and write at
+`Composed<P>` too; a sealed event is a todo event, as the command line
+writes one. The viewer shows no `Defined` as a row, and it does not list
+the definitions of a store.
 
 ## [0.11.0] - 2026-11-29
 

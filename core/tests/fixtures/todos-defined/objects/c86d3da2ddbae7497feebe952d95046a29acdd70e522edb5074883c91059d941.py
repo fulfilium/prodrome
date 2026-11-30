@@ -1,0 +1,1 @@
+Change(genesis='5c9fbe93d6809c9ceb7ea7ac7c30c556e28e76fefc6146fa6c9882a74ad85d90', deps=('fb47fb57c18a3e0ea5e3e5d434d634612b08d084f758e369a7736f7f7e221dec',), event=SpecRevised(todo='claimed', at=datetime(2026, 9, 2, 12, 0, 0), actor='ada', spec=Call(definition='8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a', args=(0.7, 0.4)), note=''))

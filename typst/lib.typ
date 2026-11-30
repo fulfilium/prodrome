@@ -351,7 +351,8 @@
 
 /// Why a todo has no explanation tree, in words: where it is on a loop, the
 /// loop and the revise that ends it, as its entry holds them (`loop.text`);
-/// where its function does not link, the unknown todos (`unlinked`). These
+/// where its function does not link, the unknown todos and each call that
+/// did not expand (`unlinked`). These
 /// are the words that `prodrome show` prints after `absent: ` and after
 /// `does not link: `. `none` for a todo whose function holds a term
 /// now, which has a tree.
