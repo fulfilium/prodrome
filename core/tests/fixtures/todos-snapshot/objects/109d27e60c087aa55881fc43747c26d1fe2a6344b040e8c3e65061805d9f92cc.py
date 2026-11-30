@@ -1,0 +1,1 @@
+Genesis(label='todos-snapshot', nonce='ee601d31edaa45c031418f1d082640a1')

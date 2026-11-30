@@ -11,7 +11,7 @@ use prodrome::registers::Genesis;
 use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
 use prodrome::words::{calls, short};
 
-use crate::price::iso;
+use crate::price::{iso, Stated};
 use crate::waits::{home_of, name, named, node_of, store_name, On, Wait, Waits};
 use crate::{Reading, Row};
 
@@ -278,6 +278,25 @@ fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
     }
 }
 
+/// Where the price of `row` came from, as far as the store knows: for each
+/// write that the reading of its spec register names ([`Waits::priced`]),
+/// and whose spec has the words `--term`, one line with the write's actor,
+/// its instant and its note, where it has one. A term whose words are its
+/// literal holds no reference that names its source, such as a snapshot,
+/// so the note of its write is the one place that names it.
+fn priced_by(waits: &Waits<'_>, row: &Row, words: &prodrome::words::Words<'_>) -> String {
+    lines(
+        waits
+            .priced(row)
+            .iter()
+            .filter(|priced| matches!(Stated::of_term(&priced.spec, words), Some(Stated::Term(_))))
+            .map(|priced| match priced.note.as_str() {
+                "" => format!("{} at {}", priced.actor, iso(priced.at)),
+                note => format!("{} at {}: {note}", priced.actor, iso(priced.at)),
+            }),
+    )
+}
+
 /// One todo in full, `None` when the DAG has never mentioned it.
 ///
 /// The spec prints each call by the word that names its body
@@ -321,13 +340,15 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
                 .map(|hash| words.called(hash).to_string()),
         ),
     );
+    let stated = waits.stated(entry, &words);
     field(
         &mut out,
         "stated",
-        waits
-            .stated(entry, &words)
+        stated
+            .as_ref()
             .map_or(String::new(), |stated| stated.to_string()),
     );
+    field(&mut out, "priced by", priced_by(waits, entry, &words));
     field(
         &mut out,
         "waits on",

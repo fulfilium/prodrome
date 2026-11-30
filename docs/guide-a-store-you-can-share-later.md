@@ -369,6 +369,60 @@ it writes, and refuses a word that the store does not define, a word that
 two writers defined without seeing each other (it prints both hashes), a
 body that the store does not hold, and arguments that do not fit the body.
 
+### Follow a todo of another store, or take it as it stands
+
+A todo can read the price of a todo of another store in two ways. With
+`--as DIR/x`, it FOLLOWS `x`: it reads the price of `x` at every instant,
+and a later write to `x` changes it. With `--snapshot-of DIR/x`, it TAKES
+the price of `x` as it stands: the command reads the price of `x` over all
+of time, at the instant of the write, and stores it as one term with no
+reference and no call (SPEC §7.2, "A snapshot"). A later write to `x`, a
+later `define` and a reader that does not hold the other store change
+nothing that the snapshot reads. The note of the write says where the term
+came from:
+
+```console
+$ prodrome add --store private --actor ada --at 2026-09-08T11:00:00 \
+    follow-the-claim --body "follow the claim" --as claims/claim-9
+$ prodrome add --store private --actor ada --at 2026-09-08T11:00:00 \
+    take-the-claim --body "take the claim" --snapshot-of claims/claim-9
+$ prodrome revise --store claims --actor ada --at 2026-09-09T09:00:00 \
+    claim-9 --call claim --arg 0.8 --arg 0.4
+$ prodrome list --store private --with claims --with shared \
+    --at 2026-09-10T10:00:00
+4 open at 2026-09-10T10:00:00 — standing behind every writer
+0.500  buy-the-bread     buy the bread
+0.654  take-the-claim    take the claim
+0.717  follow-the-claim  follow the claim
+1.000  bring-the-plates  bring the plates
+$ prodrome list --store private --at 2026-09-10T10:00:00
+4 open at 2026-09-10T10:00:00 — standing behind every writer
+0.500  buy-the-bread     buy the bread
+0.654  take-the-claim    take the claim
+  ∅    bring-the-plates  bring the plates  [waits on a store not read]
+  ∅    follow-the-claim  follow the claim  [waits on a store not read]
+```
+
+On 10 September, `follow-the-claim` reads the revised claim, 0.717, and
+`take-the-claim` still reads 0.654. Without the other stores, the todo that
+follows reads `∅`, and the snapshot reads its value. The store `private`
+holds no `Defined`, because the snapshot holds the 32
+nodes of the expansion of `claim(0.7, 0.4)` and no call. `show` prints the
+term, the words `--term` that write it again, because no other words do,
+and the line `priced by`, from the note of the write.
+
+The command refuses a snapshot that it cannot take whole, and says what to
+type instead: a todo on a loop or a todo that does not link at some
+instant, because a snapshot holds a value at every instant; a todo that
+reads, at any instant, a store that the command did not read, which
+`--with DIR` gives; and a term that nests deeper than a reader of the store
+reads. In each case, `--as` follows the todo instead.
+
+A snapshot reads the stores as they stand at the instant of the write, so
+a write dated after that instant is no part of it, even where the store
+already holds it. The command names the first such write on the standard
+error, with the `--at` that takes it.
+
 ## 4. Schemas
 
 A SCHEMA is the type of a store: its events, the entity of each event, and

@@ -114,6 +114,13 @@ impl<'a, P: Payload> Registers<'a, P> {
         out
     }
 
+    /// The writes that the reading of the spec register names: one, or
+    /// each candidate of a conflict. [`Registers::specs`] gives their
+    /// terms.
+    pub fn spec_writes(&self) -> Vec<&'a Stamp<TodoEvent<P>>> {
+        self.spec.reading::<Spec>()
+    }
+
     pub fn specs(&self) -> Vec<&'a Term> {
         self.spec
             .reading::<Spec>()

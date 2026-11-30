@@ -92,11 +92,12 @@ sentence states what the reference parser does, and it changes no object.
 against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
-`Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Findings`;
+`Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
+`Findings`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
-`BodyCase`, `CallCase`, `DefineCase`, `FindingCase`;
+`BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
@@ -1810,6 +1811,105 @@ objects of every copy that it reads, and two copies of one store are one
 member, their objects joined. Over distinct geneses, the set is
 `fold::stores` over the union of `nodes` and those objects, and each row
 reads as its node reads in the union (law 114).
+
+**A snapshot.** A SNAPSHOT of a node is its link over all of time, as one
+reading gives it, written as a term with no reference and no call. It
+means a function of time: the function that the node read, at every
+instant, in the reading in which it was taken, with that reading's
+policy, the bodies of each prodrome of its set, and its set of stores. A
+snapshot is a courtesy of a writer, and not a new construct: the stored
+term is a plain term of §7, written in a plain `SpecRevised`, and no
+reader knows that it is a snapshot. So no later write, no body that
+arrives and no store that is absent changes what it reads, and two readers
+who hold the object read it alike (law 104).
+
+```
+snapshot(links, node) : Taken | Unsnapped
+Taken     = (term, lacks, reads)
+Unsnapped = OnLoop(stretch) | Unlinked(stretch, unknown) | TooDeep(depth)
+          | Unprintable(why) | Nests(nesting)
+```
+
+`snapshot` takes the link of `node` in the set of `links` (`Links::link`):
+a schedule of standings. Where every stretch is a closed term, the
+snapshot is that schedule as one `Piecewise`, with the closed term of each
+stretch compiled against the environment of the node's member (§7.1), so
+that the term reads against no environment what the node reads with its
+own. The term of each stretch is the one that the link gives: each call
+expanded with the bodies of the prodrome that holds it, each reference
+replaced, and each node that a qualified reference reaches compiled
+against its own member's environment. A stretch on a loop has no term,
+because a loop reads `∅` where a reader shows the loop and a term holds
+no loop; a stretch that does not link has no value. So a node with such a
+stretch has no snapshot, and the refusal names the first such stretch.
+
+**What the snapshot reports beside the term.** A qualified reference that
+names no node of the set, because the set holds no member of its store or
+the member holds no such entity, reads `∅` (law 41), in the link and so in
+the snapshot. That is the value that the reading read, so `snapshot` writes
+it, and it reports each such reference that the walk of the node meets at
+any instant (`Taken::lacks`), with the first instant at which the walk meets
+it. The walk takes the same steps between two knots of the schedules of
+the functions that it reaches, so `snapshot` asks the walk of §7.2 for its
+lacks (`lacks`) at the first instant of the axis and at each such knot: a
+store that only a past piece of the function reads is reported too. An
+unqualified `Ref` to a todo that the set does not hold does not link, so it
+is refused (`Unlinked`); a qualified reference that names no node is
+reported, and a writer refuses it as one rule with that one: each reference
+of the function that names no node of the set, at any instant, keeps the
+snapshot from being written. `Taken::reads` is the node and every node of
+the set that its function reads, in any piece.
+
+**What the reading at the write leaves out.** The reading at an instant `w`
+holds the writes dated at or before `w` (§6). A write that the store holds
+and that is dated after `w` is no part of that reading, and so no part of
+the snapshot. For example, a store holds a revise of `a` dated 10 January
+that puts `a` on a loop, and a snapshot of `a` is taken at 5 January: the
+snapshot reads a value on 11 January, where `show a --at 2027-01-11` shows
+the loop. A loop or a stretch that does not link is refused only where the
+reading at `w` holds it. The command line names, on the standard error, the
+first write that the stores hold, to the node or to a node of
+`Taken::reads`, and that is dated after `w`, and the `--at` that takes it.
+
+`chain::compile` normalises its result, and the normal form moves the
+knots of a `Piecewise` under a `Shift` by the shift, so it can build an
+instant outside the years 1 to 9999 that the grammar prints. The smallest
+such term is `Shift(delta=timedelta(days=-1), term=Piecewise(head=…,
+pieces=(Piece(at=datetime(9999, 12, 31, 12, 0, 0), term=…),)))`: it prints,
+and its normal form holds the instant 10000-01-01T12:00:00. A snapshot
+compiles each stretch without that final normal form, which reads the
+same at every instant (law 5), so the snapshot of that term is the term
+itself. A node of another member is compiled with the normal form where
+the link reads it, so a snapshot of a todo that reads such a node holds
+the instant, and it is refused (`Unprintable`), with the refusal of the
+smart constructor that names the instant. The compiled term can be one
+level deeper for each `After` of a conflict, so a term deeper than the
+bound of §7, "Depth", is refused too (`TooDeep`). Each layer is rebuilt by
+its smart constructor (`Closed::printable`), as the parse of its print
+rebuilds it, so the term prints and its print parses to the same term. A
+term within the bound of depth can still print deeper than the parse reads
+(§2): an object writes two levels above the term of its event,
+`Change(event=SpecRevised(spec=…))`, so the NESTING of the print of the
+term (§2, the level of its deepest expression) is at most `MAX_DEPTH − 2`,
+126 (`TERM_NESTING`). A deeper snapshot is refused (`Nests`), because a
+reader of the store would leave its object out.
+
+The command line writes a snapshot with `--snapshot-of TODO` or
+`--snapshot-of DIR/TODO`, at the write's instant, and the note of the write
+says where the term came from: `snapshot of TODO as read at ISO`, with the
+whole genesis of a todo of another store. The note is the place for it,
+because the term holds no reference, a note is no part of any reading,
+and every program that holds the object reads it. The words of the term
+(the line `stated` of `show`) are `--term` with its print, because no
+other words write it again: the words `--snapshot-of TODO` write the
+price of `TODO` as it reads at their own write. The command line refuses
+a snapshot that reports a lack, with `--with DIR` for a store that it did
+not read, and it refuses a `--term` whose print nests deeper than
+`TERM_NESTING`. `show` gives a price whose words are `--term` the line
+`priced by`: the actor, the instant and the note of each write that the
+reading of the spec register names under the policy at the instant, one
+line for each candidate of a conflict. `show --json` carries those writes
+of every price as the key `priced_by`, a list of `actor`, `at` and `note`.
 
 No stored byte moves: `Ref` is a new constructor (§1), and a store without one
 reads exactly what it read before. Nor does `RefIn`, a new constructor
@@ -3707,6 +3807,34 @@ the substituted term.
     `expansion.rs::a_body_cannot_call_itself`.
     `conformance/bodies.py` holds seven bodies and eleven calls with their
     bytes, hashes, expansions, readings and findings.
+104. **A snapshot does not follow.** The snapshot of a node in a reading
+    (§7.2, "A snapshot") holds no reference, no call, no `After` and no
+    `Recur`; it prints, and its print parses to the same term; and against
+    no environment it reads, at every instant, what the node reads in that
+    reading under the environment of its member. Written as the price of a
+    todo `s` from an instant `w`, it reads that value at every instant from
+    `w` on, after any later write to the entity that it was taken from, to
+    any entity that the entity read, and after any `Defined` that arrives,
+    in any order and through any sync, and it reads it where the other
+    store is absent, where a `RefIn` to that store reads `∅`. Two readers who
+    hold the object read it alike, whatever else they hold. A node has no
+    snapshot exactly where its link has a stretch on a loop or a stretch
+    that does not link, the first of which the refusal names, or where the
+    term is deeper than the bound of §7, "Depth", or holds an instant that
+    the grammar does not print, or whose print nests deeper than
+    `TERM_NESTING`. Each qualified reference that the walk of the node
+    meets at any instant and that names no node of the set is reported
+    beside the term. The law is over sequences, so it runs at
+    20,000 cases before a change to snapshots is ready.
+    `snapshot.rs::a_snapshot_does_not_follow`,
+    `snapshot.rs::a_long_run_of_snapshots`,
+    `snapshot.rs::a_snapshot_compiles_without_the_final_normal_form`,
+    `snapshot.rs::a_snapshot_deeper_than_the_bound_is_refused_with_its_depth`,
+    `snapshot_vectors.rs::every_snapshot_reads_its_value_and_does_not_follow`,
+    `cli/tests/snapshot.rs`, and, across the command line and the
+    WebAssembly module, `wasm/src/defined.rs::the_module_reads_each_snapshot_as_the_command_line`.
+    `conformance/snapshot.py` holds the snapshot of the worked case of the
+    design note of definitions, its print and its readings.
 
 Laws 105 to 107 are the forms that the declared schema language (§6, law
 112) gained after it was first released. A schema that uses none of them

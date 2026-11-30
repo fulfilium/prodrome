@@ -14,10 +14,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::event::Hash;
+use prodrome::event::{Hash, TodoEvent};
 use prodrome::fold;
 use prodrome::fpl::{self, instant_of, First, Instant, Lack, Node, Prodrome, Stores};
+use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
+use prodrome::reference::Todo;
 use prodrome::registers;
 use prodrome::term::Term;
 use prodrome::view::Price;
@@ -25,10 +27,10 @@ use prodrome::words::Words;
 
 use crate::others::short;
 use crate::price::Stated;
-use crate::{Error, Reading, Row};
+use crate::{Reading, Row};
 
-/// The set of stores of a reading, and the candidate specs of each todo of
-/// the store of `--store`, at the reading's instant.
+/// The set of stores of a reading, and the writes of the candidate specs of
+/// each todo of the store of `--store`, at the reading's instant.
 pub struct Waits<'r> {
     at: Instant,
     /// The set that every price of the reading reads.
@@ -39,7 +41,40 @@ pub struct Waits<'r> {
     /// The geneses of every store of the reading. A store that holds only
     /// its `Genesis` is no member of the set, and it is read.
     held: BTreeSet<Hash>,
-    specs: BTreeMap<Node, Vec<Term>>,
+    specs: BTreeMap<Node, Vec<Priced>>,
+}
+
+/// One write that the reading of a todo's spec register names, under the
+/// policy at the instant of the reading: its spec, its actor, its instant
+/// and its note. A content record carries no note of its own, so its note
+/// is empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Priced {
+    pub spec: Term,
+    pub actor: String,
+    pub at: Datetime,
+    pub note: String,
+}
+
+impl Priced {
+    /// The write of the spec of `event`, where it writes one.
+    fn of(event: &TodoEvent<Todo>) -> Option<Priced> {
+        let (spec, note) = match event {
+            TodoEvent::SpecRevised(revised) => (revised.spec.clone(), revised.note.clone()),
+            TodoEvent::Authored(record) => (record.payload.spec.clone()?, String::new()),
+            TodoEvent::Created(_)
+            | TodoEvent::Completed(_)
+            | TodoEvent::Cancelled(_)
+            | TodoEvent::Reopened(_)
+            | TodoEvent::Tended(_) => return None,
+        };
+        Some(Priced {
+            spec,
+            actor: event.actor().as_str().to_owned(),
+            at: event.at(),
+            note,
+        })
+    }
 }
 
 /// What a reference in force names: a todo that the set holds a step to,
@@ -120,27 +155,30 @@ fn order(on: &On, home: &Prodrome) -> (bool, String, String) {
 impl<'r> Waits<'r> {
     /// The waits of `reading`, read under `policy`, the policy of the
     /// reading.
-    ///
-    /// # Errors
-    ///
-    /// Where a function of a todo cannot be built ([`fold::specs`]).
-    pub fn of(reading: &'r Reading, policy: &Untrusted) -> Result<Waits<'r>, Error> {
+    pub fn of(reading: &'r Reading, policy: &Untrusted) -> Waits<'r> {
         let at = instant_of(reading.rows.at());
         let state = registers::fold(reading.rows.nodes());
         let mut specs = BTreeMap::new();
         for (genesis, prodrome) in state.prodromes() {
             let home = fold::prodrome_of(genesis.as_ref());
-            for (todo, candidates) in fold::specs(prodrome, at, policy) {
-                specs.insert(Node::new(home.clone(), todo.as_str()), candidates);
+            for (todo, stream) in prodrome {
+                let written: Vec<Priced> = fold::read(stream, Some(at), policy)
+                    .spec_writes()
+                    .into_iter()
+                    .filter_map(|stamp| Priced::of(&stamp.event))
+                    .collect();
+                if !written.is_empty() {
+                    specs.insert(Node::new(home.clone(), todo.as_str()), written);
+                }
             }
         }
-        Ok(Waits {
+        Waits {
             at,
             stores: reading.rows.stores(),
             links: fpl::Links::new(reading.rows.stores()),
             held: reading.held(),
             specs,
-        })
+        }
     }
 
     /// The words of the row's spec, where its spec register holds one
@@ -149,9 +187,15 @@ impl<'r> Waits<'r> {
     /// its spec, which a `reopen` restores, so it has words too.
     pub fn stated(&self, row: &Row, words: &Words<'_>) -> Option<Stated> {
         match self.specs.get(&node_of(row))?.as_slice() {
-            [one] => Stated::of_term(one, words),
+            [one] => Stated::of_term(&one.spec, words),
             _ => None,
         }
+    }
+
+    /// The writes that the reading of the row's spec register names, one
+    /// or each candidate of a conflict ([`Priced`]).
+    pub fn priced(&self, row: &Row) -> &[Priced] {
+        self.specs.get(&node_of(row)).map_or(&[][..], Vec::as_slice)
     }
 
     /// The references in force of the row, each once: the todos of the
@@ -159,13 +203,13 @@ impl<'r> Waits<'r> {
     /// members are sorted.
     pub fn on(&self, row: &Row) -> Vec<Wait> {
         let home = home_of(row);
-        let candidates = self.specs.get(&node_of(row)).map_or(&[][..], Vec::as_slice);
+        let candidates = self.priced(row);
         self.reads(row.spec(), &home)
             .into_iter()
             .map(|on| {
                 let held = candidates
                     .iter()
-                    .filter(|candidate| self.reads(candidate, &home).contains(&on))
+                    .filter(|candidate| self.reads(&candidate.spec, &home).contains(&on))
                     .count();
                 let in_conflict =
                     (candidates.len() > 1 && held < candidates.len()).then_some(Share {

@@ -218,6 +218,16 @@ pub fn compile(term: &Closed, env: &Env) -> Compiled {
     }
 }
 
+/// The term of [`compile`] before its final normal form: every `After` and
+/// `Recur` resolved against `env`, and each layer kept where it stands. It
+/// reads as [`compile`]'s term at every instant (law 13 and law 5). The
+/// normal form moves the knots of a `Piecewise` under a `Shift` by the
+/// shift, so it can build an instant outside the years that the grammar
+/// prints; this term holds only the instants of `term` and of `env`.
+pub(crate) fn resolved(term: &Closed, env: &Env) -> Closed {
+    resolve(term, env, &mut Vec::new())
+}
+
 /// A link compiled against the environment as of one instant: [`compile`]
 /// of the closed term of each `Term` stretch. Each stretch keeps its own
 /// [`Compiled::links`], so a reader still reports a moot link (SPEC §7.1).

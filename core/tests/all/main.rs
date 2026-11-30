@@ -80,6 +80,8 @@ mod sets;
 mod shown;
 mod sign;
 mod signatures;
+mod snapshot;
+mod snapshot_vectors;
 mod standing_cases;
 mod standing_laws;
 mod store_laws;
