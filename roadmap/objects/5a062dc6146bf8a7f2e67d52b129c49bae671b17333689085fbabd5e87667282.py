@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-165', at=datetime(2026, 11, 30, 3, 6, 21), actor='github-mirror', text='The wasm boundary refuses the JSON of a linked term deeper than about 64 levels', note=''))
