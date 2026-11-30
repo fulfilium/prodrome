@@ -14,11 +14,12 @@ use proptest::prelude::*;
 
 /// Probes that are measured, and notes that cite measurements: `sources`
 /// must name `Measured` events, and `seen` may name any object, also of
-/// another store.
+/// another store. The term `claim` of a citation refers to todos that no
+/// store of the script holds, and neither an append nor `verify` reads it.
 const CITATIONS: &str = "Schema(key='probe', events=(\
 Event(name='Cited', fields=(Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='sources', type=List(item=Reference(to='Measured'))), \
-Field(name='seen', type=Reference()))), \
+Field(name='seen', type=Reference()), Field(name='claim', type=Term()))), \
 Event(name='Measured', fields=(Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='level', type=Integer())))), registers=())";
 
@@ -47,7 +48,8 @@ fn cited(schema: &Declaration, actor: &str, step: usize, source: &Hash, seen: &H
     parse_event::<Declared>(
         schema,
         &format!(
-            "Cited(probe='p0', at={}, actor='{actor}', sources=('{source}',), seen='{seen}')",
+            "Cited(probe='p0', at={}, actor='{actor}', sources=('{source}',), seen='{seen}', \
+             claim=Least(terms=(Ref(todo='{actor}'), RefIn(store='elsewhere', entity='{source}'))))",
             at(step)
         ),
     )

@@ -471,6 +471,7 @@ Each field of an event has one of these types:
 | `Reference(to='Shelved')` | the name of a `Shelved` event of this store | `'5f88…'` |
 | `Enum(alternatives=(…))` | one of the alternatives | `'reading'` |
 | `List(item=…)` | a tuple of values of the item type | `('a', 'b')` |
+| `Term()` | a term of SPEC §7, such as a price or a goal | `Least(terms=(Ref(todo='a'), Ref(todo='b')))` |
 
 Neither an append nor `verify` checks a `Reference()`, so use it to name
 an object of another store. A `Reference(to='Shelved')` names an event of
@@ -478,6 +479,29 @@ this store. An append refuses one that names an object that the store
 holds and that is not a `Shelved` event. An append takes one that names an
 object that the store does not hold, because the event may arrive later,
 and `verify` reports it until the event arrives.
+
+A `Term()` field holds a term of SPEC §7 in its canonical print, not a
+string. The parse of the event builds the term with the same smart
+constructors and the same bounds as a todo's spec, so a store never holds
+a term that does not parse. The parse refuses a term that a constructor
+refuses, with the constructor's words, for example `Aimed.term: Flat.value
+must be in [0, 1], got 1.5`. A reference in the term names a todo, not an
+object, so neither an append nor `verify` checks it. The store does not
+evaluate the term, because a declared schema has no price. To read the
+term at an instant, a program gives it to `fpl::link_term` with the stores
+that its references name, and `fpl::steps` lists the todos that it reads
+and the stores that are missing. A register reads a term field only under
+`Discrete()`, or a list of terms under `Inclusion()`. Where a field is a
+term, an event cannot take the name of a term's constructor, such as
+`Least` or `Ref`.
+
+If an application already stores the print of a term in a `Text()` field,
+do not change that field, because the store holds events with it. Declare
+a new event with a `Term()` field in a new text, and keep the old event in
+the text. A reader then reads both events: it parses the old text with
+`fpl::parse_term`, and it takes the term of the new event as the parse gives
+it. To move an entity to the new form, append the new event for it. Its
+old events stay in the store unchanged.
 
 Write a real as a float, so write `1.0` and not `1`. The parse refuses an
 integer literal in a real field, and it refuses `-0.0`, because the zero
@@ -493,7 +517,7 @@ Each register has one of these orders:
 
 | Order | It reads | The reading |
 |---|---|---|
-| `Discrete()` | a field of any type | each value that no later write replaced; two such values are a conflict |
+| `Discrete()` | a field of any type; two terms are one value when their hashes are equal | each value that no later write replaced; two such values are a conflict |
 | `Total()` | an `Integer()` or a `Real()` field | the greatest value |
 | `Total(least=0)` | an `Integer()` field, or a `Real()` field with a real least value such as `0.0` | the greatest value; the parse refuses a value below the least value |
 | `Machine(covers=(…))` | an `Enum()` field | the highest states, where each pair `(lower, upper)` puts `upper` above `lower` |

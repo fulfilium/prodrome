@@ -105,7 +105,8 @@ data/         prodrome-data, the data of a store: literals, events, the
 memo/         prodrome-memo, the caches: tabulations of pure functions, on
               the data crate. The core re-exports it as `prodrome::memo`.
 declared/     prodrome-declared, schemas declared as text at run time, on
-              the data crate. The core re-exports it as `prodrome::declared`.
+              the data crate, and on the term crate for a field that holds
+              a term. The core re-exports it as `prodrome::declared`.
 dag/          prodrome-dag, the readings of a store: the DAG of its objects,
               the fold of the DAG, the policies and the proof of signatures,
               on the data and memo crates. The core re-exports each module.

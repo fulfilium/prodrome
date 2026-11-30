@@ -7,10 +7,12 @@ use prodrome::fold::Order;
 use prodrome::literal::{print_literal, Finite, Value};
 use proptest::prelude::*;
 
-/// A schema with one real field, `level`, read by a total order.
+/// A schema with one real field, `level`, read by a total order, and a term
+/// field, `aim`, so that law 105 holds over a schema with a term field.
 pub(crate) const LEVELS: &str = "Schema(key='probe', events=(Event(name='Measured', fields=(\
 Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
-Field(name='actor', type=Text()), Field(name='level', type=Real()))),), \
+Field(name='actor', type=Text()), Field(name='level', type=Real()), \
+Field(name='aim', type=Term()))),), \
 registers=(Register(name='level', order=Total(), inflationary=False, \
 writes=(Write(event='Measured', field='level'),)),))";
 
@@ -20,7 +22,10 @@ fn levels() -> Declaration {
 
 /// The event `Measured` with `level` written as `literal`.
 fn measured(literal: &str) -> String {
-    format!("Measured(probe='p', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', level={literal})")
+    format!(
+        "Measured(probe='p', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', level={literal}, \
+         aim=Least(terms=(Ref(todo='a'), Flat(value=0.5))))"
+    )
 }
 
 /// The print of a term's number `x` (SPEC §2): the one spelling of a float.
@@ -30,7 +35,7 @@ fn printed(x: f64) -> String {
 
 fn level(event: &Declared) -> Real {
     match event.data() {
-        [_, _, _, Datum::Real(real)] => *real,
+        [_, _, _, Datum::Real(real), Datum::Term(_)] => *real,
         other => panic!("Measured holds one real, got {other:?}"),
     }
 }

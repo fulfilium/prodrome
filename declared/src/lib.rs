@@ -4,7 +4,9 @@
 //!
 //! [`Declared`], an event of a declared schema, implements `Schema` by
 //! interpreting its [`Declaration`]. A declared schema has no price (design
-//! §4).
+//! §4). A field of the type `Term()` holds a term of SPEC §7 as a value
+//! ([`TermDatum`]): the schema's reading compares the term and does not
+//! evaluate it.
 //!
 //! The text form is the literal grammar of SPEC §2 under the closed
 //! vocabulary [`Form`], so that objects and schemas share one parser, one
@@ -14,8 +16,10 @@
 mod admit;
 mod event;
 mod language;
+mod nested;
 mod order;
 mod real;
+mod term;
 
 use std::fmt;
 use std::sync::Arc;
@@ -25,6 +29,7 @@ pub use event::{Datum, Declared, Key, Registers};
 pub use language::{Event, Field, Form, Least, Poset, Register, Type, Write};
 pub use order::Valued;
 pub use real::Real;
+pub use term::TermDatum;
 
 use admit::{Admitted, Reg, Shape};
 use order::Interpreted;
@@ -173,7 +178,8 @@ impl fmt::Debug for Declaration {
     }
 }
 
-/// Its events are its constructors, and it nests none.
+/// Its events are its constructors. It nests the constructors of the terms
+/// of SPEC §7 where a field is a term, and no constructor otherwise.
 impl Listed for Declaration {
     fn events(&self) -> Vec<&str> {
         self.0
@@ -184,15 +190,17 @@ impl Listed for Declaration {
     }
 
     fn nested(&self) -> Vec<&str> {
-        Vec::new()
+        self.0.nested.names()
     }
 }
 
-/// Its constructors, each with its declared field order: §2's whitelist
-/// for its events.
+/// Its constructors, each with its declared field order, and the
+/// constructors that its fields hold: §2's whitelist for its events. The
+/// unique law keeps the two sets apart.
 impl Vocabulary for Declaration {
     fn signature(&self, name: &str) -> Option<Signature<'_>> {
         self.event(name)
             .map(|event| Signature::Owned(&self.shape(event).names))
+            .or_else(|| self.0.nested.signature(name))
     }
 }

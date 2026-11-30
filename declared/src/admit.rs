@@ -8,6 +8,7 @@ use prodrome_data::event::{Hash, ENVELOPE_SIGNATURES};
 use prodrome_data::literal::print_literal;
 
 use super::language::{Event, Form, Least, Poset, Type};
+use super::nested::Nested;
 use super::order::{Closure, Interpreted};
 use super::Datum;
 use super::Slot;
@@ -22,9 +23,10 @@ pub enum Law {
     /// of its text, as an object's is (SPEC §3).
     Canonical,
     /// Names are unique among events (none has an envelope's name or the
-    /// grammar's own), among the fields of an event, among registers, among
-    /// an enum's alternatives and a machine's covers, and among the writes
-    /// into a register (one per event).
+    /// grammar's own, and none has the name of a term's constructor where a
+    /// field is a term), among the fields of an event, among registers,
+    /// among an enum's alternatives and a machine's covers, and among the
+    /// writes into a register (one per event).
     Unique,
     /// Every event has the key field, a text.
     Key,
@@ -94,6 +96,8 @@ pub(crate) struct Admitted {
     pub(crate) key: String,
     pub(crate) events: Vec<Shape>,
     pub(crate) registers: Vec<Reg>,
+    /// The constructors that the fields of the events hold.
+    pub(crate) nested: Nested,
 }
 
 /// An event constructor, resolved.
@@ -140,7 +144,7 @@ fn reserved(name: &str) -> bool {
 
 /// The type of the items of `ty`, through every list: `ty` itself where it
 /// is no list.
-fn leaf(ty: &Type) -> &Type {
+pub(crate) fn leaf(ty: &Type) -> &Type {
     match ty {
         Type::List(item) => leaf(item),
         Type::Text
@@ -149,7 +153,8 @@ fn leaf(ty: &Type) -> &Type {
         | Type::Instant
         | Type::Reference
         | Type::ReferenceTo(_)
-        | Type::Enum(_) => ty,
+        | Type::Enum(_)
+        | Type::Term => ty,
     }
 }
 
@@ -171,7 +176,8 @@ pub(crate) fn admit(text: &str) -> Result<Admitted, Refusal> {
             format!("the text does not print back the same; its canonical print is {canonical}"),
         );
     }
-    unique(&form)?;
+    let nested = Nested::of(&form);
+    unique(&form, nested)?;
     stamped(&form)?;
     let orders = typed(&form)?;
     let registers = ordered(&form, &orders)?;
@@ -212,10 +218,11 @@ pub(crate) fn admit(text: &str) -> Result<Admitted, Refusal> {
         key: form.key,
         events,
         registers,
+        nested,
     })
 }
 
-fn unique(form: &Form) -> Result<(), Refusal> {
+fn unique(form: &Form, nested: Nested) -> Result<(), Refusal> {
     if let Some(name) = form
         .events
         .iter()
@@ -225,6 +232,20 @@ fn unique(form: &Form) -> Result<(), Refusal> {
         return refuse(
             Law::Unique,
             format!("the event {name} takes a name the database's own vocabulary has"),
+        );
+    }
+    if let Some(name) = form
+        .events
+        .iter()
+        .map(|e| e.name.as_str())
+        .find(|n| nested.signature(n).is_some())
+    {
+        return refuse(
+            Law::Unique,
+            format!(
+                "the event {name} takes the name of a constructor of a term, and a field of \
+                 the schema is a term"
+            ),
         );
     }
     if let Some(name) = repeated(form.events.iter().map(|e| e.name.as_str())) {
