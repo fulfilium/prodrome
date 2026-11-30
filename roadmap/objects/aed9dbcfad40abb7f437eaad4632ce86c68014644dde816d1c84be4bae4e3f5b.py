@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-162', at=datetime(2026, 11, 30, 0, 37, 40), actor='github-mirror', text='A deep closed term overflows the call stack: every reader of a Closed folds it by recursion', note=''))
