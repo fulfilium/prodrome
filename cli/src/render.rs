@@ -3,7 +3,7 @@
 //! Every function here is total and returns a `String`: the binary is the only
 //! thing that writes to a stream, so a test drives a verb and reads its answer.
 
-use prodrome::event::TodoId;
+use prodrome::event::{TodoEvent, TodoId};
 use prodrome::fold::Kind;
 use prodrome::fpl::{mk_absent, Lack, Prodrome};
 use prodrome::names::{Named, Reads};
@@ -11,7 +11,7 @@ use prodrome::registers::Genesis;
 use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
 use prodrome::words::{calls, short};
 
-use crate::price::iso;
+use crate::price::{iso, Stated};
 use crate::waits::{home_of, name, named, node_of, store_name, On, Wait, Waits};
 use crate::{Reading, Row};
 
@@ -278,6 +278,46 @@ fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
     }
 }
 
+/// Where the price `term` of `row` came from, as far as the store knows:
+/// the actor and the instant of the last `SpecRevised` of the row's stream
+/// that wrote `term`, and its note where it has one. A term whose words are
+/// its literal holds no reference that names its source, such as a
+/// snapshot, so the note of its write is the one place that names it.
+fn priced_by(reading: &Reading, row: &Row, term: &prodrome::term::Term) -> String {
+    let written = reading
+        .rows
+        .nodes()
+        .iter()
+        .rev()
+        .filter(|node| row.stream.contains(node.name()))
+        .filter_map(|node| match node.event() {
+            Some(TodoEvent::SpecRevised(revised)) if revised.spec == *term => Some(revised),
+            Some(
+                TodoEvent::SpecRevised(_)
+                | TodoEvent::Created(_)
+                | TodoEvent::Completed(_)
+                | TodoEvent::Cancelled(_)
+                | TodoEvent::Reopened(_)
+                | TodoEvent::Tended(_)
+                | TodoEvent::Authored(_),
+            )
+            | None => None,
+        })
+        .next();
+    match written {
+        None => String::new(),
+        Some(revised) if revised.note.is_empty() => {
+            format!("{} at {}", revised.actor.as_str(), iso(revised.at))
+        }
+        Some(revised) => format!(
+            "{} at {}: {}",
+            revised.actor.as_str(),
+            iso(revised.at),
+            revised.note
+        ),
+    }
+}
+
 /// One todo in full, `None` when the DAG has never mentioned it.
 ///
 /// The spec prints each call by the word that names its body
@@ -321,13 +361,26 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
                 .map(|hash| words.called(hash).to_string()),
         ),
     );
+    let stated = waits.stated(entry, &words);
     field(
         &mut out,
         "stated",
-        waits
-            .stated(entry, &words)
+        stated
+            .as_ref()
             .map_or(String::new(), |stated| stated.to_string()),
     );
+    match &stated {
+        Some(Stated::Term(term)) => field(&mut out, "priced by", priced_by(reading, entry, term)),
+        Some(
+            Stated::Priority(_)
+            | Stated::Deadline(_)
+            | Stated::As(_)
+            | Stated::MostUrgentOf(_)
+            | Stated::Call(_)
+            | Stated::Snapshot(_),
+        )
+        | None => {}
+    }
     field(
         &mut out,
         "waits on",

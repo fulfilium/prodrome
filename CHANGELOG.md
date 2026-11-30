@@ -79,6 +79,45 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A snapshot: the price of a todo as it stands, written as a plain
+  term** (`docs/design-kernel-definitions.md`, stage 5; SPEC §7.2, "A
+  snapshot"; law 104). `fpl::snapshot(links, node)` gives the link of a
+  node over all of time as one term with no reference, no call, no `After`
+  and no `Recur`: each stretch of the link compiled against the
+  environment of the node's member, without the final normal form of
+  `chain::compile`, which can move a knot outside the years 1 to 9999,
+  and each layer rebuilt by its smart constructor
+  (`Closed::printable`). It refuses a node with a stretch on a loop or a
+  stretch that does not link, and names the first such stretch
+  (`Unsnapped::OnLoop`, `Unsnapped::Unlinked`), a term deeper than the
+  bound (`TooDeep`), and a term with an instant that the grammar does not
+  print (`Unprintable`). The command line writes one with `add` or
+  `revise` and `--snapshot-of TODO` or `--snapshot-of DIR/TODO`, a new
+  form of the price group, at the write's instant, and `--with DIR` on
+  `add` and `revise` gives the stores that the other todo reads. The note
+  of the write says where the term came from (`snapshot of TODO as read at
+  ISO`). Another new form, `--term TERM`, writes a term with no reference
+  and no call, and the line `stated` of `show` gives it for a price that no
+  shorter words write, such as a snapshot. `show` gives such a price the
+  line `priced by`, with the actor, the instant and the note of its write.
+  The command refuses, with exit status 2 and the form to type instead, a
+  todo that the store does not hold, a todo named by its genesis, a todo
+  on a loop or that does not link at some instant, a todo that reads a
+  store that the command did not read, a term deeper than the bound or
+  with an instant outside the years, and an event that a reader of the
+  store could not parse. No stored constructor and no event is new, and no
+  stored byte, print, hash or reading of a store changes. The snapshot of
+  the worked case, `claim(0.7, 0.4)`, has 32 nodes and 613 bytes; on
+  generated sets of 200 and 2,000 todos, the median snapshot has 23 and 26
+  nodes (776 and 863 bytes) and the largest 38 and 55 nodes (1,444 and
+  2,042 bytes); a snapshot of a term at the bound of depth takes 1.2 ms
+  (`cargo run --release --example snapshot_cost -p prodrome-core`).
+- **The vector `conformance/snapshot.py`**, written by hand: the snapshot
+  of the worked case, its print and its readings, and the row that it
+  prices after a later revise of the claim, with the store of the claim
+  absent. The vector vocabulary gains `Snapshots` and `SnapshotCase`. No
+  existing vector changes.
+
 - **The command line defines words and calls them**
   (`docs/design-kernel-definitions.md`, stage 4). `prodrome define NAME
   BODY` writes one `Defined` and prints the hash of the body. In the body,

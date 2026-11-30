@@ -19,6 +19,7 @@ mod lack;
 mod link;
 mod node;
 pub mod observe;
+mod snapshot;
 mod stores;
 mod unknown;
 mod walk;
