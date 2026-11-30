@@ -4,29 +4,49 @@
 //! `Closed`. The type has no constructor for a reference, so a reader of a
 //! closed term has no case for one.
 
+use std::fmt;
+
+use super::depth;
 use super::fix::{self, infallible, Fix};
 use super::{normalize, KernelF, Term, TermF};
 
-/// The fixed point `Closed ≅ KernelF Closed`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Closed(Box<KernelF<Closed>>);
+/// The fixed point `Closed ≅ KernelF Closed`. Each node holds the depth of
+/// its term (SPEC §7, "Depth").
+#[derive(Clone, PartialEq)]
+pub struct Closed {
+    layer: Box<KernelF<Closed>>,
+    depth: usize,
+}
 
 impl Closed {
     /// A closed term of one layer, built without the checks of the `mk_*`
-    /// constructors, as [`Term::new`] is.
-    #[inline]
+    /// constructors, as [`Term::new`] is. It is not inlined, as
+    /// [`Term::new`] is not.
+    #[inline(never)]
     pub fn new(layer: KernelF<Closed>) -> Closed {
-        Closed(Box::new(layer))
+        let depth = depth::of_kernel(&layer, Closed::depth);
+        Closed {
+            layer: Box::new(layer),
+            depth,
+        }
     }
 
     #[inline]
     pub fn out(&self) -> &KernelF<Closed> {
-        &self.0
+        &self.layer
     }
 
     #[inline]
     pub(crate) fn into_out(self) -> KernelF<Closed> {
-        *self.0
+        *self.layer
+    }
+
+    /// The depth of the term (SPEC §7, "Depth"): the link gives no closed
+    /// term deeper than [`DEPTH`](super::DEPTH).
+    #[inline]
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
     }
 
     /// `term` as a closed term, where it holds no reference and no call;
@@ -68,6 +88,14 @@ impl Closed {
     /// Whether `node` holds of this term or of any term beneath it.
     pub fn any(&self, node: impl Fn(&KernelF<bool>) -> bool) -> bool {
         fix::any(self, &node)
+    }
+}
+
+/// The term as its layers, as a derived `Debug` of
+/// `Closed(Box<KernelF<Closed>>)` prints it.
+impl fmt::Debug for Closed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Closed").field(self.out()).finish()
     }
 }
 

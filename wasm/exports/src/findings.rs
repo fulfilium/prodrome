@@ -2,17 +2,19 @@
 //! (`docs/design-kernel-definitions.md`, section 3): the nodes that the set
 //! of stores does not hold, as `"nodes"`, and, where a call did not expand,
 //! the finding of each such call, as `"calls"`. A stretch with no such call
-//! has no key `"calls"`.
+//! has no key `"calls"`. A stretch whose link would be deeper than the bound
+//! on the depth of a term (SPEC §7.2) has the key `"tooDeep"`, `true`, and
+//! any other stretch has no such key.
 
 use std::collections::BTreeSet;
 
 use prodrome::event::Hash;
-use prodrome::fpl::{Node, Prodrome, Unknown};
+use prodrome::fpl::{Nesting, Node, Prodrome, Unknown};
 use prodrome::term::{Sort, Unexpanded, Unfit};
 use serde_json::{json, Map, Value};
 
-/// The keys of an `Unknown`: `"nodes"`, and `"calls"` where a call did not
-/// expand.
+/// The keys of an `Unknown`: `"nodes"`, `"calls"` where a call did not
+/// expand, and `"tooDeep"` where the link would be too deep.
 pub fn unknown_keys(unknown: &Unknown) -> Map<String, Value> {
     let mut keys = Map::new();
     keys.insert("nodes".into(), nodes_json(&unknown.nodes));
@@ -22,15 +24,22 @@ pub fn unknown_keys(unknown: &Unknown) -> Map<String, Value> {
             Value::Array(unknown.calls.iter().map(finding_json).collect()),
         );
     }
+    match unknown.nesting {
+        Nesting::Within => {}
+        Nesting::TooDeep => {
+            keys.insert("tooDeep".into(), Value::Bool(true));
+        }
+    }
     keys
 }
 
-/// The `Unknown` that `value`'s keys `"nodes"` and `"calls"` hold.
+/// The `Unknown` that `value`'s keys `"nodes"`, `"calls"` and `"tooDeep"`
+/// hold.
 ///
 /// # Errors
 ///
-/// A key `"nodes"` that is missing or is not a list of nodes, or a finding
-/// that does not parse.
+/// A key `"nodes"` that is missing or is not a list of nodes, a finding
+/// that does not parse, or a key `"tooDeep"` that is not `true`.
 pub fn unknown_from_json(value: &Value) -> Result<Unknown, &'static str> {
     let nodes = value
         .get("nodes")
@@ -52,17 +61,33 @@ pub fn unknown_from_json(value: &Value) -> Result<Unknown, &'static str> {
             .map(finding_from_json)
             .collect::<Result<_, _>>()?,
     };
-    Ok(Unknown { nodes, calls })
+    let nesting = match value.get("tooDeep") {
+        None => Nesting::Within,
+        Some(Value::Bool(true)) => Nesting::TooDeep,
+        Some(_) => return Err("linked: the key tooDeep of a stretch is not true"),
+    };
+    Ok(Unknown {
+        nodes,
+        calls,
+        nesting,
+    })
 }
 
 /// The unknown nodes and the findings as a reader's text: the nodes as their
-/// JSON, then each finding.
+/// JSON, then each finding, then the depth where the link would be too
+/// deep.
 #[must_use]
 pub fn unknown_text(unknown: &Unknown) -> String {
     let mut text = nodes_json(&unknown.nodes).to_string();
     for call in &unknown.calls {
         text.push_str("; ");
         text.push_str(&call.to_string());
+    }
+    match unknown.nesting {
+        Nesting::Within => {}
+        Nesting::TooDeep => {
+            text.push_str(&format!("; {}", unknown.nesting));
+        }
     }
     text
 }
@@ -95,6 +120,7 @@ pub fn finding_json(finding: &Unexpanded) -> Value {
         Unexpanded::Undefined(_) => json!({"finding": "undefined"}),
         Unexpanded::Unfit(_, unfit) => json!({"finding": "unfit", "unfit": unfit_json(unfit)}),
         Unexpanded::TooLarge(_, gas) => json!({"finding": "tooLarge", "gas": gas.to_string()}),
+        Unexpanded::TooDeep(_) => json!({"finding": "tooDeep"}),
     };
     if let Value::Object(out) = &mut out {
         out.insert(
@@ -138,6 +164,7 @@ pub fn finding_from_json(value: &Value) -> Result<Unexpanded, &'static str> {
             .and_then(|gas| gas.parse().ok())
             .map(|gas| Unexpanded::TooLarge(definition.clone(), gas))
             .ok_or(malformed),
+        Some("tooDeep") => Ok(Unexpanded::TooDeep(definition)),
         Some("unfit") => value
             .get("unfit")
             .and_then(unfit_from_json)

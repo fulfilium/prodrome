@@ -78,7 +78,13 @@ case "${1:-all}" in
   lint) lint ;;
   test) test ;;
   long) long ;;
-  all) lint && test ;;
+  # Each part runs as a command of its own, and not on the left of `&&`,
+  # where bash does not apply `set -e` inside the function: so a failed
+  # command in `lint` stops the script.
+  all)
+    lint
+    test
+    ;;
   *)
     echo "usage: $0 [lint|test]" >&2
     exit 2
