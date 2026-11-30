@@ -2,10 +2,19 @@
 //! policies that read nothing but the event. The trait `Policy`, which a
 //! store asks, names the history of a store, so it is in `prodrome-dag`,
 //! with the impls for these types.
+//!
+//! A policy also gives the limit of the gas of one call of a reading (SPEC
+//! §7.5), and [`LIMIT`] is the limit that every policy gives unless it says
+//! otherwise.
 
 use std::collections::BTreeSet;
 
 use crate::event::Actor;
+
+/// The default limit of the gas of one call: 49,150 nodes (SPEC §7.5, and
+/// `docs/design-kernel-definitions.md`, section 3, "Where the limit
+/// lives").
+pub const LIMIT: u128 = 49_150;
 
 /// The answer of a policy for one event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

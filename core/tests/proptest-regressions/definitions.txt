@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 63676078badcee8233af08e64bd9da7ff0484f6a4ff1a70e1e8b38074e377be0 # shrinks to script = Script [Memory, Memory, Memory]   0: Append { by: Ada, of: Ada, writing: Signed, event: Defined(name='pick', at=datetime(2026, 9, 1, 0, 0, 0), actor='ada', body=Arg(index=0, sort='term'), note='') }   1: Append { by: Ada, of: Ada, writing: Foreign { dep: 1 }, event: Created(todo='alpha', at=datetime(2026, 9, 1, 0, 0, 0), actor='ada', text='t476', note='') } 

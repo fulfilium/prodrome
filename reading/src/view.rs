@@ -15,7 +15,7 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::policy::Everything;
 use prodrome_fpl::fpl::{self, Candidates, Env, Instant, Linked, Outcome, Path, Stores};
-use prodrome_term::term::{Term, DEPTH};
+use prodrome_term::term::{Bodies, Term, DEPTH};
 use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
@@ -427,17 +427,24 @@ fn lowered(candidates: &Candidates) -> String {
 /// prodrome included, under the confirmed environment (law 18 (c)). Where the
 /// row is on a loop at `t`, its standing holds the path of `loop_path`.
 ///
-/// `entries(nodes, t, policy)` is [`entries_with`] with no other store.
+/// Each function is expanded with the bodies that `bodies` holds for its
+/// prodrome ([`fold::stores`]), and a row whose walk reaches a call that
+/// does not expand does not link, with the call's finding. A reader of a
+/// store that holds no `Defined` gives the empty [`fpl::Library`].
+///
+/// `entries(nodes, bodies, t, policy)` is [`entries_with`] with no other
+/// store.
 ///
 /// # Errors
 ///
 /// Returns an error where [`fold::flatten`] cannot build a function.
 pub fn entries<E: Row + History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     t: Datetime,
     policy: &impl Policy<E>,
 ) -> Result<Vec<Entry<E>>, ProdromeError> {
-    entries_with(nodes, t, policy, &Stores::new())
+    entries_with(nodes, bodies, t, policy, &Stores::new())
 }
 
 /// The set of stores that the rows of `nodes` read at `t` under `policy`
@@ -448,7 +455,9 @@ pub fn entries<E: Row + History + Bind>(
 /// reading of that prodrome is the reading of `nodes`. This holds for a
 /// prodrome of `nodes` that holds only its `Genesis`, which
 /// [`fold::stores`] gives no member, too: in its place, the set holds an
-/// empty member. The names that `others` declares stay declared.
+/// empty member. The names that `others` declares stay declared. Each
+/// prodrome of `nodes` calls the bodies that `bodies` holds for it, and the
+/// limit of the gas of one call is the policy's.
 ///
 /// `others` is a set of stores of other DAGs, as [`fold::stores`] builds
 /// one. For two directories of one store, a host builds `others` from the
@@ -462,12 +471,14 @@ pub fn entries<E: Row + History + Bind>(
 /// Returns an error where [`fold::flatten`] cannot build a function.
 pub fn stores_with<E: History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     t: Datetime,
     policy: &impl Policy<E>,
     others: &Stores,
 ) -> Result<Stores, ProdromeError> {
     set_of(
         nodes,
+        bodies,
         &registers::fold(nodes),
         fpl::instant_of(t),
         policy,
@@ -478,25 +489,32 @@ pub fn stores_with<E: History + Bind>(
 /// [`stores_with`], over the fold `state` of `nodes`.
 fn set_of<E: History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     state: &Folded<E>,
     now: Instant,
     policy: &impl Policy<E>,
     others: &Stores,
 ) -> Result<Stores, ProdromeError> {
-    let own = fold::stores(state, now, policy)?;
+    let own = fold::stores(state, bodies, now, policy)?;
     let held: BTreeSet<fpl::Prodrome> = nodes
         .iter()
         .map(|node| fold::prodrome_of(node.genesis().as_ref()))
         .collect();
-    let mut set = others.clone();
+    let mut set = others.clone().limited(policy.limit());
     for prodrome in held {
-        match own.member(&prodrome) {
-            Some(member) => set = set.with(prodrome, member.clone()),
-            None if others.member(&prodrome).is_some() => {
-                set = set.with(prodrome, fpl::Member::default());
-            }
-            None => {}
+        let member = match own.member(&prodrome) {
+            Some(member) => member.clone(),
+            None if others.member(&prodrome).is_some() => fpl::Member::default(),
+            None => continue,
+        };
+        // The prodrome reads its own bodies, also where `others` holds
+        // another copy of it.
+        match (bodies.get(&prodrome), others.member(&prodrome)) {
+            (Some(own), _) => set = set.defining(prodrome.clone(), own.clone()),
+            (None, Some(_)) => set = set.defining(prodrome.clone(), Bodies::new()),
+            (None, None) => {}
         }
+        set = set.with(prodrome, member);
     }
     Ok(set)
 }
@@ -516,11 +534,12 @@ fn set_of<E: History + Bind>(
 /// Returns an error where [`fold::flatten`] cannot build a function.
 pub fn entries_with<E: Row + History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     t: Datetime,
     policy: &impl Policy<E>,
     others: &Stores,
 ) -> Result<Vec<Entry<E>>, ProdromeError> {
-    Ok(read_with(nodes, t, policy, others)?.entries)
+    Ok(read_with(nodes, bodies, t, policy, others)?.entries)
 }
 
 /// The rows of [`entries_with`], and the set of [`stores_with`] that their
@@ -540,13 +559,14 @@ pub struct Read<E: Row> {
 /// Returns an error where [`fold::flatten`] cannot build a function.
 pub fn read_with<E: Row + History + Bind>(
     nodes: &[Node<E>],
+    bodies: &fpl::Library,
     t: Datetime,
     policy: &impl Policy<E>,
     others: &Stores,
 ) -> Result<Read<E>, ProdromeError> {
     let state = registers::fold(nodes);
     let now = fpl::instant_of(t);
-    let set = set_of(nodes, &state, now, policy, others)?;
+    let set = set_of(nodes, bodies, &state, now, policy, others)?;
     // One value links every row, so a function that many rows read is
     // built once.
     let mut links = fpl::Links::new(&set);
@@ -651,7 +671,7 @@ mod tests {
             authored("alpha", 1, "ada", Some(mk_flat(0.25).expect("valid"))),
             mk_completed("alpha", at(3), "triage", "").expect("valid"),
         ]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -677,7 +697,7 @@ mod tests {
     #[test]
     fn an_unconfirmed_record_makes_the_entry_provisional_without_a_claim() {
         let nodes = chain(vec![authored("alpha", 1, "triage", None)]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -707,7 +727,7 @@ mod tests {
             "ada",
             Some(mk_flat(0.5).expect("valid")),
         )]);
-        let entries = entries(&nodes, at(1), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(1), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -724,7 +744,7 @@ mod tests {
             authored("alpha", 1, "ada", Some(mk_flat(0.2).expect("valid"))),
             mk_completed("alpha", at(3), "ada", "").expect("valid"),
         ]);
-        let entries = entries(&nodes, at(9), &roster()).expect("folds");
+        let entries = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [entry] = &entries[..] else {
             panic!("one todo")
         };
@@ -753,13 +773,13 @@ mod tests {
             authored("group", 1, "ada", Some(group)),
             mk_completed("beta", at(3), "ada", "").expect("valid"),
         ]);
-        let rows = entries(&nodes, at(2), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(2), &roster()).expect("folds");
         // The harmonic mean of 0.25 and 0.5 while both are open ...
         assert_eq!(rows[2].key.as_str(), "group");
         let value = |row: &Entry<Event>| row.value().expect("linked").expect("a value");
         assert!((value(&rows[2]) - 1.0 / 3.0).abs() < 1e-12);
         // ... and of 0.25 and 1.0 once beta is done.
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         assert!((value(&rows[2]) - 0.4).abs() < 1e-12);
         assert_eq!(rows[2].unlinked(), None);
     }
@@ -772,7 +792,7 @@ mod tests {
             "ada",
             Some(fpl::mk_ref("ghost".to_owned()).expect("valid")),
         )]);
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         assert_eq!(fpl::print_term(rows[0].spec()), "Ref(todo='ghost')");
         let ghost = fpl::Node::new(fpl::Prodrome::Legacy, "ghost");
         assert_eq!(
@@ -803,7 +823,7 @@ mod tests {
             prodrome_todo::event::mk_created("gamma", at(1), "ada", "a note", "").expect("valid"),
             authored("group", 1, "ada", Some(group)),
         ]);
-        let rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         let [alpha, beta, gamma, group] = &rows[..] else {
             panic!("four todos")
         };
@@ -834,7 +854,7 @@ mod tests {
             ),
             authored("epsilon", 1, "ada", Some(mk_flat(0.25).expect("valid"))),
         ]);
-        let mut rows = entries(&nodes, at(9), &roster()).expect("folds");
+        let mut rows = entries(&nodes, &fpl::Library::new(), at(9), &roster()).expect("folds");
         rows.sort_by(list_order);
         let order: Vec<&str> = rows.iter().map(|row| row.key.as_str()).collect();
         // Ascending in value, ties by id; then `absent` and the unlinked, by id.

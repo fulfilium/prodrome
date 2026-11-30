@@ -1,4 +1,4 @@
-//! Laws 118 to 120 (SPEC §7, "Depth"): the bound on the depth of a term.
+//! Laws 119 to 121 (SPEC §7, "Depth"): the bound on the depth of a term.
 //! Every term that the smart constructors, the parse, `expand` and the link
 //! give is within the bound; a term or a link beyond the bound is a finding,
 //! and never another number; and no reader overflows a stack of one MiB on a
@@ -156,7 +156,7 @@ fn afters(term: &Closed) -> usize {
         .unwrap_or(0)
 }
 
-/// Law 118: the smart constructors build each shape at the bound and refuse
+/// Law 119: the smart constructors build each shape at the bound and refuse
 /// it one level deeper, with the depth in the refusal.
 #[test]
 fn the_smart_constructors_keep_the_bound() {
@@ -179,7 +179,7 @@ fn offsets(depth: usize, leaf: Term) -> Term {
     })
 }
 
-/// Law 118: the parse gives no term deeper than 128, the depth of the
+/// Law 119: the parse gives no term deeper than 128, the depth of the
 /// deepest literal that the grammar admits, and so no stored term is beyond
 /// the bound. A chain of 128 offsets over `Absent()`, a leaf with no field,
 /// parses; a chain of 129 does not, and nor does a chain of 128 over a
@@ -199,7 +199,7 @@ fn the_parse_gives_no_term_deeper_than_the_literal() {
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 118: each node holds the depth of its definition, the normal
+    /// Law 119: each node holds the depth of its definition, the normal
     /// form never makes a term deeper, and the chain compiler makes it at
     /// most one level deeper for each `After` on a path. `children` gives
     /// the children of `traverse`, in its order.
@@ -216,7 +216,7 @@ proptest! {
         prop_assert!(compiled.depth() <= closed.depth() + afters(&closed));
     }
 
-    /// Law 118: an open term holds the depth of its definition, and its
+    /// Law 119: an open term holds the depth of its definition, and its
     /// expansion with no call is the same depth.
     #[test]
     fn an_open_term_holds_its_depth(t in an_open_term()) {
@@ -240,7 +240,7 @@ fn nest(k: usize) -> (Term, usize, usize) {
     )
 }
 
-/// Law 118: a call whose plain expansion nests deeper than the bound does
+/// Law 119: a call whose plain expansion nests deeper than the bound does
 /// not expand, with the finding `TooDeep`, and a call within the bound
 /// expands to the term of its plain expansion. The nesting counts the call
 /// of the term as level 1 and each call that a body makes as one level, so
@@ -316,7 +316,7 @@ fn chain_reads_as_built(shape: Shape, length: usize, stores: &Stores, i: usize, 
     }
 }
 
-/// Law 119: a link deeper than the bound does not link, with the finding of
+/// Law 120: a link deeper than the bound does not link, with the finding of
 /// a term too deep, and never reads another number. For chains of each
 /// shape around the bound and far beyond it, on a stack of one MiB, the
 /// link of each todo reads the value of the term built by hand where its
@@ -338,7 +338,7 @@ fn a_chain_deeper_than_the_bound_does_not_link() {
     }
 }
 
-/// Law 119, through `link_term`: a term that reads the head of a chain too
+/// Law 120, through `link_term`: a term that reads the head of a chain too
 /// deep does not link, and one that reads a todo within the bound links.
 #[test]
 fn a_term_that_reads_a_chain_too_deep_does_not_link() {
@@ -375,7 +375,7 @@ fn read_closed(term: &Closed, now: Instant) {
     let _ = print_term(&printed);
 }
 
-/// Law 120: no reader overflows a stack of one MiB on a term at the bound.
+/// Law 121: no reader overflows a stack of one MiB on a term at the bound.
 /// For each shape, at the bound: the print and the hash of the term, the
 /// parse of the deepest print that the grammar admits, `Closed::of`, the
 /// clone, the comparison and the drop, the normal form, the fulfillment, the

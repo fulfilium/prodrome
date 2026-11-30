@@ -224,7 +224,7 @@ fn measure(shape: Shape, size: usize) {
     let chain = chain(&functions);
     let now = Datetime::new(2026, 12, 1, 0, 0, 0, 0).expect("a real instant");
     let (entries, rows) = best(|| {
-        view::entries(&chain, now, &Everything)
+        view::entries(&chain, &prodrome::fpl::Library::new(), now, &Everything)
             .expect("folds")
             .len()
     });

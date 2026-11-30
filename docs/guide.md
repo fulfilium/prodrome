@@ -333,16 +333,23 @@ store steps need `prodrome-store` and the crates below it, and the pricing
 steps need `prodrome-reading` and the crates below it (see the root
 documentation of `prodrome-core` for the sets). It does these steps:
 
-1. Open a store with `EventStore::<TodoEvent<Todo>>::new(&dir,
-   Untrusted::none())`, and call `init` to write its genesis.
+1. Open a store at the todo schema composed with the schema of
+   definitions: `EventStore::<Composed<Todo>, _>::at(&dir,
+   Untrusted::none(), composed::vocabulary()?)`. Open every store of todos
+   this way, whatever the directory holds. A store that holds no `Defined`
+   reads as it reads at the todo schema alone. Call `init` to write the
+   genesis. An event of the todo schema is on the left side:
+   `Both::of(Side::Left(event))`.
 2. Call `append` with a `Created` event, and then with a `SpecRevised` event
    whose spec is a `Decay`. Each event carries its own `at`. The store has
    no clock.
 3. Read the DAG with `store.dag()`. The store checks the hash of every
-   object as it reads it.
+   object as it reads it. `Composed::sides` gives the todo side's nodes,
+   and the bodies that the store's `Defined` events give each prodrome.
 4. Compute the state at one time: call `registers::fold` on the nodes, and
    then call `env` and `flatten` on the one prodrome.
-5. Call `fold::stores` to get the set of the store's prodromes, call `link`
+5. Call `fold::stores` with the bodies to get the set of the store's
+   prodromes, call `link`
    on the todo's node in that set, and compute its value with
    `Linked::fulfillment`. The answer is a standing: a value of the type
    `Option<f64>`, where `None` means `∅`, or `OnLoop`, or `Unknown` with

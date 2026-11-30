@@ -48,7 +48,13 @@ fn a_todo_with_a_flat_price_is_one_open_row_that_holds_the_price() {
         .expect("valid"),
     ];
     let nodes = chain(events).nodes().expect("a chain");
-    let rows = entries(&nodes, at(9), &Everything).expect("the log folds");
+    let rows = entries(
+        &nodes,
+        &prodrome_fpl::fpl::Library::new(),
+        at(9),
+        &Everything,
+    )
+    .expect("the log folds");
     let [row] = &rows[..] else {
         panic!("one todo, one row")
     };

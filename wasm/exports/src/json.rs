@@ -329,7 +329,7 @@ mod tests {
         }
     }
 
-    /// Law 120: the JSON of a term at the bound on the depth of a term
+    /// Law 121: the JSON of a term at the bound on the depth of a term
     /// (SPEC §7, "Depth"), and the JSON of its explanation, are written and
     /// printed on a stack of one MiB, the stack of a program built for
     /// `wasm32-unknown-unknown`. The JSON of a term nests more than

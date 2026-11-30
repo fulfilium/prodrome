@@ -12,25 +12,27 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use prodrome::composed::Composed;
 use prodrome::dag::Dag;
-use prodrome::event::{Hash, TodoEvent, TodoId};
+use prodrome::event::{Hash, TodoId};
 use prodrome::fold;
 use prodrome::fpl::{instant_of, Stores};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::registers;
+use prodrome::sides::Sided;
 
 use crate::findings::Findings;
 use crate::{left_out, Error, Store};
 
 /// The DAG of a store that the command line reads.
-type Held = Dag<TodoEvent<Todo>>;
+type Held = Dag<Composed<Todo>>;
 
 /// The other stores, each directory as the command named it.
 pub struct Others {
     opened: Vec<Opened>,
-    union: Dag<TodoEvent<Todo>>,
+    union: Held,
 }
 
 /// One directory that the command opened.
@@ -38,7 +40,7 @@ struct Opened {
     /// How the command named the directory, for its messages.
     named: Opening,
     store: Store,
-    dag: Arc<Dag<TodoEvent<Todo>>>,
+    dag: Arc<Held>,
 }
 
 /// How a command names a directory of another store.
@@ -69,7 +71,7 @@ impl Opening {
 
 /// The geneses of the prodromes of `dag` that a `Genesis` begins, and
 /// whether the DAG holds a legacy chain, which no genesis begins.
-pub fn geneses(dag: &Dag<TodoEvent<Todo>>) -> (BTreeSet<Hash>, Legacy) {
+pub fn geneses(dag: &Held) -> (BTreeSet<Hash>, Legacy) {
     let (named, roots): (BTreeSet<Hash>, BTreeSet<Hash>) = dag
         .geneses()
         .into_iter()
@@ -130,7 +132,7 @@ impl Others {
                 short(genesis)
             )));
         }
-        self.add(named, dag, policy);
+        self.add(named, dag, policy)?;
         Ok(())
     }
 
@@ -171,7 +173,8 @@ impl Others {
                 left.join("; ")
             )));
         }
-        let folded = registers::fold(&dag.nodes()?);
+        let (nodes, _) = Composed::sides(dag.nodes()?);
+        let folded = registers::fold(&nodes);
         let holding: Vec<Hash> = folded
             .prodromes()
             .iter()
@@ -195,19 +198,20 @@ impl Others {
                 )))
             }
         };
-        self.add(named, dag, policy);
+        self.add(named, dag, policy)?;
         Ok(genesis)
     }
 
     /// Add the store of `dag` to the union.
-    fn add(&mut self, named: Opening, dag: Arc<Dag<TodoEvent<Todo>>>, policy: &Untrusted) {
+    fn add(&mut self, named: Opening, dag: Arc<Held>, policy: &Untrusted) -> Result<(), Error> {
         self.union.extend(
             dag.objects()
                 .iter()
                 .map(|(name, object)| (name.clone(), object.clone())),
         );
-        let store = Store::new(named.dir(), policy.clone());
+        let store = crate::open(named.dir(), policy.clone())?;
         self.opened.push(Opened { named, store, dag });
+        Ok(())
     }
 
     /// The geneses of every store opened.
@@ -219,15 +223,17 @@ impl Others {
     }
 
     /// The set of the other stores at `at` under `policy`: [`fold::stores`]
-    /// over the union of their objects.
+    /// over the todo side of the union of their objects, with the bodies of
+    /// its `Defined` events.
     ///
     /// # Errors
     ///
     /// Where a function of a todo cannot be built.
     pub fn stores(&self, at: Datetime, policy: &Untrusted) -> Result<Stores, Error> {
-        let nodes = self.union.nodes()?;
+        let (nodes, bodies) = Composed::sides(self.union.nodes()?);
         Ok(fold::stores(
             &registers::fold(&nodes),
+            &bodies,
             instant_of(at),
             policy,
         )?)
@@ -288,7 +294,7 @@ fn open(named: &Opening, policy: &Untrusted) -> Result<(BTreeSet<Hash>, Arc<Held
             dir.display()
         )));
     }
-    let dag = Store::new(dir, policy.clone()).dag()?;
+    let dag = crate::open(dir, policy.clone())?.dag()?;
     let (geneses, legacy) = geneses(&dag);
     if legacy == Legacy::Held {
         return Err(Error::usage(format!(

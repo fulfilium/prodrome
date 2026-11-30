@@ -30,7 +30,7 @@ opt-level = 3
 [profile.dev.package.ed25519-dalek]
 opt-level = 3
 
-# THE READERS OF A TERM, OPTIMIZED EVEN IN A DEBUG BUILD. Law 120 checks
+# THE READERS OF A TERM, OPTIMIZED EVEN IN A DEBUG BUILD. Law 121 checks
 # that no reader of a term overflows the stack of one MiB of a program built
 # for `wasm32-unknown-unknown`, on a term at the bound on the depth of a term
 # (SPEC §7, "Depth"). A frame of these crates at opt-level 0 is five to eight
