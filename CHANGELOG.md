@@ -8,91 +8,352 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
-### Fixed
+## [0.12.0] - 2026-11-30
 
-- **A run of appends to one entity takes time that grows linearly with its
-  length, not faster than its square** (issue 158). An append read every
-  write to its entity twice: once to ask the refusal of the product of all
-  of them (`Product::grows`), and once to find the heads, its deps. The
-  fold of a store now keeps, for each entity, the heads and, for each
-  inflationary register, the writes of its reading, and updates them as it
-  places each write. A write costs one check for each head, and a write to
-  an inflationary register costs a product of two writes for each write of
-  its reading; a write to no inflationary register costs nothing more. An
-  append reads only what the fold keeps. By law 32, the product of the
-  writes of the readings refuses what the product of every write refuses.
-  The names, the deps, the refusals and the readings do not change, and no
-  stored byte changes (SPEC law 123). The script machine of law 68 checks
-  at every append that it answers what the scan of the whole stream
-  answers, and at every step that what the fold keeps equals what the
-  stream gives fresh (`laws::basis::fresh`). The new provided method
-  `Product::of_writes` builds the product of a set of writes, and
-  `Product::readings` gives the writes of the readings of a list of
-  registers; `verify` and the append both use them. On generated data,
-  10,000 appends to one entity in memory took 19.1 s before and take about
-  110 to 150 ms now; on disk, 20.2 s before and 1.0 to 2.7 s now. An entity
-  of 10,000 concurrent writes folds cold in 158 ms (30 ms before), and one
-  append above them takes 13 ms (199 ms before). Where those 10,000 writes
-  are incomparable values of one inflationary register, the cold fold takes
-  39 s (28 ms before) and the append 34 s (23 s before): each write is
-  compared with each value of the reading. Run
-  `cargo run --release --example append_run -p prodrome-core` and
-  `... --example wide_run ...` for the tables.
-- **A receipt into a store in memory or an overlay changes the DAG in place.**
-  `MemoryStore::receive` and `Overlay::receive` held a second reference to
-  the DAG until `Memory::admit` ran, so each receipt copied the whole DAG.
-  On generated data, two writers who append 10,000 events to one entity and
-  sync after each turn of 5 took 1.9 s of appends and 3.7 s of syncs, and
-  take about 150 ms of each now.
-- **The walk of `lacks` and `loop_path` keeps its own stack.** It
-  took one frame of the call stack for each reference that it followed,
-  and on one MiB it overflowed at a chain or a loop of about 1,019 todos in
-  a release build. `view::entries`, which gives the loop path of each row on
-  a loop, and the command line's lines for a row, which ask `lacks` what a
-  row that does not link waits on, read a ring of 3,000 todos on one MiB
-  now (SPEC law 120). The walk takes its steps in the same order.
-- **The gas of a call prices the bodies of a chain of calls from the
-  bottom up.** It took one frame of the call stack for each body of the
-  chain, so a chain of a few thousand bodies overflowed before `expand`
-  read the call. Each body is priced once, as before, and the gas is the
-  same number.
-- **`scripts/check.sh` with no argument stops at a failed command of
-  `lint`.** It ran `lint && test`, and bash does not apply `set -e` inside a
-  function on the left of `&&`, so a failed `cargo doc` did not stop it when
-  the last command of `lint` passed. The CI runs the two parts as two
-  calls, and was not affected.
+A todo can be priced by a call: a program writes a definition (a name for a
+body, a term with parameters), and a todo's price calls that body with
+arguments (`docs/design-kernel-definitions.md`, stages 3 to 5, pull requests
+#151, #159, #163, #166 and #167). The command line prices a todo as another
+todo of its store or of another store (`docs/design-cli-references.md`,
+stages 1 to 4, pull requests #155 and #156). A term has a bound on its depth
+(#164), and a reading links every row against one state (#161). Appends and
+receipts take time that grows linearly with their number (#160 and #157).
 
-- **A run of appends that share one key and one instant takes time that
-  grows linearly with its length, not with its square.** The twin check of
-  an append (SPEC §3) printed every held event with the same key and
-  instant again for each append. The store now groups those objects by the
-  digest of the print of their events (`event_id`) and prints each held
-  event once. The names that `append_all` answers and the objects it writes
-  do not change, and no stored byte changes (SPEC law 116). On generated
-  data, 10,000 appends with one key and one instant made 50,015,000 prints
-  in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
-  `cargo run --release --example twin_run -p prodrome-core` for the table.
-- **A reading links every row against one state, so its cost no longer
-  grows with the square of the rows that share a todo** (issue 144).
-  `fpl::Links` is a value made from a `Stores` that answers `link`,
-  `link_term` and `lacks` for any node of the set. It keeps the graph of
-  the references, its components, the stretches of each component and the
-  schedule of each node in each place, so a reading builds each of them
-  once and not once for each row. `fpl::link(node, stores)` is the value
-  asked once. `view::read_with` (and so `entries`, `entries_with` and
-  `Rows`), the wasm export `next_changes` and the command line's waits
-  link through one value. The new wasm export `link_nodes(genesis, stores)`
-  answers the link of every todo of a member from one value, keyed by the
-  todo, and the viewer reads it in place of one `link_node` for each todo.
-  For the viewer's links of a store, natively in a release build, the
-  random set of 2,000 todos takes 129 ms in place of 31.3 s, and the chain
-  of 1,000 takes 7.1 ms in place of 2.09 s. The value builds the components from the bottom
-  up, so a chain of 10,000 references links on a stack of 1 MiB; before,
-  a chain of 2,000 overflowed it. No reading changes: laws 94, 97, 98 and
-  115 and every vector pass unchanged, and a new law holds each answer of
-  the value to the link made alone, in any order of the questions (SPEC
-  law 117). On generated sets (`cargo run --release --example link_cost
-  -p prodrome-core`), `view::entries` takes, before and after:
+THE STORED FORMAT gains one event constructor, `Defined` (SPEC §4). No stored
+byte, print, hash, constructor field or vector that 0.11.0 holds changes. A
+store that holds no `Defined` reads at the composed schema, byte for byte, as
+it reads at the todo schema alone (SPEC law 110).
+
+### Before you upgrade
+
+Decide these three things before a program of yours writes to a store with
+0.12.0. To list the rows of your stores that change, run the check in
+section 14 of `docs/guide.md` with both releases.
+
+1. **The first `Defined` of a store is a step that cannot be undone (#159,
+   #166).** After it, a program that opens the store at the todo schema
+   alone, such as any program built with 0.11.0, reads each `Defined` as a
+   file that does not parse. That program reads every other object of the
+   store as before, but its reading leaves out each `Defined` and each
+   object that rests on one: each signature of a `Defined`, each snapshot
+   that a program took after the `Defined`, and each todo change whose deps
+   name a `Defined`. It keeps every other todo write. It refuses every
+   append to the store while the store holds such a file, and it refuses a
+   receipt whole when the replica that it receives holds a `Defined`. A
+   store with no `Defined` reads as before, byte for byte, at either
+   schema. The command line writes the first `Defined` only with
+   `--start-definitions`. Without the flag, `prodrome define` writes
+   nothing, exits with status 2, and says what the programs of the store
+   lose. Give the flag only when every program that writes the store reads
+   it at the composed schema.
+2. **A term is bounded at 192 levels of depth (#164, issue 162).** These
+   rows read a number in 0.11.0, and they do not link in 0.12.0: the head
+   of a chain of more than 192 dependent todos (each todo a layer over the
+   next, and each row more than 192 todos from the end of the chain), and a
+   todo whose call expands to a term that nests deeper than 192 levels. The
+   row prints "the linked term nests deeper than 192 levels". The smart constructors `mk_*` refuse a term
+   deeper than 192 levels with an error, and `mk_body` refuses a draft
+   deeper than 192 (`Inadmissible::TooDeep`).
+3. **`show` prints more lines (#155, #156, #166, #167).** For a price that
+   no shorter words write, such as `Flat(value=0.705)`, `Absent()` or a term
+   with an `After`, `show` prints the line `stated --term …` and the line
+   `priced by`, which names the actor, the instant and the note of each
+   write that the reading of the spec register names. For every other
+   priced todo, `show` prints the line `stated` with the command words that
+   write the price again (`--priority 40`, `--deadline 2026-10-15`, `--as
+   a`). It prints `waits on` for each todo that the price reads, and `waited
+   on by` for each todo that reads it. A program that reads the text of
+   `show` or `list` reads each of these lines. `show --json` and `list
+   --json` keep every key and every value of 0.11.0 and add keys (see
+   "Added"), so a program that reads the JSON needs no change.
+
+### Changed: calls that no longer compile, and what to write instead
+
+To open a store of todos, build the composed vocabulary and open the store
+at `Composed<P>`. A store with no `Defined` reads as before. To read it,
+split the nodes of the DAG into the todo nodes and the bodies of each
+prodrome. The quick start in the documentation of `prodrome-core` shows the
+calls:
+
+```rust
+let vocabulary = composed::vocabulary::<Todo>()?;
+let store = EventStore::<Composed<Todo>, _>::at(&dir, policy, vocabulary);
+let (nodes, bodies) = Composed::<Todo>::sides(store.dag()?.nodes()?);
+let rows = view::entries(&nodes, &bodies, now, store.policy())?;
+```
+
+`EventStore::<TodoEvent<Todo>>::new(&dir, policy)` still compiles. It opens
+the store at the todo schema alone, which reads as the first item of
+"Before you upgrade" says. A reader of a store that holds no `Defined`
+passes the empty `Library` (`Library::new()`).
+
+`prodrome-term`:
+
+| Item | Before | After |
+|---|---|---|
+| `TermF` | the 16 constructs of `KernelF` and `Ref` | adds the variant `Call { definition: Hash, args }` (#151). A `match` on `TermF` without a `_` arm needs an arm for it. A reader that reads terms from a link reads a `Closed` term, which holds no call. |
+| `schema::FieldSource` | the types are fixed to `Term`, `f64`, `Instant` and `Delta` | adds the types `Scalars` and `Child` and the methods `entity`, `hash` and `arguments`, and `real`, `at`, `span`, `child` and `children` return `Field<Self::Scalars::…>` and `Field<Self::Child>` (#151) |
+| `schema::Slot<A>` and `schema::Fields<A>` | `Slot<A>`, `Fields<A>` | `Slot<A, H = Infallible>` and `Fields<A, H = Infallible>`, with the variants `Arg`, `Arguments` and `Hash`, and `Rows` over `Fields<A, H>` (#151) |
+| `schema::kernel_fields` | `kernel_fields<A>(&KernelF<A>)` | `kernel_fields<A, S: Scalars>(&KernelF<A, S>)`, and it lists a slot of any scalars (#151) |
+| `schema::build` | `build(kind, source: &mut impl FieldSource)` | `source` must be a `FieldSource<Scalars = Given, Child = Term>` (#151) |
+| `Scalars` | the types `Number`, `At`, `Span` and `Entity` and four slot functions returning `Slot<A>` | adds the type `Hole` and the functions `literal_number` and `literal_span`, and the slot functions return `Slot<A, Self::Hole>`. A program that implements `Scalars` changes them (#151). `Given` is the only implementation in this repository. |
+| `mk_*` and `Term::depth` | the smart constructors accept a term of any depth | each smart constructor refuses a term deeper than 192 levels with an `FplError` (#164). `Term::new` does not check. `Term::depth`, `Closed::depth` and `Expanded::depth` are new. |
+
+`prodrome-fpl` and `prodrome-reading`:
+
+| Item | Before | After |
+|---|---|---|
+| `fpl::Standing::Unknown`, `observe::Seen::Unknown` | `Unknown(BTreeSet<Node>)` | `Unknown(Unknown)`. `Unknown { nodes, calls, nesting }` holds the todos that the set does not hold, the finding of each call that does not expand, and whether the link would be deeper than the bound (`Nesting::Within` or `Nesting::TooDeep`) (#151, #164). Write `unknown.nodes` where the code read the set. `Unknown::is_empty` is true where all three are empty. |
+| `breaks::Unlinked::nodes`, `view::Standing::Unknown`, `view::Unlinked::nodes` | `BTreeSet<Node>` | `Unknown` (#151). `view::Unlinked` has the new field `names`, so a struct literal names it. |
+| `reading::fold::stores` | `stores(folded, at, policy)` | `stores(folded, bodies: &Library, at, policy)` (#159) |
+| `reading::view::entries` | `entries(nodes, t, policy)` | `entries(nodes, bodies: &Library, t, policy)` (#159) |
+| `dag::Finding` | the variants of 0.11.0 | adds `Uncanonical(Hash)` (#153). A `match` on a `Finding` adds an arm. |
+| `dag::Policy` | a policy implements the methods of 0.11.0 | adds the provided method `limit`, which gives the limit of the gas of one call. Its default is `policy::LIMIT`, 49,150 nodes (#151), so a policy compiles unchanged. |
+| `data::fold::Product` | the methods of 0.11.0 | adds the provided methods `of_writes` and `readings` (#160), so a product compiles unchanged. |
+
+`prodrome-wire`:
+
+| Item | Before | After |
+|---|---|---|
+| `Rows` | `Rows<D, P>`, and `Rows::dag()` gives `&Dag<TodoEvent<P>>` | `Rows<D, E>` with `E: Sided<Side = TodoEvent<P>>`, and `dag()` gives `&Dag<E>`. For a store at `Composed<P>`, `E` is `Composed<P>` (#159). |
+| `Rows::of(dag, at, policy)` | `policy: &impl Policy<TodoEvent<P>>` | `policy: &(impl Policy<TodoEvent<P>> + Policy<Definitions>)`. It reads the todo side and the bodies of the DAG (#159). `Untrusted` implements both. |
+| `json_entries` | `json_entries<D, P>(&Rows<D, P>, &Select)` | `json_entries<D, E, P>(&Rows<D, E>, &Select)` (#159) |
+| `json_entry` | `json_entry(entry)` | `json_entry(entry, words: &Words, at)`. Call `rows.words(entry)` for the `Words` of a row, and pass the instant of the reading (#166). |
+
+`Rows::with_stores`, `Rows::stores`, `Rows::names`, `Rows::words`,
+`json_calls` and `json_definitions` are new (see "Added").
+
+`prodrome-cli` and `prodrome-github`:
+
+| Item | Before | After |
+|---|---|---|
+| `prodrome_cli::Store` | `EventStore<TodoEvent<Todo>, Untrusted>` | `EventStore<Composed<Todo>, Untrusted>`. Open it with the new `prodrome_cli::open(root, policy)` (#159). |
+| `prodrome_cli::Reading::rows` | `Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>` | `Rows<Arc<Dag<Composed<Todo>>>, Composed<Todo>>`. `Reading` has the new field `others` (#159, #156). |
+| `prodrome_cli::read` | `read(store, at)` | `read(store, at, others: Others)`. Pass `Others::none()` to read the store alone (#156). |
+| `render::list`, `render::show`, `json::show` | `list(reading)`, `show(reading, todo)` | `list(reading, waits: &mut Waits)`, `show(reading, waits, todo)`, and `json::show(reading, &Waits, todo)`. Build the `Waits` with `Waits::of(&reading, policy)` (#155, #156). |
+| `prodrome_cli::Outcome::left_out`, `Error::Unverified` | `left_out: Vec<String>`, `Unverified(Findings)` | `warnings: Vec<String>`, `Unverified(Of, Findings)`, where `Of` names the store that did not verify (#156) |
+| `prodrome_cli::command::Price`, `Command` | the fields `priority`, `deadline`, `start`, `end`, `lead_up_days` | adds the fields `priced_as`, `call`, `args`, `snapshot_of` and `term`, so a struct literal names them. `Command` has the new variant `Define`. (#155, #156, #166, #167) |
+| `prodrome_cli::price::term_of` | `term_of(&Price)` | removed. `price::Stated::of` parses a `Price` once into a `Stated`, and `Stated::term` gives the term (#155). |
+| `prodrome_github::plan`, `prodrome_github::Price` | `plan(delivery, proposal, dag: &Dag<TodoEvent<Todo>>)`, and `Price::Flat`, `Price::Deadline`, `Price::Ref` | `dag: &Dag<Composed<Todo>>`, and `Price::Stated(Stated)` in place of the three variants (#155, #159) |
+
+The WebAssembly module `prodrome-wasm-exports` (not published to crates.io)
+reads every store at `Composed<P>` as the command line does (#163):
+
+| Item | Before | After |
+|---|---|---|
+| the macro `schema!` | `schema!(Todos = TodoEvent<P>, priced)` | `schema!(Todos = P, composed)`. The arm `priced` is gone. |
+| `Replica` | `Replica::of` for the todo schema | `Replica::composed(objects, sender)` for `Composed<P>` |
+| `entries`, `prices`, `next_changes` | `<E: RowJson + History + Bind>(&Replica<E>, …)` | `<E: Sided<Side: RowJson + History + Bind>>(&SideReplica<E>, …)`. `Side: History + Bind` is enough for `prices` and `next_changes`. |
+| `Json` | `key_fields`, `key_values`, `register`, `value` | adds `fields_of(schema, key)` and `registers_of(schema, key)`, with defaults. `Json` is implemented for `Definitions` and for `Both<A, B>`. |
+| `prodrome_reading::sides::Sided` | `on_side`, `sides` | adds `side_vocabulary(vocabulary)` |
+
+`Holds` and `SideReplica` are new. The free `verify_objects`, `fold`,
+`registers` and `entries`, and `seal` and `merge_object`, read and write at
+`Composed<P>` too. A sealed event is a todo event, as the command line
+writes one.
+
+### Changed: readings
+
+Only two readings change. No other reading of a store that 0.11.0 can read
+changes, and every vector of 0.11.0 passes.
+
+- **A term deeper than 192 levels is not read (#164).** See the second item
+  of "Before you upgrade". A row that reads a number in 0.11.0 does not
+  link in 0.12.0 where its link would be deeper than 192 levels. Its JSON
+  holds `"tooDeep": true`, and the JSON of a finding of a call holds
+  `"finding": "tooDeep"`. The depth of a term counts the layers on its
+  longest path, and a `Piecewise` adds none, so the normal form never makes
+  a term deeper. The bound is 192: the 128 levels that the parse reads, and
+  64 more. A call counts each layer and each call of its expansion, from
+  one level below the place of the call in the stored term. The bound is
+  measured for a stack of one MiB in a build that optimizes the crates that
+  read a term. A program built at `opt-level = 0`, or one with a smaller
+  stack, runs a reader of a term on a thread of at least eight MiB.
+  `cargo run --release --example term_depth -p prodrome-core` prints the
+  depth at which each reader overflows.
+- **A todo change whose deps name a `Defined` is read (#159).** A store of
+  todos at the composed schema reads every write of the todo side, also a
+  change whose deps name an object of the definitions side. The fold reads
+  such a dep as a dep on an object of another entity, which places nothing,
+  and `verify` reports it. A program at the todo schema alone leaves out the
+  change (see the first item of "Before you upgrade"). A store with no
+  `Defined` holds no such change.
+
+### Added
+
+Each item below changes no existing reading, and no existing call fails to
+compile because of it.
+
+- **Bodies, calls and `expand` (#151; SPEC §7.5, laws 100 to 103).** A body
+  is a term whose fields can hold parameters of six sorts. A call is the
+  hash of a body and its arguments, and `expand` replaces each call with its
+  body, with its arguments in place of its parameters. `link` reads every
+  function expanded with the bodies of its own prodrome. A call that cannot
+  expand is an error and never a value: its row does not link, with the
+  call's finding, as a row that reads an unknown todo does not link.
+  - `prodrome-term`: `Holed`, `Param`, `Sort` and `Hole`; `BodyF`, `Draft`,
+    `Body` and `mk_body`, which admits a draft whose parameters are `0 … n −
+    1`, each used, each with one sort; `Argument` and `mk_call`, which a
+    writer calls at its edge to refuse a call that does not expand;
+    `expand(term, bodies, limit) -> Expanded`, which is total; `Expanded`,
+    `ExpandedF` and `Unexpanded` (`Undefined(hash)`, `Unfit(hash, Unfit)`,
+    `TooLarge(hash, gas)` and, from #164, `TooDeep(hash)`); `Bodies`;
+    `gas(term, bodies)` and `LIMIT`; `fpl::parse_body` and
+    `fpl::print_body`; `schema::body_fields`; `hash::body_own`;
+    `fpl::rebuilt`.
+  - `prodrome-fpl`: `Stores::defining`, `Stores::bodies`,
+    `Stores::limited` and `Stores::limit`; `fpl::Library`, the bodies of
+    each prodrome; `Standing::Unknown` holds the findings of the calls that
+    did not expand (see the table above).
+  - The gas bounds the work of `expand`. `expand` decides the fit of a call
+    before it builds any of it, compares the gas of each call with the limit
+    first, and builds a term argument only where the body reads it. So a
+    call that does not fit, or that names no body, builds none of what it
+    holds (law 101). A call whose plain expansion reaches a callee that the
+    reading does not hold does not expand (`Undefined`), so a `Defined` that
+    arrives later never takes a number away. A `Piecewise` that holds a
+    finding in a piece is not spliced, so no normal form drops a finding.
+  - The wasm JSON writes a call as `{"kind": "call", "definition", "args"}`.
+    A stretch that does not link because of a call has the key `"calls"`
+    beside `"nodes"`.
+- **Definitions as events (#159, #163; SPEC §4, law 118).** A `Defined(name,
+  at, actor, body, note)` gives a word a body. Every reading collects the
+  body of every `Defined` of a prodrome, of every word and every writer,
+  and each call of that prodrome calls those bodies. A call holds the hash,
+  so a later `Defined` of a word changes no call (law 122).
+  - `prodrome-term`: `definitions::Definitions`, `Definition`,
+    `DefinitionsVocabulary` and `mk_defined`. The key is a word,
+    `word::Word`: a `Name` that is not 64 lowercase hex characters, because
+    a reader reads such a text in `Call(definition=…)` and in `--call` as a
+    hash. A `Defined` whose name has that form is a print that does not
+    parse, for every program. `Name`, the type of `Authored.kind` and
+    `Authored.category`, does not change. `Body` implements `Literal`, with
+    `Body::to_value` and `Body::from_value`.
+  - `prodrome-todo`: `composed::Composed`, `ComposedVocabulary` and
+    `vocabulary`, which refuses a payload whose names collide with the
+    schema of definitions.
+  - `prodrome-reading`: `fold::bodies` collects the bodies of the nodes of a
+    composed store, at no instant and under no policy. `sides::Sided` gives
+    a reader of one schema the nodes of its side and the bodies. The todo
+    schema alone holds no body. `names::Names` reads the names of each
+    prodrome under a policy, and `Named::resolve` is the one function that
+    resolves a word. `words::Words` prints a term, a call and a finding
+    with the words of a prodrome, for the command line, the JSON and the
+    viewer.
+  - `prodrome-data`: `Name` implements `Literal`, and the trait
+    `schema::headed::Body` gains `nested` and `nested_names`, whose defaults
+    read `NESTED`, so that a schema can nest a vocabulary that is built at
+    run time. `policy::LIMIT` is the limit of the gas of one call.
+  - The WebAssembly module and the viewer read every store of todos at
+    `Composed<P>`, so a row priced by a call reads its value in the
+    browser. A row whose call does not expand does not link, and its
+    `unlinked` text gives the finding in the library's words. The viewer
+    says "priced by" and the call, explains the expanded term on the item
+    page, lists the definitions of the stores, and shows the `waits` of a
+    row as `prodrome show` names them. It shows no `Defined` as a row. A set
+    of objects that holds no `Defined` answers every export with the same
+    bytes as before. The answer of `prices` and of `link_in`, `link_node`
+    and `link_nodes` can hold `bodies`, the §2 print of each body of the
+    prodrome. The new export `link_nodes(genesis, stores)` answers the link
+    of every todo of a member from one `Links` value.
+- **The command line defines words and calls them (#166).** `prodrome
+  define NAME BODY` writes one `Defined` and prints the hash of the body.
+  In the body, `Call(definition=WORD, …)` takes a hash or a word of the
+  store, which the command writes as the hash that the word names now, and
+  prints each resolution on the standard error. `add` and `revise` take
+  `--call NAME|HASH` with one `--arg` for each parameter, and print the hash
+  that the word resolved to. `--start-definitions` allows the first
+  `Defined` of a store (see "Before you upgrade"). Each `--arg` is read by
+  the sort of its parameter: a number for `unit` and `real`, an ISO instant,
+  whole days (`3d`) or hours (`12h`) for a span, a todo id for `entity`,
+  and, for `term`, a number as `Flat`, a todo id as `Ref`, `todo:ID` as
+  `Ref` of a todo whose id reads as a number, and `STORE/TODO` as `RefIn`.
+  The command builds the call with `mk_call` against the bodies of the store
+  before it writes, and refuses, with the exit status 2 and no object
+  written: a word that the store does not define, a word in conflict, a
+  word that only an untrusted writer defines, a body that the store does
+  not hold, a wrong count of arguments, an argument that its sort does not
+  read, a finding of `mk_call`, a todo that the store does not hold, and a
+  loop. The store itself refuses none of these. `show` and `list` print a
+  call by its word (`claim(0.7, 0.4)`; `or?(…)` for a word in conflict;
+  `#8d007a77(…)` for a body that no word names), `show` gains the line
+  `calls`, and `list` ends with one line `defined: …` for each prodrome that
+  defines words. A store with no `Defined` prints as before.
+- **The JSON names the calls (#166; SPEC §6.7).** A row of `list --json` and
+  `show --json`, and of the WebAssembly module's `entries`, adds `shown`,
+  `calls` (each body that the function calls, with its `head`, its `names`
+  and its line), `unexpanded` (the finding of each call that keeps the row
+  from linking, or `null`) and `waits` (the references in force at the
+  instant). The answer of `list --json` adds `definitions`, one member for
+  each prodrome that holds a `Defined`. `show --json` adds `priced_by`.
+  `wasm/snapshots/dag-1.txt` and the recorded answers of
+  `core/tests/fixtures/todos-defined` gain only these keys. In
+  `prodrome-wire`, `json_calls`, `json_definitions`, `Rows::names` and
+  `Rows::words` build them.
+- **The command line prices a todo as another todo (#155, #156; issue
+  114).** `add` and `revise` take `--as TODO`. A repeated `--as` writes
+  `Least` of the references, sorted by id, so the order of the words changes
+  no byte. `--as DIR/TODO` and `--as GENESIS/TODO` write `RefIn(genesis,
+  todo)` with the whole genesis. The text before the last `/` is a genesis
+  where it is exactly 64 lowercase hex characters, and the path of a store
+  directory otherwise. No path is stored. The command refuses, with the exit
+  status 2 and no object written: a todo that the store does not hold, the
+  todo itself, a todo named twice, a price that puts the todo on a loop of
+  references at the write's own instant, a directory with no `objects/`, a
+  legacy chain, a store that leaves objects out, the store of the write
+  itself, and a store with no prodrome or with two prodromes that hold the
+  todo. The loop check is a courtesy outside the store's decision. `list`
+  and `show` take `--with DIR`, repeatable, which reads other stores for the
+  prices of the rows. Two directories of one store are one store, their
+  objects joined (issue 125). `list` marks a row that waits, at any depth,
+  on a store that the reading does not hold: `[waits on a store not read]`.
+- **A snapshot: the price of a todo as it stands, written as a plain term
+  (#167; stage 5, SPEC §7.2 "A snapshot", law 104).** `fpl::snapshot(links,
+  node)` gives the link of a node over all of time as one term with no
+  reference and no call: each stretch of the link compiled against the
+  environment of the node's member. It refuses a node with a stretch on a
+  loop or that does not link (`Unsnapped::OnLoop`, `Unsnapped::Unlinked`),
+  a term deeper than the bound (`TooDeep`), a term with an instant that the
+  grammar does not print (`Unprintable`), and a term whose print nests
+  deeper than a stored event holds, 126 levels (`Nests`,
+  `fpl::TERM_NESTING`). `fpl::Taken` holds the term, each qualified
+  reference that the walk meets and that names no node of the set, and the
+  nodes that the function reads. `literal::nesting` gives the level of the
+  deepest expression of a print, as the parse counts it. The command line
+  writes a snapshot with `add` or `revise` and `--snapshot-of TODO` or
+  `--snapshot-of DIR/TODO`, with `--with DIR` for the stores that the other
+  todo reads, and writes a term with no reference and no call with `--term
+  TERM`. The note of the write says where the term came from (`snapshot of
+  TODO as read at ISO`). The command names, on the standard error, the first
+  write that the stores hold to a todo that the snapshot read and that is
+  dated after the instant of the snapshot, which the snapshot does not hold.
+  No stored constructor and no event is new.
+- **`fpl::steps` and `fpl::lacks` (#155, #156; SPEC §7.2, laws 113 and
+  115).** `steps` gives one `First` for each reference of the piece in force
+  of a term at an instant, and for each reference beneath a constructor that
+  moves time. `lacks` gives each qualified reference that the walk of a node
+  meets and that the set does not hold, as an `fpl::Lack`. `Stores::reach`
+  and `Stores::target` give the node that a reference names. The walk of
+  `loop_path` and `returns` takes its steps from `steps`.
+- **The rows of one store, priced through other stores (#156; law 114).**
+  `view::entries_with`, `stores_with` and `read_with` take the set `others`
+  of other stores, and `Rows::with_stores` and `Rows::stores` are their
+  counterparts in `prodrome-wire`. A host builds `others` with
+  `fold::stores` over the union of the objects of the stores that it reads.
+  `view::entries` and `Rows::of` are these with no other store.
+- **`fpl::Links`: one link state for every row (#161; issue 144; law
+  117).** `Links::new(&stores)` answers `link`, `link_term` and `lacks` for
+  any node of the set, and keeps the graph of the references, its
+  components, the stretches of each component and the schedule of each node.
+  `fpl::link(node, stores)` is the value asked once. `view::read_with`, `view::entries`,
+  `Rows`, the wasm export `next_changes` and the command line's waits link
+  through one value. The value builds the components from the bottom up, so
+  a chain of 10,000 references links on a stack of 1 MiB. The link of one
+  node alone costs 1.1 to 7 times more than before on the sets below, because
+  it builds the graph of what it reaches before it builds a term; a reader
+  that links more than one node of a set makes one `Links`. On generated
+  sets (`cargo run --release --example link_cost -p prodrome-core`),
+  `view::entries` takes, before and after:
 
   | set | before | after |
   |---|--:|--:|
@@ -105,531 +366,116 @@ constructor's fields never change, in any release.
   | a ring of 200 | 13.9 s | 148 ms |
   | 2,000 todos that reach an unknown todo | 1.15 s | 74 ms |
   | 10,000 todos that reach an unknown todo | 15.3 s | 419 ms |
-
-  The link of each node alone costs more than before, by 1.1 to 7 times
-  on these sets, because it builds the graph of what it reaches before it
-  builds a term. A reader that links more than one node of a set makes one
-  `Links`.
-
-### Added
-
-- **A snapshot: the price of a todo as it stands, written as a plain
-  term** (`docs/design-kernel-definitions.md`, stage 5; SPEC §7.2, "A
-  snapshot"; law 104). `fpl::snapshot(links, node)` gives the link of a
-  node over all of time as one term with no reference, no call, no `After`
-  and no `Recur`: each stretch of the link compiled against the
-  environment of the node's member, without the final normal form of
-  `chain::compile`, which can move a knot outside the years 1 to 9999,
-  and each layer rebuilt by its smart constructor (`Closed::printable`).
-  It refuses a node with a stretch on a loop or a stretch that does not
-  link, and names the first such stretch (`Unsnapped::OnLoop`,
-  `Unsnapped::Unlinked`), a term deeper than the bound (`TooDeep`), a term
-  with an instant that the grammar does not print (`Unprintable`), and a
-  term whose print nests deeper than a stored event holds, 126 levels
-  (`Nests`, `fpl::TERM_NESTING`). Its answer, `fpl::Taken`, holds the
-  term, each qualified reference that the walk of the node meets at any
-  instant and that names no node of the set, and the nodes that the
-  function reads. `literal::nesting` gives the level of the deepest
-  expression of a print, as the parser counts it.
-
-  The command line writes a snapshot with `add` or `revise` and
-  `--snapshot-of TODO` or `--snapshot-of DIR/TODO`, a new form of the
-  price group, at the write's instant, and `--with DIR` on `add` and
-  `revise` gives the stores that the other todo reads. The note of the
-  write says where the term came from (`snapshot of TODO as read at ISO`).
-  The command names, on the standard error, the first write that the
-  stores hold to a todo that the snapshot read and that is dated after the
-  instant of the snapshot, which the snapshot does not hold. Another new
-  form, `--term TERM`, writes a term with no reference and no call, and
-  the line `stated` of `show` gives it for a price that no shorter words
-  write, such as a snapshot. The command refuses, with exit status 2 and
-  the form to type instead, a todo that the store does not hold, a todo
-  named by its genesis, a todo on a loop or that does not link at some
-  instant, a todo that reads, at any instant, a store that the command did
-  not read or a todo that a store does not hold, a term deeper than the
-  bound or with an instant outside the years, and a term whose print
-  nests too deep. No stored constructor and no event is new, and no
-  stored byte, hash or reading of a store changes. The output of `show`
-  changes, as "Changed" says. The snapshot of the worked case,
-  `claim(0.7, 0.4)`, has 32 nodes and 613 bytes; on generated sets of 200
-  and 2,000 todos, the median snapshot has 23 and 26 nodes (776 and 863
-  bytes) and the largest 38 and 55 nodes (1,444 and 2,042 bytes) (`cargo
-  run --release --example snapshot_cost -p prodrome-core`).
-- **The vector `conformance/snapshot.py`**, written by hand: the snapshot
-  of the worked case, its print and its readings, and the row that it
-  prices after a later revise of the claim, with the store of the claim
-  absent. The vector vocabulary gains `Snapshots` and `SnapshotCase`. No
-  existing vector changes.
-
-- **The command line defines words and calls them**
-  (`docs/design-kernel-definitions.md`, stage 4). `prodrome define NAME
-  BODY` writes one `Defined` and prints the hash of the body. In the body,
-  `Call(definition=WORD, …)` takes a hash or a word of the store, which the
-  command writes as the hash that the word names now, and it prints each
-  such resolution on the standard error (`not = 1767cb11…`). It refuses a
-  call of the body whose arguments hold no parameter and do not fit its
-  callee, because such a call never fits. The first `Defined` of a store is
-  a step that cannot be undone, because a program at the todo schema alone,
-  such as prodrome 0.11.0, then refuses every write to the store (SPEC §4).
-  So `define` writes it only with `--start-definitions`, and without the
-  flag it refuses with the exit status 2 and says what that program loses.
-  `add` and `revise` take `--call NAME|HASH` with one `--arg` for each
-  parameter, a fourth form of the group `price`, and print on the standard
-  error the hash that the word resolved to (`claim = 2d9accbc…`). Each
-  `--arg` is read by the sort of its parameter: a number for `unit` and
-  `real`, an ISO instant, whole days (`3d`) or hours (`12h`) for a span, a
-  todo id for `entity`, and, for `term`, a number as `Flat`, a todo id as
-  `Ref`, `todo:ID` as `Ref` of a todo whose id reads as a number, and
-  `STORE/TODO` as `RefIn`, as `--as` reads them. No text makes the reader
-  panic. The command builds the call with `mk_call` against the bodies of
-  the store before it writes, and refuses, with the exit status 2 and no
-  object written: a word that the store does not define, a word in
-  conflict (with both hashes), a word that only an untrusted writer
-  defines, a body that the store does not hold, a wrong count of
-  arguments, an argument that its sort does not read, a finding of
-  `mk_call`, a todo that the store does not hold, and a loop. The store
-  itself refuses none of these. A call holds the hash, so a later `define`
-  of the word changes no call (SPEC law 122). Where a `Defined` replaces a
-  write that gave the word another body, `define` says so on the standard
-  error, from the writes that its change rests on.
-- **A word is a type, `prodrome_term::word::Word`, the key of `Defined`.**
-  It is a `Name` that is not 64 lowercase hex characters, because a reader
-  reads such a text in `Call(definition=…)` and in `--call` as a hash. A
-  `Defined` whose name has that form is a print that does not parse, for
-  every program (`conformance/define.py`, `Unread`). `Name` itself, the
-  type of the released `Authored.kind` and `Authored.category`, does not
-  change. `Named::resolve` is the one function that resolves a word.
-- **`show` and `list` print a call by its word.** `show`'s line `spec`
-  prints `claim(0.7, 0.4)`, and not the expansion of the body; a word in
-  conflict prints `or?(…)`, and a body that no word names prints
-  `#8d007a77(…)`. The new line `calls` gives, for each body that the price
-  calls, its word and hash, the other words of the body, the conflict, the
-  word that named it before and until when, a claim by an untrusted writer,
-  or that the store does not hold it. The line `stated` gives `--call` with
-  the word where the word names the call's body now, and with the whole
-  hash where it does not. A finding of a call that does not expand prints
-  the library's words with the word beside the hash, a call that nests
-  deeper than the bound on the depth of a term included. `list` ends with
-  one line `defined: …` for each prodrome that defines words. A store with
-  no `Defined` prints as before. One formatter, `prodrome_reading::words`,
-  prints these words for the command line, the JSON and the viewer: a
-  subterm with no call prints through `print_literal`.
-  `prodrome_reading::names::Names` reads the names of each prodrome under a
-  policy (`Sided::names`).
-- **The JSON names the calls** (SPEC §6.7). `list --json`, `show --json`
-  and the WebAssembly module's `entries` and `Todos.entries` keep every key
-  of 0.11.0 with its value. A row adds `shown`, `calls` (each body that the
-  function calls, with its `head`, the word that `show` prints, tagged; its
-  `names`, the words that read it alone; and its line), `unexpanded` (the
-  finding of each call that keeps the row from linking, or `null`) and
-  `waits` (the references in force at the instant, from `fpl::steps`). The
-  answer adds `definitions`, one member for each prodrome that holds a
-  `Defined`, with each word and the hashes that it names. In
-  `prodrome-wire`, `json_entry` takes the `Words` of the row's prodrome and
-  the instant, `json_calls` and `json_definitions` are new, `Rows::names`
-  and `Rows::words` are new, and `Rows::of` and `Rows::with_stores` take a
-  policy over definitions too. `Words` reads the bodies and the limit of
-  gas from one `Stores`. `Stores::bodies` and `Stores::limit` are public,
-  `Bodies::none` is the one empty set of bodies, `Unexpanded::shown` prints
-  a finding with another print of its hash, and `view::Unlinked` holds the
-  names. `wasm/snapshots/dag-1.txt` and `defined.txt` and the recorded
-  answers of `core/tests/fixtures/todos-defined` gain only the new keys.
-- **The viewer shows a call by its word, and the words of a store.** A row
-  priced by a call says "priced by" and the call; the item page names the
-  call above the explanation of the expanded term; the list ends with the
-  definitions of the stores; and the waits of a row are its `waits`, what
-  `prodrome show` names on its line `waits on`, so a todo that an entity
-  argument of a call names is a wait, and a reference of a piece that is
-  not in force is not.
-
-- **The command line prices a todo as another todo of its store**
-  (`docs/design-cli-references.md`, stages 1 and 2). `add` and `revise`
-  take `--as <todo>`, a third form of the group `price` beside
-  `--priority` and `--deadline`. One `--as` writes `Ref(todo)` itself, and
-  a repeated `--as` writes `Least` of the references, sorted by id, so the
-  order of the words changes no byte. The command refuses, with the exit
-  status 2 and no object written: a todo that the store does not hold, the
-  todo itself, a todo named twice, and a price that puts the todo on a
-  loop of references at the write's own instant under the reader's policy.
-  The loop check appends the write to an overlay of the store in memory and
-  reads the library's `view::Entry::looped`. The check is a courtesy, and
-  it runs outside the store's decision: a loop that it does not see reads
-  `∅` where it stands, and a revise ends it. `show` gains three lines:
-  `stated`, the words that write the todo's spec again; `waits on`, each
-  todo that the todo reads at the instant, with what that todo reads (on a
-  loop, the row's own loop); and `waited on by`, the todos of the store
-  that read it. The JSON does not change. In `show`, a field name of eleven
-  characters or more, such as `conflict:spec`, is followed by one space.
-- **The command line prices a todo as a todo of another store, and reads
-  other stores with `--with`** (`docs/design-cli-references.md`, stage 4;
-  issue 114). `--as DIR/TODO` and `--as GENESIS/TODO` write
-  `RefIn(genesis, todo)` with the whole genesis. The text before the last
-  `/` is a genesis where it is exactly 64 lowercase hex characters, and the
-  path of a store directory otherwise. No path is stored. The directory
-  form opens the store, and the command refuses, with the exit status 2
-  and no object written: a directory with no `objects/` (with a hint to
-  type all 64 characters where the name is a short hex text), a legacy
-  chain, a store that leaves objects out, the store of the write itself
-  (in either form), a store with no prodrome that holds the todo, a store
-  with two such prodromes, and a todo named twice in two forms. The
-  genesis form is not checked, and the write prints one line `not
-  checked: …` on the standard error. The loop check at write time reads
-  through the stores that the directory forms opened. `list` and `show`
-  take `--with DIR`, repeatable, and refuse a directory with no
-  `objects/`, a legacy chain, and a copy of the store of `--store`. Two
-  `--with` directories of one store are one store, their objects joined.
-  The rows are those of `--store` alone, and only their prices read the
-  other stores, through `Rows::with_stores`. `list` marks a row that waits,
-  at any depth, on a store that the reading does not hold: `[waits on a
-  store not read]`. `show`'s line `waits on` names a todo of another store
-  `GENESIS…/TODO` and gives one of `absent: no store with the genesis
-  GENESIS… was read (--with)`, `absent: the store GENESIS… holds no todo
-  TODO` and `absent: waits on a store not read: GENESIS…/TODO`; `waited on
-  by` names the todos of every store of the reading, `(of the stores
-  read)`. With `--json`, each `--with` store must verify, or the exit
-  status is 4 and the refusal names its directory; the JSON does not
-  change. In the library of the command line, `Outcome::left_out` is
-  `Outcome::warnings`, and `Error::Unverified` names its store.
-- **The rows of one store, priced through other stores**
-  (`docs/design-cli-references.md`, stage 3; SPEC §7.2, law 114).
-  `view::entries_with(nodes, t, policy, others)` in `prodrome-reading`
-  gives the rows of `nodes` alone, with prices that read the set
-  `view::stores_with(nodes, t, policy, others)`: each prodrome of `nodes`,
-  and each member of `others` whose prodrome `nodes` does not hold. So a
-  `RefIn` to a member of `others` links. `Rows::with_stores(dag, at,
-  policy, others)` in `prodrome-wire` folds with `entries_with`, and
-  `Rows::stores` gives the set that every price of the rows reads.
-  `view::read_with` gives the rows and that set together, so the set is
-  built once, and `Rows::with_stores` reads it.
-  `view::entries` is `entries_with` with no other store, and `Rows::of` is
-  `with_stores` with no other store, so their answers do not change. A host
-  builds `others` with `fold::stores` over the union of the objects of the
-  stores that it reads, so two copies of one store are one member, their
-  objects joined, and not a member that the last copy replaces (issue 125).
-  Over distinct geneses, the set is `fold::stores` over the union, and each
-  row reads as its node reads in the union (law 114).
-- **`fpl::steps`, the first steps of a walk** (SPEC §7.2, law 113). It
-  gives one `First` for each reference of the piece in force of a term at
-  an instant, and for each reference beneath a constructor that moves time:
-  a `First::Step` to the node that the reference names, with the kind of
-  its read, or a `First::Lack` for a qualified reference that the set of
-  stores does not hold. The walk of `loop_path` and `returns` takes its
-  steps from the same function.
-- **`fpl::lacks`, the stores that a walk lacks** (SPEC §7.2, law 115). For
-  a node at an instant, it gives each qualified reference that the walk of
-  the node's standing meets and that the set does not hold, as an
-  `fpl::Lack`: the set lacks the store (`Lack::Store`, with the qualifier
-  and the entity), or the member lacks the entity (`Lack::Entity`, with the
-  node). The walk is the one walk of `link`, with the goal of the
-  standing. `Stores::reach` gives the node that a reference names or its
-  `Lack`, and `Stores::target` is `reach` without the lack. The command
-  line's line `waits on` and its mark `[waits on a store not read]` read
-  these two functions.
-
-- **A finding has a short form, which holds no content of the store.**
-  `Finding::short()` returns a `Short` that prints the kind of the finding
-  and the names of what it is about, and nothing else: `tampered <name>`,
-  `unparsed <name>`, `garbage objects/stray.tmp`, `io` (SPEC §3, "A finding
-  is a value", law 111). `Display` prints the same sentence as before, byte
-  for byte, so the text of `prodrome verify` does not change. A sentence can
-  quote a field's value, an actor or an instant, as `object <name> failed to
-  parse: Authored.spec: Flat.value must be in [0, 1], got 1.5` does. A host
-  that read a sentence to learn what happened matches on the variant of
-  `Finding` instead (for `Finding::Unread`, on the variant of `Unread`),
-  and a host that must not print the content of a store prints
-  `finding.short()` in place of `finding`. The kinds are listed in SPEC §3.
-- **The check of law 1 over a directory, `store::verify_prints(root)`.**
-  It checks that each file of `root/objects/` is named `<name>.py`, that its
-  bytes hash to the name, that they parse as one literal of SPEC §2 in the
-  open vocabulary, and that they are the canonical print of that literal.
-  It names no schema, changes nothing, and reports with the same `Finding`
-  values as `verify`. The new variant `Finding::Uncanonical(name)` reports a
+- **The cost of an append and of a receipt (#160; issue 158; law 123).** A
+  run of appends to one entity takes time that grows linearly with its
+  length. An append read every write to its entity twice: once to ask the
+  refusal of the product of all of them (`Product::grows`), and once to find
+  the heads, its deps. The fold of a store now keeps, for each entity, the
+  heads and, for each inflationary register, the writes of its reading, and
+  updates them as it places each write. An append reads only what the fold
+  keeps. The names, the deps, the refusals and the readings do not change.
+  On generated data, 10,000 appends to one entity in memory took 19.1 s
+  before and take about 110 to 150 ms now. On disk they took 20.2 s and take
+  1.0 to 2.7 s. An entity of 10,000 concurrent writes folds cold in 158 ms
+  (30 ms before), and one append above them takes 13 ms (199 ms before).
+  Where those 10,000 writes are incomparable values of one inflationary
+  register, the cold fold takes 39 s (28 ms before) and the append 34 s (23
+  s before): each write is compared with each value of the reading. Run
+  `cargo run --release --example append_run -p prodrome-core` and `...
+  --example wide_run ...` for the tables. `MemoryStore::receive` and
+  `Overlay::receive` held a second reference to the DAG until
+  `Memory::admit` ran, so each receipt copied the whole DAG; they change the
+  DAG in place now. On generated data, two writers who append 10,000 events
+  to one entity and sync after each turn of 5 took 1.9 s of appends and 3.7
+  s of syncs, and take about 150 ms of each now.
+- **The twin index (#157; issue 80; law 116).** The twin check of an append
+  (SPEC §3) printed every held event with the same key and instant again for
+  each append. The store now groups those objects by the digest of the print
+  of their events (`event_id`) and prints each held event once. The names
+  that `append_all` answers and the objects it writes do not change. On
+  generated data, 10,000 appends with one key and one instant made
+  50,015,000 prints in 42.4 s before, and make 29,998 prints in 8.3 s now.
+  Run `cargo run --release --example twin_run -p prodrome-core` for the
+  table.
+- **A finding has a short form, and law 1 has a check over a directory
+  (#153; law 111).** `Finding::short()` returns a `Short` that prints the
+  kind of the finding and the names of what it is about, and nothing else:
+  `tampered <name>`, `unparsed <name>`, `garbage objects/stray.tmp`, `io`.
+  `Display` prints the same sentence as before, byte for byte. A host that
+  read a sentence to learn what happened matches on the variant of `Finding`
+  instead, and a host that must not print the content of a store prints
+  `finding.short()`. `store::verify_prints(root)` checks that each file of
+  `root/objects/` is named `<name>.py`, that its bytes hash to the name,
+  that they parse as one literal of SPEC §2 in the open vocabulary, and that
+  they are the canonical print of that literal. It names no schema and
+  changes nothing. The new variant `Finding::Uncanonical(name)` reports a
   file that hashes to its name, parses, and is not canonical; only this
-  check reports it, because a store reads such a file as the object that it
-  parses to. A store's read of an object and this check read a print with
-  one function, `dag::read_print`, and `dag::decode` is `read_print` at a
-  schema. No function that returned a sentence returns another type: what
-  `verify` accepts and refuses, and every stored byte, are as before.
-
-### Changed
-
-- **`show` gives the words `--term` and the line `priced by` to a price
-  that holds no reference and no call and that no shorter words write**,
-  such as `Flat(value=0.705)`, `Absent()` or a term with an `After`. Such a
-  price had no line `stated` before. `priced by` names the actor, the
-  instant and the note of each write that the reading of the spec register
-  names under the policy at the instant. `show --json` gains the key
-  `priced_by`, those writes for every price. Every other line of `show`,
-  and every key of a row of `list --json` and `show --json`, is as before.
-
-- **A term has a depth, and no term deeper than 192 levels is read**
-  (issue 162; SPEC §7, "Depth", §7.2 and §7.5). Every reader of a term
-  reads each layer by one call of its own. On the stack of one MiB of a
-  program built for `wasm32-unknown-unknown`, in a release build, the clone
-  of the link of a chain of todos `t(i) = Least(Flat, Ref(t(i+1)))`
-  overflowed at about 2,950 todos, and the expansion of a call at about 210
-  to 300 layers. The DEPTH of a term counts the layers on its longest path,
-  and a `Piecewise` adds none, so the normal form never makes a term
-  deeper. The bound is 192: the 128 levels that the parse reads, and 64
-  more. These rows read a number before, and now do not link:
-  - in a chain of references, each todo a layer over the next, each row
-    more than 192 todos from the end of the chain. Its stretch is `Unknown`
-    with the new field `Unknown::nesting` set to `Nesting::TooDeep`, and a
-    row prints "the linked term nests deeper than 192 levels";
-  - a call whose expansion nests below level 192, counting each layer and
-    each call, and starting one level below the place of the call in the
-    stored term. Its finding is the new `Unexpanded::TooDeep(hash)`.
-  A program on a larger stack, such as the eight MiB of a native main
-  thread, read a number for these rows. Every other reading, every stored
-  byte, print and hash, and every vector, is as before. The smart
-  constructors refuse a term deeper than 192 levels, and `mk_body` a draft
-  deeper than 192 (`Inadmissible::TooDeep`); the parse never gives either.
-  The bound is measured for one MiB in a build that optimizes the crates
-  that read a term: a program built at `opt-level = 0`, or one with a
-  smaller stack, runs a reader of a term on a thread of at least eight MiB.
-  This repository's tests build `prodrome-term`, `prodrome-fpl` and
-  `prodrome-data` at `opt-level = 1`, so that the test of the stack (SPEC
-  law 121) measures frames close to a release build; Cargo does not apply
-  that setting to a program that depends on these crates. The JSON of a row
-  that does not link holds `"tooDeep": true` where the link would be too
-  deep, and the JSON of a finding holds `"finding": "tooDeep"`. SPEC laws
-  119 to 121. `cargo run --release --example term_depth -p prodrome-core`
-  prints the depth at which each reader overflows.
-
-- **The law "A declared schema is its interpretation" is law 112.** SPEC
-  section 9 gave the number 40 to two laws. Law 40 stays "A store reads the
-  largest down-set it holds", which the tests and the doc comments of the
-  code cite by that number. The declared-schema law takes the next free
-  number, 112, and moves to the end of section 9. Earlier releases
-  call it law 40: read "law 40" in an entry about a declared schema (design
-  §5, stage 10) as law 112. No law changes its text. SPEC section 5
-  cited law 41 for the proof of a history, and the cited law is law 42, "A
-  proof is a reading of the history". Design-note numbers in the comments of
-  some tests (for example "Law 2, ORDER") now name the SPEC law that they
-  mean (law 30). `scripts/law_numbers.py` is new. It fails when SPEC
-  section 9 holds a number twice or out of order, when a list item renders
-  another number than the one written, or when a "law N" in a tracked file
-  names a number that section 9 does not hold. It cannot check that law N
-  says what the citing sentence needs.
+  check reports it. `dag::read_print` is the one function that reads a
+  print, and `dag::decode` is `read_print` at a schema.
 
 ### Fixed
 
-- **`--start`, `--end` and `--lead-up-days` are accepted with
-  `--deadline`.** The group `price` of the command line held every option
-  of the price, so clap refused `--deadline` with any of the three. The
-  group now holds `--priority`, `--deadline` and `--as` only.
+- **The walk of `loop_path` keeps its own stack (#164; law 120).** It took
+  one frame of the call stack for each reference that it followed, and on
+  one MiB it overflowed at a chain or a loop of about 1,019 todos in a
+  release build. `view::entries`, which gives the loop path of each row on a
+  loop, reads a ring of 3,000 todos on one MiB now. The walk takes its steps
+  in the same order.
+- **`scripts/check.sh` with no argument stops at a failed command of
+  `lint` (#164).** It ran `lint && test`, and bash does not apply `set -e`
+  inside a function on the left of `&&`, so a failed `cargo doc` did not stop
+  it when the last command of `lint` passed. The CI runs the two parts as
+  two calls, and was not affected.
 
-### Vectors
+### Known
 
-- `conformance/finding.py` is new: one tiny store for each kind of finding
-  but a cycle, at a declared schema of notes that the file holds, and every
-  finding that `verify` or `verify_prints` reports for it, by its short form
-  and its sentence. The rows and their expected findings were written by
-  hand, and the names of the objects are the SHA-256 of the prints. The
-  vector vocabulary gains `Findings`, `FindingCase`, `File`, `Bytes`,
-  `Directory` and `Found` (SPEC §2).
+- **Issue 168: two holders of one memo file can read different relations.**
+  The law `memo_file::two_holders_over_one_file_are_one_relation` fails on
+  one generated script of writes of two holders. The fault is in 0.11.0 too.
+  This release does not change it.
 
-### Added: bodies, calls and expansion
+### Laws and vectors
 
-A term can call a body by its hash (`docs/design-kernel-definitions.md`,
-stage 3, the term-level half). A body is a term whose fields can hold
-parameters of six sorts. A call is the hash of a body and its arguments,
-and `expand` replaces each call with its body, with its arguments in place
-of its parameters. `link` reads every function expanded with the bodies of
-its own prodrome. A call that cannot expand is an error, never a value: its
-row does not link, with the call's finding, as a row that reads an unknown
-todo does not link. No existing stored byte, print, hash, reading or vector
-changes. `Arg` and `Call` are new constructors, and the vocabulary of a
-store gains the two names (SPEC §2, §7.5). A set of bodies is a value that
-a host passes: no event of a store defines a body yet.
-
-- **`prodrome-term`: bodies.** `Holed`, the second instance of `Scalars`:
-  `Number = Lit | Unit(Param) | Real(Param)`, `At = Lit | Arg(Param)`,
-  `Span = Lit | Arg(Param)`, and `Param` for an entity. `Sort` and `Hole`
-  name a parameter. `BodyF` is a layer of a body, `Draft` its fixed point,
-  and `mk_body(Draft) -> Result<Body, Inadmissible>` admits a draft whose
-  parameters are `0 … n − 1`, each used, each with one sort. A `Body` holds
-  the sort of each parameter and its hash. `fpl::parse_body` and
-  `fpl::print_body` read and write a body's literal, and the parse reports
-  the first of the three rules of SPEC §7.5 that fails (`BodyError`).
-- **`prodrome-term`: calls.** `TermF` gains `Call { definition, args }`,
-  and `Argument<A, S>` is one argument: a term, a number, an instant, a
-  span or an entity. The parse of a call checks only the literal form of
-  each argument. `mk_call(bodies, definition, args)`, at a writer's edge,
-  refuses a call that does not expand.
-- **`prodrome-term`: expansion.** `expand(term, bodies, limit) -> Expanded`
-  is total. `ExpandedF` is `Kernel | Ref | Unexpanded(Unexpanded)`, and
-  `Unexpanded` is `Undefined(hash) | Unfit(hash, Unfit) | TooLarge(hash,
-  gas)`. `Bodies` holds each body under its own hash. `gas(term, bodies)`
-  is the number of nodes of the plain expansion, computed without the
-  expansion, and `LIMIT`, 49,150 nodes, is the default limit of one call.
-- **`prodrome-term`: one listing of the fields for both stages.**
-  `schema::kernel_fields` and `Slot` are generic over the scalars. `Slot`
-  gains `Hash`, `Arguments` and `Arg`, and `schema::body_fields` gives the
-  listing of a layer of a body. `FieldSource` has the associated types
-  `Scalars` and `Child` and the methods `entity`, `hash` and `arguments`;
-  `schema::written` reads a constructor without its checks, and every bound
-  of the kernel is in one smart constructor, which every `mk_*`, the parse
-  and the expansion call. `hash::body_own` gives the bytes of a layer of a
-  body. `fpl::rebuilt` rebuilds a layer in normal form, at any stage.
-- **`prodrome-fpl`: the link reads the expanded term.** `Stores::defining`
-  gives the bodies of a prodrome, and `Stores::limited` the limit of the
-  gas of one call. `Standing::Unknown` holds an `Unknown`: the nodes that
-  the set does not hold and, beside them, the findings of the calls that
-  did not expand. `observe::Seen::Unknown` and `breaks::Unlinked::nodes`
-  hold an `Unknown` too, and `standing::Contradiction` gains `Unexpanded`.
-- **`prodrome-reading`:** `view::Standing::Unknown` and `Unlinked::nodes`
-  hold an `fpl::Unknown`, and `Unlinked` shows each finding after the
-  unknown todos.
-- **The gas bounds the work of `expand`.** `expand` decides the fit of a
-  call before it builds any of it, compares the gas of each call of the term
-  with the limit first, and builds a term argument only where the body reads
-  it. So the layers that it builds are at most the gas that it compared
-  (law 101), and a call that does not fit, or a call of no body, builds
-  none of what it holds. A value that a sort or a smart constructor refuses
-  inside a body makes the call of the term `Unfit`, and a `Piecewise` that
-  holds a finding in a piece is not spliced, so no normal form drops a
-  finding.
-- **The wasm JSON of a call.** `to_json` writes a call as `{"kind":
-  "call", "definition", "args"}`, each argument an object with one key for
-  its kind (`term`, `number`, `instant`, `spanHours`, `entity`), and
-  `from_json` reads it back. A stretch that does not link because of a call
-  has the key `"calls"` beside `"nodes"`: each finding with its body's hash,
-  its case and its text. A stretch with no such call has no key `"calls"`,
-  so its JSON is as before. The refusal of `fulfillment` and the spans of
-  `series_knots` name the findings. `prodrome-wasm-exports::findings` holds
-  this JSON, and `nodes_json` moves there from `linked`.
-- `fpl::scalar` reads a call's hash as a text, and matches every slot.
-- Laws 100 to 103 (SPEC §9), and `conformance/bodies.py`, which holds seven
-  bodies and eleven calls. The generator of law 94 draws stores with bodies
-  and functions with calls of every finding. The vector vocabulary gains
-  `Expansions`, `BodyCase` and `CallCase`.
-
-### Added: definitions as events, and readings that call them
-
-A store of todos holds definitions (`docs/design-kernel-definitions.md`,
-stage 3, the third pull request). A host opens every store of todos at the
-composed schema `Composed<P> = Both<TodoEvent<P>, Definitions>`, with the
-vocabulary of `composed::vocabulary()`, whatever the directory holds. A
-`Defined(name, at, actor, body, note)` gives a name a body. Every reading
-collects the body of every `Defined` of a prodrome, of every name and every
-writer, and each call of that prodrome calls those bodies. A store that
-holds no `Defined` reads at the composed schema as before, byte for byte
-(law 110). A program that opens a store at the todo schema alone reads it
-as before until some program writes the first `Defined` to it. From then,
-that program reads the `Defined` as a print that does not parse, and it
-refuses every write to the store (SPEC §4). THE STORED FORMAT gains one
-event constructor, `Defined`, in the new schema of definitions. No
-existing stored byte, print, hash, reading or vector changes.
-
-- **`prodrome-term`: the schema of definitions.** `definitions::Definitions`
-  is the event, `Definition` its body and note, `DefinitionsVocabulary` its
-  vocabulary, and `mk_defined` builds one. Its key is a `Name`, and its one
-  register is discrete. The parse of a `Defined` admits its body through
-  `mk_body`. `Body` implements `Literal`, with `Body::to_value` and
-  `Body::from_value`, which `parse_body` reads through.
-- **`prodrome-todo`: the store of todos with definitions.**
-  `composed::Composed`, `composed::ComposedVocabulary` and
-  `composed::vocabulary`, which refuses a payload whose names collide with
-  the schema of definitions.
-- **`prodrome-reading`: the bodies of a prodrome.** `fold::bodies` collects
-  the body of every `Defined` among the nodes of a composed store, by
-  prodrome, at no instant and under no policy. `sides::Sided` gives a
-  reader of one schema the nodes of its side and the bodies: the todo
-  schema alone holds none, and `Both<A, Definitions>` holds the bodies of
-  its right side.
-- **The limit of the gas of one call is the policy's.** `Policy::limit`
-  gives it, and its default is `policy::LIMIT`, 49,150 nodes.
-  `term::LIMIT` is the same constant. `Proven<P>` gives the limit of `P`.
-- **`prodrome-fpl`:** `fpl::Library` is the bodies of each prodrome.
-- **`prodrome-data`:** `Name` implements `Literal`. The trait
-  `schema::headed::Body` gains `nested` and `nested_names`, whose defaults
-  read `NESTED`, so that a schema can nest a vocabulary that is built at run
-  time.
-- **The command line opens every store at the composed schema.** It writes
-  no `Defined`, and its help text says when a program at the todo schema
-  alone stops writing. `prodrome_cli::open` opens a store.
-- Law 118, the law of the bodies that a reading holds, and the second
-  exception of law 2 (SPEC §9). Law 108 holds for the store of todos with
-  definitions, and law 110 for the store that the command line of release
-  0.11.0 wrote, which `core/tests/fixtures/todos-0.11` holds with the
-  answers of that release.
-- `conformance/define.py` is new: six stores of todos with definitions,
-  written by hand from the laws. The vector vocabulary gains `Defines`,
-  `DefineCase`, `Wrote`, `Priced` and `Named` (SPEC §2).
-
-Three rules that the review of the pull request asked for:
-
-- **A body that arrives never takes a number away.** A call whose plain
-  expansion reaches a callee that the reading does not hold, in its body or
-  in an argument that the expansion copies, does not expand: its leaf is
-  `Undefined` with the first such callee, because its gas is not defined
-  yet. Before, such a call was priced with the missing callee as one node,
-  so a `Defined` that arrived later could make the call `TooLarge` and take
-  away the value of a row whose leaf stood in a piece not in force. No
-  vector of `bodies.py` moves.
-- **The todo side reads every todo write.** `Node::left` and `Node::right`
-  keep every event of their side, also a change whose deps name an object
-  of the other side, and drop only the other side's events and the objects
-  with no event that rest on one. Before, a todo change with a dep on a
-  `Defined`, which any peer can deliver, was dropped with every later write
-  of its todo, while the composed append rested on it. The command line's
-  check of the todos that a store holds reads the todo side.
-
-The public signatures that change:
-
-| Item | Before | After |
-|---|---|---|
-| `prodrome_reading::fold::stores` | `stores(folded, at, policy)` | `stores(folded, bodies: &Library, at, policy)` |
-| `prodrome_reading::view::entries` | `entries(nodes, t, policy)` | `entries(nodes, bodies: &Library, t, policy)` |
-| `prodrome_reading::view::entries_with`, `stores_with`, `read_with` | `(nodes, t, policy, others)` | `(nodes, bodies: &Library, t, policy, others)` |
-| `prodrome_wire::Rows` | `Rows<D, P>`, `dag() -> &Dag<TodoEvent<P>>` | `Rows<D, E>` with `E: Sided<Side = TodoEvent<P>>`, and `dag() -> &Dag<E>`; `Rows::of` and `Rows::with_stores` read the todo side and the bodies of the DAG |
-| `prodrome_wire::json_entries` | `json_entries<D, P>(&Rows<D, P>, …)` | `json_entries<D, E, P>(&Rows<D, E>, …)` |
-| `prodrome_cli::Store` | `EventStore<TodoEvent<Todo>, Untrusted>` | `EventStore<Composed<Todo>, Untrusted>` |
-| `prodrome_cli::Reading::rows` | `Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>` | `Rows<Arc<Dag<Composed<Todo>>>, Composed<Todo>>` |
-| `prodrome_cli::others::geneses` | `geneses(&Dag<TodoEvent<Todo>>)` | `geneses(&Dag<Composed<Todo>>)` |
-| `prodrome_github::plan` | `dag: &Dag<TodoEvent<Todo>>` | `dag: &Dag<Composed<Todo>>` |
-
-A reader of a store that holds no `Defined` passes the empty `Library`.
-`Body::to_value` and `Body::from_value` are new, and `Rows::nodes()` gives
-the nodes of the todo side alone.
-
-### Changed: the WebAssembly module reads the store with its definitions
-
-The WebAssembly module and the viewer read every store of todos at the
-composed schema `Composed<P>`, as the command line does, so a row priced
-by a call reads its value in the browser (SPEC §4, law 97). A row whose
-call does not expand does not link, and its `unlinked` text gives the
-finding in the library's words: `definition not held: <hash>`, a call that
-does not fit its body, or a call that costs more than the limit. The item
-page explains the expanded term of a call. A set of objects that holds no
-`Defined` answers every export with the same bytes as before
-(`wasm/snapshots/dag-1.txt` does not change). A new snapshot,
-`wasm/snapshots/defined.txt`, pins every answer over the store
-`core/tests/fixtures/todos-defined`, and a test reads each row of the
-module against the command line's recorded answers for that directory.
-
-For a host that embeds the module:
-
-| Item | Before | After |
-|---|---|---|
-| the macro `schema!` | `schema!(Todos = TodoEvent<P>, priced)` | `schema!(Todos = P, composed)`: the class reads the objects at `Composed<P>`; the arm `priced` is gone |
-| `Replica` | `Replica::of` for the todo schema | `Replica::composed(objects, sender)` for `Composed<P>`, whose vocabulary has no `Default` |
-| `entries`, `prices`, `next_changes` | `<E: RowJson + History + Bind>(&Replica<E>, …)` | `<E: Sided<Side: RowJson + History + Bind>>(&SideReplica<E>, …)` (`Side: History + Bind` for `prices` and `next_changes`); each reads the todo side's nodes and the bodies of each prodrome |
-| `Json` | `key_fields`, `key_values`, `register`, `value` | adds `fields_of(schema, key)` and `registers_of(schema, key)`, with defaults; `Json` is implemented for `Definitions` and for `Both<A, B>` |
-| `prodrome_reading::sides::Sided` | `on_side`, `sides` | adds `side_vocabulary(vocabulary)` |
-| the answer of `Todos.prices` | `{genesis, env, functions}` for each prodrome | the same, and `bodies`, the §2 print of each body of the prodrome, where the prodrome holds a `Defined` |
-| `link_in`, `link_node`, `link_nodes` (`stores`) | `[{genesis, env, functions}]` | each member can hold `bodies`, which the link calls |
-
-`Holds` and `SideReplica` are new: a class of `schema!(…, composed)` keeps
-its replica's todo side and bodies between questions, and lets them go at
-each write. On generated stores of 200 and 2,000 todos with no `Defined`,
-`Todos.entries`, `Todos.prices` and `link_nodes` take the same time as
-before, within the noise. The free `verify_objects`, `fold`, `registers`
-and `entries`, and `seal` and `merge_object`, read and write at
-`Composed<P>` too; a sealed event is a todo event, as the command line
-writes one. The viewer shows no `Defined` as a row, and it does not list
-the definitions of a store.
+- **New laws (SPEC §9), each with the property test that checks it:**
+  laws 100 to 103 (`core/tests/all/expansion.rs`; #151); law 104
+  (`core/tests/all/snapshot.rs`, `snapshot_vectors.rs` and
+  `cli/tests/snapshot.rs`; #167); law 111 (`core/tests/all/finding_kinds.rs`;
+  #153); law 112, the renumbered law of declared schemas (#154); laws 113
+  and 115, `fpl::steps` and `fpl::lacks` (`core/tests/all/link_laws.rs`; #155
+  and #156); law 114 (`core/tests/all/sets.rs`; #156); law 116
+  (`core/tests/all/twins.rs`; #157); law 117 (`core/tests/all/link_laws.rs`;
+  #161); law 118 (`core/tests/all/definitions.rs`; #159); laws 119 to 121
+  (`core/tests/all/depth.rs`, `depth_calls.rs` and `depth_readers.rs`; #164);
+  law 122 (`cli/tests/words.rs`; #166); law 123
+  (`core/tests/all/append_basis.rs`; #160).
+- **The law "A declared schema is its interpretation" is law 112 (#154).**
+  SPEC section 9 gave the number 40 to two laws. Law 40 stays "A store reads
+  the largest down-set it holds", which the tests and the doc comments of
+  the code cite by that number. The declared-schema law takes the next free
+  number, 112. Earlier releases call it law 40: read "law 40" in an entry
+  about a declared schema (design §5, stage 10) as law 112. No law changes
+  its text. `scripts/law_numbers.py` is new. It fails when SPEC section 9
+  holds a number twice or out of order, when a list item renders another
+  number than the one written, or when a "law N" in a tracked file names a
+  number that section 9 does not hold.
+- **Changed laws.** Law 2 gains a second exception: a `Defined` that arrives
+  changes the earlier readings of the rows that did not link because the
+  definition was not held (#159). Law 108 holds for the store of todos with
+  definitions, and law 110 for the store that the command line of 0.11.0
+  wrote, which `core/tests/fixtures/todos-0.11` holds with the answers of
+  that release (#159).
+- **New vectors, written by hand.** `conformance/bodies.py` (seven bodies and
+  eleven calls; #151), `conformance/finding.py` (one tiny store for each kind
+  of finding but a cycle; #153), `conformance/define.py` (six stores of todos
+  with definitions; #159) and `conformance/snapshot.py` (the snapshot of the
+  worked case, its print and its readings; #167). The vector vocabulary gains
+  `Expansions`, `BodyCase`, `CallCase`, `Findings`, `FindingCase`, `File`,
+  `Bytes`, `Directory`, `Found`, `Defines`, `DefineCase`, `Wrote`, `Priced`,
+  `Named`, `Snapshots` and `SnapshotCase` (SPEC §2). No vector of 0.11.0
+  changes.
+- **New fixtures.** `core/tests/fixtures/todos-0.11` (a store that the
+  command line of 0.11.0 wrote, with its answers), `todos-defined` and
+  `todos-snapshot`, and `wasm/snapshots/defined.txt`.
 
 ## [0.11.0] - 2026-11-29
 

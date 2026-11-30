@@ -439,21 +439,25 @@ schema. If your program has its own schemas, build one module for all of
 them with the macro `prodrome_wasm_exports::schema!`. Each schema becomes
 its own class. The header of `wasm/exports/src/lib.rs` explains how.
 
-### 14. Before you upgrade from 0.10.2 to 0.11.0
+### 14. Before you upgrade from 0.11.0 to 0.12.0
 
-*`docs/design-loops-heal.md`, section 8, and the section `[0.11.0]` of
-`CHANGELOG.md`.*
+*The section `[0.12.0]` of `CHANGELOG.md`, and `docs/design-kernel-definitions.md`.*
 
-Release 0.11.0 changes no stored byte, so a program migrates nothing. The
-readings of some rows change. Release 0.10.2 refuses a todo at every
-instant where any piece of its function, or of a function that it reads,
-makes a loop or names an unknown todo. Release 0.11.0 reads such a todo
-at each instant from the pieces in force at that instant: a todo on a loop
-reads `absent`, and a todo whose references meet no loop and no unknown
-todo reads its value. Every row that changes is a row that 0.10.2 reads as
-"does not link" (law 98). So if
-no row of your stores reads "does not link" at the times that your program
-reads, your program sees no difference.
+Release 0.12.0 changes no stored byte of a store that 0.11.0 can read, so a
+program migrates nothing. The readings of some rows change, and each row
+that changes is a row that 0.11.0 reads as a number and that 0.12.0 does not
+link. A term has a bound of 192 levels of depth. The head of a chain of more
+than 192 dependent todos, and a todo whose call expands to a term that nests
+deeper, read a number in 0.11.0 and do not link in 0.12.0. If no row of your
+stores is such a row at the times that your program reads, your program sees
+no difference in the rows.
+
+Two other changes are not readings of a row, and the check below does not
+list them. Read them in "Before you upgrade" in the section `[0.12.0]` of
+the changelog: the first `Defined` event of a store cannot be undone, because
+a program that opens the store at the todo schema alone, such as a program
+built with 0.11.0, then reads the event as a file that does not parse and
+refuses every write; and `show` prints more lines.
 
 To list the rows that change, read each store with both releases at each
 time that your program reads, and compare the rows. The times to check are
@@ -472,25 +476,31 @@ edition = "2021"
 publish = false
 
 [dependencies]
-before = { package = "prodrome-core", version = "=0.10.2" }
-after = { package = "prodrome-core", version = "=0.11.0" }
+before = { package = "prodrome-core", version = "=0.11.0" }
+after = { package = "prodrome-core", version = "=0.12.0" }
 ```
 
 The program opens the store with each release, calls `view::entries` with
 each release at each instant, and prints each row whose value differs by
 more than 1e-9, or that links in one release and does not link in the
-other. For each such row, it prints the reading of 0.11.0: the path of the
-loop where the row is on a loop. Replace the reference payload `Todo` and
-the policy `Untrusted::none()` with your program's payload and policy.
+other. The calls of `before` are the calls of 0.11.0. The calls of `after`
+are the calls of 0.12.0: it opens the store at the composed schema with
+`composed::vocabulary`, splits the nodes of the DAG into the todo nodes and
+the bodies of the definitions with `Sided::sides`, and passes the bodies to
+`view::entries`. For each row that differs, the program prints the path of
+the loop where the 0.12.0 row is on a loop. Replace the reference payload
+`Todo` and the policy `Untrusted::none()` with your program's payload and
+policy.
 
 ```rust
-//! Lists each row whose reading differs between release 0.10.2 and
-//! release 0.11.0: a value that differs by more than 1e-9, or a row that
+//! Lists each row whose reading differs between release 0.11.0 and
+//! release 0.12.0: a value that differs by more than 1e-9, or a row that
 //! links in one release and does not link in the other.
 //!
 //! Usage: check <store> <instant>...
 //! An instant is ISO, for example 2026-10-01T09:00:00.
 
+use after::sides::Sided;
 use std::collections::BTreeMap;
 
 type Reading = Result<Option<f64>, String>;
@@ -505,11 +515,17 @@ fn main() -> Result<(), String> {
         before::policy::Untrusted::none(),
     );
     let old_nodes = old.dag().map_err(|e| e.to_string())?.nodes().map_err(|e| e.to_string())?;
-    let new = after::store::EventStore::<after::event::TodoEvent<after::reference::Todo>>::new(
+    // From 0.12.0, open every store of todos at the composed schema, and read
+    // the todo side's nodes with the bodies that the store's definitions give.
+    let vocabulary = after::composed::vocabulary::<after::reference::Todo>().map_err(|e| e.to_string())?;
+    let new = after::store::EventStore::<after::composed::Composed<after::reference::Todo>, _>::at(
         &dir,
         after::policy::Untrusted::none(),
+        vocabulary,
     );
-    let new_nodes = new.dag().map_err(|e| e.to_string())?.nodes().map_err(|e| e.to_string())?;
+    let (new_nodes, bodies) = after::composed::Composed::<after::reference::Todo>::sides(
+        new.dag().map_err(|e| e.to_string())?.nodes().map_err(|e| e.to_string())?,
+    );
 
     let mut differ = 0;
     for text in &instants {
@@ -522,7 +538,7 @@ fn main() -> Result<(), String> {
             let reading = row.value().map_err(|why| why.to_string());
             was.insert((format!("{:?}", row.genesis), row.key.to_string()), reading);
         }
-        for row in after::view::entries(&new_nodes, new_t, new.policy()).map_err(|e| e.to_string())? {
+        for row in after::view::entries(&new_nodes, &bodies, new_t, new.policy()).map_err(|e| e.to_string())? {
             let id = (format!("{:?}", row.genesis), row.key.to_string());
             let is: Reading = row.value().map_err(|why| why.to_string());
             let old_reading = was.remove(&id).unwrap_or(Ok(None));
@@ -532,13 +548,10 @@ fn main() -> Result<(), String> {
             differ += 1;
             let standing = match row.looped() {
                 Some(looped) => looped.to_string(),
-                None => match row.unlinked() {
-                    Some(why) => format!("does not link: {why}"),
-                    None => "on no loop".to_owned(),
-                },
+                None => "on no loop".to_owned(),
             };
             println!(
-                "{text}  {}  0.10.2: {}  0.11.0: {}  ({standing})",
+                "{text}  {}  0.11.0: {}  0.12.0: {}  ({standing})",
                 id.1,
                 shown(&old_reading),
                 shown(&is),
@@ -580,25 +593,29 @@ fn shown(reading: &Reading) -> String {
 }
 ```
 
-For a store whose todos `a` and `b` refer to each other, whose todo `c`
-refers to `a`, whose todo `e` refers to itself until a revise on 10 October
-gives it a constant price, and whose todo `g` refers to a todo that no
-event names, the program prints:
+For a generated store of 200 todos, `t0` to `t199`, where each todo but the
+last has the price `Least(Flat(0.5), Ref(next))` and `t199` has the price
+`Flat(0.5)`; of a todo `a` that refers to `b` and a todo `b` that refers to
+`a`; of a todo `c` that refers to `a`; and of a todo `g` that refers to a
+todo that no event names, the program prints:
 
 ```console
-$ check store 2026-10-05T12:00:00 2026-10-12T12:00:00
-2026-10-05T12:00:00  a  0.10.2: does not link (the references loop: b → a → b)  0.11.0: absent  (on a loop: a → b → a; to end the loop, revise a or b to remove its reference)
-2026-10-05T12:00:00  b  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on a loop: b → a → b; to end the loop, revise b or a to remove its reference)
-2026-10-05T12:00:00  c  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on no loop)
-2026-10-05T12:00:00  e  0.10.2: does not link (the references loop: e → e)  0.11.0: absent  (on a loop: e → e; to end the loop, revise e to remove its reference)
-2026-10-12T12:00:00  a  0.10.2: does not link (the references loop: b → a → b)  0.11.0: absent  (on a loop: a → b → a; to end the loop, revise a or b to remove its reference)
-2026-10-12T12:00:00  b  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on a loop: b → a → b; to end the loop, revise b or a to remove its reference)
-2026-10-12T12:00:00  c  0.10.2: does not link (the references loop: a → b → a)  0.11.0: absent  (on no loop)
-2026-10-12T12:00:00  e  0.10.2: does not link (the references loop: e → e)  0.11.0: 0.250  (on no loop)
-8 row(s) differ
+$ check store 2026-10-05T12:00:00
+2026-10-05T12:00:00  t0  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t1  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t2  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t3  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t4  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t5  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+2026-10-05T12:00:00  t6  0.11.0: 0.500  0.12.0: does not link (the linked term nests deeper than 192 levels)  (on no loop)
+7 row(s) differ
 ```
 
-The row of `g` does not appear: it does not link in either release.
+The rows `t0` to `t6` are 193 or more references from the end of the chain,
+so their links are deeper than 192 levels. The row `t7` is 192 references
+from the end and reads 0.500 in both releases. The rows `a`, `b` and `c` read
+`absent` in both releases, and the row `g` does not link in both, so none of
+them appears.
 
 **The check with the command line.** If your program drives the command
 line, run `list --json --at T` with each release and compare the keys
@@ -610,7 +627,7 @@ with each release.
 #!/bin/sh
 # Lists each open todo whose reading differs between two releases of the
 # command line.
-# Usage: check-cli.sh <prodrome 0.10.2> <prodrome 0.11.0> <store> <instant>...
+# Usage: check-cli.sh <prodrome 0.11.0> <prodrome 0.12.0> <store> <instant>...
 old=$1 new=$2 store=$3
 shift 3
 for t in "$@"; do
@@ -623,15 +640,25 @@ for t in "$@"; do
     | select((($o.unlinked == null) != (.unlinked == null))
         or (($o.value | type) != (.value | type))
         or (($o.value | type) == "number" and ((($o.value - .value) | fabs) > 1e-9)))
-    | "\($t)  \(.todo)  0.10.2: \($o.value) \($o.unlinked // "")  0.11.0: \(.value) \(.loop.text // .unlinked // "")"'
+    | "\($t)  \(.todo)  0.11.0: \($o.value) \($o.unlinked // "")  0.12.0: \(.value) \(.loop.text // .unlinked // "")"'
 done
 ```
 
-For the same store, `check-cli.sh prodrome-0.10.2 prodrome-0.11.0 store
-2026-10-05T12:00:00 2026-10-12T12:00:00` prints the same eight rows. Where
-0.10.2 refuses a row, the script prints its `value`, `null`, and its
-`unlinked`. Where 0.11.0 reads a row on a loop, the script prints the
-`text` of its key `loop`.
+For the same store, `check-cli.sh prodrome-0.11.0 prodrome-0.12.0 store
+2026-10-05T12:00:00` prints the seven rows of `t0` to `t6`:
+
+```console
+2026-10-05T12:00:00  t0  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t1  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t2  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t3  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t4  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t5  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+2026-10-05T12:00:00  t6  0.11.0: 0.5   0.12.0: null the linked term nests deeper than 192 levels
+```
+
+Where 0.12.0 does not link a row, the script prints its `value`, `null`, and
+its `unlinked`.
 
 ## Topics that this guide does not cover yet
 
