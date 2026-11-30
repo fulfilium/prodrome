@@ -832,8 +832,13 @@ body language (§7.5). It is an event of a schema of its own, `Definitions`:
 
 - `Defined(name, at, actor, body, note)`
 
-`name` is the event's key, a `Name` (§8): it matches
-`^[A-Za-z][A-Za-z0-9_]*$`. `body` is a body in the grammar of §7.5, and the
+`name` is the event's key, a WORD: a `Name` (§8), which matches
+`^[A-Za-z][A-Za-z0-9_]*$`, that is not 64 lowercase hex characters. A
+reader reads a text of 64 lowercase hex characters in `Call(definition=…)`
+and in the command line's `--call` as the hash of a body, so a word never
+has that form, and a print whose name has it is not an event of the
+schema: a store reads its file as a print that does not parse, whatever
+program wrote it (`conformance/define.py`, `Unread`). `body` is a body in the grammar of §7.5, and the
 parse admits it through the three rules of §7.5. So a print whose body
 breaks a rule is not an event of the schema, and a store reads its file as
 a print that does not parse (§3). `note` is text for people, such as the
@@ -859,11 +864,35 @@ every tip), and each todo change whose deps name a `Defined`. It keeps
 every other todo write. A store on disk at the todo schema alone refuses
 every append while it holds such a print, and its `receive` of a replica
 whose objects include a `Defined` refuses the receipt whole. The command
-line of this repository opens every store at the composed schema, writes
-no `Defined`, and says in its help text when a program at the todo schema
-alone stops writing. The WebAssembly module of this repository opens every
-replica at the composed schema too, so it reads every row of a store as the
-command line reads it (law 97).
+line of this repository opens every store at the composed schema. Its verb
+`define` writes a `Defined`. The first `Defined` of a store is a step that
+cannot be undone, so `define` writes it only with `--start-definitions`,
+and without the flag it refuses, writes nothing, and says what a program at
+the todo schema alone loses. The help text of the command line says the
+same. The WebAssembly module of this repository opens every replica at the
+composed schema too, so it reads every row of a store as the command line
+reads it (law 97).
+
+**A call by name.** A writer that names a body by its name, as the command
+line's `--call NAME` does, resolves the name once, at the write: the name
+reads the body that its register reads under the writer's policy, over
+every write that the writer's replica holds (§6, "The registers of a
+name"). The write holds the hash of that body and never the name. So a
+later `Defined` of the name, by any writer, changes no call that exists,
+and no reading of one (law 122): a todo follows a new body only when a
+writer writes a new call. A writer refuses a name whose register reads no
+body under its policy, or two bodies in a conflict, and the command line
+prints the hashes, so that a person can call one body by its hash. The
+command line prints, on the standard error, the hash that each word of a
+write resolved to (`claim = 2d9accbc…`), so that a writer sees which body a
+word names now. `define` resolves each word of a body by the same function,
+and refuses a call of the body whose arguments hold no parameter and do not
+fit its callee, because such a call never fits; a call whose arguments hold
+a parameter is checked at each call of the body. Its warning that a
+`Defined` replaced another body is computed from the writes that its change
+rests on, which the store's lock made the heads of the word. The store
+refuses none of these writes: the check is the writer's courtesy, by
+`mk_call` against the bodies that the writer holds (§7.5).
 
 ## 5. Standing
 
@@ -1200,6 +1229,41 @@ FPL, below. A content record joins whoever wrote it.
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
    or not linking, by `(genesis, id)`.
+   THE WORDS OF A ROW name each call of its `spec` (§7.5) by the names of
+   its own prodrome (§6, "The registers of a name"), read under the policy
+   over every write; they change no value, and a name of another prodrome
+   never names a call. A reader prints a call of the body `h` as the first
+   name, in the byte order of the names, whose register reads `h` alone; as
+   a name and `?` where no name reads `h` alone and a name reads it in a
+   conflict; and as `#` and the first 8 characters of `h` otherwise. It
+   prints each argument as the words that write it: a number, an ISO
+   instant, a span of whole days (`3d`) or hours (`12h`), a todo id, and,
+   for a term, `0.7` for `Flat(value=0.7)`, the id for `Ref` (`todo:ID`
+   where the id reads as a number) and `STORE/TODO` for `RefIn`; any other
+   argument prints as its term with its calls by name, and a subterm with
+   no call prints as its canonical print (§2). The reader never prints a
+   body: `claim(0.7, 0.4)`, and not its expansion. The JSON of a row (the
+   command line's `list --json` and `show --json`, and the WebAssembly
+   module's `entries`) keeps every key of release 0.11.0 with its value,
+   `spec` the canonical print and `unlinked` the library's words with no
+   name, and adds four keys: `shown`, the function with each call by its
+   name, which is `spec` for a function with no call; `calls`, each body
+   that the function calls, in the order of its first call, as
+   `{definition, head, names, text}`: the hash, the word that a reader
+   prints (`{"kind": "name", "word": …}`, `{"kind": "conflict", "word": …}`
+   or `{"kind": "none"}`), the names whose register reads the body and no
+   other, and the line that the command line's `show` prints for it;
+   `unexpanded`, where the row does not link at `t` for a call that did not
+   expand, the finding of each such call in the library's words with the
+   name beside the hash, and `null` otherwise; and `waits`, the references
+   in force of the function at `t`, the first steps of its walk (§7.2, law
+   113), as `{store, entity}` with `store` `null` for the row's own
+   prodrome, so that a reference of the expansion of a call counts. The
+   answer that holds the rows adds `definitions`: one member for each
+   prodrome that holds a `Defined`, `{genesis, names}`, with each word of
+   the prodrome and the hashes of the bodies that its register reads under
+   the policy, sorted, none for a word that the policy binds no `Defined`
+   of. A program that reads 0.11.0's keys reads this JSON.
    `confidence` says whether the
    answer is the confirmed reading whole: a claim refused, a candidate
    content record the policy does not `confirm`, or both. Checked against `conformance/view/*.py` — SEEDED, not
@@ -1213,14 +1277,27 @@ FPL, below. A content record joins whoever wrote it.
    `conformance/README.md` says.
 
 **The registers of a name.** An entity of the schema of definitions is a
-name, and it has one register, `definition`. Its value is the whole
+word (§4), and it has one register, `definition`. Its value is the whole
 `Defined` event under the discrete order, as a register of the todo schema
-is. So a later `Defined` of a name replaces each earlier one that its
-writer saw, and two writers who define one name without seeing each other
-give the register two candidates: a conflict (laws 31 and 37). The names of
-a body are the names whose reading holds it. A call holds the hash of its
-body and never a name (§7.5), so a `Defined` that gives a name a new body
-changes no call.
+is. So a later `Defined` of a word replaces each earlier one that its
+writer saw. Two writers who define one word without seeing each other give
+the register two candidates. The word is in CONFLICT when the candidates
+give two bodies or more; two candidates that give one body read as that
+body, with no conflict, because a conflict is about bodies. The names of a
+body are the words whose reading holds it, in the byte order of their
+text, so "the first name" of a body is the least. A call holds the hash of
+its body and never a word (§7.5), so a `Defined` that gives a word a new
+body changes no call.
+
+The names are read at no instant: every `Defined` that a replica holds
+counts, whatever its `at`. So a `Defined` dated in the future names its
+body from the moment that the replica holds it, and the name that a reader
+prints beside a call is the one that a write by name would resolve to the
+same hash now. A body that a word gave by a write that the policy binds,
+and that the register does not read now, WAS that word until the `at` of
+the first write that replaced that write, in causal order: the first that
+descends from it. That `at` can be earlier than the replaced write's own,
+where the replacing write is dated in its past.
 
 **A cache is a tabulation of a pure function.** A CACHE is a set of pairs
 of a KEY and a value. A key is two names: the name of a function, which
@@ -3953,14 +4030,43 @@ out of the set.
 Law 118 is the law of the bodies that a reading holds (§4, "The schema of
 definitions", and §7.5, "The bodies of a prodrome").
 
-Law 122 is about what the fold of a store keeps for each entity, so that an
+Law 122 is the law of a call by name (§4, "A call by name").
+
+122. **A later definition of a name changes no reading of a call, and a
+    policy over names changes only the words.** Over every script of three
+    replicas, two of one store of todos with definitions and one of
+    another prodrome that defines the same words with other bodies, whose
+    steps are a `Defined` of a word, read by the command line's own reader
+    of a body (a body can call a word, and a `Defined` can be dated before
+    the write that it replaces), a write of a todo's price as a call by
+    word, built by the command line's own `--call` under the writer's
+    policy, and a sync of one replica into another, under two policies, one
+    that does not trust the only writer of some `Defined` events and one
+    that trusts every writer: after every step, every number of every row
+    at every instant is equal under the two policies; each row of a replica
+    that the step brought no todo event reads, at every instant at which it
+    linked before the step, the value that it read before it; a call by
+    word holds the hash that the word named at the write; and the words of
+    each reading are true of its names: the stated words of a spec write
+    the spec again, a word with `?` is a word whose register reads the body
+    among others, the word of a `was` line gave the body by a write that
+    the policy binds, and each word of a body of a prodrome is a word of
+    that prodrome. A text that reads as a hash is no word. The law is over
+    sequences, so it runs at 20,000 cases before a change to names is
+    ready.
+    `cli/tests/words.rs::a_later_define_changes_no_reading_of_a_call`,
+    `cli/tests/words.rs::a_long_run_of_later_defines`,
+    `cli/tests/verbs.rs::a_later_define_changes_no_call`,
+    `define_vectors.rs::every_store_with_definitions_reads_its_rows_and_its_names`.
+
+Law 123 is about what the fold of a store keeps for each entity, so that an
 append need not read the entity's whole stream: the heads, and the writes of
 the reading of each inflationary register. An append reads only these. By
 law 32, a product of the writes of the readings reads each inflationary
 register with the same values as the product of every write, so the two
 refuse alike.
 
-122. **An append answers what the scan of its entity answers.** For any
+123. **An append answers what the scan of its entity answers.** For any
     script of appends, partial receipts and syncs by three writers, with
     twins and faults among the writes, under any policy and any schema, a
     composed schema included, each append answers what the definition of

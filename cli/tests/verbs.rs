@@ -698,7 +698,9 @@ fn list_json_is_the_reading_the_text_shows() {
     assert_eq!(answer["created"]["a-note"]["at"], "2026-09-09T10:00:00");
 }
 
-/// A row has the thirteen keys that the wasm module prints, whatever the todo.
+/// A row has the seventeen keys that the wasm module prints, whatever the
+/// todo: the thirteen of release 0.11.0, and `shown`, `calls`, `unexpanded`
+/// and `waits`.
 #[test]
 fn a_json_row_has_the_keys_of_the_wasm_row() {
     let root = seeded_with_a_note();
@@ -716,17 +718,21 @@ fn a_json_row_has_the_keys_of_the_wasm_row() {
         [
             "at",
             "begun",
+            "calls",
             "claimed",
             "conflicts",
             "content",
             "loop",
+            "shown",
             "spec",
             "state",
             "stream",
             "todo",
             "unconfirmed",
+            "unexpanded",
             "unlinked",
             "value",
+            "waits",
         ]
     );
     let answer_keys: Vec<&str> = answer
@@ -737,7 +743,14 @@ fn a_json_row_has_the_keys_of_the_wasm_row() {
         .collect();
     assert_eq!(
         answer_keys,
-        ["at", "created", "entries", "order", "records"]
+        [
+            "at",
+            "created",
+            "definitions",
+            "entries",
+            "order",
+            "records"
+        ]
     );
 }
 
@@ -1623,6 +1636,28 @@ fn recorded(name: &str) -> String {
     text.strip_suffix('\n').unwrap_or(&text).to_owned()
 }
 
+/// `answer`, the JSON of `list --json`, keeps every key of `old`, the
+/// answer of release 0.11.0, with the same value, so that a program that
+/// reads 0.11.0's keys reads it. The answer adds only `definitions`, which is
+/// empty for a store with no `Defined`, and each row adds only `shown`,
+/// which is `spec` for a price with no call, `calls`, which is empty,
+/// `unexpanded`, which is `null`, and `waits`, the references in force.
+fn assert_keeps(answer: &str, old: &str) {
+    let mut answer: serde_json::Value = serde_json::from_str(answer).expect("JSON");
+    let old: serde_json::Value = serde_json::from_str(old).expect("JSON");
+    let keys = answer.as_object_mut().expect("an answer");
+    assert_eq!(keys.remove("definitions"), Some(serde_json::json!([])));
+    for row in keys["entries"].as_array_mut().expect("rows") {
+        let row = row.as_object_mut().expect("a row");
+        assert_eq!(row.remove("shown"), row.get("spec").cloned(), "{row:?}");
+        assert_eq!(row.remove("calls"), Some(serde_json::json!([])), "{row:?}");
+        assert_eq!(row.remove("unexpanded"), Some(serde_json::Value::Null));
+        let waits = row.remove("waits").expect("waits");
+        assert!(waits.is_array(), "{waits:?}");
+    }
+    assert_eq!(answer, old);
+}
+
 /// A STORE WITH DEFINITIONS AND CALLS LISTS AS RECORDED (SPEC law 97, with
 /// `wasm/src/defined.rs`, which reads the same answers). The fixture
 /// `core/tests/fixtures/todos-defined` holds the bodies `not`, `or`,
@@ -1658,8 +1693,10 @@ fn a_store_with_definitions_lists_as_recorded() {
 /// command line of release 0.11.0 wrote the store
 /// `core/tests/fixtures/todos-0.11` and recorded its answers beside it. This
 /// command line opens a copy at the todo schema composed with definitions,
-/// and gives the same answers byte for byte: `list`, `list --json`, `list`
-/// under a roster, `show` and `verify`.
+/// and gives the same answers byte for byte: `list`, `list` under a roster,
+/// `show` and `verify`. Its `list --json` holds every key of 0.11.0's with
+/// the same value, and the keys that name calls, each empty
+/// ([`assert_keeps`]).
 #[test]
 fn a_store_written_by_release_0_11_reads_as_it_did() {
     let root = a_copy_of_the_fixture("todos-0.11");
@@ -1668,9 +1705,9 @@ fn a_store_written_by_release_0_11_reads_as_it_did() {
         said(&root, &["list", "--at", at]),
         recorded("todos-0.11.list.txt")
     );
-    assert_eq!(
-        said(&root, &["list", "--json", "--at", at]),
-        recorded("todos-0.11.list.json")
+    assert_keeps(
+        &said(&root, &["list", "--json", "--at", at]),
+        &recorded("todos-0.11.list.json"),
     );
     assert_eq!(
         said(&root, &["--untrusted", "triage", "list", "--at", at]),
@@ -2492,7 +2529,7 @@ fn as_refuses_a_loop_through_the_store_that_it_opens() {
 #[test]
 fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     use prodrome::definitions::mk_defined;
-    use prodrome::event::{mk_created, Actor, Name};
+    use prodrome::event::{mk_created, Actor};
     use prodrome::fpl::{parse_body, parse_term};
     use prodrome::schema::{both::Both, side::Side};
 
@@ -2503,7 +2540,7 @@ fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     .expect("a body");
     let defined = |name: &str, body: &prodrome::term::Body| {
         Both::of(Side::Right(mk_defined(
-            Name::new("name", name).expect("a name"),
+            prodrome::word::Word::new("name", name).expect("a word"),
             noon(1),
             Actor::new("ada").expect("an actor"),
             body.clone(),
@@ -2551,6 +2588,618 @@ fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     assert_eq!(
         field(&with_shown(&home, "item", 3, &[&shared, &copy]), "price"),
         "0.250"
+    );
+}
+
+// --- `define` and `--call` ----------------------------------------------------
+
+/// The complement, the design note's `not` (`docs/design-kernel-definitions.md`,
+/// section 6).
+const NOT: &str =
+    "Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))";
+/// `or(a, b) = not(Conj([not(a), not(b)], p=0))`, with `not` by its word.
+const OR: &str = "Call(definition='not', args=(Conj(terms=(Call(definition='not', args=(Arg(index=0, sort='term'),)), Call(definition='not', args=(Arg(index=1, sort='term'),))), p=0.0),))";
+/// `claim(s, u) = or(s, not(u))`, with `or` and `not` by their words.
+const CLAIM: &str = "Call(definition='or', args=(Flat(value=Arg(index=0, sort='unit')), Call(definition='not', args=(Flat(value=Arg(index=1, sort='unit')),))))";
+/// The hashes of the three bodies, as `conformance/define.py` holds them.
+const NOT_HASH: &str = "1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67";
+const OR_HASH: &str = "607fe2b0fa5fa49bf922273973056a0792d2d575c6554a9eae349a7be024859e";
+const CLAIM_HASH: &str = "8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a";
+/// A body with a parameter of each sort: entity, instant, span, term, unit
+/// and real.
+const EVERY: &str = "Least(terms=(After(event=Arg(index=0, sort='entity'), anchor=Arg(index=1, sort='instant'), term=Shift(delta=Arg(index=2, sort='span'), term=Arg(index=3, sort='term')), pending=Flat(value=Arg(index=4, sort='unit')), needs=None), Offset(delta=Arg(index=5, sort='real'), term=Flat(value=0.5))))";
+
+/// A store with the todos `ids` and the words `not`, `or` and `claim`,
+/// defined by `ada` on day 1.
+fn store_with_words(ids: &[&str]) -> PathBuf {
+    let root = store_of(ids);
+    assert_eq!(
+        write(&root, &["define", "not", NOT, "--start-definitions"], 1),
+        NOT_HASH
+    );
+    assert_eq!(write(&root, &["define", "or", OR], 1), OR_HASH);
+    assert_eq!(write(&root, &["define", "claim", CLAIM], 1), CLAIM_HASH);
+    root
+}
+
+/// The canonical print of each spec that a `SpecRevised` of `id` stored,
+/// in the order of the store's events.
+fn stored_specs(root: &Path, id: &str) -> Vec<String> {
+    let store = prodrome_cli::open(root, Untrusted::none()).expect("opens");
+    store
+        .events()
+        .expect("the events")
+        .into_iter()
+        .filter_map(|event| match event.into_side() {
+            prodrome::schema::side::Side::Left(prodrome::event::TodoEvent::SpecRevised(e))
+                if e.todo.as_str() == id =>
+            {
+                Some(prodrome::fpl::print_term(&e.spec))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A WORD, CALLED: `define` prints the hash of the body, a todo priced by
+/// `--call claim --arg 0.7 --arg 0.4` reads the claim's price, `show`
+/// prints the call by its word and the words that write it again, and the
+/// JSON names the call. `list` ends with the words of the store.
+#[test]
+fn a_word_is_defined_and_a_call_prices_by_it() {
+    let root = store_with_words(&["a"]);
+    let added = prodrome(
+        &root,
+        &[
+            "add",
+            "claim-9",
+            "--body",
+            "a claim",
+            "--call",
+            "claim",
+            "--arg",
+            "0.7",
+            "--arg",
+            "0.4",
+            "--actor",
+            "ada",
+            "--at",
+            &day(2),
+        ],
+    )
+    .expect("adds");
+    assert_eq!(
+        added.warnings,
+        ["claim = 8d007a77…"],
+        "the word that --call resolved"
+    );
+    let claim = prodrome(
+        &root,
+        &["define", "claim2", CLAIM, "--actor", "ada", "--at", &day(2)],
+    )
+    .expect("defines");
+    assert_eq!(
+        claim.warnings,
+        ["or = 607fe2b0…", "not = 1767cb11…"],
+        "the words that the body resolved, in their order"
+    );
+    let show = shown(&root, "claim-9", 3);
+    assert_eq!(field(&show, "price"), "0.654");
+    assert_eq!(field(&show, "spec"), "claim(0.7, 0.4)");
+    assert_eq!(
+        field(&show, "calls"),
+        "claim: 8d007a77…, also named: claim2"
+    );
+    assert_eq!(field(&show, "stated"), "--call claim --arg 0.7 --arg 0.4");
+    let list = said(&root, &["list", "--at", &day(3)]);
+    assert_eq!(list.lines().last(), Some("defined: claim, claim2, not, or"));
+
+    let answer = json(&root, &["show", "claim-9", "--at", &day(3)]);
+    let row = &answer["entries"][0];
+    assert_eq!(
+        row["spec"],
+        format!("Call(definition='{CLAIM_HASH}', args=(0.7, 0.4))")
+    );
+    assert_eq!(row["shown"], "claim(0.7, 0.4)");
+    assert_eq!(
+        row["calls"],
+        serde_json::json!([{
+            "definition": CLAIM_HASH,
+            "head": {"kind": "name", "word": "claim"},
+            "names": ["claim", "claim2"],
+            "text": "claim: 8d007a77…, also named: claim2",
+        }])
+    );
+    assert_eq!(row["unexpanded"], serde_json::Value::Null);
+    assert_eq!(
+        answer["definitions"],
+        serde_json::json!([{
+            "genesis": genesis(&root),
+            "names": {
+                "claim": [CLAIM_HASH],
+                "claim2": [CLAIM_HASH],
+                "not": [NOT_HASH],
+                "or": [OR_HASH],
+            },
+        }])
+    );
+}
+
+/// THE ROUND TRIP OF THE WORDS OF A CALL, with an argument of each sort:
+/// `add` writes a call, `show` states its words, and the words written
+/// again by `add` and by `revise` store the same term, byte for byte. A
+/// term argument that names a todo writes `Ref`, and the JSON row names it
+/// in `reads`. After a later `define` of the word, the stated words name
+/// the hash, and they still write the same term.
+#[test]
+fn the_words_of_a_call_of_each_sort_write_the_same_term() {
+    let root = store_with_words(&["a", "b"]);
+    write(&root, &["define", "every", EVERY], 1);
+    let args: [&str; 6] = ["b", "2026-09-04T09:00:00", "-2d", "a", "0.25", "-0.5"];
+    let mut add = vec!["add", "p", "--body", "write p", "--call", "every"];
+    for arg in args {
+        add.extend(["--arg", arg]);
+    }
+    write(&root, &add, 2);
+    let stated = field(&shown(&root, "p", 3), "stated");
+    assert_eq!(
+        stated,
+        "--call every --arg b --arg 2026-09-04T09:00:00 --arg -2d --arg a --arg 0.25 --arg -0.5"
+    );
+    let mut again = vec!["add", "q", "--body", "write q"];
+    again.extend(stated.split(' '));
+    write(&root, &again, 3);
+    let mut revise = vec!["revise", "p"];
+    revise.extend(stated.split(' '));
+    write(&root, &revise, 4);
+    let p = stored_specs(&root, "p");
+    let q = stored_specs(&root, "q");
+    assert_eq!(p.len(), 2);
+    assert_eq!(p[0], p[1], "revise --call {stated}");
+    assert_eq!(p[0], q[0], "add --call {stated}");
+    let row = json(&root, &["show", "p", "--at", &day(5)]);
+    assert_eq!(
+        row["entries"][0]["waits"],
+        serde_json::json!([{"store": null, "entity": "a"}])
+    );
+
+    write(&root, &["define", "every", "Arg(index=0, sort='term')"], 5);
+    let stated = field(&shown(&root, "p", 6), "stated");
+    let hash = stated.split(' ').nth(1).expect("a hash").to_owned();
+    assert_eq!(hash.len(), 64, "{stated}");
+    let mut revise = vec!["revise", "p"];
+    revise.extend(stated.split(' '));
+    write(&root, &revise, 6);
+    let p = stored_specs(&root, "p");
+    assert_eq!(p[2], p[0], "revise {stated}");
+}
+
+/// A LATER `define` CHANGES NO CALL: the call holds the hash, so the todo
+/// reads the first body after `claim` names another. `show` prints the call
+/// by its hash, says which word held the body and until when, and states
+/// the words with the hash. The command warns on the standard error, and a
+/// `revise --call claim` follows the new body.
+#[test]
+fn a_later_define_changes_no_call() {
+    let root = store_with_words(&[]);
+    write(
+        &root,
+        &[
+            "add", "claim-9", "--body", "a claim", "--call", "claim", "--arg", "0.7", "--arg",
+            "0.4",
+        ],
+        2,
+    );
+    let again = prodrome(
+        &root,
+        &[
+            "define",
+            "claim",
+            "Call(definition='or', args=(Flat(value=Arg(index=0, sort='unit')), Flat(value=Arg(index=1, sort='unit'))))",
+            "--actor",
+            "ada",
+            "--at",
+            &day(3),
+        ],
+    )
+    .expect("defines");
+    let new = again.text.clone();
+    assert_eq!(
+        again.warnings,
+        [
+            "or = 607fe2b0…",
+            "claim named the body 8d007a77…; each call written before keeps that body, and a todo follows the new body only after `prodrome revise <ID> --call claim …`",
+        ]
+    );
+    let show = shown(&root, "claim-9", 4);
+    assert_eq!(field(&show, "price"), "0.654");
+    assert_eq!(field(&show, "spec"), "#8d007a77(0.7, 0.4)");
+    assert_eq!(
+        field(&show, "calls"),
+        format!(
+            "#8d007a77: 8d007a77… was claim until 2026-09-03T12:00:00; claim now reads {}…",
+            &new[..8]
+        )
+    );
+    assert_eq!(
+        field(&show, "stated"),
+        format!("--call {CLAIM_HASH} --arg 0.7 --arg 0.4")
+    );
+    write(
+        &root,
+        &[
+            "revise", "claim-9", "--call", "claim", "--arg", "0.7", "--arg", "0.4",
+        ],
+        5,
+    );
+    let show = shown(&root, "claim-9", 6);
+    assert_eq!(field(&show, "spec"), "Piecewise(head=#8d007a77(0.7, 0.4), pieces=(Piece(at=datetime(2026, 9, 5, 12, 0, 0), term=claim(0.7, 0.4)),))");
+    // The new body reads `or(0.7, 0.4)` = 1 - M_0(0.3, 0.6).
+    assert_eq!(field(&show, "price"), "0.576");
+}
+
+/// A WORD IN CONFLICT: two writers define `or` without seeing each other.
+/// `--call or` is refused with both hashes; a call by hash writes, and
+/// `show` prints it `or?(…)` with the conflict, and its words name the hash.
+#[test]
+fn a_word_in_conflict_is_refused_and_a_call_by_hash_shows_it() {
+    let root = store_of(&[]);
+    write(&root, &["define", "not", NOT, "--start-definitions"], 1);
+    let copy = |from: &Path, to: &Path| {
+        std::fs::create_dir_all(to.join("objects")).expect("a directory");
+        for file in std::fs::read_dir(from.join("objects")).expect("objects") {
+            let file = file.expect("a file").path();
+            std::fs::copy(
+                &file,
+                to.join("objects").join(file.file_name().expect("a name")),
+            )
+            .expect("copies");
+        }
+    };
+    let other = a_store();
+    copy(&root, &other);
+    write(&root, &["define", "or", OR], 2);
+    let ben = said(
+        &other,
+        &[
+            "define",
+            "or",
+            "Flat(value=Arg(index=0, sort='unit'))",
+            "--actor",
+            "ben",
+            "--at",
+            &day(2),
+        ],
+    );
+    copy(&other, &root);
+    let mut hashes = [OR_HASH.to_owned(), ben.clone()];
+    hashes.sort();
+    let before = objects(&root);
+    let (refusal, status) = refused(
+        &root,
+        &[
+            "add", "q", "--body", "q", "--call", "or", "--arg", "0.7", "--arg", "0.4",
+        ],
+        3,
+    );
+    assert_eq!(status, 2);
+    assert_eq!(
+        refusal,
+        format!(
+            "--call or: or has 2 definitions, which writers wrote without seeing each other: {}, {}; give --call the hash of the one you mean, or define or again",
+            hashes[0], hashes[1]
+        )
+    );
+    assert_eq!(objects(&root), before, "nothing was written");
+    write(
+        &root,
+        &[
+            "add", "q", "--body", "q", "--call", OR_HASH, "--arg", "0.7", "--arg", "0.4",
+        ],
+        3,
+    );
+    let show = shown(&root, "q", 4);
+    assert_eq!(field(&show, "spec"), "or?(0.7, 0.4)");
+    assert_eq!(
+        field(&show, "calls"),
+        format!(
+            "or?: or has 2 definitions: {}…, {}…",
+            &hashes[0][..8],
+            &hashes[1][..8]
+        )
+    );
+    assert_eq!(
+        field(&show, "stated"),
+        format!("--call {OR_HASH} --arg 0.7 --arg 0.4")
+    );
+    let list = said(&root, &["list", "--at", &day(4)]);
+    assert_eq!(
+        list.lines().last().map(str::to_owned),
+        Some(format!(
+            "defined: not, or (in conflict: {}…, {}…)",
+            &hashes[0][..8],
+            &hashes[1][..8]
+        ))
+    );
+    // A `define` of the word replaces both writes: its change rests on
+    // both, and the warning names what it rests on.
+    let settled = prodrome(
+        &root,
+        &["define", "or", OR, "--actor", "ada", "--at", &day(5)],
+    )
+    .expect("defines");
+    assert_eq!(
+        settled.warnings,
+        [
+            "not = 1767cb11…".to_owned(),
+            format!(
+                "or had 2 definitions ({}…, {}…); this one replaces them, and each call written before keeps its body",
+                &hashes[0][..8],
+                &hashes[1][..8]
+            ),
+        ]
+    );
+    assert_eq!(field(&shown(&root, "q", 6), "spec"), "or(0.7, 0.4)");
+}
+
+/// AN UNTRUSTED DEFINITION IS A CLAIM: under a roster that names its
+/// writer, the word names no body, `--call` by the word is refused with the
+/// claimed hash, and `show` prints a call of the body by its hash with the
+/// claim. Without the roster, the word names the body.
+#[test]
+fn an_untrusted_definition_is_a_claim() {
+    let root = store_with_words(&[]);
+    let half = said(
+        &root,
+        &[
+            "define",
+            "half",
+            "Offset(delta=-0.5, term=Arg(index=0, sort='term'))",
+            "--actor",
+            "triage",
+            "--at",
+            &day(2),
+        ],
+    );
+    write(
+        &root,
+        &["add", "h", "--body", "h", "--call", "half", "--arg", "0.8"],
+        2,
+    );
+    let roster = |args: &[&str]| {
+        let mut argv = vec!["--untrusted", "triage"];
+        argv.extend(args);
+        argv.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()
+    };
+    let at = day(3);
+    let show = said(
+        &root,
+        &roster(&["show", "h", "--at", &at])
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(field(&show, "spec"), format!("#{}(0.8)", &half[..8]));
+    assert_eq!(
+        field(&show, "calls"),
+        format!(
+            "#{}: {}… has no name under this reading; triage claims the name half",
+            &half[..8],
+            &half[..8]
+        )
+    );
+    assert_eq!(field(&show, "price"), "0.400");
+    let run = prodrome(
+        &root,
+        &roster(&[
+            "add", "i", "--body", "i", "--call", "half", "--arg", "0.8", "--actor", "ada",
+        ])
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>(),
+    );
+    assert_eq!(prodrome_cli::exit::Exit::of(&run).code(), 2);
+    assert_eq!(
+        run.expect_err("a refusal").to_string(),
+        format!("--call half: no Defined of half binds under this reading, because the policy does not trust its writer: triage claims {half}; give --call that hash to call the body anyway")
+    );
+    assert_eq!(field(&shown(&root, "h", 3), "spec"), "half(0.8)");
+}
+
+/// A CALL THAT DOES NOT EXPAND: over the fixture `todos-defined`, `show`
+/// prints the finding of each call in the library's words, with the word
+/// beside the hash where a word names the body: a body that the store does
+/// not hold, a call that does not fit its body, and a call that costs more
+/// than the limit.
+#[test]
+fn show_prints_each_finding_with_its_word() {
+    let root = a_copy_of_the_fixture("todos-defined");
+    let at = "2026-09-10T12:00:00";
+    let show = |id: &str| said(&root, &["show", id, "--at", at]);
+    let orphan = show("orphan");
+    assert_eq!(
+        field(&orphan, "price"),
+        "does not link: definition not held: ca09899d9e48342345c173ffc0920744dc8404323df6790fc71d42b64cec98c8"
+    );
+    assert_eq!(field(&orphan, "spec"), "#ca09899d(0.5)");
+    assert_eq!(
+        field(&orphan, "calls"),
+        "#ca09899d: definition not held: no Defined of this store gives ca09899d…"
+    );
+    assert!(field_lines(&orphan, "stated").is_empty(), "{orphan}");
+    let misfit = show("misfit");
+    assert_eq!(
+        field(&misfit, "price"),
+        "does not link: the call does not fit definition 1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67 (not): argument 0 is not of sort term"
+    );
+    assert_eq!(field(&misfit, "spec"), "not(0.5)");
+    let huge = show("huge");
+    assert_eq!(
+        field(&huge, "price"),
+        "does not link: the call of definition 13b2a3373698d0b7561b73f58ee08cde6368bc0c98e1704f3c4dbf8c5a71b197 (d4) costs 196606 nodes, more than the limit"
+    );
+    assert_eq!(field(&huge, "spec"), "d4(0.5)");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// THE FIRST `Defined` OF A STORE IS A ONE-WAY DOOR: without
+/// `--start-definitions`, `define` refuses, says what a program at the todo
+/// schema alone loses, and writes nothing. With it, it writes, and a later
+/// `define` needs no flag.
+#[test]
+fn the_first_define_asks_for_start_definitions() {
+    let root = store_of(&["a"]);
+    let before = objects(&root);
+    let (refusal, status) = refused(&root, &["define", "not", NOT], 1);
+    assert_eq!(status, 2);
+    assert_eq!(refusal, prodrome_cli::define::FIRST);
+    assert_eq!(
+        refusal,
+        "nothing was written: this would be the first Defined event of the store. After it, a program that opens the store at the todo schema alone, such as prodrome 0.11.0, reads the Defined event as a file that does not parse, leaves out every write that rests on it, and refuses every write to the store. To write it, run the same command with --start-definitions"
+    );
+    assert_eq!(objects(&root), before);
+    assert_eq!(
+        write(&root, &["define", "not", NOT, "--start-definitions"], 1),
+        NOT_HASH
+    );
+    assert_eq!(write(&root, &["define", "or", OR], 1), OR_HASH);
+}
+
+/// Each refusal of `define` and of `--call`, with its words, its exit
+/// status 2, and no object written. The store itself refuses none of them.
+#[test]
+fn define_and_call_refuse_what_they_can_prove_wrong_and_write_nothing() {
+    let root = store_with_words(&["a"]);
+    write(
+        &root,
+        &["add", "b", "--body", "b", "--call", "not", "--arg", "a"],
+        1,
+    );
+    let before = objects(&root);
+    let hex = "c".repeat(64);
+    let unheld = format!(
+        "{}{}",
+        "ca09899d9e48342345c173ffc0920744", "dc8404323df6790fc71d42b64cec98c8"
+    );
+    let cases: Vec<(Vec<&str>, String)> = vec![
+        (
+            vec!["define", "1st", NOT],
+            "NAME must be an identifier, got \"1st\"".to_owned(),
+        ),
+        (
+            vec!["define", &hex, NOT],
+            format!("NAME must not read as a hash, 64 lowercase hex characters, got \"{hex}\""),
+        ),
+        (
+            vec!["define", "x", "Gate(gate="],
+            "the body does not parse: parse_literal: expected an expression, got end of text".to_owned(),
+        ),
+        (
+            vec!["define", "x", "Flat(value=Arg(index=1, sort='unit'))"],
+            "the body is refused: parameter 0 is not used, but a later one is".to_owned(),
+        ),
+        (
+            vec!["define", "x", "Call(definition='nope', args=(Arg(index=0, sort='term'),))"],
+            "the body calls nope: the store defines no word nope; define it first with `prodrome define nope '<a body>'`, or write the hash of a body".to_owned(),
+        ),
+        (
+            vec!["define", "x", "Call(definition='not', args=(0.5,))"],
+            format!("the body holds a call that can never fit: the call does not fit definition {NOT_HASH} (not): argument 0 is not of sort term"),
+        ),
+        (
+            vec!["add", "p", "--body", "p", "--call", "nope"],
+            "--call nope: the store defines no word nope; define it first with `prodrome define nope '<a body>'`, or give --call the hash of a body".to_owned(),
+        ),
+        (
+            vec!["add", "p", "--body", "p", "--call", &unheld],
+            format!("--call {unheld}: the store holds no body {unheld}; define it first with `prodrome define <NAME> '<a body>'`"),
+        ),
+        (
+            vec!["add", "p", "--body", "p", "--call", "claim", "--arg", "0.7"],
+            "--call claim: the body takes 2 arguments (unit, unit), and 1 --arg was given; give one --arg for each, in order".to_owned(),
+        ),
+        (
+            vec!["add", "p", "--body", "p", "--call", "claim", "--arg", "high", "--arg", "0.4"],
+            "--arg high: argument 0 has the sort unit, which takes a number".to_owned(),
+        ),
+        (
+            vec!["revise", "a", "--call", "claim", "--arg", "1.5", "--arg", "0.4"],
+            format!("--call claim: nothing was written: the call does not fit definition {CLAIM_HASH} (claim): argument 0: a unit must be in [0, 1], got 1.5"),
+        ),
+        (
+            vec!["add", "p", "--body", "p", "--call", "not", "--arg", "ghost"],
+            "--arg ghost: the store holds no todo ghost; add it first with `prodrome add ghost --body <text>`, or give --arg a todo that the store holds".to_owned(),
+        ),
+        (
+            vec!["revise", "a", "--call", "not", "--arg", "b"],
+            format!("--call not --arg b: nothing was written, because at {} the new price would put a on a loop: a → b → a; to end the loop, revise a or b to remove its reference", day(1)),
+        ),
+    ];
+    for (args, words) in &cases {
+        let (refusal, status) = refused(&root, args, 1);
+        assert_eq!(&refusal, words, "{args:?}");
+        assert_eq!(status, 2, "{args:?}");
+        assert_eq!(objects(&root), before, "{args:?} wrote nothing");
+    }
+    for clashing in [
+        vec![
+            "add",
+            "p",
+            "--body",
+            "p",
+            "--call",
+            "not",
+            "--priority",
+            "3",
+        ],
+        vec!["add", "p", "--body", "p", "--call", "not", "--as", "a"],
+        vec![
+            "add",
+            "p",
+            "--body",
+            "p",
+            "--call",
+            "not",
+            "--deadline",
+            "2026-09-20",
+        ],
+        vec!["add", "p", "--body", "p", "--arg", "0.5"],
+    ] {
+        let mut argv = vec!["prodrome".to_owned()];
+        argv.extend(clashing.iter().map(|arg| (*arg).to_owned()));
+        assert!(Cli::try_parse_from(argv).is_err(), "{clashing:?}");
+    }
+}
+
+/// The help of `add` and `revise` names `--call` and says that the store
+/// refuses no call; the help of `define` names the first `Defined`.
+#[test]
+fn the_help_names_call_and_define() {
+    use clap::CommandFactory;
+    for verb in ["add", "revise"] {
+        let help = Cli::command()
+            .find_subcommand_mut(verb)
+            .expect("a verb")
+            .clone()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("--call <NAME|HASH>"), "{verb}: {help}");
+        assert!(help.contains("--arg <V>"), "{verb}: {help}");
+        assert!(
+            help.contains("The store itself refuses none"),
+            "{verb}: {help}"
+        );
+    }
+    let help = Cli::command()
+        .find_subcommand_mut("define")
+        .expect("define")
+        .clone()
+        .render_long_help()
+        .to_string();
+    assert!(help.contains("--start-definitions"), "{help}");
+    assert!(
+        help.contains("The store itself refuses no `Defined`"),
+        "{help}"
     );
 }
 
@@ -2621,4 +3270,68 @@ fn a_long_chain_and_a_long_ring_list_and_show_on_one_mib() {
         };
         assert!(shown.contains(expected), "{shown}");
     }
+}
+
+/// A CALL TOO DEEP FOR THE BOUND ON THE DEPTH OF A TERM (SPEC §7.5,
+/// "Nesting"): over a chain of words, each a call of the one before over an
+/// `Offset`, `--call` refuses the deep call in the library's words with the
+/// word beside the hash, and `show` of a call that a program wrote prints
+/// the same finding on its line `price`.
+#[test]
+fn a_call_too_deep_is_refused_and_shown_with_its_word() {
+    let root = store_of(&[]);
+    let mut hash = write(
+        &root,
+        &[
+            "define",
+            "b0",
+            "Arg(index=0, sort='term')",
+            "--start-definitions",
+        ],
+        1,
+    );
+    for k in 1..=100 {
+        hash = write(
+            &root,
+            &[
+                "define",
+                &format!("b{k}"),
+                &format!("Call(definition='{hash}', args=(Offset(delta=0.0, term=Arg(index=0, sort='term')),))"),
+            ],
+            1,
+        );
+    }
+    let words = format!("the call of definition {hash} (b100) nests deeper than 192 levels");
+    let before = objects(&root);
+    let (refusal, status) = refused(
+        &root,
+        &[
+            "add", "deep", "--body", "deep", "--call", "b100", "--arg", "0.5",
+        ],
+        2,
+    );
+    assert_eq!(status, 2);
+    assert_eq!(
+        refusal,
+        format!("--call b100: nothing was written: {words}")
+    );
+    assert_eq!(objects(&root), before);
+    let store = prodrome_cli::open(&root, Untrusted::none()).expect("opens");
+    let call = prodrome::fpl::parse_term(&format!(
+        "Call(definition='{hash}', args=(Flat(value=0.5),))"
+    ))
+    .expect("a call");
+    for event in [
+        mk_created("deep", noon(2), "ada", "deep", "").expect("an event"),
+        mk_spec_revised("deep", noon(2), "ada", call, "").expect("an event"),
+    ] {
+        store
+            .append(prodrome::schema::both::Both::of(
+                prodrome::schema::side::Side::Left(event),
+            ))
+            .expect("writes");
+    }
+    let show = shown(&root, "deep", 3);
+    assert_eq!(field(&show, "price"), format!("does not link: {words}"));
+    assert_eq!(field(&show, "spec"), "b100(0.5)");
 }

@@ -284,7 +284,7 @@ impl<E: Schema> Folded<E> {
 
     /// For this library's own code; no promise. The heads of the entity `key`
     /// in the prodrome `genesis`, as the fold keeps them: the deps of an
-    /// append, which law 122 holds to [`heads`] of the entity's stream.
+    /// append, which law 123 holds to [`heads`] of the entity's stream.
     #[doc(hidden)]
     pub fn kept_heads(&self, genesis: &Genesis, key: &E::Key) -> Vec<Hash> {
         let stream = self.stream(genesis, key);
@@ -294,7 +294,7 @@ impl<E: Schema> Folded<E> {
 
     /// For this library's own code; no promise. The product whose refusal an
     /// append to the entity `key` in the prodrome `genesis` asks, of the
-    /// writes that the fold keeps: law 122 holds its inflationary readings to
+    /// writes that the fold keeps: law 123 holds its inflationary readings to
     /// the values of the product of every write.
     #[doc(hidden)]
     pub fn kept_product(&self, genesis: &Genesis, key: &E::Key) -> E::Registers<'_> {
@@ -522,7 +522,7 @@ pub fn since<'a, E: Schema>(state: &Folded<E>, nodes: &'a [Node<E>]) -> Vec<&'a 
 /// holds. It reads them, and the readings that the refusal asks, from what
 /// the fold keeps for the entity, so its cost grows with the number of heads
 /// and of the writes of those readings, and not with the number of writes
-/// to the entity (law 122).
+/// to the entity (law 123).
 ///
 /// # Errors
 ///

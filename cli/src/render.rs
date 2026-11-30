@@ -5,11 +5,12 @@
 
 use prodrome::event::TodoId;
 use prodrome::fold::Kind;
-use prodrome::fpl::{mk_absent, print_term, Lack, Prodrome};
+use prodrome::fpl::{mk_absent, Lack, Prodrome};
+use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
+use prodrome::words::{calls, short};
 
-use crate::others::short;
 use crate::price::iso;
 use crate::waits::{home_of, name, named, node_of, store_name, On, Wait, Waits};
 use crate::{Reading, Row};
@@ -17,13 +18,14 @@ use crate::{Reading, Row};
 /// A price as `show` says it, for a todo read from the prodrome `home`: the
 /// number, `absent` where the function reads `∅` — absence is not a zero —
 /// with the loop and how to end it where the todo is on a loop
-/// ([`Loop`](prodrome::view::Loop)), or why the function does not link.
-fn said(price: &Price, home: &Genesis) -> String {
+/// ([`Loop`](prodrome::view::Loop)), or why the function does not link,
+/// with each call's hash beside the word that `names` gives its body.
+fn said(price: &Price, home: &Genesis, names: &Named) -> String {
     match price.standing() {
         Standing::Value(Some(value)) => format!("{value:.3}"),
         Standing::Value(None) => "absent".to_owned(),
         Standing::OnLoop(path) => format!("absent: {}", Loop { path, home }),
-        Standing::Unknown(nodes) => format!("does not link: {}", Unlinked { nodes, home }),
+        Standing::Unknown(nodes) => format!("does not link: {}", Unlinked { nodes, home, names }),
     }
 }
 
@@ -124,7 +126,45 @@ pub fn list(reading: &Reading, waits: &mut Waits) -> String {
             provisional(entry)
         ));
     }
+    out.extend(defined(reading));
     out.join("\n")
+}
+
+/// The words of the store, as the last lines of `list` say them: one line
+/// for each prodrome that holds a `Defined`, as the JSON's `definitions`
+/// has one member for each, with the prodrome's genesis where the store
+/// holds more than one such prodrome. Each word by name: a word that names
+/// one body, a word in conflict with the hash of each body, and a word that
+/// only a writer whom the policy does not trust defines.
+fn defined(reading: &Reading) -> Vec<String> {
+    let names: Vec<_> = reading.rows.names().iter().collect();
+    let several = names.len() > 1;
+    names
+        .into_iter()
+        .map(|(prodrome, named)| {
+            let words: Vec<String> = named
+                .iter()
+                .map(|(name, reads)| match reads {
+                    Reads::One(_) => name.to_string(),
+                    Reads::Conflict(hashes) => {
+                        let all: Vec<String> = hashes.iter().map(short).collect();
+                        format!("{name} (in conflict: {})", all.join(", "))
+                    }
+                    Reads::Claimed(claims) => {
+                        let by: Vec<String> =
+                            claims.iter().map(|(_, actor)| actor.to_string()).collect();
+                        format!("{name} (only claimed, by {})", by.join(", "))
+                    }
+                })
+                .collect();
+            let label = match (several, prodrome) {
+                (false, _) => String::new(),
+                (true, Prodrome::Genesis(genesis)) => format!(" in {}", short(genesis)),
+                (true, Prodrome::Legacy) => " in the legacy chain".to_owned(),
+            };
+            format!("defined{label}: {}", words.join(", "))
+        })
+        .collect()
 }
 
 /// A field of `show`: its name in a column of eleven, and its value. A name
@@ -154,7 +194,7 @@ fn lines(values: impl IntoIterator<Item = String>) -> String {
 /// prodrome, the row does not link, and in another store, the reference
 /// reads `∅` (law 41). A node that reads `∅` because its references reach
 /// a store that the reading does not hold names the first such todo.
-fn waits_on(waits: &mut Waits, row: &Row, wait: &Wait) -> String {
+fn waits_on(waits: &mut Waits, row: &Row, wait: &Wait, names: &Named) -> String {
     let home = home_of(row);
     let shown = named(&wait.on, &home);
     let own = row.loop_path().filter(|path| {
@@ -191,7 +231,8 @@ fn waits_on(waits: &mut Waits, row: &Row, wait: &Wait) -> String {
                 "does not link: {}",
                 Unlinked {
                     nodes: &prodrome::fpl::Unknown::node(node.clone()),
-                    home: &row.genesis
+                    home: &row.genesis,
+                    names,
                 }
             ),
             Some(price) => match price.standing() {
@@ -203,10 +244,10 @@ fn waits_on(waits: &mut Waits, row: &Row, wait: &Wait) -> String {
                         "absent: waits on a store not read: {}",
                         named(&On::Lacked(lack), &home)
                     ),
-                    None => said(&price, &row.genesis),
+                    None => said(&price, &row.genesis, names),
                 },
                 Standing::Value(Some(_)) | Standing::OnLoop(_) | Standing::Unknown(_) => {
-                    said(&price, &row.genesis)
+                    said(&price, &row.genesis, names)
                 }
             },
         },
@@ -239,8 +280,11 @@ fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
 
 /// One todo in full, `None` when the DAG has never mentioned it.
 ///
-/// After the spec, three lines read the todo's references: `stated`, the
-/// words that write its spec again; `waits on`, what each todo that it reads
+/// The spec prints each call by the word that names its body
+/// ([`prodrome::words::Shown`]), and the line `calls` says, for each body
+/// that the spec calls, which word names it, or why none does. Then three
+/// lines read the todo's references: `stated`, the words that write its
+/// spec again; `waits on`, what each todo that it reads
 /// reads; and `waited on by`, the todos of the stores of the reading that
 /// read it.
 pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<String> {
@@ -261,13 +305,27 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
         },
     );
     field(&mut out, "created", iso(entry.begun));
-    field(&mut out, "price", said(&entry.price, &entry.genesis));
-    field(&mut out, "spec", print_term(entry.spec()));
+    let words = reading.rows.words(entry);
+    field(
+        &mut out,
+        "price",
+        said(&entry.price, &entry.genesis, words.named),
+    );
+    field(&mut out, "spec", words.shown(entry.spec()).to_string());
+    field(
+        &mut out,
+        "calls",
+        lines(
+            calls(entry.spec())
+                .into_iter()
+                .map(|hash| words.called(hash).to_string()),
+        ),
+    );
     field(
         &mut out,
         "stated",
         waits
-            .stated(entry)
+            .stated(entry, &words)
             .map_or(String::new(), |stated| stated.to_string()),
     );
     field(
@@ -277,7 +335,7 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
             waits
                 .on(entry)
                 .iter()
-                .map(|wait| waits_on(waits, entry, wait)),
+                .map(|wait| waits_on(waits, entry, wait, words.named)),
         ),
     );
     field(

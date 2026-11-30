@@ -20,7 +20,9 @@ use prodrome_todo::event::TodoEvent;
 use prodrome_todo::payload::Payload;
 
 use crate::fold::{self, Product};
+use crate::names::Named;
 use crate::schema::{Bind, History, Row};
+use crate::words::Finding;
 
 /// What an entity reads at the moment of its entry (SPEC §7.2): a value, a
 /// loop with the path that `loop_path` gives, or the unknown nodes that its
@@ -107,12 +109,24 @@ impl Price {
 /// not hold, as a reader prints them: one sentence for each node, a node of
 /// the entity's own prodrome by its key, and a node of another prodrome as
 /// `genesis/key`. One sentence follows for each call that did not expand,
-/// and one where the link would be deeper than the bound on the depth of a
-/// term (SPEC §7.2, "Depth").
+/// in the library's words, with the name of `names` beside the hash where a
+/// name of the entity's own prodrome reads the body
+/// ([`crate::words::Finding`]), and one where the link would be deeper than
+/// the bound on the depth of a term (SPEC §7.2, "Depth").
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Unlinked<'e> {
     pub nodes: &'e fpl::Unknown,
     pub home: &'e Genesis,
+    pub names: &'e Named,
+}
+
+impl<'e> Unlinked<'e> {
+    /// These nodes, with each call's hash beside the name that `names`
+    /// gives its body.
+    #[must_use]
+    pub fn named(self, names: &'e Named) -> Unlinked<'e> {
+        Unlinked { names, ..self }
+    }
 }
 
 impl fmt::Display for Unlinked<'_> {
@@ -128,7 +142,14 @@ impl fmt::Display for Unlinked<'_> {
             if index > 0 || !self.nodes.nodes.is_empty() {
                 f.write_str("; ")?;
             }
-            write!(f, "{call}")?;
+            write!(
+                f,
+                "{}",
+                Finding {
+                    finding: call,
+                    named: self.names
+                }
+            )?;
         }
         match self.nodes.nesting {
             fpl::Nesting::Within => {}
@@ -292,7 +313,9 @@ impl<E: Row> Entry<E> {
     }
 
     /// A number, `∅` (`Ok(None)`), or the unknown nodes where the function
-    /// does not link at the moment. An entity on a loop reads `∅`.
+    /// does not link at the moment. An entity on a loop reads `∅`. The
+    /// unknown nodes print each call's finding in the library's words, with
+    /// no name ([`Unlinked::named`] adds the names).
     pub fn value(&self) -> Result<Option<f64>, Unlinked<'_>> {
         match self.price.standing() {
             Standing::Value(value) => Ok(*value),
@@ -300,6 +323,7 @@ impl<E: Row> Entry<E> {
             Standing::Unknown(nodes) => Err(Unlinked {
                 nodes,
                 home: &self.genesis,
+                names: Named::none(),
             }),
         }
     }

@@ -21,9 +21,9 @@
 //! - no reading of an inflationary register falls in any replica, though a
 //!   fault writes a value below the reading (law 32);
 //! - at each append, that it answers what the scan of the writer's whole
-//!   stream answers: the same name, or the same refusal (law 122);
+//!   stream answers: the same name, or the same refusal (law 123);
 //! - in each replica, for each entity, that what the fold keeps for an
-//!   append equals what the entity's stream gives fresh (law 122);
+//!   append equals what the entity's stream gives fresh (law 123);
 //! - and, at the step itself, that an append or a receipt done twice changes
 //!   nothing, that a refused receipt takes nothing, and that a sync of all
 //!   leaves every replica holding the same objects.
