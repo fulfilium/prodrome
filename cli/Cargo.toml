@@ -38,9 +38,10 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 # — the same one the core uses, so a message crossing the boundary reads the
 # same on both sides.
 thiserror = "2"
+# `show --json` adds the key `priced_by` to the answer of `entries`, and the
+# tests parse what `--json` prints.
+serde_json = "1"
 
 [dev-dependencies]
-# The tests parse what `--json` prints.
-serde_json = "1"
 # The round trip of the words of a price is a law over generated values.
 proptest = "1"

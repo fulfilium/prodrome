@@ -1,0 +1,1 @@
+Change(genesis='109d27e60c087aa55881fc43747c26d1fe2a6344b040e8c3e65061805d9f92cc', deps=('c704e4b897b2ad87dd082895e1ae121b31c0bc87a813eb2ae334addfd77073a4',), event=SpecRevised(todo='frozen', at=datetime(2027, 1, 5, 9, 0, 0), actor='ada', spec=Flat(value=0.4), note='snapshot of base as read at 2027-01-05T09:00:00'))

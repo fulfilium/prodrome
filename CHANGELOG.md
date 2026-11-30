@@ -134,6 +134,54 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A snapshot: the price of a todo as it stands, written as a plain
+  term** (`docs/design-kernel-definitions.md`, stage 5; SPEC §7.2, "A
+  snapshot"; law 104). `fpl::snapshot(links, node)` gives the link of a
+  node over all of time as one term with no reference, no call, no `After`
+  and no `Recur`: each stretch of the link compiled against the
+  environment of the node's member, without the final normal form of
+  `chain::compile`, which can move a knot outside the years 1 to 9999,
+  and each layer rebuilt by its smart constructor (`Closed::printable`).
+  It refuses a node with a stretch on a loop or a stretch that does not
+  link, and names the first such stretch (`Unsnapped::OnLoop`,
+  `Unsnapped::Unlinked`), a term deeper than the bound (`TooDeep`), a term
+  with an instant that the grammar does not print (`Unprintable`), and a
+  term whose print nests deeper than a stored event holds, 126 levels
+  (`Nests`, `fpl::TERM_NESTING`). Its answer, `fpl::Taken`, holds the
+  term, each qualified reference that the walk of the node meets at any
+  instant and that names no node of the set, and the nodes that the
+  function reads. `literal::nesting` gives the level of the deepest
+  expression of a print, as the parser counts it.
+
+  The command line writes a snapshot with `add` or `revise` and
+  `--snapshot-of TODO` or `--snapshot-of DIR/TODO`, a new form of the
+  price group, at the write's instant, and `--with DIR` on `add` and
+  `revise` gives the stores that the other todo reads. The note of the
+  write says where the term came from (`snapshot of TODO as read at ISO`).
+  The command names, on the standard error, the first write that the
+  stores hold to a todo that the snapshot read and that is dated after the
+  instant of the snapshot, which the snapshot does not hold. Another new
+  form, `--term TERM`, writes a term with no reference and no call, and
+  the line `stated` of `show` gives it for a price that no shorter words
+  write, such as a snapshot. The command refuses, with exit status 2 and
+  the form to type instead, a todo that the store does not hold, a todo
+  named by its genesis, a todo on a loop or that does not link at some
+  instant, a todo that reads, at any instant, a store that the command did
+  not read or a todo that a store does not hold, a term deeper than the
+  bound or with an instant outside the years, and a term whose print
+  nests too deep. No stored constructor and no event is new, and no
+  stored byte, hash or reading of a store changes. The output of `show`
+  changes, as "Changed" says. The snapshot of the worked case,
+  `claim(0.7, 0.4)`, has 32 nodes and 613 bytes; on generated sets of 200
+  and 2,000 todos, the median snapshot has 23 and 26 nodes (776 and 863
+  bytes) and the largest 38 and 55 nodes (1,444 and 2,042 bytes) (`cargo
+  run --release --example snapshot_cost -p prodrome-core`).
+- **The vector `conformance/snapshot.py`**, written by hand: the snapshot
+  of the worked case, its print and its readings, and the row that it
+  prices after a later revise of the claim, with the store of the claim
+  absent. The vector vocabulary gains `Snapshots` and `SnapshotCase`. No
+  existing vector changes.
+
 - **The command line defines words and calls them**
   (`docs/design-kernel-definitions.md`, stage 4). `prodrome define NAME
   BODY` writes one `Defined` and prints the hash of the body. In the body,
@@ -325,6 +373,15 @@ constructor's fields never change, in any release.
   `verify` accepts and refuses, and every stored byte, are as before.
 
 ### Changed
+
+- **`show` gives the words `--term` and the line `priced by` to a price
+  that holds no reference and no call and that no shorter words write**,
+  such as `Flat(value=0.705)`, `Absent()` or a term with an `After`. Such a
+  price had no line `stated` before. `priced by` names the actor, the
+  instant and the note of each write that the reading of the spec register
+  names under the policy at the instant. `show --json` gains the key
+  `priced_by`, those writes for every price. Every other line of `show`,
+  and every key of a row of `list --json` and `show --json`, is as before.
 
 - **A term has a depth, and no term deeper than 192 levels is read**
   (issue 162; SPEC §7, "Depth", §7.2 and §7.5). Every reader of a term

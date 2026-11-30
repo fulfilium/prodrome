@@ -207,7 +207,7 @@ Four functions read a closed term:
 A price is a fulfillment. It answers the question "how well do things go if
 this stays as it is?". It does not answer "how important is this?". A low
 price means that the todo is urgent. The command-line tool gives a todo a
-price in one of three ways:
+price in one of these ways:
 
 - `--priority N` sets a constant value from 0 to 100. Use 10 for a critical
   problem, 35 to 45 for a real consequence within weeks, 70 to 85 for a
@@ -230,6 +230,14 @@ price in one of three ways:
   `--with DIR` gives it; without it, the reference reads `∅`, and the row
   is marked `[waits on a store not read]`. The sharing guide, section 3,
   shows the commands.
+- `--snapshot-of TODO` or `--snapshot-of DIR/TODO` takes the price of
+  another todo as it stands: the tool reads its price over all of time at
+  the time of the write, and stores it as one term with no reference and no
+  call. A later write to that todo changes nothing. `--with DIR` gives the
+  stores that the other todo reads. `--term TERM` sets a term in the
+  grammar of SPEC §2 that holds no reference and no call, and `show` gives
+  these words for a snapshot. The sharing guide, section 3, shows the
+  commands.
 
 Some guidelines:
 

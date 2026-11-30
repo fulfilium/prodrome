@@ -11,6 +11,7 @@ use std::convert::Infallible;
 pub use crate::lack::Lack;
 pub use crate::link::{link, link_term, Linked, Links, Standing};
 pub use crate::node::{Node, Prodrome};
+pub use crate::snapshot::{nesting, snapshot, Stretch, Taken, Unsnapped, TERM_NESTING};
 pub use crate::stores::{Library, Member, Stores};
 pub use crate::unknown::{Nesting, Unknown};
 pub use crate::walk::{lacks, loop_path, returns, steps, First, Path, Read, Step};
