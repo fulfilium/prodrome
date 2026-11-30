@@ -204,7 +204,8 @@ proptest! {
     /// reads, for a holder with no key, as the store with them whole: the
     /// same registers by name, the same tips, and the same keyless event
     /// under every name. The handle that husked, which kept its fold and
-    /// its DAG's facts, holds what a fresh handle reads.
+    /// its DAG's facts, holds what a fresh handle reads, and its fold keeps
+    /// what an append reads (law 123).
     #[test]
     fn a_husked_store_reads_as_its_whole_for_a_keyless_holder(
         drafts in a_history(),
@@ -228,6 +229,10 @@ proptest! {
         prop_assert_eq!(warm.linearise().expect("orders"), cold.linearise().expect("orders"));
         prop_assert_eq!(warm.tips(), cold.tips());
         prop_assert_eq!(&*husked.folded().expect("folds"), &*fresh.folded().expect("folds"));
+        // Law 123 after a husk replaced a whole in the fold of the handle
+        // that husked (`Folded::rewrite`).
+        let kept = prodrome::laws::basis::fresh(&husked.folded().expect("folds"));
+        prop_assert!(kept.is_ok(), "{:?}", kept);
         prop_assert_eq!(
             husked.dag().expect("reads").husks().iter().cloned().collect::<Vec<_>>(),
             done
