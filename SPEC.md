@@ -4288,13 +4288,16 @@ fields: their tests declare one.
     each store that the set lacks. Where a field is a term, an event that
     takes the name of a constructor of §7 is refused under the unique law,
     a register over a term under `Total()` under the typing law, and an
-    inflationary one under `Discrete()` under the bottom law.
+    inflationary one under `Discrete()` under the bottom law. Such a
+    schema nests the constructors of §7 with the fields of the todo schema,
+    so the two compose (law 109).
     `declared_term.rs::a_term_field_round_trips_byte_for_byte`,
     `declared_term.rs::a_refused_term_is_refused_in_the_words_of_its_constructor`,
     `declared_term.rs::the_orders_over_terms_are_partial_orders`,
     `declared_term.rs::a_term_field_nests_as_deep_as_an_object_can_hold`,
     `declared_term.rs::a_term_field_names_no_object_and_a_reader_links_it`,
     `declared_term.rs::a_term_field_keeps_the_laws_of_admission`,
+    `declared_term.rs::a_term_field_composes_with_the_todo_schema`,
     `declared.rs::a_lawful_schema_is_admitted_in_its_canonical_print`,
     `declared.rs::a_broken_schema_is_refused_under_the_law_it_breaks`.
     `conformance/declared_term.py` holds events of a schema of aims, each
