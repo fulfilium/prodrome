@@ -532,6 +532,26 @@ impl<'s> Links<'s> {
         }))
     }
 
+    /// Every node that the function of `node` reaches by references, in
+    /// every piece and at any depth, `node` included, where the set holds
+    /// it, with the expanded function of each.
+    pub(crate) fn reached(&mut self, node: &Node) -> BTreeMap<Node, &'s Expanded> {
+        self.reach([node.clone()]);
+        let mut reached = BTreeMap::new();
+        let mut queue = VecDeque::from([node.clone()]);
+        while let Some(next) = queue.pop_front() {
+            if reached.contains_key(&next) {
+                continue;
+            }
+            let Some(info) = self.nodes.get(&next) else {
+                continue;
+            };
+            queue.extend(info.targets.iter().map(|(to, _)| to.clone()));
+            reached.insert(next, info.function);
+        }
+        reached
+    }
+
     /// Whether `node` is on a loop at `at`: whether its link reads `OnLoop`
     /// there, which is where the walk of its function comes back to it
     /// (law 94).
