@@ -3495,9 +3495,10 @@ faults and without.
     `store_laws/stops.rs::a_failed_placement_leaves_the_memory_as_a_cold_read`.
 
 80. **No signature is made over a name whose whole the signer does not
-    hold.** For any history and any set of its objects husked,
-    `Secret::sign_whole` signs exactly the objects the history holds whole,
-    and refuses every name held as a husk and every name not held. A page's
+    hold.** For any history, any set of its objects husked and
+    any set of its objects removed, `Secret::sign_whole` signs exactly the
+    objects the history holds whole, and refuses every name held as a husk,
+    in the history or waiting outside it, and every name not held. A page's
     `sign` refuses a husk's name, and signs a whole the replica holds.
     `husk.rs::no_signature_over_a_name_whose_whole_is_not_held`,
     `wasm/exports/src/husk.rs::a_replica_reads_a_keepers_husk_and_never_signs_it`.
