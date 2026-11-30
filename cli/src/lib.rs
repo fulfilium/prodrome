@@ -71,7 +71,8 @@ use waits::Waits;
 /// `--with` and `--as` included, so it reads a `Defined` that another
 /// program wrote, and each call of a todo's price calls the body of that
 /// `Defined`. A directory that holds no `Defined` reads as it reads at the
-/// todo schema alone. This binary writes no `Defined`.
+/// todo schema alone. `define` writes a `Defined`, and it writes the first
+/// one of a store only when the person asks for it ([`define::define`]).
 pub type Store = EventStore<Composed<Todo>, Untrusted>;
 
 /// The store at `root`, opened at [`Store`]'s schema under `policy`.
