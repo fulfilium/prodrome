@@ -8,6 +8,7 @@
 //! `Body`, so a program that holds one holds a body that `mk_body` admitted.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
 use prodrome_data::event::Hash;
 use thiserror::Error;
@@ -71,24 +72,52 @@ impl<A> BodyF<A> {
 }
 
 /// The fixed point `Draft ≅ BodyF Draft`: a body before [`mk_body`] admits
-/// it, built without checks.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Draft(Box<BodyF<Draft>>);
+/// it, built without checks. Each node holds the depth of its draft: 0 for a
+/// layer with no child, and otherwise one more than its deepest child, each
+/// constructor, call, reference and parameter one level, as the nesting of
+/// SPEC §7.5 counts them.
+#[derive(Clone, PartialEq)]
+pub struct Draft {
+    layer: Box<BodyF<Draft>>,
+    depth: usize,
+}
 
 impl Draft {
-    #[inline]
+    /// A draft of one layer. It is not inlined, as [`Term::new`](super::Term::new)
+    /// is not.
+    #[inline(never)]
     pub fn new(layer: BodyF<Draft>) -> Draft {
-        Draft(Box::new(layer))
+        let depth = super::depth::above(1, layer.children().into_iter().map(Draft::depth).max());
+        Draft {
+            layer: Box::new(layer),
+            depth,
+        }
     }
 
     #[inline]
     pub fn out(&self) -> &BodyF<Draft> {
-        &self.0
+        &self.layer
+    }
+
+    /// The depth of the draft, which [`mk_body`] bounds by
+    /// [`DEPTH`](super::DEPTH).
+    #[inline]
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
     }
 
     /// The fold of `alg` over each layer, children first.
     pub fn cata<R>(&self, mut alg: impl FnMut(BodyF<R>) -> R) -> R {
         infallible(fix::try_cata(self, &mut |layer| Ok(alg(layer))))
+    }
+}
+
+/// The draft as its layers, as a derived `Debug` of `Draft(Box<BodyF<Draft>>)`
+/// prints it.
+impl fmt::Debug for Draft {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Draft").field(self.out()).finish()
     }
 }
 
@@ -172,6 +201,11 @@ pub enum Inadmissible {
     /// Rule 3: a reference into another store.
     #[error("a body cannot hold a RefIn")]
     RefIn,
+    /// Before the three rules: a draft deeper than
+    /// [`DEPTH`](super::DEPTH), with its depth. The parse of a body never
+    /// gives one, because a literal nests at most 128 levels.
+    #[error("a body nests at most {depth} levels deep, and this one nests {0}", depth = super::DEPTH)]
+    TooDeep(usize),
 }
 
 /// The draft as a body, where its parameters keep rule 1: their indices are
@@ -182,9 +216,13 @@ pub enum Inadmissible {
 ///
 /// # Errors
 ///
-/// Returns the [`Inadmissible`] of rule 1 that the first parameter in
-/// declaration order breaks.
+/// Returns [`Inadmissible::TooDeep`] for a draft deeper than
+/// [`DEPTH`](super::DEPTH), and otherwise the [`Inadmissible`] of rule 1
+/// that the first parameter in declaration order breaks.
 pub fn mk_body(draft: Draft) -> Result<Body, Inadmissible> {
+    if draft.depth() > super::DEPTH {
+        return Err(Inadmissible::TooDeep(draft.depth()));
+    }
     let mut holes = Vec::new();
     draft.cata(|layer| {
         each_hole(&body_fields(&layer), &mut |hole| holes.push(*hole));

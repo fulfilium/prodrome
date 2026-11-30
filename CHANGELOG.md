@@ -10,34 +10,23 @@ constructor's fields never change, in any release.
 
 ### Fixed
 
-- **No term that a program is given can stop a reader by its depth**
-  (issue 162). Every reader of a term reads each layer by one call of its
-  own, and a program built for `wasm32-unknown-unknown` has a stack of one
-  MiB. The link of a chain of todos `t(i) = Least(Flat, Ref(t(i+1)))`
-  built a term with one layer for each todo, and on that stack, in a
-  release build, a reader of it overflowed: the clone of the link at about
-  2,950 todos, and the expansion of a call at about 210 to 300 layers. A
-  term now has a DEPTH, which each node holds (SPEC §7, "Depth"): a layer
-  with no child is 0, any other layer is its deepest child plus 1, and a
-  `Piecewise` adds nothing, so the normal form never makes a term deeper.
-  The bound is 192 levels. The smart constructors refuse a deeper term; the
-  parse admits at most 128 levels, so no stored term is beyond the bound;
-  `expand` refuses a call whose plain expansion nests deeper, with the new
-  finding `Unexpanded::TooDeep` (SPEC §7.5, "Nesting"); and the link gives
-  no closed term deeper, so a row whose link would be deeper does not link,
-  with the new field `Unknown::nesting` (SPEC §7.2, "Depth"). A limit turns
-  a number into "does not link", and never one number into another. No
-  stored byte, print, hash or vector changes, and every reading within the
-  bound is the same (SPEC laws 119 to 121). On a stack of one MiB, at the
-  bound, the reader with the least margin is the hash of a nest of
-  schedules, which overflows at 364 levels of the test build and 483 of a
-  release build (`cargo run --release --example term_depth -p
-  prodrome-core` prints the table). The test build compiles the crates
-  `prodrome-term`, `prodrome-fpl` and `prodrome-data` at `opt-level = 1`,
-  so that the test of the stack measures frames close to the frames that a
-  program ships. The JSON of a row that does not link holds the key
-  `"tooDeep": true` where the link would be too deep, and a finding of a
-  call holds `"finding": "tooDeep"`.
+- **The walk of `lacks` and `loop_path` keeps its own stack.** It
+  took one frame of the call stack for each reference that it followed,
+  and on one MiB it overflowed at a chain or a loop of about 1,019 todos in
+  a release build. `view::entries`, which gives the loop path of each row on
+  a loop, and the command line's lines for a row, which ask `lacks` what a
+  row that does not link waits on, read a ring of 3,000 todos on one MiB
+  now (SPEC law 120). The walk takes its steps in the same order.
+- **The gas of a call prices the bodies of a chain of calls from the
+  bottom up.** It took one frame of the call stack for each body of the
+  chain, so a chain of a few thousand bodies overflowed before `expand`
+  read the call. Each body is priced once, as before, and the gas is the
+  same number.
+- **`scripts/check.sh` with no argument stops at a failed command of
+  `lint`.** It ran `lint && test`, and bash does not apply `set -e` inside a
+  function on the left of `&&`, so a failed `cargo doc` did not stop it when
+  the last command of `lint` passed. The CI runs the two parts as two
+  calls, and was not affected.
 
 - **A run of appends that share one key and one instant takes time that
   grows linearly with its length, not with its square.** The twin check of
@@ -200,6 +189,40 @@ constructor's fields never change, in any release.
   `verify` accepts and refuses, and every stored byte, are as before.
 
 ### Changed
+
+- **A term has a depth, and no term deeper than 192 levels is read**
+  (issue 162; SPEC §7, "Depth", §7.2 and §7.5). Every reader of a term
+  reads each layer by one call of its own. On the stack of one MiB of a
+  program built for `wasm32-unknown-unknown`, in a release build, the clone
+  of the link of a chain of todos `t(i) = Least(Flat, Ref(t(i+1)))`
+  overflowed at about 2,950 todos, and the expansion of a call at about 210
+  to 300 layers. The DEPTH of a term counts the layers on its longest path,
+  and a `Piecewise` adds none, so the normal form never makes a term
+  deeper. The bound is 192: the 128 levels that the parse reads, and 64
+  more. These rows read a number before, and now do not link:
+  - in a chain of references, each todo a layer over the next, each row
+    more than 192 todos from the end of the chain. Its stretch is `Unknown`
+    with the new field `Unknown::nesting` set to `Nesting::TooDeep`, and a
+    row prints "the linked term nests deeper than 192 levels";
+  - a call whose expansion nests below level 192, counting each layer and
+    each call, and starting one level below the place of the call in the
+    stored term. Its finding is the new `Unexpanded::TooDeep(hash)`.
+  A program on a larger stack, such as the eight MiB of a native main
+  thread, read a number for these rows. Every other reading, every stored
+  byte, print and hash, and every vector, is as before. The smart
+  constructors refuse a term deeper than 192 levels, and `mk_body` a draft
+  deeper than 192 (`Inadmissible::TooDeep`); the parse never gives either.
+  The bound is measured for one MiB in a build that optimizes the crates
+  that read a term: a program built at `opt-level = 0`, or one with a
+  smaller stack, runs a reader of a term on a thread of at least eight MiB.
+  This repository's tests build `prodrome-term`, `prodrome-fpl` and
+  `prodrome-data` at `opt-level = 1`, so that the test of the stack (SPEC
+  law 121) measures frames close to a release build; Cargo does not apply
+  that setting to a program that depends on these crates. The JSON of a row
+  that does not link holds `"tooDeep": true` where the link would be too
+  deep, and the JSON of a finding holds `"finding": "tooDeep"`. SPEC laws
+  119 to 121. `cargo run --release --example term_depth -p prodrome-core`
+  prints the depth at which each reader overflows.
 
 - **The law "A declared schema is its interpretation" is law 112.** SPEC
   section 9 gave the number 40 to two laws. Law 40 stays "A store reads the

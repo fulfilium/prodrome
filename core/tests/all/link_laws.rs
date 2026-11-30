@@ -51,6 +51,20 @@ fn law_94(drawn: &Drawn) -> Result<(), TestCaseError> {
     let stores = drawn.set();
     for node in drawn.nodes() {
         let linked = fpl::link(&node, stores);
+        // The precondition of law 94: no stretch of the link is too deep
+        // (SPEC §7.2, "Depth"), because the definition builds no term.
+        let stretches = std::iter::once(linked.schedule().head()).chain(
+            linked
+                .schedule()
+                .knots()
+                .iter()
+                .map(|(_, standing)| standing),
+        );
+        for standing in stretches {
+            if let Standing::Unknown(unknown) = standing {
+                prop_assert_eq!(unknown.nesting, fpl::Nesting::Within, "{}", node);
+            }
+        }
         let env = env_of(stores, &node);
         for at in probes(drawn, &linked) {
             let oracle = standing(stores, &node, at)

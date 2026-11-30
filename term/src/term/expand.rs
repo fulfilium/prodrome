@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use prodrome_data::event::Hash;
 
+use super::depth;
 use super::fields_map::FieldsMap;
 use super::fit::{fit, sorted};
 use super::fix::infallible;
@@ -93,7 +94,7 @@ pub fn expand_counted(term: &Term, bodies: &Bodies, limit: u128) -> (Expanded, u
         gas: RefCell::new(Gas::new(bodies)),
         work: Cell::new(0),
     };
-    let expanded = expander.term(term).0;
+    let expanded = expander.term(term, 0).0;
     (expanded, expander.work.get())
 }
 
@@ -160,20 +161,33 @@ impl Expander<'_> {
         Expanded::new(ExpandedF::Unexpanded(finding))
     }
 
-    /// The expansion of `term`, a stored term outside every call, and
-    /// whether a call stood beneath it. Each call of `term` is level 1 of
-    /// its own nesting.
-    fn term(&self, term: &Term) -> (Expanded, bool) {
+    /// The expansion of `term`, a stored term outside every call whose root
+    /// stands at the depth `depth` of the term, and whether a call stood
+    /// beneath it. Each call of `term` is one level below its place, so the
+    /// expansion is no deeper than [`DEPTH`] where each call nests within
+    /// it.
+    fn term(&self, term: &Term, depth: usize) -> (Expanded, bool) {
         match term.out() {
-            TermF::Kernel(layer) => infallible(self.layer(layer, |child| Ok(self.term(child)))),
+            TermF::Kernel(layer) => {
+                let below = depth + depth::own(layer);
+                infallible(self.layer(layer, |child| Ok(self.term(child, below))))
+            }
             TermF::Ref { store, entity } => (self.reference(store, entity), false),
-            TermF::Call { definition, args } => (self.call(definition, args, 1), true),
+            TermF::Call { definition, args } => {
+                let call = match self.called(definition, args, depth + 1) {
+                    Ok(expanded) => expanded,
+                    Err(finding) => self.leaf(finding),
+                };
+                (call, true)
+            }
         }
     }
 
     /// The expansion of `term`, a stored term in an argument of a call, whose
     /// root stands at `level` of the nesting of that call, and whether a
-    /// call stood beneath it. A call in it continues the nesting.
+    /// call stood beneath it. A call in it continues the nesting, and where
+    /// its nesting passes the bound, the call of the term that holds the
+    /// argument does not expand.
     fn argument(&self, term: &Term, level: usize) -> Result<(Expanded, bool), Deep> {
         if level > DEPTH {
             return Err(Deep);
@@ -181,7 +195,15 @@ impl Expander<'_> {
         match term.out() {
             TermF::Kernel(layer) => self.layer(layer, |child| self.argument(child, level + 1)),
             TermF::Ref { store, entity } => Ok((self.reference(store, entity), false)),
-            TermF::Call { definition, args } => Ok((self.call(definition, args, level), true)),
+            TermF::Call { definition, args } => match self.called(definition, args, level) {
+                Ok(expanded) => Ok((expanded, true)),
+                Err(Unexpanded::TooDeep(_)) => Err(Deep),
+                Err(
+                    finding @ (Unexpanded::Undefined(_)
+                    | Unexpanded::Unfit(..)
+                    | Unexpanded::TooLarge(..)),
+                ) => Ok((self.leaf(finding), true)),
+            },
         }
     }
 
@@ -215,24 +237,30 @@ impl Expander<'_> {
         })
     }
 
-    /// A call of the term, which stands at `level` of the nesting. Its fit
-    /// and its gas are decided before any of it is built.
-    fn call(&self, definition: &Hash, args: &[Argument<Term>], level: usize) -> Expanded {
+    /// A call of the term, which stands at `level` of the nesting, or the
+    /// finding that takes its place. Its fit and its gas are decided before
+    /// any of it is built.
+    fn called(
+        &self,
+        definition: &Hash,
+        args: &[Argument<Term>],
+        level: usize,
+    ) -> Result<Expanded, Unexpanded> {
         let Some(body) = self.bodies.get(definition) else {
-            return self.leaf(Unexpanded::Undefined(definition.clone()));
+            return Err(Unexpanded::Undefined(definition.clone()));
         };
         if let Err(unfit) = fit(body.sorts(), args) {
-            return self.leaf(Unexpanded::Unfit(definition.clone(), unfit));
+            return Err(Unexpanded::Unfit(definition.clone(), unfit));
         }
         let priced = self.gas.borrow_mut().call(definition, args);
         // A call whose plain expansion reaches a callee that the bodies do not
         // hold has no gas yet: a body that arrives adds its nodes. So the
         // call does not expand, and its leaf names the missing body.
         if let Some(missing) = priced.missing {
-            return self.leaf(Unexpanded::Undefined(missing));
+            return Err(Unexpanded::Undefined(missing));
         }
         if priced.gas > self.limit {
-            return self.leaf(Unexpanded::TooLarge(definition.clone(), priced.gas));
+            return Err(Unexpanded::TooLarge(definition.clone(), priced.gas));
         }
         let pending: Vec<Argument<Pending>> = args
             .iter()
@@ -248,19 +276,25 @@ impl Expander<'_> {
     }
 
     /// The body with `args`, which fit it, in place of its parameters, its
-    /// root at `level` of the nesting, or the leaf of a value that a field's
-    /// smart constructor refuses or of a nesting deeper than [`DEPTH`].
+    /// root at `level` of the nesting, or the finding of a value that a
+    /// field's smart constructor refuses or of a nesting deeper than
+    /// [`DEPTH`].
     ///
     /// A call inside a body is not compared with the limit: its plain
     /// expansion is a part of the plain expansion of the call of the term
     /// that reached it, whose gas was compared, so its gas is at most that
     /// call's.
-    fn fitted(&self, body: &Body, args: &[Argument<Pending>], level: usize) -> Expanded {
-        match self.fill(body.draft(), args, level) {
-            Ok(expanded) => expanded,
-            Err(Refusal::Unfit(unfit)) => self.leaf(Unexpanded::Unfit(body.hash().clone(), unfit)),
-            Err(Refusal::Deep) => self.leaf(Unexpanded::TooDeep(body.hash().clone())),
-        }
+    fn fitted(
+        &self,
+        body: &Body,
+        args: &[Argument<Pending>],
+        level: usize,
+    ) -> Result<Expanded, Unexpanded> {
+        self.fill(body.draft(), args, level)
+            .map_err(|refusal| match refusal {
+                Refusal::Unfit(unfit) => Unexpanded::Unfit(body.hash().clone(), unfit),
+                Refusal::Deep => Unexpanded::TooDeep(body.hash().clone()),
+            })
     }
 
     /// `draft` with each parameter replaced by its argument, its root at
