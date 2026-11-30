@@ -29,7 +29,12 @@ constructor's fields never change, in any release.
   once and not once for each row. `fpl::link(node, stores)` is the value
   asked once. `view::read_with` (and so `entries`, `entries_with` and
   `Rows`), the wasm export `next_changes` and the command line's waits
-  link through one value. The value builds the components from the bottom
+  link through one value. The new wasm export `link_nodes(genesis, stores)`
+  answers the link of every todo of a member from one value, keyed by the
+  todo, and the viewer reads it in place of one `link_node` for each todo.
+  For the viewer's links of a store, natively in a release build, the
+  random set of 2,000 todos takes 129 ms in place of 31.3 s, and the chain
+  of 1,000 takes 7.1 ms in place of 2.09 s. The value builds the components from the bottom
   up, so a chain of 10,000 references links on a stack of 1 MiB; before,
   a chain of 2,000 overflowed it. No reading changes: laws 94, 97, 98 and
   115 and every vector pass unchanged, and a new law holds each answer of
