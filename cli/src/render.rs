@@ -50,7 +50,7 @@ fn looped(entry: &Row) -> &'static str {
 /// at any depth, a todo of a store that the reading does not hold: one
 /// mark, because `show` names the store. A row with the mark can have a
 /// number, and a row that reads `∅` without it has no such reference.
-fn not_read(waits: &Waits, entry: &Row) -> &'static str {
+fn not_read(waits: &mut Waits, entry: &Row) -> &'static str {
     match waits.not_read(&node_of(entry)) {
         Some(_) => "  [waits on a store not read]",
         None => "",
@@ -93,7 +93,7 @@ fn under(untrusted: &[String]) -> String {
 /// and whose outcome at `t` is nothing.
 ///
 /// [`Entry::exists_at`]: prodrome::view::Entry::exists_at
-pub fn list(reading: &Reading, waits: &Waits) -> String {
+pub fn list(reading: &Reading, waits: &mut Waits) -> String {
     let mut rows: Vec<&Row> = reading
         .rows
         .entries()
@@ -154,7 +154,7 @@ fn lines(values: impl IntoIterator<Item = String>) -> String {
 /// prodrome, the row does not link, and in another store, the reference
 /// reads `∅` (law 41). A node that reads `∅` because its references reach
 /// a store that the reading does not hold names the first such todo.
-fn waits_on(waits: &Waits, row: &Row, wait: &Wait) -> String {
+fn waits_on(waits: &mut Waits, row: &Row, wait: &Wait) -> String {
     let home = home_of(row);
     let shown = named(&wait.on, &home);
     let own = row.loop_path().filter(|path| {
@@ -243,7 +243,7 @@ fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
 /// words that write its spec again; `waits on`, what each todo that it reads
 /// reads; and `waited on by`, the todos of the stores of the reading that
 /// read it.
-pub fn show(reading: &Reading, waits: &Waits, todo: &TodoId) -> Option<String> {
+pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<String> {
     let rows = reading.rows.entries();
     let entry = rows.iter().find(|entry| &entry.key == todo)?;
     let mut out = Vec::new();

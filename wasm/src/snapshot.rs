@@ -261,6 +261,7 @@ fn the_todo_class_answers_as_the_reference_exports() {
 /// `Todos::next_changes` answers, per row, what [`crate::next_change`]
 /// answers of that row's function linked against its prodrome's, under the
 /// environment `prices` gives: one reading of the price, at every instant.
+/// `link_nodes` answers each row's link as `link_node` answers it alone.
 #[test]
 fn the_todo_class_answers_each_row_s_next_change() {
     let sent = json!(objects()
@@ -281,8 +282,14 @@ fn the_todo_class_answers_each_row_s_next_change() {
         assert_eq!(next.len(), functions.len(), "a row per function at {now}");
         let stores = json!([prices]).to_string();
         let genesis = prices["genesis"].as_str().map(str::to_owned);
+        let every = parse(ok(crate::link_nodes(genesis.clone(), &stores)));
         for todo in functions.keys() {
             let linked = ok(crate::link_node(genesis.clone(), todo, &stores));
+            assert_eq!(
+                every[todo],
+                parse(linked.clone()),
+                "link_nodes {todo} at {now}"
+            );
             let theirs = parse(ok(crate::next_change(&linked, now, &env, percent)));
             assert_eq!(next[todo], theirs, "{todo} at {now}");
         }

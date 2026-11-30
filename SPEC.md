@@ -1561,6 +1561,16 @@ which a conjunction passes over. `link_term` links a term that is no node's
 function, as if it were the function of a node of `prodrome` that nothing
 refers to.
 
+**One value for the rows of a reading.** `Links::new(stores)` is a value
+that answers `link`, `link_term` and `lacks` for any node of `stores`, and
+keeps the schedules, the components and the stretches that it built for
+the next question. Each answer equals the answer of the function made for
+that question alone, in any order of the questions (law 117), because the
+schedule of a node depends only on `stores` and on the schedules of the
+nodes that it reads. `link(node, stores)` is `Links::new(stores)` asked
+once. A reader that links every row of a reading makes one value, so that
+it builds each schedule once and not once for each row that reads it.
+
 **The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
 defines what a node reads at an instant `s`, and the link is a schedule
 that reads that definition at every instant (law 94). The definition walks
@@ -1967,7 +1977,7 @@ call holds the hash of the syntax that it calls, so neither the writer of
 the body nor the instant of its event changes what the call means. A
 policy decides which body a NAME reads (§6, "The registers of a name"), and
 which events that write calls bind. So two replicas that hold one object
-set read every call alike, whatever order the objects arrived in (law 117).
+set read every call alike, whatever order the objects arrived in (law 118).
 
 A `Defined` is an object of the DAG like any other, so a `Defined` whose
 deps name an object that the store does not hold, or one that it cannot
@@ -1990,7 +2000,7 @@ with the body, at every instant, also before the `Defined`'s `at`. It
 changes nothing else, and it changes no number into another number. This
 is the second exception of law 2.
 
-Laws 100 to 103 and law 117.
+Laws 100 to 103 and law 118.
 
 ## 8. Types an implementation must have
 
@@ -2070,7 +2080,7 @@ Against `conformance/*.py` and on generated inputs:
    that arrives or is appended changes the earlier readings of the rows
    that did not link for "definition not held" to their readings with the
    body, at every instant, also before the `Defined`'s `at`, and changes no
-   other reading and no number into another number (law 117). With both
+   other reading and no number into another number (law 118). With both
    halves recorded, exact.
 3. Independent events commute; a uniform shift of every `at` changes no
    reading.
@@ -3737,10 +3747,22 @@ out of the set.
     object held before it.
     `twins.rs::an_append_prints_each_object_once`.
 
-Law 117 is the law of the bodies that a reading holds (§4, "The schema of
+117. **The links of one set answer as a link made alone.** For every
+    generated set of stores and every sequence of questions to one
+    `Links` of the set, a node asked again included, each answer equals
+    the answer of a value made for that question alone: `Links::link(x)`
+    equals `link(x, stores)`, `Links::link_term(F(x), x's prodrome)` equals
+    `link_term(F(x), x's prodrome, stores)`, and `Links::lacks(x, s)`
+    equals `lacks(stores, x, s)`. The value keeps what it built between
+    questions, so a reading that links every row builds each schedule
+    once. Generator: `a_set_with_loops()` and a sequence of up to 15
+    questions.
+    `link_laws.rs::the_links_of_a_set_answer_as_a_link_made_alone`.
+
+Law 118 is the law of the bodies that a reading holds (§4, "The schema of
 definitions", and §7.5, "The bodies of a prodrome").
 
-117. **A reading calls exactly the bodies that it holds.** Over every script
+118. **A reading calls exactly the bodies that it holds.** Over every script
     of law 68's machine at `Both<todo, Definitions>`, with `Defined` events
     of three names and nine bodies and calls of each shape among the
     writes, faults among them, and syncs in any order: after every step,

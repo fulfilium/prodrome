@@ -596,6 +596,32 @@ pub fn link_node(genesis: Option<String>, key: &str, stores: &str) -> Result<Str
     printed(&linked_json(&prodrome::fpl::link(&node, &stores)))
 }
 
+/// §7.2's `link` of every todo of the member `genesis` (`null` for the
+/// legacy chain) of `stores`, through one `fpl::Links`: `{<key>: link}`,
+/// each link the JSON that [`link_node`] answers for the key. The value
+/// builds each function and each component once for all the todos, so a
+/// page that shows every todo of a store pays the graph once and not once
+/// for each todo. A member that `stores` does not hold has no todo, and the
+/// answer is `{}`.
+#[wasm_bindgen]
+pub fn link_nodes(genesis: Option<String>, stores: &str) -> Result<String, JsError> {
+    let home = parse_prodrome("genesis", genesis).map_err(refused)?;
+    let stores = parse_stores(stores).map_err(refused)?;
+    let mut links = prodrome::fpl::Links::new(&stores);
+    let keys = stores
+        .member(&home)
+        .map(|member| member.specs.keys())
+        .into_iter()
+        .flatten();
+    let answer = keys
+        .map(|key| {
+            let node = prodrome::fpl::Node::new(home.clone(), key);
+            (key.clone(), linked_json(&links.link(&node)))
+        })
+        .collect();
+    printed(&Value::Object(answer))
+}
+
 /// §7's knots — the curve a graph draws over `[from, to]`, and whether the
 /// knots ARE the curve. A knot's value is `null` where the term reads `∅`.
 ///
@@ -790,6 +816,34 @@ mod tests {
             reader,
             json!({"kind": "offset", "delta": 0.5, "term": {"kind": "absent"}})
         );
+    }
+
+    /// `link_nodes` answers, for each todo of the member, the link that
+    /// `link_node` answers for it alone, and `{}` for a member that the set
+    /// does not hold.
+    #[test]
+    fn the_links_of_every_todo_are_the_links_of_each_alone() {
+        let stores = json!([{"genesis": null, "env": {}, "functions": {
+            "a": {"kind": "ref", "todo": "a"},
+            "b": {"kind": "ref", "todo": "zeta"},
+            "c": {"kind": "offset", "delta": 0.5, "term": {"kind": "ref", "todo": "a"}},
+            "d": {"kind": "least", "terms": [{"kind": "ref", "todo": "c"}, {"kind": "flat", "value": 0.4}]},
+        }}])
+        .to_string();
+        let parse = |text: String| -> Value { serde_json::from_str(&text).expect("JSON") };
+        let every = parse(super::link_nodes(None, &stores).unwrap_or_else(|_| panic!("links")));
+        let alone: serde_json::Map<String, Value> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(|key| {
+                let linked =
+                    super::link_node(None, key, &stores).unwrap_or_else(|_| panic!("links"));
+                (key.to_owned(), parse(linked))
+            })
+            .collect();
+        assert_eq!(every, Value::Object(alone));
+        let elsewhere =
+            super::link_nodes(Some("1".repeat(64)), &stores).unwrap_or_else(|_| panic!("links"));
+        assert_eq!(parse(elsewhere), json!({}));
     }
 
     /// A store of changes begins at its `Genesis`: a change with no deps

@@ -1,6 +1,6 @@
 //! Definitions as events, and the readings that call them (SPEC §4, "The
 //! schema of definitions"; §7.5, "The bodies of a prodrome"; laws 2, 108,
-//! 110 and 117).
+//! 110 and 118).
 //!
 //! A store of todos is opened at `Composed<Todo>`, the todo schema composed
 //! with the schema of definitions. Each `Defined` gives a name a body. A
@@ -414,7 +414,7 @@ fn the_limit_of_a_reading_is_its_policys() {
     );
 }
 
-// --- law 117 --------------------------------------------------------------------
+// --- law 118 --------------------------------------------------------------------
 
 /// The names that the writers of a script define.
 const NAMES: [&str; 3] = ["pick", "not", "deep"];
@@ -496,7 +496,7 @@ fn a_held_write(who: Who) -> impl Strategy<Value = Kept> {
     ]
 }
 
-/// The instants at which law 117 reads each row: before every write of a
+/// The instants at which law 118 reads each row: before every write of a
 /// script, at each of its four instants, and after them.
 fn instants() -> Vec<Instant> {
     [-3600, 0, 3600, 7200, 10_800, 86_400]
@@ -505,7 +505,7 @@ fn instants() -> Vec<Instant> {
         .collect()
 }
 
-/// The limits of the gas of one call that the readings of law 117 sweep: the
+/// The limits of the gas of one call that the readings of law 118 sweep: the
 /// default, and the values on either side of the gas of small calls and of
 /// `d3` on one node (766).
 const LIMITS: [u128; 11] = [prodrome::term::LIMIT, 1, 2, 3, 4, 10, 11, 46, 47, 766, 767];
@@ -567,10 +567,10 @@ fn readings(todos: &[Node<TodoEvent<Todo>>], bodies: &Library, policy: &Reader) 
 }
 
 fn broken(what: String) -> Broken {
-    Broken { law: 117, what }
+    Broken { law: 118, what }
 }
 
-/// Law 117 at one step, for the replica `who`: `then` and `now` are the
+/// Law 118 at one step, for the replica `who`: `then` and `now` are the
 /// readings of its todos with the bodies that it held at the step before and
 /// with the bodies that it holds.
 fn held_bodies(
@@ -641,7 +641,7 @@ fn held_bodies(
 /// it arrived later than a call that reaches it.
 static LATE: AtomicUsize = AtomicUsize::new(0);
 
-/// The host check of law 117 over a script: the limit of its readings, the
+/// The host check of law 118 over a script: the limit of its readings, the
 /// bodies of each replica at the step before, and the readings of each set
 /// of objects that a replica held.
 struct Hold {
@@ -701,7 +701,7 @@ impl Hold {
     }
 }
 
-/// The steps of the scripts of law 117.
+/// The steps of the scripts of law 118.
 const STEPS: usize = 24;
 
 /// Law 108 at the composed schema, after every step: each entity of the todo
@@ -756,7 +756,7 @@ fn runs_held(script: &Script<Kept>) -> Result<script::Ran, Broken> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(32))]
 
-    /// Law 117 — THE BODIES THAT A READING HOLDS. Over the script law's
+    /// Law 118 — THE BODIES THAT A READING HOLDS. Over the script law's
     /// machine (law 68) at the composed schema, with `Defined` events and
     /// calls among the writes, faults among them, and syncs in any order:
     /// after every step, at every replica, a row whose walk reaches a call
@@ -776,7 +776,7 @@ proptest! {
     }
 }
 
-/// Law 117 over 20,000 scripts, run once before a change is ready:
+/// Law 118 over 20,000 scripts, run once before a change is ready:
 /// `cargo test --release -p prodrome-core --test all
 /// definitions::a_long_run -- --ignored --nocapture`. It prints the rate.
 #[test]
@@ -1007,7 +1007,7 @@ fn a_store_of_todos_written_before_definitions_opens_at_the_composed_schema() {
         .expect("the composed store takes it");
 }
 
-/// Law 117: a body that arrives never takes a number away, under any limit.
+/// Law 118: a body that arrives never takes a number away, under any limit.
 /// The bodies held are `identity` and `d0` to `d2`, and the limit is 767. A
 /// row is `identity` over a schedule whose piece from the second hour is a
 /// call of `d3` on one node. While `d3` is not held, the call of `identity`

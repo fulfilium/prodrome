@@ -420,7 +420,7 @@ This command builds `result/web/` for a bundler and `result/nodejs/` for a
 script. Each export parses its arguments, calls the core, and returns JSON.
 The exports are `verify_objects`, `fold`, `registers`, `entries`,
 `fulfillment`, `explain`, `compile`, `link`, `link_in`, `link_node`,
-`series_knots`,
+`link_nodes`, `series_knots`,
 `next_change`, `term_json`, `lifecycle`, `seal` and `merge_object`.
 
 The file `wasm/exports/src/json.rs` defines the JSON form of a term. The

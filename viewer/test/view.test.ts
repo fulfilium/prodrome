@@ -15,7 +15,7 @@
 // a moved step, and a loop across two prodromes. Their rows' `loop` objects
 // are the ones that
 // `wire/src/entry.rs::three_loops_cross_with_their_steps_and_their_text`
-// pins. The answers of `link_node` and `explain` are the ones that
+// pins. The answers of `link_nodes` and `explain` are the ones that
 // `wasm/src/reference.rs::a_node_links_to_the_json_of_its_standings` pins.
 // `viewer/build.sh` bundles this file with esbuild and runs it with node, so
 // `nix build .#prodrome-viewer` fails when it fails.
@@ -63,7 +63,7 @@ function standIn(functions: Record<string, unknown>, links: Record<string, unkno
     entries: () =>
       JSON.stringify({ at: AT, entries, order: entries.map((entry) => entry.todo), records: {}, created: {} }),
     fold: () => JSON.stringify({ env: {}, functions, history: {}, stream: {} }),
-    link_node: (_genesis, key) => JSON.stringify(links[key]),
+    link_nodes: () => JSON.stringify(links),
     fulfillment: (term) => {
       const kind = standing(term);
       if (kind === "unknown") throw new Error("does not link");
