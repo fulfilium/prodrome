@@ -234,28 +234,36 @@ proptest! {
     }
 }
 
-/// One step of two holders over one file. `true` names the second.
+/// One step of several holders over one file. The first field of a step
+/// is the index of the holder that takes it.
 #[derive(Debug, Clone)]
 enum Step {
     /// The holder adds the pair and writes it.
-    Add(bool, u8, u8, u32),
+    Add(usize, u8, u8, u32),
     /// The holder removes the key and writes the removal.
-    Remove(bool, u8, u8),
-    /// The holder forgets the keys.
-    Forget(bool, Vec<(u8, u8)>),
+    Remove(usize, u8, u8),
+    /// The holder forgets the keys. A forget compacts the file, so it also
+    /// moves the records that it keeps, even when it forgets no key.
+    Forget(usize, Vec<(u8, u8)>),
     /// The holder is dropped and opened again.
-    Reopen(bool),
-    /// Both holders read what the other wrote.
+    Reopen(usize),
+    /// Every holder reads what the others wrote.
     Sync,
 }
 
-fn steps() -> impl Strategy<Value = Vec<Step>> {
+/// Steps of `holders` holders over one file. A forget is as frequent as a
+/// removal. A compaction between the writes of two holders to one key is
+/// the case where the index of one holder names a place that now holds
+/// another record.
+fn steps(holders: usize) -> impl Strategy<Value = Vec<Step>> {
+    // Most keys are (0, 0), so that the holders often write one key.
+    let a_key = || prop_oneof![3 => Just((0u8, 0u8)), 1 => (0..2u8, 0..3u8)];
     let step = prop_oneof![
-        6 => (any::<bool>(), 0..2u8, 0..3u8, 0..3u32).prop_map(|(b, f, a, v)| Step::Add(b, f, a, v)),
-        3 => (any::<bool>(), 0..2u8, 0..3u8).prop_map(|(b, f, a)| Step::Remove(b, f, a)),
-        1 => (any::<bool>(), prop::collection::vec((0..2u8, 0..3u8), 0..3))
-            .prop_map(|(b, keys)| Step::Forget(b, keys)),
-        1 => any::<bool>().prop_map(Step::Reopen),
+        6 => (0..holders, a_key(), 0..3u32).prop_map(|(w, (f, a), v)| Step::Add(w, f, a, v)),
+        3 => (0..holders, a_key()).prop_map(|(w, (f, a))| Step::Remove(w, f, a)),
+        3 => (0..holders, prop::collection::vec(a_key(), 0..3))
+            .prop_map(|(w, keys)| Step::Forget(w, keys)),
+        1 => (0..holders).prop_map(Step::Reopen),
         2 => Just(Step::Sync),
     ];
     prop::collection::vec(step, 0..32)
@@ -269,76 +277,116 @@ fn modelled(model: &Model) -> BTreeSet<(Key, u32)> {
         .collect()
 }
 
+/// Runs `steps` on `holders` holders over one fresh file and on the model.
+/// After every step, a new holder that opens the file reads the model's
+/// pairs. After every sync, each holder reads every key as the model does.
+fn holders_are_one_relation(holders: usize, steps: &[Step]) -> Result<(), TestCaseError> {
+    let (_scratch, path) = scratch("holders");
+    let mut holders: Vec<File<u32>> = (0..holders).map(|_| open(&path)).collect();
+    let mut model = Model::new();
+    for step in steps {
+        match step {
+            Step::Add(who, f, a, v) => {
+                let values = model.entry(key(*f, *a)).or_default();
+                if !values.contains(v) {
+                    values.push(*v);
+                }
+                let holder = &mut holders[*who];
+                let _ = holder.add(key(*f, *a), *v);
+                holder.settle().expect("settles");
+            }
+            Step::Remove(who, f, a) => {
+                let holder = &mut holders[*who];
+                // A holder removes what it holds: a key that it has not
+                // read is not its to remove.
+                if holder.remove(&key(*f, *a)) {
+                    model.remove(&key(*f, *a));
+                }
+                holder.settle().expect("settles");
+            }
+            Step::Forget(who, keys) => {
+                let doomed: BTreeSet<Key> = keys.iter().map(|(f, a)| key(*f, *a)).collect();
+                model.retain(|key, _| !doomed.contains(key));
+                holders[*who].forget(&doomed).expect("forgets");
+            }
+            Step::Reopen(who) => {
+                holders[*who].settle().expect("settles");
+                holders[*who] = open(&path);
+            }
+            Step::Sync => {
+                // Each holder settles, and then the first settles again,
+                // so that every holder has read what each other wrote.
+                for at in (0..holders.len()).chain([0]) {
+                    holders[at].settle().expect("settles");
+                }
+                for holder in &mut holders {
+                    for f in 0..2 {
+                        for a in 0..3 {
+                            let read: BTreeSet<u32> =
+                                holder.get(&key(f, a)).values().into_iter().collect();
+                            let modelled: BTreeSet<u32> = model
+                                .get(&key(f, a))
+                                .into_iter()
+                                .flatten()
+                                .copied()
+                                .collect();
+                            prop_assert_eq!(read, modelled);
+                        }
+                    }
+                }
+            }
+        }
+        let mut third = open::<u32>(&path);
+        prop_assert_eq!(graph(&mut third), modelled(&model));
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(crate::common::cases::cases(128))]
 
     /// Law 57, with two holders over one file, as two processes use it.
     /// Each holder adds, removes and forgets, and writes each change at
     /// once; the two read each other only at a sync. A removal reaches every
-    /// record of the key, a copy that the other holder wrote included. After
-    /// every step, a third holder that opens the file reads the model's
-    /// pairs; after every sync, each of the two reads every key as the
-    /// model does.
+    /// record of the key, a copy that the other holder wrote included. A
+    /// holder reads no record that another holder's compaction moved to the
+    /// place that its index names. After every step, a third holder that
+    /// opens the file reads the model's pairs; after every sync, each of the
+    /// two reads every key as the model does.
     #[test]
-    fn two_holders_over_one_file_are_one_relation(steps in steps()) {
-        let (_scratch, path) = scratch("two-holders");
-        let mut holders = [open::<u32>(&path), open::<u32>(&path)];
-        let mut model = Model::new();
-        for step in &steps {
-            match step {
-                Step::Add(who, f, a, v) => {
-                    let values = model.entry(key(*f, *a)).or_default();
-                    if !values.contains(v) {
-                        values.push(*v);
-                    }
-                    let holder = &mut holders[usize::from(*who)];
-                    let _ = holder.add(key(*f, *a), *v);
-                    holder.settle().expect("settles");
-                }
-                Step::Remove(who, f, a) => {
-                    let holder = &mut holders[usize::from(*who)];
-                    // A holder removes what it holds: a key that it has not
-                    // read is not its to remove.
-                    if holder.remove(&key(*f, *a)) {
-                        model.remove(&key(*f, *a));
-                    }
-                    holder.settle().expect("settles");
-                }
-                Step::Forget(who, keys) => {
-                    let doomed: BTreeSet<Key> = keys.iter().map(|(f, a)| key(*f, *a)).collect();
-                    model.retain(|key, _| !doomed.contains(key));
-                    holders[usize::from(*who)].forget(&doomed).expect("forgets");
-                }
-                Step::Reopen(who) => {
-                    let at = usize::from(*who);
-                    holders[at].settle().expect("settles");
-                    holders[at] = open(&path);
-                }
-                Step::Sync => {
-                    for at in [0, 1, 0] {
-                        holders[at].settle().expect("settles");
-                    }
-                    for holder in &mut holders {
-                        for f in 0..2 {
-                            for a in 0..3 {
-                                let read: BTreeSet<u32> =
-                                    holder.get(&key(f, a)).values().into_iter().collect();
-                                let modelled: BTreeSet<u32> = model
-                                    .get(&key(f, a))
-                                    .into_iter()
-                                    .flatten()
-                                    .copied()
-                                    .collect();
-                                prop_assert_eq!(read, modelled);
-                            }
-                        }
-                    }
-                }
-            }
-            let mut third = open::<u32>(&path);
-            prop_assert_eq!(graph(&mut third), modelled(&model));
-        }
+    fn two_holders_over_one_file_are_one_relation(steps in steps(2)) {
+        holders_are_one_relation(2, &steps)?;
     }
+
+    /// Law 57, with three holders over one file. A holder learns what each
+    /// of the other two wrote only at its own next write or at a sync, so
+    /// two of them can each hold a view that the third compacted away.
+    #[test]
+    fn three_holders_over_one_file_are_one_relation(steps in steps(3)) {
+        holders_are_one_relation(3, &steps)?;
+    }
+}
+
+/// Law 57, the sequence of issue 168. The second holder writes `(k, 2)`,
+/// and the first writes `(k, 0)` after it. The second removes `k`, which
+/// kills both records, and then forgets no key, which compacts the file to
+/// its header. The second writes `(k, 0)` again, at the place where `(k, 2)`
+/// was. The first holder's index still names `(k, 2)` at that place, with
+/// the check of `(k, 2)`. When the first adds `(k, 2)`, it must not take the
+/// record of `(k, 0)` there for the record of `(k, 2)`, so it writes the
+/// pair, and the file holds both values.
+#[test]
+fn a_holder_reads_no_record_that_a_compaction_moved() {
+    let steps = [
+        Step::Add(1, 1, 0, 2),
+        Step::Add(0, 1, 0, 0),
+        Step::Remove(1, 1, 0),
+        Step::Forget(1, Vec::new()),
+        Step::Add(1, 1, 0, 0),
+        Step::Add(0, 1, 0, 2),
+        Step::Sync,
+    ];
+    holders_are_one_relation(2, &steps).expect("one relation");
 }
 
 // --- law 51: reading through a kept cache is computing the function ------
