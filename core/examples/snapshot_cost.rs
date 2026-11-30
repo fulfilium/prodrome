@@ -14,8 +14,10 @@
 //!   nodes and in bytes.
 //! - A CHAIN whose last todo links to a term at the bound of depth (SPEC §7,
 //!   "Depth"): each todo is `Offset(0, Ref(previous))`. The program prints
-//!   the best time of `ROUNDS` snapshots of that todo, each through a new
-//!   `fpl::Links`.
+//!   the best time of `ROUNDS` snapshots of that todo, which is refused
+//!   because its print nests deeper than a stored event holds, and of the
+//!   deepest todo of the chain whose snapshot is written, each through a
+//!   new `fpl::Links`.
 
 use std::time::{Duration, Instant};
 
@@ -131,7 +133,8 @@ fn worked_case() {
         Bodies::new().with(not).with(or).with(claim),
     );
     let taken = fpl::snapshot(&mut Links::new(&set), &Node::new(Prodrome::Legacy, "t0"))
-        .expect("a snapshot");
+        .expect("a snapshot")
+        .into_term();
     println!(
         "the worked case: {} nodes, {} bytes",
         nodes(&taken),
@@ -149,7 +152,8 @@ fn main() {
         let mut bytes = Vec::new();
         for i in 0..size {
             let taken = fpl::snapshot(&mut links, &Node::new(Prodrome::Legacy, format!("t{i}")))
-                .expect("a set with no loop has a snapshot of each todo");
+                .expect("a set with no loop has a snapshot of each todo")
+                .into_term();
             sizes.push(nodes(&taken));
             bytes.push(fpl::print_term(&taken).len());
         }
@@ -160,7 +164,10 @@ fn main() {
         );
     }
     // `t0` is a `Flat` and each later todo an `Offset` over the one before,
-    // so the link of `t(DEPTH)` is a term of depth `DEPTH`.
+    // so the link of `tn` is a term of depth `n`, whose print nests `n + 1`
+    // levels. The link of `t(DEPTH)` is at the bound of depth, and its
+    // snapshot is refused, because its print nests deeper than a stored
+    // event holds; `t(TERM_NESTING - 1)` is the deepest that is written.
     let chain: Vec<Term> = (0..=DEPTH)
         .map(|i| match i {
             0 => flat(0.5),
@@ -168,14 +175,18 @@ fn main() {
         })
         .collect();
     let set = stores(chain);
-    let last = Node::new(Prodrome::Legacy, format!("t{DEPTH}"));
-    let mut depth = 0;
-    let time = best(|| {
-        let taken = fpl::snapshot(&mut Links::new(&set), &last).expect("within the bound");
-        depth = taken.depth();
-    });
-    println!(
-        "a snapshot of a term of depth {depth}, through a new Links: {:.2} ms",
-        time.as_secs_f64() * 1e3
-    );
+    for n in [DEPTH, fpl::TERM_NESTING - 1] {
+        let last = Node::new(Prodrome::Legacy, format!("t{n}"));
+        let mut answer = String::new();
+        let time = best(|| {
+            answer = match fpl::snapshot(&mut Links::new(&set), &last) {
+                Ok(taken) => format!("a term of depth {}", taken.term().depth()),
+                Err(why) => format!("refused: {why:?}"),
+            };
+        });
+        println!(
+            "the snapshot of t{n}, through a new Links: {answer}, in {:.2} ms",
+            time.as_secs_f64() * 1e3
+        );
+    }
 }

@@ -271,29 +271,25 @@ fn the_stated_words_of_a_snapshot_write_it_again() {
     assert_eq!(line(&again, "priced by"), "ada at 2027-01-06T09:00:00");
 }
 
-/// A todo of `items` whose function holds a call of a body that the store
-/// does not hold, written by a program and not by the command line, which
-/// refuses such a call.
-fn orphan(items: &Path) {
-    let store = prodrome_cli::open(items, Untrusted::none()).expect("opens");
-    let call = parse_term(&format!(
-        "Call(definition='{}', args=(0.5,))",
-        "ab".repeat(32)
-    ))
-    .expect("a call");
+/// A price of the todo `todo` of the store at `root`, `spec`, written on
+/// `day` by a program and not by the command line, which refuses it.
+fn written(root: &Path, todo: &str, day: &str, spec: &str) {
+    let store = prodrome_cli::open(root, Untrusted::none()).expect("opens");
+    let at =
+        prodrome::fpl::datetime_of(prodrome::fpl::parse_iso(day).expect("a day")).expect("a day");
+    let spec = parse_term(spec).expect("a term");
     store
         .append(Both::of(Side::Left(
-            mk_spec_revised(
-                "orphan",
-                prodrome::fpl::datetime_of(prodrome::fpl::parse_iso("2027-01-02").expect("a day"))
-                    .expect("a day"),
-                "ada",
-                call,
-                "",
-            )
-            .expect("an event"),
+            mk_spec_revised(todo, at, "ada", spec, "").expect("an event"),
         )))
         .expect("appends");
+}
+
+/// A todo of `items` whose function holds a call of a body that the store
+/// does not hold.
+fn orphan(items: &Path) {
+    let call = format!("Call(definition='{}', args=(0.5,))", "ab".repeat(32));
+    written(items, "orphan", "2027-01-02", &call);
 }
 
 /// EACH REFUSAL, ON DISK. Each writes nothing, and its exit status is 2.
@@ -414,7 +410,7 @@ fn each_refusal_says_what_to_type_instead() {
     );
     assert_eq!(
         snap("follows", &[]),
-        ("--snapshot-of follows: nothing was written: at 2027-01-20T00:00:00 follows reads the todo late of the store ".to_owned()
+        ("--snapshot-of follows: nothing was written: from the start of time, follows reads the todo late of the store ".to_owned()
             + &genesis[..8]
             + "…, which the command did not read, and the snapshot would hold absent there; give the directory of that store with --with DIR; to read follows at every instant as it changes, give --as follows", 2)
     );
@@ -535,7 +531,7 @@ fn a_snapshot_whose_event_does_not_parse_is_refused() {
     );
     assert_eq!(
         (text.as_str(), code),
-        ("--snapshot-of c63: nothing was written: a reader of the store could not parse the event: parse_literal: literal nests too deeply; to read the todo at every instant as it changes, give --as in place of --snapshot-of", 2)
+        ("--snapshot-of c63: nothing was written: the print of the snapshot of c63 nests 127 levels deep, and a reader of the store parses the term of an event to 126 levels; to read c63 at every instant as it changes, give --as c63", 2)
     );
     i(&[
         "add",
@@ -578,4 +574,371 @@ fn a_store_with_snapshots_lists_as_recorded() {
         recorded.trim_end()
     );
     assert_eq!(said(&root, &["verify"]), "ok: 12 objects, 5 heads");
+}
+
+/// A store that only a PAST piece of the source reads. `src` reads
+/// `claim-9` of `claims` from 2 January to 3 January only. Without `claims`
+/// read, the walk of the library meets the store on that stretch, and the
+/// command refuses; with `--with`, the snapshot reads the claim there. A
+/// qualified reference to a todo that a held store does not hold is
+/// refused by the same rule.
+#[test]
+fn a_store_that_only_a_past_piece_reads_is_named() {
+    let claims = claims();
+    let genesis = claims_genesis(&claims);
+    let items = a_store("past");
+    let with = claims.display().to_string();
+    let source = format!("{}/claim-9", claims.display());
+    let i = |args: &[&str]| said(&items, args);
+    i(&[
+        "add",
+        "src",
+        "--body",
+        "s",
+        "--priority",
+        "50",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01",
+    ]);
+    i(&[
+        "revise",
+        "src",
+        "--as",
+        &source,
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-02",
+    ]);
+    i(&[
+        "revise",
+        "src",
+        "--priority",
+        "30",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-03",
+    ]);
+    let snap = |more: &[&str]| {
+        let mut args = vec![
+            "add",
+            "snap",
+            "--body",
+            "s",
+            "--snapshot-of",
+            "src",
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-05",
+        ];
+        args.extend(more);
+        prodrome(&items, &args)
+    };
+    let run = snap(&[]);
+    assert_eq!(Exit::of(&run).code(), 2);
+    assert_eq!(
+        run.expect_err("a refusal").to_string(),
+        format!("--snapshot-of src: nothing was written: at 2027-01-02T00:00:00, src reads the todo claim-9 of the store {}…, which the command did not read, and the snapshot would hold absent there; give the directory of that store with --with DIR; to read src at every instant as it changes, give --as src", &genesis[..8])
+    );
+    snap(&["--with", &with]).expect("the snapshot with claims read");
+    let at = |day: &str| {
+        json(&items, &["list", "--json", "--at", day])["entries"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["todo"] == "snap")
+            .map(|row| row["value"].clone())
+            .expect("the row")
+    };
+    assert_eq!(at("2027-01-06T00:00:00"), 0.3);
+    let spec = json(&items, &["show", "snap", "--json", "--at", "2027-01-06"])["entries"][0]
+        ["spec"]
+        .as_str()
+        .expect("a print")
+        .to_owned();
+    assert!(spec.starts_with("Piecewise(head=Flat(value=0.5), pieces=(Piece(at=datetime(2027, 1, 2, 0, 0, 0), term=Gate("), "{spec}");
+
+    // A qualified reference to a todo that the store of `claims` does not
+    // hold reads `∅`, and the snapshot is refused by the same rule.
+    i(&[
+        "add",
+        "gone",
+        "--body",
+        "g",
+        "--priority",
+        "50",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01",
+    ]);
+    written(
+        &items,
+        "gone",
+        "2027-01-02",
+        &format!("RefIn(store='{genesis}', entity='nobody')"),
+    );
+    let (text, code) = refused(
+        &items,
+        &[
+            "add",
+            "snap2",
+            "--body",
+            "s",
+            "--snapshot-of",
+            "gone",
+            "--with",
+            &with,
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-05",
+        ],
+    );
+    assert_eq!(
+        (text.as_str(), code),
+        (format!("--snapshot-of gone: nothing was written: at 2027-01-02T00:00:00, gone reads the todo {}…/nobody, which its store does not hold, and the snapshot would hold absent there; add that todo to its store first; to read gone at every instant as it changes, give --as gone", &genesis[..8]).as_str(), 2)
+    );
+}
+
+/// A reading at the instant of the write holds the writes dated at or
+/// before it. A write that the store holds and that is dated after it is
+/// no part of the snapshot, and the command names the first such write on
+/// the standard error.
+#[test]
+fn a_write_dated_after_the_snapshot_is_named() {
+    let items = a_store("later");
+    let i = |args: &[&str]| said(&items, args);
+    i(&[
+        "add",
+        "base",
+        "--body",
+        "b",
+        "--priority",
+        "40",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01",
+    ]);
+    i(&[
+        "add",
+        "src",
+        "--body",
+        "s",
+        "--as",
+        "base",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01",
+    ]);
+    i(&[
+        "revise",
+        "base",
+        "--priority",
+        "20",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-10",
+    ]);
+    let run = prodrome(
+        &items,
+        &[
+            "add",
+            "snap",
+            "--body",
+            "s",
+            "--snapshot-of",
+            "src",
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-05",
+        ],
+    )
+    .expect("a snapshot");
+    assert_eq!(
+        run.warnings,
+        ["--snapshot-of src: the store holds a write to base dated 2027-01-10T00:00:00, after 2027-01-05T00:00:00, the instant of the snapshot; the snapshot does not hold it; give --at 2027-01-10T00:00:00 to take it"]
+    );
+    let quiet = prodrome(
+        &items,
+        &[
+            "add",
+            "snap2",
+            "--body",
+            "s",
+            "--snapshot-of",
+            "src",
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-11",
+        ],
+    )
+    .expect("a snapshot");
+    assert!(quiet.warnings.is_empty(), "{:?}", quiet.warnings);
+}
+
+/// `priced by` reads the write that the reading of the spec register names,
+/// under the policy at the instant. An untrusted writer who appends the
+/// same term with another note claims, and does not bind: under a roster
+/// that names them, `priced by` names the write of `ada`. A write dated
+/// after the instant of the reading is no part of it. `show --json` carries
+/// the key `priced_by`.
+#[test]
+fn priced_by_names_the_write_that_the_reading_names() {
+    let items = a_store("priced");
+    let i = |args: &[&str]| said(&items, args);
+    i(&[
+        "add",
+        "c",
+        "--body",
+        "c",
+        "--priority",
+        "50",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01",
+    ]);
+    i(&[
+        "revise",
+        "c",
+        "--term",
+        "Flat(value=0.705)",
+        "--actor",
+        "ada",
+        "--at",
+        "2027-01-01T12:00:00",
+        "--note",
+        "by hand",
+    ]);
+    i(&[
+        "revise",
+        "c",
+        "--term",
+        "Flat(value=0.705)",
+        "--actor",
+        "triage",
+        "--at",
+        "2027-01-03",
+        "--note",
+        "forged",
+    ]);
+    let shown = |args: &[&str]| {
+        let text = said(&items, args);
+        line(&text, "priced by").to_owned()
+    };
+    assert_eq!(
+        shown(&["--untrusted", "triage", "show", "c", "--at", "2027-01-05"]),
+        "ada at 2027-01-01T12:00:00: by hand"
+    );
+    assert_eq!(
+        shown(&["show", "c", "--at", "2027-01-05"]),
+        "triage at 2027-01-03T00:00:00: forged"
+    );
+    assert_eq!(
+        shown(&["show", "c", "--at", "2027-01-02"]),
+        "ada at 2027-01-01T12:00:00: by hand"
+    );
+    let answer = json(
+        &items,
+        &[
+            "--untrusted",
+            "triage",
+            "show",
+            "c",
+            "--json",
+            "--at",
+            "2027-01-05",
+        ],
+    );
+    assert_eq!(
+        answer["priced_by"],
+        serde_json::json!([{"actor": "ada", "at": "2027-01-01T12:00:00", "note": "by hand"}])
+    );
+}
+
+/// The words `--term` quote the print for a POSIX shell: a print that holds
+/// a single quote, in the label of a `Curve`, reads back as one word in
+/// `sh`, and the word writes the same term. A term whose print nests deeper
+/// than a stored event can hold is refused.
+#[test]
+fn the_words_of_a_term_survive_a_shell() {
+    let items = a_store("quote");
+    let term = r#"Curve(points=(CurvePoint(at=datetime(2027, 1, 1, 0, 0, 0), value=0.5, label="it's \"x\""),))"#;
+    said(
+        &items,
+        &[
+            "add",
+            "c",
+            "--body",
+            "c",
+            "--term",
+            term,
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-01",
+        ],
+    );
+    let shown = said(&items, &["show", "c", "--at", "2027-01-02"]);
+    let stated = line(&shown, "stated").to_owned();
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\0' {stated}"))
+        .output()
+        .expect("sh runs");
+    let words: Vec<String> = String::from_utf8(out.stdout)
+        .expect("text")
+        .split('\0')
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert_eq!(words[0], "--term");
+    said(
+        &items,
+        &[
+            "add",
+            "d",
+            "--body",
+            "d",
+            "--term",
+            &words[1],
+            "--actor",
+            "ada",
+            "--at",
+            "2027-01-01",
+        ],
+    );
+    let spec = |todo: &str| {
+        json(&items, &["show", todo, "--json", "--at", "2027-01-02"])["entries"][0]["spec"].clone()
+    };
+    assert_eq!(spec("c"), spec("d"));
+    assert!(
+        spec("c").as_str().expect("a print").contains("'it\\'s"),
+        "{}",
+        spec("c")
+    );
+
+    let deep = (0..127).fold("Flat(value=0.5)".to_owned(), |inner, _| {
+        format!("Offset(delta=0.0, term={inner})")
+    });
+    let (text, code) = refused(
+        &items,
+        &["add", "e", "--body", "e", "--term", &deep, "--actor", "ada"],
+    );
+    assert_eq!(code, 2);
+    assert!(
+        text.ends_with(": the term nests 128 levels deep, and a reader of the store parses the term of an event to 126 levels"),
+        "{text}"
+    );
 }

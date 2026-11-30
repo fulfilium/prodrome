@@ -64,19 +64,37 @@ pub enum Stated {
 }
 
 /// A snapshot that the command line took: the todo that it read, the
-/// instant of the reading, and the term.
+/// instant of the reading, the term, and the first write that the stores
+/// hold, to a todo that the snapshot read, dated after the reading, where
+/// there is one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Taken {
     of: Target,
     at: Datetime,
     term: Term,
+    later: Option<Later>,
+}
+
+/// A write that the stores hold and that a reading at an instant leaves
+/// out, because it is dated after that instant: the todo, as a reader names
+/// it, and the write's instant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Later {
+    pub todo: String,
+    pub at: Datetime,
 }
 
 impl Taken {
-    /// The snapshot `term` of the todo `of`, read at `at`.
+    /// The snapshot `term` of the todo `of`, read at `at`, beside the
+    /// first write dated after `at` that it leaves out.
     #[must_use]
-    pub fn new(of: Target, at: Datetime, term: Term) -> Taken {
-        Taken { of, at, term }
+    pub fn new(of: Target, at: Datetime, term: Term, later: Option<Later>) -> Taken {
+        Taken {
+            of,
+            at,
+            term,
+            later,
+        }
     }
 }
 
@@ -394,6 +412,13 @@ impl Stated {
     pub fn literal(text: &str) -> Result<Stated, Error> {
         let term =
             fpl::parse_term(text).map_err(|why| Error::Usage(format!("--term {text}: {why}")))?;
+        let nests = fpl::nesting(&term);
+        if nests > fpl::TERM_NESTING {
+            return Err(Error::Usage(format!(
+                "--term {text}: the term nests {nests} levels deep, and a reader of the store parses the term of an event to {} levels",
+                fpl::TERM_NESTING
+            )));
+        }
         match Closed::of(&term) {
             Some(_) => Ok(Stated::Term(term)),
             None => Err(Error::Usage(format!(
@@ -647,9 +672,23 @@ impl Stated {
 
     /// One line for each word that the words of the price resolved to a
     /// hash, for the standard error, so that a writer sees which body a
-    /// word names now: `claim = 2d9accbc…`.
+    /// word names now: `claim = 2d9accbc…`. For a snapshot, one line for the
+    /// first write that the reading left out because it is dated after the
+    /// reading.
     pub fn resolved(&self) -> Vec<String> {
         match self {
+            Stated::Snapshot(Taken {
+                of,
+                at,
+                later: Some(later),
+                ..
+            }) => vec![format!(
+                "--snapshot-of {of}: the store holds a write to {} dated {}, after {}, the instant of the snapshot; the snapshot does not hold it; give --at {} to take it",
+                later.todo,
+                iso(later.at),
+                iso(*at),
+                iso(later.at)
+            )],
             Stated::Call(Called {
                 callee: Callee::Word(word),
                 term,
@@ -865,7 +904,7 @@ mod tests {
     use super::*;
     use clap::Parser;
     use prodrome::fpl::{print_term, Closed, Env, Instant};
-    use prodrome::term::Term;
+    use prodrome::term::{CurvePoint, Term};
     use proptest::prelude::*;
 
     fn fulfillment(term: &Term, now: Instant, env: &Env) -> f64 {
@@ -1380,7 +1419,46 @@ mod tests {
                         ..price()
                     }
                 ),
+            // `--term`, with a number that is no whole percentage, or a
+            // curve whose label holds quotes and spaces, so that the words
+            // quote a print that holds a single quote.
+            prop_oneof![
+                (0.0_f64..=1.0).prop_map(|value| format!("Flat(value={value:?})")),
+                ("[a-z' \"]{0,6}", 0.0_f64..=1.0).prop_map(|(label, value)| {
+                    let point = CurvePoint {
+                        at: fpl::parse_iso("2027-01-04T09:00:00").expect("an instant"),
+                        value,
+                        label,
+                    };
+                    print_term(&fpl::mk_curve(vec![point]).expect("one point"))
+                }),
+            ]
+            .prop_map(|text| Price {
+                term: Some(text),
+                ..price()
+            }),
         ]
+    }
+
+    /// The words of a price as a POSIX shell splits them: a space between
+    /// two words, a single quote around a word that holds spaces, and a
+    /// backslash before a quote outside the quotes, as [`Stated`]'s
+    /// `Display` writes them.
+    fn shell_words(text: &str) -> Vec<String> {
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let mut quoted = false;
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match (quoted, c) {
+                (false, ' ') => words.push(std::mem::take(&mut word)),
+                (false, '\\') => word.extend(chars.next()),
+                (_, '\'') => quoted = !quoted,
+                (_, c) => word.push(c),
+            }
+        }
+        words.push(word);
+        words
     }
 
     /// The group `price` alone, as `add` and `revise` parse it.
@@ -1430,7 +1508,7 @@ mod tests {
                 .expect("a term the command line writes has words")
                 .to_string();
             let mut argv = vec!["words".to_owned()];
-            argv.extend(said.split(' ').map(str::to_owned));
+            argv.extend(shell_words(&said));
             let parsed = Group::try_parse_from(argv).expect("the words parse");
             let again = Stated::of(&parsed.price, &words(), resolve, take)
                 .expect("the words are admitted")

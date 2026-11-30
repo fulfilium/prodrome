@@ -3,7 +3,7 @@
 //! Every function here is total and returns a `String`: the binary is the only
 //! thing that writes to a stream, so a test drives a verb and reads its answer.
 
-use prodrome::event::{TodoEvent, TodoId};
+use prodrome::event::TodoId;
 use prodrome::fold::Kind;
 use prodrome::fpl::{mk_absent, Lack, Prodrome};
 use prodrome::names::{Named, Reads};
@@ -278,44 +278,23 @@ fn waited_on_by(reading: &Reading, waits: &Waits, row: &Row) -> String {
     }
 }
 
-/// Where the price `term` of `row` came from, as far as the store knows:
-/// the actor and the instant of the last `SpecRevised` of the row's stream
-/// that wrote `term`, and its note where it has one. A term whose words are
-/// its literal holds no reference that names its source, such as a
-/// snapshot, so the note of its write is the one place that names it.
-fn priced_by(reading: &Reading, row: &Row, term: &prodrome::term::Term) -> String {
-    let written = reading
-        .rows
-        .nodes()
-        .iter()
-        .rev()
-        .filter(|node| row.stream.contains(node.name()))
-        .filter_map(|node| match node.event() {
-            Some(TodoEvent::SpecRevised(revised)) if revised.spec == *term => Some(revised),
-            Some(
-                TodoEvent::SpecRevised(_)
-                | TodoEvent::Created(_)
-                | TodoEvent::Completed(_)
-                | TodoEvent::Cancelled(_)
-                | TodoEvent::Reopened(_)
-                | TodoEvent::Tended(_)
-                | TodoEvent::Authored(_),
-            )
-            | None => None,
-        })
-        .next();
-    match written {
-        None => String::new(),
-        Some(revised) if revised.note.is_empty() => {
-            format!("{} at {}", revised.actor.as_str(), iso(revised.at))
-        }
-        Some(revised) => format!(
-            "{} at {}: {}",
-            revised.actor.as_str(),
-            iso(revised.at),
-            revised.note
-        ),
-    }
+/// Where the price of `row` came from, as far as the store knows: for each
+/// write that the reading of its spec register names ([`Waits::priced`]),
+/// and whose spec has the words `--term`, one line with the write's actor,
+/// its instant and its note, where it has one. A term whose words are its
+/// literal holds no reference that names its source, such as a snapshot,
+/// so the note of its write is the one place that names it.
+fn priced_by(waits: &Waits<'_>, row: &Row, words: &prodrome::words::Words<'_>) -> String {
+    lines(
+        waits
+            .priced(row)
+            .iter()
+            .filter(|priced| matches!(Stated::of_term(&priced.spec, words), Some(Stated::Term(_))))
+            .map(|priced| match priced.note.as_str() {
+                "" => format!("{} at {}", priced.actor, iso(priced.at)),
+                note => format!("{} at {}: {note}", priced.actor, iso(priced.at)),
+            }),
+    )
 }
 
 /// One todo in full, `None` when the DAG has never mentioned it.
@@ -369,18 +348,7 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
             .as_ref()
             .map_or(String::new(), |stated| stated.to_string()),
     );
-    match &stated {
-        Some(Stated::Term(term)) => field(&mut out, "priced by", priced_by(reading, entry, term)),
-        Some(
-            Stated::Priority(_)
-            | Stated::Deadline(_)
-            | Stated::As(_)
-            | Stated::MostUrgentOf(_)
-            | Stated::Call(_)
-            | Stated::Snapshot(_),
-        )
-        | None => {}
-    }
+    field(&mut out, "priced by", priced_by(waits, entry, &words));
     field(
         &mut out,
         "waits on",

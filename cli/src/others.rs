@@ -244,6 +244,17 @@ impl Others {
         )?)
     }
 
+    /// The objects of the todo side of the union of every store opened.
+    ///
+    /// # Errors
+    ///
+    /// A union whose history has a cycle, which only a hash collision makes.
+    pub fn todos(
+        &self,
+    ) -> Result<Vec<prodrome::registers::Node<prodrome::event::TodoEvent<Todo>>>, Error> {
+        Ok(Composed::sides(self.union.nodes()?).0)
+    }
+
     /// What the reading of each store opened leaves out, one line each, with
     /// the words that named the store.
     pub fn left_out(&self) -> Vec<String> {

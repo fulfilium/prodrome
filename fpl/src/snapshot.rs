@@ -10,18 +10,41 @@
 //! node reads in that reading (law 104). A stretch on a loop or a stretch
 //! that does not link has no closed term, so the node has no snapshot, and
 //! the refusal names the stretch.
+//!
+//! A qualified reference that names no node of the set, because the set
+//! holds no member of its store or the member holds no such entity, reads
+//! `∅` (law 41), in the link and so in the snapshot. The snapshot reports
+//! each such reference that the walk of the node meets at any instant
+//! ([`Taken::lacks`]), beside the term, so that a writer that can read the
+//! store first knows of it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use prodrome_data::literal::{self, MAX_DEPTH};
 use prodrome_term::schedule::Schedule;
-use prodrome_term::term::{Term, DEPTH};
+use prodrome_term::term::{Expanded, ExpandedF, KernelF, Term, DEPTH};
 
 use crate::chain;
 use crate::fpl::{iso, piecewise, Closed, Env, FplError, Instant, FIRST};
+use crate::lack::Lack;
 use crate::link::{Links, Standing};
 use crate::node::Node;
 use crate::unknown::Unknown;
+
+/// The greatest nesting (SPEC §2) of the print of a term that a stored
+/// event can hold: the parse reads [`MAX_DEPTH`] levels, and an object
+/// writes two levels above the term of its event,
+/// `Change(event=SpecRevised(spec=…))`. A deeper term prints, but a reader
+/// of the store leaves its object out.
+pub const TERM_NESTING: usize = MAX_DEPTH - 2;
+
+/// The nesting of the print of `term` (SPEC §2), which a stored event can
+/// hold where it is at most [`TERM_NESTING`].
+#[must_use]
+pub fn nesting(term: &Term) -> usize {
+    literal::nesting(&term.to_value())
+}
 
 /// The instants of one stretch of a link: from `from`, which is
 /// [`FIRST`] for the first stretch, until `until`, or for ever where
@@ -61,6 +84,47 @@ pub enum Unsnapped {
     /// the years that the grammar prints, which the link of a node of
     /// another member can hold after its normal form.
     Unprintable(FplError),
+    /// The print of the term nests deeper than [`TERM_NESTING`], with its
+    /// nesting: a reader of a store would leave an event that holds it out.
+    Nests(usize),
+}
+
+/// A snapshot: the term, and what the walk of the node met to build it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    term: Term,
+    lacks: Vec<(Instant, Lack)>,
+    reads: BTreeSet<Node>,
+}
+
+impl Taken {
+    /// The term: no reference, no call, no `After` and no `Recur`.
+    #[must_use]
+    pub fn term(&self) -> &Term {
+        &self.term
+    }
+
+    /// The term, by value.
+    #[must_use]
+    pub fn into_term(self) -> Term {
+        self.term
+    }
+
+    /// Each qualified reference that the walk of the node meets at some
+    /// instant and that names no node of the set, once, with the first
+    /// instant at which the walk meets it, in the order of those instants.
+    /// The term reads `∅` in its place (law 41).
+    #[must_use]
+    pub fn lacks(&self) -> &[(Instant, Lack)] {
+        &self.lacks
+    }
+
+    /// The node and every node of the set that its function reads, in any
+    /// piece: the entities whose later writes the reading did not hold.
+    #[must_use]
+    pub fn reads(&self) -> &BTreeSet<Node> {
+        &self.reads
+    }
 }
 
 /// The snapshot of `node` in the set of `links`: the term that reads, at
@@ -71,15 +135,20 @@ pub enum Unsnapped {
 /// `Recur`: the compiler resolves them against the member's environment
 /// (SPEC §7.1), without the final normal form of [`chain::compile`], which
 /// can move a knot outside the years that the grammar prints. Each layer is
-/// rebuilt by its smart constructor ([`Closed::printable`]), so the term
-/// prints, and its print parses to the same term.
+/// rebuilt by its smart constructor ([`Closed::printable`]), and the
+/// nesting of the print is at most [`TERM_NESTING`], so the term prints,
+/// its print parses to the same term, and a stored event can hold it.
+///
+/// The walk of the node takes the same steps between two knots of the
+/// schedules of the functions that it reaches, so the snapshot asks it for
+/// the lacks at the first instant and at each such knot.
 ///
 /// # Errors
 ///
 /// The first stretch, in time, on which the node is on a loop or does not
 /// link; else a term deeper than [`DEPTH`]; else the refusal of a smart
-/// constructor.
-pub fn snapshot(links: &mut Links<'_>, node: &Node) -> Result<Term, Unsnapped> {
+/// constructor; else a print that nests deeper than [`TERM_NESTING`].
+pub fn snapshot(links: &mut Links<'_>, node: &Node) -> Result<Taken, Unsnapped> {
     let linked = links.link(node);
     let none = Env::new();
     let env = links
@@ -101,14 +170,46 @@ pub fn snapshot(links: &mut Links<'_>, node: &Node) -> Result<Term, Unsnapped> {
         }
     };
     let head = close(0, schedule.head())?;
-    let knots = knots
+    let pieces = knots
         .iter()
         .enumerate()
         .map(|(index, (at, standing))| Ok((*at, close(index + 1, standing)?)))
         .collect::<Result<BTreeMap<Instant, Closed>, Unsnapped>>()?;
-    let whole = piecewise(Schedule::of(head, knots));
+    let whole = piecewise(Schedule::of(head, pieces));
     if whole.depth() > DEPTH {
         return Err(Unsnapped::TooDeep(whole.depth()));
     }
-    whole.printable().map_err(Unsnapped::Unprintable)
+    let term = whole.printable().map_err(Unsnapped::Unprintable)?;
+    let nests = nesting(&term);
+    if nests > TERM_NESTING {
+        return Err(Unsnapped::Nests(nests));
+    }
+    let reached = links.reached(node);
+    let mut instants = BTreeSet::from([FIRST]);
+    instants.extend(knots.iter().map(|(at, _)| *at));
+    for function in reached.values() {
+        knots_of(function, &mut instants);
+    }
+    let mut lacks: Vec<(Instant, Lack)> = Vec::new();
+    for at in instants {
+        for lack in links.lacks(node, at) {
+            if lacks.iter().all(|(_, held)| *held != lack) {
+                lacks.push((at, lack));
+            }
+        }
+    }
+    Ok(Taken {
+        term,
+        lacks,
+        reads: reached.into_keys().collect(),
+    })
+}
+
+/// Adds to `knots` the knots of every `Piecewise` of `term`, at any depth.
+fn knots_of(term: &Expanded, knots: &mut BTreeSet<Instant>) {
+    term.cata(|layer: ExpandedF<()>| {
+        if let ExpandedF::Kernel(KernelF::Piecewise(schedule)) = &layer {
+            knots.extend(schedule.knots().iter().map(|(at, _)| *at));
+        }
+    });
 }
