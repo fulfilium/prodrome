@@ -29,6 +29,11 @@ pub struct Library {
     pub unit: Body,
     /// `d0 = not` to `d4`; `d4` of one node costs 196,606 nodes.
     pub family: Vec<Body>,
+    /// `n0 = Offset(0, Arg(0))` to `n8`: `n(k+1)` calls `n(k)` twice, so
+    /// that the expansion of `n8` nests 256 offsets, deeper than
+    /// [`DEPTH`](prodrome::term::DEPTH), and costs only 256 nodes more than
+    /// its argument.
+    pub nest: Vec<Body>,
     /// The hash of a body that no set holds.
     pub unheld: Hash,
 }
@@ -48,6 +53,13 @@ pub fn library() -> &'static Library {
                 "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
             )));
         }
+        let mut nest = vec![body("Offset(delta=0.0, term=Arg(index=0, sort='term'))")];
+        for _ in 0..8 {
+            let h = nest.last().expect("a body").hash().clone();
+            nest.push(body(&format!(
+                "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
+            )));
+        }
         Library {
             identity: body("Arg(index=0, sort='term')"),
             not,
@@ -55,6 +67,7 @@ pub fn library() -> &'static Library {
             refer: body("Ref(todo=Arg(index=0, sort='entity'))"),
             unit: body("Flat(value=Arg(index=0, sort='unit'))"),
             family,
+            nest,
             unheld: body("Least(terms=(Arg(index=0, sort='term'), Absent()))")
                 .hash()
                 .clone(),
@@ -73,6 +86,7 @@ impl Library {
         [&self.identity, &self.not, &self.refer, &self.unit]
             .into_iter()
             .chain(&self.family)
+            .chain(&self.nest)
             .cloned()
             .collect()
     }
@@ -101,9 +115,9 @@ pub fn term(term: &Term) -> String {
 
 /// A call over a term of `inner`, of each shape: one that fits (`identity`,
 /// `not`, `shift` and `refer`), one that does not fit by count, by sort or
-/// by value, one of a body that no set holds, and one of `d4`, which costs
-/// more gas than the default limit. `keys` are the entities that `refer`
-/// names.
+/// by value, one of a body that no set holds, one of `d4`, which costs
+/// more gas than the default limit, and one of `n8`, which nests deeper
+/// than the bound. `keys` are the entities that `refer` names.
 pub fn a_call(inner: BoxedStrategy<Term>, keys: Vec<&'static str>) -> BoxedStrategy<Term> {
     let lib = library;
     prop_oneof![
@@ -118,7 +132,8 @@ pub fn a_call(inner: BoxedStrategy<Term>, keys: Vec<&'static str>) -> BoxedStrat
         1 => Just(()).prop_map(move |()| call(&lib().identity, &["0.5".to_owned()])),
         1 => Just(()).prop_map(move |()| call(&lib().unit, &["1.5".to_owned()])),
         1 => inner.clone().prop_map(move |t| call_of(&lib().unheld, &[term(&t)])),
-        1 => inner.prop_map(move |t| call(&lib().family[4], &[term(&t)])),
+        1 => inner.clone().prop_map(move |t| call(&lib().family[4], &[term(&t)])),
+        1 => inner.prop_map(move |t| call(&lib().nest[8], &[term(&t)])),
     ]
     .boxed()
 }

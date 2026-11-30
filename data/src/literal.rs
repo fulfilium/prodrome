@@ -657,11 +657,14 @@ fn push_str_repr(out: &mut String, text: &str) {
 
 // --- parsing ----------------------------------------------------------------
 
-/// How deep a literal may nest before the parser refuses. CPython refuses a
-/// deeper one with a `ValueError`; without the limit, a recursive parser in
-/// Rust would overflow its stack, which aborts instead of refusing. The bound
-/// is that guarantee: do not raise it past what the stack allows.
-const MAX_DEPTH: usize = 128;
+/// How deep a literal may nest before the parser refuses (SPEC §2): the
+/// level of the deepest expression that the parser reads, the outermost
+/// being level 0. CPython refuses a deeper one with a `ValueError`; without
+/// the limit, a recursive parser in Rust would overflow its stack, which
+/// aborts instead of refusing. The bound is that guarantee: do not raise it
+/// past what the stack allows. The bound on the depth of a term,
+/// `prodrome_term::term::DEPTH`, is defined from it.
+pub const MAX_DEPTH: usize = 128;
 
 /// Parses exactly the grammar of SPEC §2 against `vocabulary`.
 pub fn parse_literal(text: &str, vocabulary: &dyn Vocabulary) -> Result<Value, ProdromeError> {
