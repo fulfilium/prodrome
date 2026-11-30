@@ -8,6 +8,29 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A holder of a cache file no longer drops a pair after another holder
+  compacts the file** (issue 168). A holder keeps an index of the place,
+  the length and the check of each record that it read. Another holder
+  could forget a key, which compacts the file, and then append another
+  value of the same key at the same place. The first holder then read that
+  record as the record that its index described, because the holder checked
+  only that the record was whole and of the same key. So it answered that
+  the key already held the value that it was adding, and it did not append
+  the pair. The file lost the pair, and a key that held two values read as
+  a hit of one of them, not as a finding. A holder now reads a record only
+  when its check is the one that the index describes, and otherwise it
+  reads the file again. Every record in a file that a holder wrote is a
+  valid record of a pair that a holder added, before and after this fix,
+  so an existing file reads as it is. The fault needs two different values
+  at one key, so it never affects a cache of a pure function. SPEC section
+  6 states the rule, and law 57 checks it over two and over three holders.
+  The generator of law 57 for several holders draws a forget as often as a
+  removal, and draws one key most of the time: over 20,000 cases, it finds
+  the fault in 110 cases with two holders and in 248 with three, and the
+  former generator found it in none.
+
 ## [0.12.0] - 2026-11-30
 
 A todo can be priced by a call: a program writes a definition (a name for a

@@ -151,15 +151,19 @@ fn frame(bytes: &[u8]) -> Frame {
     })
 }
 
-/// The value of `record` when `record` is exactly one whole record, its
-/// check holds, and its key is `names`.
-pub(super) fn value<'r>(record: &'r [u8], names: &Names) -> Option<&'r [u8]> {
+/// The value of `record` when `record` is exactly the whole record that
+/// `expected` describes: its key, its length and its check are those of
+/// `expected`, and its check holds. A whole record of the same key with
+/// another value is not the expected record, so a holder whose index names a
+/// place that another holder filled with another record reads no value
+/// there.
+pub(super) fn value<'r>(record: &'r [u8], expected: &Header) -> Option<&'r [u8]> {
     let Frame::Whole(header) = frame(record) else {
         return None;
     };
     let (body, _) = record.split_at_checked(header.length - CHECK)?;
-    let holds = header.length == record.len()
-        && header.names == *names
+    let holds = header == *expected
+        && header.length == record.len()
         && <[u8; 32]>::from(Sha256::digest(body)) == header.check;
     holds.then_some(body.get(HEAD..)?)
 }
