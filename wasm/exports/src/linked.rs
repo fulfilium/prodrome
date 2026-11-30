@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 
 use crate::findings::{unknown_from_json, unknown_keys};
 use crate::json::{from_json, to_json};
+use crate::wire::object;
 
 /// The kind tag of the JSON of a link, which no term uses.
 pub const KIND: &str = "linked";
@@ -29,7 +30,9 @@ pub const KIND: &str = "linked";
 pub fn linked_json(linked: &Linked) -> Value {
     match one_term(linked) {
         Some(closed) => to_json(&closed.term()),
-        None => standings_json(linked, |closed| json!({"term": to_json(&closed.term())})),
+        None => standings_json(linked, |closed| {
+            object(vec![("term", to_json(&closed.term()))])
+        }),
     }
 }
 
@@ -42,18 +45,27 @@ pub fn one_term<T>(linked: &Linked<T>) -> Option<&T> {
 }
 
 /// The JSON of a link of any term type, with `term` writing the keys of a
-/// `Term` stretch beside `"standing": "term"`.
+/// `Term` stretch beside `"standing": "term"`. The value is built from its
+/// parts, and not by `json!`, which copies each part that it is given by
+/// one call for each level of the part, so that the JSON of a term at the
+/// bound costs no copy and no depth of the stack.
 pub fn standings_json<T>(linked: &Linked<T>, term: impl Fn(&T) -> Value) -> Value {
     let schedule = linked.schedule();
-    json!({
-        "kind": KIND,
-        "head": standing_json(schedule.head(), &term),
-        "knots": schedule
-            .knots()
-            .iter()
-            .map(|(at, standing)| json!({"at": iso(*at), "standing": standing_json(standing, &term)}))
-            .collect::<Vec<Value>>(),
-    })
+    let knots = schedule
+        .knots()
+        .iter()
+        .map(|(at, standing)| {
+            object(vec![
+                ("at", Value::String(iso(*at))),
+                ("standing", standing_json(standing, &term)),
+            ])
+        })
+        .collect();
+    object(vec![
+        ("kind", Value::String(KIND.to_owned())),
+        ("head", standing_json(schedule.head(), &term)),
+        ("knots", Value::Array(knots)),
+    ])
 }
 
 /// The JSON of one standing.

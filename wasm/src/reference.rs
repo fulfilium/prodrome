@@ -902,6 +902,92 @@ mod tests {
         }
     }
 
+    /// Law 124: a closed term at the bound on the depth of a term crosses
+    /// every export that takes a term, on a stack of one MiB, the stack of
+    /// the module: `link`, `link_in` and `link_node` link it, and the link
+    /// that `link_nodes` answers goes back into `fulfillment`,
+    /// `next_change`, `explain`, `compile` and `series_knots`, as the
+    /// viewer sends it. Each shape is one layer, or a layer under a
+    /// `Piecewise`, for each level, so its JSON nests up to five levels for
+    /// each level of the term, deeper than `serde_json` reads.
+    #[test]
+    fn a_term_at_the_bound_crosses_every_export_on_one_mib() {
+        use prodrome::fpl::{self, mk_conj, mk_flat, mk_gate, mk_least, mk_offset, mk_piecewise};
+        use prodrome::term::{Term, DEPTH};
+        use prodrome_wasm_exports::json::to_json;
+
+        let flat = || mk_flat(0.5).expect("a unit");
+        let now = "2026-09-01T12:00:00";
+        let at = fpl::parse_iso(now).expect("an instant");
+        let level = |shape: usize, inner: Term| -> Term {
+            let layer = match shape {
+                0 => mk_least(vec![flat(), inner]),
+                1 => mk_conj(vec![inner, flat()], -2.0)
+                    .and_then(|conj| mk_piecewise(flat(), vec![(at, conj)])),
+                _ => mk_offset(0.0, inner)
+                    .and_then(|offset| mk_gate(flat(), offset))
+                    .and_then(|gate| mk_piecewise(gate, vec![(at, flat())])),
+            };
+            layer.expect("a layer within the bound")
+        };
+        for shape in 0..3 {
+            let levels = if shape == 2 { DEPTH / 2 } else { DEPTH };
+            let term = (0..levels).fold(flat(), |inner, _| level(shape, inner));
+            assert_eq!(term.depth(), DEPTH);
+            let json = to_json(&term);
+            let text = json.to_string();
+            assert!(serde_json::from_str::<Value>(&text).is_err());
+            let value = fpl::fulfillment(
+                &fpl::Closed::of(&term).expect("a closed term"),
+                at,
+                &fpl::Env::new(),
+            );
+            let stores =
+                json!([{"genesis": null, "env": {}, "functions": {"a": json}}]).to_string();
+            std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .stack_size(1 << 20)
+                    .spawn_scoped(scope, || {
+                        let answer = |result: Result<String, _>| {
+                            result.unwrap_or_else(|_| panic!("the export answers"))
+                        };
+                        for linked in [
+                            answer(super::link(&text, "{}")),
+                            answer(super::link_in(&text, None, &stores)),
+                            answer(super::link_node(None, "a", &stores)),
+                        ] {
+                            assert!(linked == text, "shape {shape}: the link of a closed term");
+                        }
+                        let links = answer(super::link_nodes(None, &stores));
+                        let links = prodrome_wasm_exports::json_text::read(&links)
+                            .unwrap_or_else(|e| panic!("the JSON of the links: {e}"));
+                        let linked = links["a"].to_string();
+                        assert!(linked == text, "shape {shape}: the link of a closed term");
+                        let read = super::fulfillment(&linked, now, "{}")
+                            .unwrap_or_else(|_| panic!("the term reads"));
+                        assert_eq!(read, value);
+                        answer(super::next_change(
+                            &linked,
+                            now,
+                            "{}",
+                            r#"{"levels": 100, "rounding": "nearest"}"#,
+                        ));
+                        answer(super::explain(&linked, now, "{}"));
+                        answer(super::compile(&linked, "{}"));
+                        answer(super::series_knots(
+                            &linked,
+                            "2026-08-30T00:00:00",
+                            now,
+                            "{}",
+                        ));
+                    })
+                    .expect("a thread")
+                    .join()
+                    .expect("every export answers on a stack of one MiB");
+            });
+        }
+    }
+
     /// A store of changes begins at its `Genesis`: a change with no deps
     /// names no parents, and is no beginning.
     #[test]

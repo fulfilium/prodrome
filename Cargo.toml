@@ -46,6 +46,11 @@ opt-level = 1
 [profile.dev.package.prodrome-data]
 opt-level = 1
 
+# The JSON of a term, which the wasm exports read and write by one call for
+# each layer (law 124).
+[profile.dev.package.prodrome-wasm-exports]
+opt-level = 1
+
 # The browser's build, and nothing else's.
 #
 # A profile of its own rather than settings on `[profile.release]`: the wasm is
