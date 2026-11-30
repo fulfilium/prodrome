@@ -825,7 +825,7 @@ open, and this repository has no design for them yet:
   Depend on each crate at one exact version, and give every crate the same
   version, as the README's section "Installation" shows. Build the
   command-line tool at the same version (`cargo install prodrome-cli
-  --version 0.11.0 --locked`), so that the tool and your program read alike.
+  --version 0.12.0 --locked`), so that the tool and your program read alike.
 
 ## Checklist for the first day
 
