@@ -17,10 +17,14 @@ use prodrome::fpl::{
     Stores,
 };
 use prodrome::genesis::mk_genesis;
+use prodrome::literal::Vocabulary;
 use prodrome::policy::Everything;
+use prodrome::reference::Todo;
+use prodrome::schema::both::{Listed, Union};
 use prodrome::schema::Schema;
 use prodrome::store::{MemoryStore, Replica, Sender};
 use prodrome::term::Term;
+use prodrome::todo::TodoVocabulary;
 use proptest::prelude::*;
 
 use crate::common::calls::a_call;
@@ -409,4 +413,19 @@ fn the_term_vectors_read_as_frozen() {
             }
         }
     }
+}
+
+/// Law 124 with law 109: a declared schema with a term field nests the
+/// constructors of the terms of SPEC §7 with the fields that the todo
+/// schema nests them with, so the two schemas compose, and a print of a
+/// term reads alike at each. A declared schema with no term field nests no
+/// constructor.
+#[test]
+fn a_term_field_composes_with_the_todo_schema() {
+    let schema = aims();
+    assert!(schema.nested().contains(&"Least"));
+    assert!(Union::new(schema, TodoVocabulary::<Todo>::default()).is_ok());
+    let plain = Declaration::admit(&AIMS.replace("Term()", "Text()")).expect("lawful");
+    assert!(plain.nested().is_empty());
+    assert!(plain.signature("Least").is_none());
 }
