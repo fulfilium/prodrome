@@ -9,8 +9,10 @@ use prodrome::fpl::{
     Explanation, FplError, Instant, Note, Scalar,
 };
 use prodrome::term::schema::{build, fields, kernel_fields, Field, FieldSource, Fields, Slot};
-use prodrome::term::{Argument, Given, Term, TermF};
+use prodrome::term::{Argument, Given, Term, TermF, DEPTH};
 use serde_json::{Map, Value};
+
+use crate::json_text::LAYERS;
 
 fn scalar_json(s: &Scalar) -> Value {
     match s {
@@ -100,17 +102,30 @@ fn call_object(definition: &Hash, args: &[Argument<Term>]) -> Map<String, Value>
     out
 }
 
-/// One argument that [`call_object`] wrote.
-fn argument_from_json(value: &Value) -> Result<Argument<Term>, FplError> {
-    let malformed = || FplError(format!("a call's argument is malformed: {value}"));
+/// The argument at `index` that [`call_object`] wrote, whose term holds at
+/// most `layers` layers on a path. A refusal names the index and the kind
+/// of the argument, and not its value, which can be as long as the text.
+fn argument_from_json(
+    index: usize,
+    value: &Value,
+    layers: usize,
+) -> Result<Argument<Term>, FplError> {
     let Some((key, inner)) = value.as_object().and_then(|one| match one.len() {
         1 => one.iter().next(),
         _ => None,
     }) else {
-        return Err(malformed());
+        return Err(FplError(format!(
+            "a call's argument {index} is not an object of one key, `term`, `number`, \
+             `instant`, `spanHours` or `entity`"
+        )));
+    };
+    let malformed = || {
+        FplError(format!(
+            "a call's argument {index} of kind {key:?} is malformed"
+        ))
     };
     match key.as_str() {
-        "term" => from_json(inner).map(Argument::Term),
+        "term" => layer_from_json(inner, layers).map(Argument::Term),
         "number" => inner.as_f64().map(Argument::Number).ok_or_else(malformed),
         "instant" => inner
             .as_str()
@@ -159,20 +174,45 @@ pub fn scalars_json(scalars: &BTreeMap<String, Scalar>) -> Value {
     )
 }
 
+/// The term that `d` holds.
+///
+/// # Errors
+///
+/// A value that is not the JSON of a term, a term that a smart constructor
+/// refuses, or a path of more layers than a term within the bound on the
+/// depth of a term holds ([`LAYERS`]). The reader reads each layer by one
+/// call of its own, so it refuses such a path before it reads the layers
+/// below the bound.
 pub fn from_json(d: &Value) -> Result<Term, FplError> {
+    layer_from_json(d, LAYERS)
+}
+
+/// The term that `d` holds, where the path from `d` holds at most `layers`
+/// layers.
+fn layer_from_json(d: &Value, layers: usize) -> Result<Term, FplError> {
+    let Some(below) = layers.checked_sub(1) else {
+        return Err(FplError(format!(
+            "a path of the JSON of a term holds more than {LAYERS} layers, the most that a \
+             term within the bound of {DEPTH} levels holds (SPEC §7, \"Depth\")"
+        )));
+    };
     let tag = d.get("kind").and_then(Value::as_str).unwrap_or("");
     let mut chars = tag.chars();
     match chars.next() {
         Some(initial) if initial.is_ascii_lowercase() => build(
             &format!("{}{}", initial.to_ascii_uppercase(), chars.as_str()),
-            &mut JsonSource(d),
+            &mut JsonSource { value: d, below },
         ),
         _ => Err(FplError(format!("unknown term kind: {tag:?}"))),
     }
 }
 
-/// An object's fields, `null` or left out being absent.
-struct JsonSource<'a>(&'a Value);
+/// An object's fields, `null` or left out being absent, and the most layers
+/// that a term below it may hold on a path.
+struct JsonSource<'a> {
+    value: &'a Value,
+    below: usize,
+}
 
 impl<'a> JsonSource<'a> {
     fn read<T>(
@@ -184,7 +224,7 @@ impl<'a> JsonSource<'a> {
         let key = wire_key(name, span);
         Field::new(
             name,
-            match self.0.get(&key) {
+            match self.value.get(&key) {
                 None | Some(Value::Null) => Ok(None),
                 Some(value) => decode(value)
                     .map(Some)
@@ -225,17 +265,30 @@ impl FieldSource for JsonSource<'_> {
     }
 
     fn child(&mut self, name: &'static str) -> Field<Term> {
-        self.read(name, false, Some).and_then(from_json)
+        let below = self.below;
+        self.read(name, false, Some)
+            .and_then(|value| layer_from_json(value, below))
     }
 
     fn arguments(&mut self, name: &'static str) -> Field<Vec<Argument<Term>>> {
-        self.read(name, false, Value::as_array)
-            .and_then(|items| items.iter().map(argument_from_json).collect())
+        let below = self.below;
+        self.read(name, false, Value::as_array).and_then(|items| {
+            items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| argument_from_json(index, item, below))
+                .collect()
+        })
     }
 
     fn children(&mut self, name: &'static str) -> Field<Vec<Term>> {
-        self.read(name, false, Value::as_array)
-            .and_then(|items| items.iter().map(from_json).collect())
+        let below = self.below;
+        self.read(name, false, Value::as_array).and_then(|items| {
+            items
+                .iter()
+                .map(|item| layer_from_json(item, below))
+                .collect()
+        })
     }
 
     fn rows<T>(
@@ -244,10 +297,11 @@ impl FieldSource for JsonSource<'_> {
         _row: &'static str,
         mut read: impl FnMut(&mut Self) -> Result<T, FplError>,
     ) -> Field<Vec<T>> {
+        let below = self.below;
         self.read(name, false, Value::as_array).and_then(|items| {
             items
                 .iter()
-                .map(|item| read(&mut JsonSource(item)))
+                .map(|item| read(&mut JsonSource { value: item, below }))
                 .collect()
         })
     }
@@ -330,12 +384,12 @@ mod tests {
     }
 
     /// Law 121: the JSON of a term at the bound on the depth of a term
-    /// (SPEC §7, "Depth"), and the JSON of its explanation, are written and
-    /// printed on a stack of one MiB, the stack of a program built for
-    /// `wasm32-unknown-unknown`. The JSON of a term nests more than
-    /// `serde_json` reads, which refuses it with an error and does not
-    /// overflow. Each layer is one level of an `Offset` and one of a
-    /// `Least`, so the term is at the bound.
+    /// (SPEC §7, "Depth"), and the JSON of its explanation, are written,
+    /// printed and read on a stack of one MiB, the stack of a program built
+    /// for `wasm32-unknown-unknown`. The JSON of the term nests more than
+    /// `serde_json` reads, and the reader of the exports reads it (law 124).
+    /// Each layer is one level of an `Offset` and one of a `Least`, so the
+    /// term is at the bound.
     #[test]
     fn a_term_at_the_bound_crosses_on_a_stack_of_one_mib() {
         use prodrome::fpl::{mk_flat, mk_least, mk_offset};
@@ -354,7 +408,8 @@ mod tests {
                     let json = to_json(&term);
                     let text = serde_json::to_string(&json).expect("a print");
                     assert!(serde_json::from_str::<Value>(&text).is_err());
-                    assert_eq!(from_json(&json), Ok(term.clone()));
+                    let read = crate::json_text::read(&text).expect("the JSON of a term");
+                    assert_eq!(from_json(&read), Ok(term.clone()));
                     let closed = Closed::of(&term).expect("a closed term");
                     let explained = explain(&closed, now, &Env::new());
                     serde_json::to_string(&explained).expect("a print");

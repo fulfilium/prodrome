@@ -153,11 +153,14 @@ pub fn mk_periodic(period: Delta, anchor: Instant, term: Term) -> Result<Term, F
 /// constructor that every `mk_*` of the kernel calls and the parse of a term
 /// calls. A `Piecewise` is in normal form.
 pub(crate) fn made<T: Stage>(layer: KernelF<T>) -> Result<T, FplError> {
-    rebuilt(admit(layer)?).bounded().map_err(|depth| {
-        FplError(format!(
-            "a term nests at most {DEPTH} levels deep, and this one nests {depth}"
-        ))
-    })
+    rebuilt(admit(layer)?).bounded().map_err(too_deep)
+}
+
+/// The refusal of a term that nests `depth` levels, deeper than the bound.
+fn too_deep(depth: usize) -> FplError {
+    FplError(format!(
+        "a term nests at most {DEPTH} levels deep, and this one nests {depth}"
+    ))
 }
 
 /// For this library's own code; no promise. A layer whose children are
@@ -174,13 +177,16 @@ pub fn rebuilt<T: Stage>(layer: KernelF<T>) -> T {
 
 /// The term that a literal writes, built by its smart constructor. A call
 /// is read in its literal form only, because the reader holds no body to
-/// check it against (`docs/design-kernel-definitions.md`, section 2).
+/// check it against (`docs/design-kernel-definitions.md`, section 2), and
+/// within the bound on the depth of a term, as every other layer is.
 pub(crate) fn term_of(written: Written<Term, Given>) -> Result<Term, FplError> {
     match written {
         Written::Kernel(layer) => made(layer),
         Written::Ref(todo) => mk_ref(todo),
         Written::RefIn { store, entity } => mk_ref_in(store, entity),
-        Written::Call { definition, args } => Ok(Term::new(TermF::Call { definition, args })),
+        Written::Call { definition, args } => Term::new(TermF::Call { definition, args })
+            .bounded()
+            .map_err(too_deep),
     }
 }
 

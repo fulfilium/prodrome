@@ -30,8 +30,7 @@ use crate::Replica;
 #[path = "../../../core/tests/common/draw.rs"]
 mod draw;
 
-#[path = "../../../core/tests/common/cases.rs"]
-mod cases;
+use crate::cases;
 
 use draw::{a_draw, history, Draw};
 use schema::{a_proposal, Proposal, DECLARED};
