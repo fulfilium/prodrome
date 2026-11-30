@@ -54,6 +54,27 @@ export interface LoopPath {
   text: string;
 }
 
+/**
+ * One body that a row's function calls (SPEC §7.5), as `prodrome-wire`'s
+ * `json_calls` gives it: the body's hash; the word that `prodrome show`
+ * prints for it, a name, a name in conflict (printed with `?`) or none
+ * (printed as `#` and 8 characters of the hash); the words of the store
+ * whose register reads the body and no other; and the line that `show`
+ * prints for it.
+ */
+export interface Call {
+  definition: string;
+  head: { kind: "name"; word: string } | { kind: "conflict"; word: string } | { kind: "none" };
+  names: string[];
+  text: string;
+}
+
+/** The words of one prodrome, as `definitions` holds them: each word with the hashes that it names. */
+export interface Defined {
+  genesis: string | null;
+  names: Record<string, string[]>;
+}
+
 /** An §6.7 row, as prodrome-wasm's `entries` puts it on the wire. */
 export interface Entry {
   todo: string;
@@ -80,6 +101,18 @@ export interface Entry {
   stream: string[];
   /** The instant of the todo's first event of any kind: the todo exists from it on (SPEC §6.7). */
   begun: string;
+  /**
+   * The function as `prodrome show` prints it, each call by its word:
+   * `claim(0.7, 0.4)`, and not the expansion of its body. It is `spec` for
+   * a function with no call. The page shows it, and formats no call itself.
+   */
+  shown: string;
+  /** Each body that the function calls, in the order of its first call. */
+  calls: Call[];
+  /** Why a call of the function does not expand at the instant, with the word beside the hash, or `null`. */
+  unexpanded: string[] | null;
+  /** The references in force at the instant (`store` is `null` for the row's own store). */
+  waits: { store: string | null; entity: string }[];
 }
 
 /**
@@ -146,6 +179,8 @@ export interface View {
   records: Record<string, Record<string, unknown>>;
   /** Per todo, its first `Created`'s instant and its last one's text. */
   created: Record<string, { at: string; text: string }>;
+  /** The words of each prodrome that holds a `Defined`, each with the hashes that it names: two or more in a conflict. */
+  definitions: Defined[];
   marks: Record<string, Marks>;
   explain: Record<string, unknown>;
   history: Record<string, Marker[]>;
@@ -219,28 +254,18 @@ function marksOf(core: Core, closed: string, now: Naive, env: string, history: s
 }
 
 /**
- * Every reference in a term in the JSON shape of prodrome-wasm, in the
- * order they occur, each once. The walk reads the shape's two reference
- * kinds and nothing else of it.
+ * What a row waits on, from its `waits`: the references in force of its
+ * function at the instant of the reading, as the core's walk (`fpl::steps`)
+ * gives them, the reference of an entity argument of a call included. This
+ * is what `prodrome show` names on its line `waits on`, so the page and the
+ * command line name the same todos.
  */
-export function targets(term: unknown): Target[] {
-  const found = new Map<string, Target>();
-  const walk = (node: unknown) => {
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (node === null || typeof node !== "object") return;
-    const record = node as Record<string, unknown>;
-    if (record.kind === "ref" && typeof record.todo === "string") {
-      found.set(`home/${record.todo}`, { kind: "home", todo: record.todo });
-    } else if (record.kind === "refIn" && typeof record.store === "string" && typeof record.entity === "string") {
-      found.set(`other/${record.store}/${record.entity}`, { kind: "other", store: record.store, entity: record.entity });
-    }
-    Object.values(record).forEach(walk);
-  };
-  walk(term);
-  return [...found.values()];
+function waitsOf(entry: Entry): Target[] {
+  return (entry.waits ?? []).map((wait) =>
+    wait.store === null
+      ? { kind: "home", todo: wait.entity }
+      : { kind: "other", store: wait.store, entity: wait.entity },
+  );
 }
 
 /**
@@ -283,6 +308,7 @@ export function read(
     order: string[];
     records: View["records"];
     created: View["created"];
+    definitions?: View["definitions"];
   };
   const fold = JSON.parse(core.fold(sent, at, "[]")) as Fold;
   const env = JSON.stringify(fold.env);
@@ -301,8 +327,7 @@ export function read(
   } catch {
     links = {};
   }
-  for (const [todo, term] of Object.entries(fold.functions)) {
-    refers[todo] = targets(term);
+  for (const todo of Object.keys(fold.functions)) {
     const linked = links[todo];
     if (linked === undefined) continue;
     const closed = JSON.stringify(linked);
@@ -312,6 +337,7 @@ export function read(
       if (tree !== null) explain[todo] = tree;
     }
   }
+  for (const entry of rows.entries) refers[entry.todo] = waitsOf(entry);
 
   const view = {
     at: rows.at,
@@ -319,6 +345,7 @@ export function read(
     order: rows.order,
     records: rows.records,
     created: rows.created,
+    definitions: rows.definitions ?? [],
     marks,
     explain,
     history: fold.stream,

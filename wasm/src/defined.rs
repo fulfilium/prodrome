@@ -155,7 +155,9 @@ fn every_export_answers_the_snapshot_of_a_store_with_definitions() {
 /// objects of one directory, and read every row alike, under each policy.
 /// The free `entries` answers what `prodrome list --json` answers, whole.
 /// `Todos.entries` gives each row the same value, the same reason where it
-/// does not link, the same loop, function and stream, in the same order.
+/// does not link, the same loop, function and stream, the same words of its
+/// calls (`shown`, `calls`, `unexpanded` and `waits`), in the same order, and the
+/// same names of the bodies (`definitions`).
 /// And the link that `link_nodes` gives each row, over the set that
 /// `Todos.prices` answers, reads the row's value at the instant, or does not
 /// link where the row does not.
@@ -173,6 +175,7 @@ fn the_module_reads_each_row_as_the_command_line() {
         );
         let rows = theirs["entries"].as_array().expect("rows");
         let mine = parse(ok(todos.entries(at.clone(), untrusted)));
+        assert_eq!(mine["definitions"], theirs["definitions"], "{untrusted}");
         let mine = mine["entries"].as_array().expect("rows");
         let order: Vec<&Value> = mine.iter().map(|row| &row["todo"]).collect();
         let pinned: Vec<&Value> = theirs["order"].as_array().expect("order").iter().collect();
@@ -189,7 +192,18 @@ fn the_module_reads_each_row_as_the_command_line() {
                 .iter()
                 .find(|entry| entry["todo"] == row["todo"])
                 .expect("the same todo");
-            for key in ["value", "unlinked", "loop", "unconfirmed", "spec", "stream"] {
+            for key in [
+                "value",
+                "unlinked",
+                "loop",
+                "unconfirmed",
+                "spec",
+                "stream",
+                "shown",
+                "calls",
+                "unexpanded",
+                "waits",
+            ] {
                 assert_eq!(row[key], theirs[key], "{todo} {key} {untrusted}");
             }
             let read = reads(&links[todo], &env);

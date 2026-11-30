@@ -702,7 +702,7 @@ proptest! {
     /// it descends from through the whole DAG (law 37), and the composed
     /// product reads each register alike. The fold, made in the chain's
     /// order and by insertion in another, keeps what an append reads (law
-    /// 122).
+    /// 123).
     #[test]
     fn each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side(
         steps in prop::collection::vec(a_legacy_step(), 1..40),
@@ -720,7 +720,7 @@ proptest! {
         let nodes = dag.nodes().map_err(fails)?;
         prop_assert_eq!(Node::left(nodes.clone()).len(), nodes.len());
         let composed = fold(&nodes);
-        // Law 122 in the legacy scope: the fold keeps what an append reads,
+        // Law 123 in the legacy scope: the fold keeps what an append reads,
         // also where a write lands before later writes and moves their
         // positions.
         let inserted = inserted(&nodes).map_err(TestCaseError::fail)?;

@@ -8,6 +8,9 @@
 //! - Price: [`fold::price`], [`fold::flatten`], [`fold::env`] and
 //!   [`fold::link_specs`].
 //! - List: [`view::entries`] and [`view::list_order`].
+//! - Name: [`names::Names`] reads the names of the bodies of each prodrome
+//!   under a policy, and [`words`] prints a call by its name, for the
+//!   command line, the wire and the viewer.
 //! - Open: a store of todos is opened at the todo schema composed with the
 //!   schema of definitions; [`sides::Sided`] gives a reader the todo side's
 //!   nodes and the bodies of each prodrome.
@@ -16,7 +19,9 @@
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
 pub mod fold;
+pub mod names;
 pub mod schema;
 pub mod sides;
 pub mod todo;
 pub mod view;
+pub mod words;

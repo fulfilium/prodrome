@@ -71,23 +71,50 @@ impl Unexpanded {
     }
 }
 
-impl fmt::Display for Unexpanded {
+impl Unexpanded {
+    /// The finding in the words of its `Display`, with `hash` printed in
+    /// place of the hash of the body, so that a reader can print a name
+    /// beside the hash and keep the library's words.
+    #[must_use]
+    pub fn shown<'a>(&'a self, hash: &'a dyn fmt::Display) -> Said<'a> {
+        Said {
+            finding: self,
+            hash,
+        }
+    }
+}
+
+/// A finding in the words of its `Display`, with another print of its hash
+/// ([`Unexpanded::shown`]).
+pub struct Said<'a> {
+    finding: &'a Unexpanded,
+    hash: &'a dyn fmt::Display,
+}
+
+impl fmt::Display for Said<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Unexpanded::Undefined(hash) => write!(f, "definition not held: {hash}"),
-            Unexpanded::Unfit(hash, unfit) => {
+        let hash = self.hash;
+        match self.finding {
+            Unexpanded::Undefined(_) => write!(f, "definition not held: {hash}"),
+            Unexpanded::Unfit(_, unfit) => {
                 write!(f, "the call does not fit definition {hash}: {unfit}")
             }
-            Unexpanded::TooLarge(hash, cost) => write!(
+            Unexpanded::TooLarge(_, cost) => write!(
                 f,
                 "the call of definition {hash} costs {cost} nodes, more than the limit"
             ),
-            Unexpanded::TooDeep(hash) => write!(
+            Unexpanded::TooDeep(_) => write!(
                 f,
                 "the call of definition {hash} nests deeper than {} levels",
                 super::DEPTH
             ),
         }
+    }
+}
+
+impl fmt::Display for Unexpanded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.shown(self.definition()))
     }
 }
 
