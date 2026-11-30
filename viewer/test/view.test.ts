@@ -59,6 +59,7 @@ function row(todo: string, value: Entry["value"], loop: LoopPath | null): Entry 
     shown: "",
     calls: [],
     unexpanded: null,
+    waits: [],
   };
 }
 
@@ -71,7 +72,7 @@ function standIn(
   links: Record<string, unknown>,
   entries: Entry[],
   reading: Term = { value: 0.5, tree: flat },
-  definitions: Record<string, string[]> = {},
+  definitions: { genesis: string | null; names: Record<string, string[]> }[] = [],
 ): Core {
   return {
     Todos: class {
@@ -214,10 +215,12 @@ const unexpanded = (todo: string) => ({
   knots: [],
 });
 // `waiter` calls `refer`, `Ref(todo=Arg(0, entity))`, with the entity
-// `claimed`: its stored function holds no reference, and its row's `calls`
-// names what the expansion reads, so the page shows a wait on `claimed`.
+// `claimed`: its stored function holds no reference, and its row's `waits`
+// names what the walk of the expansion reads, so the page shows a wait on
+// `claimed`.
 const REFER = "c".repeat(64);
-const definitions = { claim: ["8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a"], refer: [REFER] };
+const CLAIM = "8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a";
+const definitions = [{ genesis: null, names: { claim: [CLAIM], refer: [REFER] } }];
 const defined = standIn(
   { ...calls, waiter: { args: [{ entity: "claimed" }], definition: REFER, kind: "call" } },
   {
@@ -231,12 +234,13 @@ const defined = standIn(
     {
       ...row("claimed", CLAIM_VALUE, null),
       shown: "claim(0.7, 0.4)",
-      calls: [{ definition: definitions.claim[0], names: ["claim"], text: "claim: 8d007a77…", reads: [] }],
+      calls: [{ definition: CLAIM, head: { kind: "name", word: "claim" }, names: ["claim"], text: "claim: 8d007a77…" }],
     },
     {
       ...row("waiter", CLAIM_VALUE, null),
       shown: "refer(claimed)",
-      calls: [{ definition: REFER, names: ["refer"], text: "refer: cccccccc…", reads: [{ store: null, entity: "claimed" }] }],
+      calls: [{ definition: REFER, head: { kind: "name", word: "refer" }, names: ["refer"], text: "refer: cccccccc…" }],
+      waits: [{ store: null, entity: "claimed" }],
     },
     ...Object.entries(why).map(([todo, text]) => ({ ...row(todo, null, null), unlinked: text })),
   ],

@@ -698,8 +698,9 @@ fn list_json_is_the_reading_the_text_shows() {
     assert_eq!(answer["created"]["a-note"]["at"], "2026-09-09T10:00:00");
 }
 
-/// A row has the sixteen keys that the wasm module prints, whatever the todo:
-/// the thirteen of release 0.11.0, and `shown`, `calls` and `unexpanded`.
+/// A row has the seventeen keys that the wasm module prints, whatever the
+/// todo: the thirteen of release 0.11.0, and `shown`, `calls`, `unexpanded`
+/// and `waits`.
 #[test]
 fn a_json_row_has_the_keys_of_the_wasm_row() {
     let root = seeded_with_a_note();
@@ -731,6 +732,7 @@ fn a_json_row_has_the_keys_of_the_wasm_row() {
             "unexpanded",
             "unlinked",
             "value",
+            "waits",
         ]
     );
     let answer_keys: Vec<&str> = answer
@@ -1638,18 +1640,20 @@ fn recorded(name: &str) -> String {
 /// answer of release 0.11.0, with the same value, so that a program that
 /// reads 0.11.0's keys reads it. The answer adds only `definitions`, which is
 /// empty for a store with no `Defined`, and each row adds only `shown`,
-/// which is `spec` for a price with no call, `calls`, which is empty, and
-/// `unexpanded`, which is `null`.
+/// which is `spec` for a price with no call, `calls`, which is empty,
+/// `unexpanded`, which is `null`, and `waits`, the references in force.
 fn assert_keeps(answer: &str, old: &str) {
     let mut answer: serde_json::Value = serde_json::from_str(answer).expect("JSON");
     let old: serde_json::Value = serde_json::from_str(old).expect("JSON");
     let keys = answer.as_object_mut().expect("an answer");
-    assert_eq!(keys.remove("definitions"), Some(serde_json::json!({})));
+    assert_eq!(keys.remove("definitions"), Some(serde_json::json!([])));
     for row in keys["entries"].as_array_mut().expect("rows") {
         let row = row.as_object_mut().expect("a row");
         assert_eq!(row.remove("shown"), row.get("spec").cloned(), "{row:?}");
         assert_eq!(row.remove("calls"), Some(serde_json::json!([])), "{row:?}");
         assert_eq!(row.remove("unexpanded"), Some(serde_json::Value::Null));
+        let waits = row.remove("waits").expect("waits");
+        assert!(waits.is_array(), "{waits:?}");
     }
     assert_eq!(answer, old);
 }
@@ -2525,7 +2529,7 @@ fn as_refuses_a_loop_through_the_store_that_it_opens() {
 #[test]
 fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     use prodrome::definitions::mk_defined;
-    use prodrome::event::{mk_created, Actor, Name};
+    use prodrome::event::{mk_created, Actor};
     use prodrome::fpl::{parse_body, parse_term};
     use prodrome::schema::{both::Both, side::Side};
 
@@ -2536,7 +2540,7 @@ fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     .expect("a body");
     let defined = |name: &str, body: &prodrome::term::Body| {
         Both::of(Side::Right(mk_defined(
-            Name::new("name", name).expect("a name"),
+            prodrome::word::Word::new("name", name).expect("a word"),
             noon(1),
             Actor::new("ada").expect("an actor"),
             body.clone(),
@@ -2644,21 +2648,51 @@ fn stored_specs(root: &Path, id: &str) -> Vec<String> {
 #[test]
 fn a_word_is_defined_and_a_call_prices_by_it() {
     let root = store_with_words(&["a"]);
-    write(
+    let added = prodrome(
         &root,
         &[
-            "add", "claim-9", "--body", "a claim", "--call", "claim", "--arg", "0.7", "--arg",
+            "add",
+            "claim-9",
+            "--body",
+            "a claim",
+            "--call",
+            "claim",
+            "--arg",
+            "0.7",
+            "--arg",
             "0.4",
+            "--actor",
+            "ada",
+            "--at",
+            &day(2),
         ],
-        2,
+    )
+    .expect("adds");
+    assert_eq!(
+        added.warnings,
+        ["claim = 8d007a77…"],
+        "the word that --call resolved"
+    );
+    let claim = prodrome(
+        &root,
+        &["define", "claim2", CLAIM, "--actor", "ada", "--at", &day(2)],
+    )
+    .expect("defines");
+    assert_eq!(
+        claim.warnings,
+        ["or = 607fe2b0…", "not = 1767cb11…"],
+        "the words that the body resolved, in their order"
     );
     let show = shown(&root, "claim-9", 3);
     assert_eq!(field(&show, "price"), "0.654");
     assert_eq!(field(&show, "spec"), "claim(0.7, 0.4)");
-    assert_eq!(field(&show, "calls"), "claim: 8d007a77…");
+    assert_eq!(
+        field(&show, "calls"),
+        "claim: 8d007a77…, also named: claim2"
+    );
     assert_eq!(field(&show, "stated"), "--call claim --arg 0.7 --arg 0.4");
     let list = said(&root, &["list", "--at", &day(3)]);
-    assert_eq!(list.lines().last(), Some("defined: claim, not, or"));
+    assert_eq!(list.lines().last(), Some("defined: claim, claim2, not, or"));
 
     let answer = json(&root, &["show", "claim-9", "--at", &day(3)]);
     let row = &answer["entries"][0];
@@ -2671,15 +2705,23 @@ fn a_word_is_defined_and_a_call_prices_by_it() {
         row["calls"],
         serde_json::json!([{
             "definition": CLAIM_HASH,
-            "names": ["claim"],
-            "text": "claim: 8d007a77…",
-            "reads": [],
+            "head": {"kind": "name", "word": "claim"},
+            "names": ["claim", "claim2"],
+            "text": "claim: 8d007a77…, also named: claim2",
         }])
     );
     assert_eq!(row["unexpanded"], serde_json::Value::Null);
     assert_eq!(
         answer["definitions"],
-        serde_json::json!({"claim": [CLAIM_HASH], "not": [NOT_HASH], "or": [OR_HASH]})
+        serde_json::json!([{
+            "genesis": genesis(&root),
+            "names": {
+                "claim": [CLAIM_HASH],
+                "claim2": [CLAIM_HASH],
+                "not": [NOT_HASH],
+                "or": [OR_HASH],
+            },
+        }])
     );
 }
 
@@ -2717,7 +2759,7 @@ fn the_words_of_a_call_of_each_sort_write_the_same_term() {
     assert_eq!(p[0], q[0], "add --call {stated}");
     let row = json(&root, &["show", "p", "--at", &day(5)]);
     assert_eq!(
-        row["entries"][0]["calls"][0]["reads"],
+        row["entries"][0]["waits"],
         serde_json::json!([{"store": null, "entity": "a"}])
     );
 
@@ -2764,7 +2806,10 @@ fn a_later_define_changes_no_call() {
     let new = again.text.clone();
     assert_eq!(
         again.warnings,
-        ["claim named the body 8d007a77…; each call written before keeps that body, and a todo follows the new body only after `prodrome revise <ID> --call claim …`"]
+        [
+            "or = 607fe2b0…",
+            "claim named the body 8d007a77…; each call written before keeps that body, and a todo follows the new body only after `prodrome revise <ID> --call claim …`",
+        ]
     );
     let show = shown(&root, "claim-9", 4);
     assert_eq!(field(&show, "price"), "0.654");
@@ -2876,6 +2921,25 @@ fn a_word_in_conflict_is_refused_and_a_call_by_hash_shows_it() {
             &hashes[1][..8]
         ))
     );
+    // A `define` of the word replaces both writes: its change rests on
+    // both, and the warning names what it rests on.
+    let settled = prodrome(
+        &root,
+        &["define", "or", OR, "--actor", "ada", "--at", &day(5)],
+    )
+    .expect("defines");
+    assert_eq!(
+        settled.warnings,
+        [
+            "not = 1767cb11…".to_owned(),
+            format!(
+                "or had 2 definitions ({}…, {}…); this one replaces them, and each call written before keeps its body",
+                &hashes[0][..8],
+                &hashes[1][..8]
+            ),
+        ]
+    );
+    assert_eq!(field(&shown(&root, "q", 6), "spec"), "or(0.7, 0.4)");
 }
 
 /// AN UNTRUSTED DEFINITION IS A CLAIM: under a roster that names its
@@ -3024,7 +3088,7 @@ fn define_and_call_refuse_what_they_can_prove_wrong_and_write_nothing() {
         ),
         (
             vec!["define", &hex, NOT],
-            format!("{hex}: a word of 64 lowercase hex characters reads as a hash in --call; choose another word"),
+            format!("NAME must not read as a hash, 64 lowercase hex characters, got \"{hex}\""),
         ),
         (
             vec!["define", "x", "Gate(gate="],
@@ -3036,7 +3100,11 @@ fn define_and_call_refuse_what_they_can_prove_wrong_and_write_nothing() {
         ),
         (
             vec!["define", "x", "Call(definition='nope', args=(Arg(index=0, sort='term'),))"],
-            "the body calls nope, which the store does not define; define nope first, or write the hash of a body".to_owned(),
+            "the body calls nope: the store defines no word nope; define it first with `prodrome define nope '<a body>'`, or write the hash of a body".to_owned(),
+        ),
+        (
+            vec!["define", "x", "Call(definition='not', args=(0.5,))"],
+            format!("the body holds a call that can never fit: the call does not fit definition {NOT_HASH} (not): argument 0 is not of sort term"),
         ),
         (
             vec!["add", "p", "--body", "p", "--call", "nope"],

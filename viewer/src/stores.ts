@@ -123,8 +123,12 @@ export type Wait =
   | { kind: "elsewhere"; label: string }
   | { kind: "unheld"; label: string };
 
-/** An §6.7 row as a page shows it: its key in the page, its store, and its waits. */
-export interface Shown extends Entry {
+/**
+ * An §6.7 row as a page shows it: its key in the page, its store, and its
+ * waits, each linked where the page shows it. These waits replace the row's
+ * `waits` of the wire, from which `read` takes them.
+ */
+export interface Shown extends Omit<Entry, "waits"> {
   key: string;
   store: string;
   waits: Wait[];
@@ -341,7 +345,7 @@ export function readStores(
     order: [],
     records: {},
     created: {},
-    definitions: {},
+    definitions: [],
     marks: {},
     explain: {},
     history: {},
@@ -367,7 +371,7 @@ export function readStores(
     if (own !== null) page.objects = `${part.store.sources[0].source.base}objects/`;
     Object.assign(page.records, view.records);
     for (const [todo, value] of Object.entries(view.created)) page.created[keyOf(label, todo)] = value;
-    for (const [word, hashes] of Object.entries(view.definitions)) page.definitions[keyOf(label, word)] = hashes;
+    page.definitions.push(...view.definitions);
     for (const [todo, value] of Object.entries(view.marks)) page.marks[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.explain)) page.explain[keyOf(label, todo)] = value;
     for (const [todo, value] of Object.entries(view.history)) page.history[keyOf(label, todo)] = value;

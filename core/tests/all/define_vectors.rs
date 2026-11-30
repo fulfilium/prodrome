@@ -1,6 +1,7 @@
 //! SPEC §4 and §7.5 over `conformance/define.py`: stores of todos with
 //! definitions, written by appends of one or two writers, and the rows that
-//! they read (laws 2 and 118). Written by hand from the laws, and frozen like
+//! they read (laws 2 and 118), and a print that is no `Defined` because its
+//! name reads as a hash. Written by hand from the laws, and frozen like
 //! every other vector.
 
 use std::collections::BTreeMap;
@@ -150,4 +151,16 @@ fn every_store_with_definitions_reads_its_rows_and_its_names() {
         }
     }
     assert_eq!((rows, names), (12, 11));
+    let unread = each(&data, "unread");
+    assert_eq!(unread.len(), 1, "the vector file lost a print");
+    for print in unread {
+        let why = text_at(print, "why");
+        let refusal = parse_event::<Kept>(&vocabulary, text_at(print, "event"))
+            .expect_err(why)
+            .to_string();
+        assert!(
+            refusal.contains("must not read as a hash"),
+            "{why}: {refusal}"
+        );
+    }
 }

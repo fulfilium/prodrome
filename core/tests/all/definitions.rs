@@ -18,7 +18,7 @@ use prodrome::dag::{Dag, Unread};
 use prodrome::definitions::{mk_defined, Definitions, DefinitionsVocabulary};
 use prodrome::event::{
     canonical, canonical_envelope, mk_spec_revised, parse_event, seal_hash, Actor, Envelope, Hash,
-    Name, TodoEvent,
+    TodoEvent,
 };
 use prodrome::fold::sole::Only;
 use prodrome::fold::{read, Product};
@@ -37,6 +37,7 @@ use prodrome::sides::Sided;
 use prodrome::store::{sync, EventStore, Held, MemoryStore, Replica, Sender};
 use prodrome::term::{Body, Term, Unexpanded};
 use prodrome::view::{self, Entry};
+use prodrome::word::Word;
 use proptest::prelude::*;
 
 use crate::common::calls::{a_call, call, library, term};
@@ -54,8 +55,8 @@ fn actor(name: &str) -> Actor {
     Actor::new(name).expect("an actor")
 }
 
-fn name(text: &str) -> Name {
-    Name::new("name", text).expect("a name")
+fn name(text: &str) -> Word {
+    prodrome::word::Word::new("name", text).expect("a name")
 }
 
 fn defined(called: &str, at: Datetime, by: &str, body: &Body) -> Kept {
@@ -255,7 +256,7 @@ fn two_writers_who_define_one_name_unseen_conflict() {
 
 /// The streams of the side of definitions of a replica's one prodrome, by
 /// name.
-type Folded = BTreeMap<Name, Vec<prodrome::registers::Stamp<Definitions>>>;
+type Folded = BTreeMap<Word, Vec<prodrome::registers::Stamp<Definitions>>>;
 
 fn definitions(replica: &MemoryStore<Kept>) -> Folded {
     let nodes = replica
@@ -842,7 +843,7 @@ fn fails(error: ProdromeError) -> TestCaseError {
 }
 
 /// Each name's confirmed and claimed readings, by the names of their writes.
-fn named(nodes: Vec<Node<Definitions>>) -> BTreeMap<Name, [Vec<Hash>; 2]> {
+fn named(nodes: Vec<Node<Definitions>>) -> BTreeMap<Word, [Vec<Hash>; 2]> {
     let folded = fold(&nodes);
     let mut out = BTreeMap::new();
     for prodrome in folded.prodromes().values() {

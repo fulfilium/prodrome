@@ -34,6 +34,14 @@ impl Bodies {
         Bodies(BTreeMap::new())
     }
 
+    /// The empty set, shared: the bodies of a reading that holds no
+    /// `Defined`.
+    #[must_use]
+    pub fn none() -> &'static Bodies {
+        static NONE: Bodies = Bodies::new();
+        &NONE
+    }
+
     /// The set with `body` under its hash.
     #[must_use]
     pub fn with(mut self, body: Body) -> Bodies {

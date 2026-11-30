@@ -77,9 +77,9 @@ impl std::error::Error for Ambiguous {}
 ///   this as the body of a todo that has no record. Every `Created` event of
 ///   the todo counts, whether it is dated before the instant of the reading
 ///   or after.
-/// - `definitions`: each name of the DAG's `Defined` events, with the hash
-///   of each body that its register reads under the policy of the reading
-///   ([`crate::json_definitions`]).
+/// - `definitions`: for each prodrome of the DAG that holds a `Defined`,
+///   each of its words, with the hash of each body that its register reads
+///   under the policy of the reading ([`crate::json_definitions`]).
 ///
 /// # Errors
 ///
@@ -128,7 +128,7 @@ where
 
     Ok(json!({
         "at": fpl::iso(instant_of(rows.at())),
-        "entries": kept.iter().map(|entry| json_entry(entry, &rows.words(entry))).collect::<Vec<_>>(),
+        "entries": kept.iter().map(|entry| json_entry(entry, &rows.words(entry), instant_of(rows.at()))).collect::<Vec<_>>(),
         "order": listed.iter().map(|entry| entry.key.as_str()).collect::<Vec<_>>(),
         "records": records,
         "created": created,

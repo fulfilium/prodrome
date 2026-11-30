@@ -9,14 +9,16 @@
 //! type instead.
 
 use prodrome::definitions::mk_defined;
-use prodrome::event::{Actor, Hash, Name};
+use prodrome::event::{Actor, Envelope, Hash};
 use prodrome::literal::{parse_literal, Call, Value};
-use prodrome::names::Reads;
+use prodrome::schema::side::Side;
 use prodrome::term::schema::signatures;
-use prodrome::term::{Body, BodyF};
+use prodrome::term::{expand, Body, BodyF, Term, Unexpanded};
+use prodrome::word::Word;
 use prodrome::words::{short, Words};
 
 use crate::command::Stamp;
+use crate::price::unresolved;
 use crate::{actor_of, of_definitions, price, writable, Error, Outcome, Store};
 
 /// What the command line says before it writes the first `Defined` of a
@@ -29,13 +31,15 @@ and refuses every write to the store. To write it, run the same command with --s
 /// `define NAME BODY`: one `Defined` that gives the word `name` the body
 /// that `text` writes. It answers the hash of the body, which a call holds.
 ///
-/// It refuses, and writes nothing: a word that is no identifier, or that is
-/// 64 lowercase hex characters and so reads as a hash in `--call`; a text
-/// that is not a body; a word in the body that the store does not define,
-/// defines twice, or defines only by a writer whom the policy does not
-/// trust; and the first `Defined` of the store without `start`. It warns,
-/// on the standard error, where the word named another body, and where the
-/// body calls a body that the store does not hold.
+/// It refuses, and writes nothing: a name that is no [`Word`] (no
+/// identifier, or a text that reads as a hash); a text that is not a body;
+/// a word in the body that the store does not define, defines twice, or
+/// defines only by a writer whom the policy does not trust; a call in the
+/// body whose arguments hold no parameter and do not fit its callee; and
+/// the first `Defined` of the store without `start`. On the standard error
+/// it prints the hash that each word of the body resolved to, and it warns
+/// where the `Defined` replaced a write that gave the word another body,
+/// and where the body calls a body that the store does not hold.
 ///
 /// # Errors
 ///
@@ -48,63 +52,98 @@ pub fn define(
     start: bool,
     stamp: &Stamp,
 ) -> Result<Outcome, Error> {
-    let name = Name::new("NAME", name)?;
-    if Hash::new(name.as_str()).is_ok() {
-        return Err(Error::usage(format!(
-            "{name}: a word of 64 lowercase hex characters reads as a hash in --call; choose another word"
-        )));
-    }
-    let writable = writable(store)?;
+    let name = Word::new("NAME", name)?;
+    let at = price::instant(stamp.at.as_deref())?;
+    let writable = writable(store, at)?;
     let words = writable.words();
-    let body = body_of(text, &words)?;
+    let (body, mut warnings) = body_of(text, &words)?;
     if writable.defines_nothing() && !start {
         return Err(Error::usage(FIRST));
     }
-    let at = price::instant(stamp.at.as_deref())?;
     let actor = Actor::new(actor_of(stamp)?)?;
-
-    let mut warnings = Vec::new();
-    match words.named.reads(&name) {
-        Some(Reads::One(old)) if old != body.hash() => warnings.push(format!(
-            "{name} named the body {}; each call written before keeps that body, and a todo follows the new body only after `prodrome revise <ID> --call {name} …`",
-            short(old)
-        )),
-        Some(Reads::Conflict(old)) => warnings.push(format!(
-            "{name} had {} definitions; this one replaces each of them that the store holds, and each call written before keeps its body",
-            old.len()
-        )),
-        Some(Reads::One(_) | Reads::Claimed(_)) | None => {}
-    }
     for callee in callees(&body) {
-        if words.bodies.get(&callee).is_none() {
+        if words.bodies().get(&callee).is_none() {
             warnings.push(format!(
                 "the body calls {callee}, which the store does not hold; a call of {name} does not link until the store holds a Defined of that body"
             ));
         }
     }
     let hash = body.hash().clone();
-    store.append(of_definitions(mk_defined(
-        name,
+    let written = store.append(of_definitions(mk_defined(
+        name.clone(),
         at,
         actor,
         body,
         &stamp.note,
     )))?;
+    warnings.extend(replaced(store, &written, &name, &hash)?);
     Ok(Outcome::said(hash.as_str()).warning(warnings))
 }
 
+/// What the `Defined` that the object `written` holds replaced, as the
+/// warning says it: the bodies of the writes of `name` that its change
+/// rests on (its deps), which the store's lock made the heads of the name
+/// at the append. A change that replaced no write of another body says
+/// nothing.
+fn replaced(store: &Store, written: &Hash, name: &Word, hash: &Hash) -> Result<Vec<String>, Error> {
+    let dag = store.dag()?;
+    let Some(Envelope::Change(change)) = dag.get(written) else {
+        return Ok(Vec::new());
+    };
+    let mut bodies: Vec<Hash> = Vec::new();
+    for dep in &change.deps {
+        if let Some(Side::Right(defined)) = dag
+            .get(dep)
+            .and_then(Envelope::event)
+            .map(|event| event.side())
+        {
+            let body = defined.body().body().hash();
+            if !bodies.contains(body) {
+                bodies.push(body.clone());
+            }
+        }
+    }
+    bodies.sort();
+    Ok(match bodies.as_slice() {
+        [] => Vec::new(),
+        [one] if one == hash => Vec::new(),
+        [one] => vec![format!(
+            "{name} named the body {}; each call written before keeps that body, and a todo follows the new body only after `prodrome revise <ID> --call {name} …`",
+            short(one)
+        )],
+        many => {
+            let all: Vec<String> = many.iter().map(short).collect();
+            vec![format!(
+                "{name} had {} definitions ({}); this one replaces them, and each call written before keeps its body",
+                many.len(),
+                all.join(", ")
+            )]
+        }
+    })
+}
+
 /// The body that `text` writes, where each `Call` of it names the body by
-/// a hash or by a word of `words`.
-fn body_of(text: &str, words: &Words<'_>) -> Result<Body, Error> {
+/// a hash or by a word of `words`, with one line for each word that it
+/// resolved, `not = 1767cb11…`: what `define` admits, before it writes.
+///
+/// # Errors
+///
+/// A text that is no body, a word that `words` does not resolve, and a call
+/// whose arguments hold no parameter and do not fit its callee.
+pub fn body_of(text: &str, words: &Words<'_>) -> Result<(Body, Vec<String>), Error> {
     let value = parse_literal(text, signatures())
         .map_err(|why| Error::usage(format!("the body does not parse: {why}")))?;
-    let value = hashed(value, words)?;
-    Body::from_value(&value).map_err(|why| Error::usage(format!("the body is refused: {why}")))
+    let mut resolved = Vec::new();
+    let value = hashed(value, words, &mut resolved)?;
+    closed_calls_fit(&value, words)?;
+    let body = Body::from_value(&value)
+        .map_err(|why| Error::usage(format!("the body is refused: {why}")))?;
+    Ok((body, resolved))
 }
 
 /// `value` with the `definition` of each `Call` that names a word written
-/// as the hash that the word names now.
-fn hashed(value: Value, words: &Words<'_>) -> Result<Value, Error> {
+/// as the hash that the word names now ([`prodrome::names::Named::resolve`]).
+fn hashed(value: Value, words: &Words<'_>, resolved: &mut Vec<String>) -> Result<Value, Error> {
     Ok(match value {
         Value::Call(call) => {
             let is_call = call.name == "Call";
@@ -113,9 +152,9 @@ fn hashed(value: Value, words: &Words<'_>) -> Result<Value, Error> {
                 .into_iter()
                 .map(|(field, value)| match (is_call, field.as_str(), value) {
                     (true, "definition", Value::Str(word)) => {
-                        Ok((field, Value::Str(definition(&word, words)?)))
+                        Ok((field, Value::Str(definition(&word, words, resolved)?)))
                     }
-                    (_, _, value) => Ok((field, hashed(value, words)?)),
+                    (_, _, value) => Ok((field, hashed(value, words, resolved)?)),
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
             Value::Call(Call::new(call.name, fields))
@@ -123,7 +162,7 @@ fn hashed(value: Value, words: &Words<'_>) -> Result<Value, Error> {
         Value::Tuple(items) => Value::Tuple(
             items
                 .into_iter()
-                .map(|item| hashed(item, words))
+                .map(|item| hashed(item, words, resolved))
                 .collect::<Result<_, _>>()?,
         ),
         leaf @ (Value::None
@@ -138,34 +177,76 @@ fn hashed(value: Value, words: &Words<'_>) -> Result<Value, Error> {
 
 /// The hash that the `definition` of a `Call` in a body names: the text
 /// itself where it is a hash, and the body of the word otherwise.
-fn definition(word: &str, words: &Words<'_>) -> Result<String, Error> {
-    if Hash::new(word).is_ok() {
-        return Ok(word.to_owned());
+fn definition(word: &str, words: &Words<'_>, resolved: &mut Vec<String>) -> Result<String, Error> {
+    if let Ok(hash) = Hash::new(word) {
+        return Ok(hash.into_string());
     }
-    let name = Name::new("Call.definition", word)?;
-    match words.named.reads(&name) {
-        Some(Reads::One(hash)) => Ok(hash.as_str().to_owned()),
-        Some(Reads::Conflict(hashes)) => {
-            let all: Vec<&str> = hashes.iter().map(Hash::as_str).collect();
-            Err(Error::usage(format!(
-                "the body calls {name}, which has {} definitions, which writers wrote without seeing each other: {}; write the hash of the one you mean",
-                hashes.len(),
-                all.join(", ")
-            )))
+    let word = Word::new("Call.definition", word)?;
+    let hash = words.named.resolve(&word).map_err(|why| {
+        Error::usage(format!(
+            "the body calls {word}: {}",
+            unresolved(&word, why, "write")
+        ))
+    })?;
+    let line = format!("{word} = {}", short(hash));
+    if !resolved.contains(&line) {
+        resolved.push(line);
+    }
+    Ok(hash.as_str().to_owned())
+}
+
+/// Each call of the body whose arguments hold no parameter fits its callee
+/// now, where the store holds the callee: such a call reads the same at
+/// every call of the body, so a call that does not fit now never fits. A
+/// call whose arguments hold a parameter is checked at each call of the
+/// body, by `--call`.
+fn closed_calls_fit(value: &Value, words: &Words<'_>) -> Result<(), Error> {
+    match value {
+        Value::Call(call) if call.name == "Call" && !holds_parameter(value) => {
+            let Ok(term) = Term::from_value(value) else {
+                return Ok(());
+            };
+            match expand(&term, words.bodies(), u128::MAX).finding() {
+                Some(finding @ (Unexpanded::Unfit(..) | Unexpanded::TooDeep(_))) => {
+                    Err(Error::usage(format!(
+                        "the body holds a call that can never fit: {}",
+                        words.finding(&finding)
+                    )))
+                }
+                Some(Unexpanded::Undefined(_) | Unexpanded::TooLarge(..)) | None => Ok(()),
+            }
         }
-        Some(Reads::Claimed(claims)) => {
-            let all: Vec<String> = claims
-                .iter()
-                .map(|(hash, actor)| format!("{actor} claims {hash}"))
-                .collect();
-            Err(Error::usage(format!(
-                "the body calls {name}, and no Defined of {name} binds under this reading, because the policy does not trust its writer: {}; write that hash to call the body anyway",
-                all.join(", ")
-            )))
+        Value::Call(call) => call
+            .fields
+            .iter()
+            .try_for_each(|(_, field)| closed_calls_fit(field, words)),
+        Value::Tuple(items) => items
+            .iter()
+            .try_for_each(|item| closed_calls_fit(item, words)),
+        Value::None
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Datetime(_)
+        | Value::Timedelta(_) => Ok(()),
+    }
+}
+
+/// Whether `value` holds a parameter, `Arg(…)`.
+fn holds_parameter(value: &Value) -> bool {
+    match value {
+        Value::Call(call) => {
+            call.name == "Arg" || call.fields.iter().any(|(_, field)| holds_parameter(field))
         }
-        None => Err(Error::usage(format!(
-            "the body calls {name}, which the store does not define; define {name} first, or write the hash of a body"
-        ))),
+        Value::Tuple(items) => items.iter().any(holds_parameter),
+        Value::None
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Datetime(_)
+        | Value::Timedelta(_) => false,
     }
 }
 

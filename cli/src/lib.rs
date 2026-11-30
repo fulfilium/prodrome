@@ -41,10 +41,9 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
     TodoId,
 };
-use prodrome::fpl::{FplError, Library, Prodrome};
+use prodrome::fpl::{FplError, Prodrome, Stores};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
-use prodrome::policy::Policy;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
@@ -52,7 +51,6 @@ use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
-use prodrome::term::Bodies;
 use prodrome::view::Entry;
 use prodrome::words::Words;
 use prodrome_wire::{Ambiguous, Rows};
@@ -379,22 +377,17 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
 pub(crate) struct Writable {
     known: Vec<TodoId>,
     names: Names,
-    bodies: Library,
+    /// The set of stores that the write's prodrome reads at the write's
+    /// instant, with its bodies and the policy's limit of gas
+    /// ([`prodrome::view::stores_with`]).
+    stores: Stores,
     home: Prodrome,
-    limit: u128,
 }
-
-/// The bodies of a prodrome that holds no `Defined`.
-static NO_BODIES: Bodies = Bodies::new();
 
 impl Writable {
     /// The names and the bodies of the prodrome of the write.
     pub(crate) fn words(&self) -> Words<'_> {
-        Words {
-            named: self.names.of(&self.home),
-            bodies: self.bodies.get(&self.home).unwrap_or(&NO_BODIES),
-            limit: self.limit,
-        }
+        Words::of(&self.stores, self.home.clone(), self.names.of(&self.home))
     }
 
     /// Whether the store holds no `Defined`, in any prodrome.
@@ -403,7 +396,8 @@ impl Writable {
     }
 }
 
-pub(crate) fn writable(store: &Store) -> Result<Writable, Error> {
+/// What a write at `at` to `store` reads of the store first.
+pub(crate) fn writable(store: &Store, at: Datetime) -> Result<Writable, Error> {
     let dag = store.dag()?;
     let left = left_out(&dag);
     if !left.is_empty() {
@@ -420,6 +414,11 @@ pub(crate) fn writable(store: &Store) -> Result<Writable, Error> {
     let names = Composed::names(&nodes, store.policy());
     // The todos that the reading reads: the events of the todo side.
     let (nodes, bodies) = Composed::sides(nodes);
+    // The set gives no member to a prodrome that holds no todo yet, so the
+    // bodies of the write's prodrome are set on it here: a write can call a
+    // body before the store holds a todo.
+    let stores = prodrome::view::stores_with(&nodes, &bodies, at, store.policy(), &Stores::new())?
+        .defining(home.clone(), bodies.get(&home).cloned().unwrap_or_default());
     let known = nodes
         .iter()
         .filter_map(|node| match node.event() {
@@ -438,14 +437,13 @@ pub(crate) fn writable(store: &Store) -> Result<Writable, Error> {
     Ok(Writable {
         known,
         names,
-        bodies,
+        stores,
         home,
-        limit: Policy::<Definitions>::limit(store.policy()),
     })
 }
 
-fn require_known(store: &Store, id: &TodoId) -> Result<Writable, Error> {
-    let writable = writable(store)?;
+fn require_known(store: &Store, id: &TodoId, at: Datetime) -> Result<Writable, Error> {
+    let writable = writable(store, at)?;
     if writable.known.contains(id) {
         Ok(writable)
     } else {
@@ -598,8 +596,8 @@ type MkLifecycle = fn(&str, Datetime, &str, &str) -> Result<TodoEvent<Todo>, Pro
 /// constructor.
 fn lifecycle(store: &Store, id: &str, stamp: &Stamp, make: MkLifecycle) -> Result<Outcome, Error> {
     let todo = TodoId::new(id)?;
-    require_known(store, &todo)?;
     let at = price::instant(stamp.at.as_deref())?;
+    require_known(store, &todo, at)?;
     let actor = actor_of(stamp)?;
     let digest = store.append(of_todos(make(id, at, &actor, &stamp.note)?))?;
     Ok(Outcome::said(digest.as_str()))
@@ -642,14 +640,14 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
 
         Command::Revise { id, price, stamp } => {
             let todo = TodoId::new(id)?;
-            let writable = require_known(&store, &todo)?;
+            let at = price::instant(stamp.at.as_deref())?;
+            let writable = require_known(&store, &todo, at)?;
             let (stated, others) = stated(&store, price, &writable.words())?;
             let stated = stated.ok_or_else(|| {
                 Error::usage(
                     "revise needs a new price: give --priority, --deadline, --as or --call",
                 )
             })?;
-            let at = price::instant(stamp.at.as_deref())?;
             let actor = actor_of(stamp)?;
             let revised = mk_spec_revised(id, at, &actor, stated.term()?, &stamp.note)?;
             admit(
@@ -662,7 +660,9 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 at,
             )?;
             let digest = store.append(of_todos(revised))?;
-            Ok(Outcome::said(digest.as_str()).warning(unchecked(&stated, &others)))
+            let mut warnings = stated.resolved();
+            warnings.extend(unchecked(&stated, &others));
+            Ok(Outcome::said(digest.as_str()).warning(warnings))
         }
 
         Command::List { at, with, json } => {
@@ -773,7 +773,8 @@ fn add(
     stamp: &Stamp,
 ) -> Result<Outcome, Error> {
     let todo = TodoId::new(id)?;
-    let writable = writable(store)?;
+    let at = price::instant(stamp.at.as_deref())?;
+    let writable = writable(store, at)?;
     if writable.known.contains(&todo) {
         return Err(Error::usage(format!(
             "todo {id:?} is already in this store"
@@ -782,7 +783,6 @@ fn add(
     if body.trim().is_empty() {
         return Err(Error::usage("--body cannot be empty"));
     }
-    let at = price::instant(stamp.at.as_deref())?;
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
@@ -799,7 +799,9 @@ fn add(
                 priced.clone(),
                 at,
             )?;
-            (Some(priced), unchecked(&stated, &others))
+            let mut warnings = stated.resolved();
+            warnings.extend(unchecked(&stated, &others));
+            (Some(priced), warnings)
         }
         None => (None, Vec::new()),
     };
