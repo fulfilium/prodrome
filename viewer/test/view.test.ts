@@ -1,4 +1,5 @@
-// The page of a todo on a loop, and of a todo that does not link, typesets:
+// The page of a todo on a loop, of a todo that does not link, and of a todo
+// priced by a call, typesets:
 // `read` gives an explanation tree only where the link of the todo holds a
 // term at the page's instant, because `typst/lib.typ`'s `explanation` reads a
 // tree's `kind`, and a standing has none. For a todo on a loop, the row keeps
@@ -33,6 +34,12 @@ function standing(term: string): "loop" | "unknown" | "term" {
   return parsed.kind === "linked" && parsed.head !== undefined ? parsed.head.standing : "term";
 }
 
+/** What the stand-in reads of a closed term: its value, and its explanation tree. */
+interface Term {
+  value: number;
+  tree: { kind: string; value: number };
+}
+
 /** An open row of `todo` with the value and the loop that a reading gives it. */
 function row(todo: string, value: Entry["value"], loop: LoopPath | null): Entry {
   return {
@@ -52,8 +59,16 @@ function row(todo: string, value: Entry["value"], loop: LoopPath | null): Entry 
   };
 }
 
-/** A stand-in core over one store: each todo's function, its link, and the rows. */
-function standIn(functions: Record<string, unknown>, links: Record<string, unknown>, entries: Entry[]): Core {
+/**
+ * A stand-in core over one store: each todo's function, its link, the rows,
+ * and what it reads of each closed term (`Flat(0.5)` unless it is told).
+ */
+function standIn(
+  functions: Record<string, unknown>,
+  links: Record<string, unknown>,
+  entries: Entry[],
+  reading: Term = { value: 0.5, tree: flat },
+): Core {
   return {
     Todos: class {
       constructor() {
@@ -67,7 +82,7 @@ function standIn(functions: Record<string, unknown>, links: Record<string, unkno
     fulfillment: (term) => {
       const kind = standing(term);
       if (kind === "unknown") throw new Error("does not link");
-      return kind === "loop" ? undefined : 0.5;
+      return kind === "loop" ? undefined : reading.value;
     },
     explain: (term) => {
       const kind = standing(term);
@@ -76,14 +91,14 @@ function standIn(functions: Record<string, unknown>, links: Record<string, unkno
           ? { standing: "loop", value: null }
           : kind === "unknown"
             ? { standing: "unknown", nodes: ["ghost"], value: null }
-            : flat;
+            : reading.tree;
       return JSON.stringify(answer);
     },
     series_knots: (term) =>
       JSON.stringify(
         standing(term) === "unknown"
           ? { knots: [], exact: true, unlinked: [{ from: "x", to: "y", nodes: ["ghost"] }] }
-          : { knots: [["2026-09-12T12:00:00", standing(term) === "loop" ? null : 0.5]], exact: true },
+          : { knots: [["2026-09-12T12:00:00", standing(term) === "loop" ? null : reading.value]], exact: true },
       ),
   };
 }
@@ -169,6 +184,53 @@ for (const { name, functions, genesis, loop } of loops) {
   check(shown?.value === "absent", `${name}: the row reads absent`);
   check(page.explain[loop.from] === undefined, `${name}: no explanation tree`);
   check(page.marks[loop.from]?.values.every((v) => v === null) === true, `${name}: ∅ on the trace`);
+}
+
+// A STORE WITH DEFINITIONS AND CALLS. The functions, the links and the
+// rows' values and reasons are the ones that
+// `wasm/src/defined.rs::every_export_answers_the_snapshot_of_a_store_with_definitions`
+// pins in `wasm/snapshots/defined.txt`: `claimed` is `claim(0.7, 0.4)`, whose
+// link is its expanded term; `orphan` calls a body that the store does not
+// hold, `misfit` calls `not` with a number, and `huge` calls `d4`, which
+// costs more than the limit. A row priced by a call shows its value and the
+// explanation of the expanded term. A row whose call does not expand keeps
+// the library's words for why, and has no explanation tree and no value.
+const CLAIMED = {"body":{"delta":-1.0,"kind":"offset","term":{"kind":"conj","p":0.0,"terms":[{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.7}},"gate":{"kind":"flat","value":0.7},"kind":"gate"},{"body":{"delta":-1.0,"kind":"offset","term":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"}},"gate":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"},"kind":"gate"}]}},"gate":{"kind":"conj","p":0.0,"terms":[{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.7}},"gate":{"kind":"flat","value":0.7},"kind":"gate"},{"body":{"delta":-1.0,"kind":"offset","term":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"}},"gate":{"body":{"delta":-1.0,"kind":"offset","term":{"kind":"flat","value":0.4}},"gate":{"kind":"flat","value":0.4},"kind":"gate"},"kind":"gate"}]},"kind":"gate"};
+const CLAIM_VALUE = 0.6535898384862245;
+const calls: Record<string, unknown> = {"claimed":{"args":[{"number":0.7},{"number":0.4}],"definition":"8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a","kind":"call"},"orphan":{"args":[{"term":{"kind":"flat","value":0.5}}],"definition":"ca09899d9e48342345c173ffc0920744dc8404323df6790fc71d42b64cec98c8","kind":"call"},"misfit":{"args":[{"number":0.5}],"definition":"1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67","kind":"call"},"huge":{"args":[{"term":{"kind":"flat","value":0.5}}],"definition":"13b2a3373698d0b7561b73f58ee08cde6368bc0c98e1704f3c4dbf8c5a71b197","kind":"call"}};
+const why: Record<string, string> = {
+  "orphan": "definition not held: ca09899d9e48342345c173ffc0920744dc8404323df6790fc71d42b64cec98c8",
+  "misfit": "the call does not fit definition 1767cb11e74c183b6907636b59f23ba42a8015dc292f3a87583930d42fc1ba67: argument 0 is not of sort term",
+  "huge": "the call of definition 13b2a3373698d0b7561b73f58ee08cde6368bc0c98e1704f3c4dbf8c5a71b197 costs 196606 nodes, more than the limit"
+};
+const unexpanded = (todo: string) => ({
+  kind: "linked",
+  head: { standing: "unknown", nodes: [], calls: [{ text: why[todo] }] },
+  knots: [],
+});
+const defined = standIn(
+  calls,
+  { claimed: CLAIMED, orphan: unexpanded("orphan"), misfit: unexpanded("misfit"), huge: unexpanded("huge") },
+  [
+    row("claimed", CLAIM_VALUE, null),
+    ...Object.entries(why).map(([todo, text]) => ({ ...row(todo, null, null), unlinked: text })),
+  ],
+  { value: CLAIM_VALUE, tree: { kind: "gate", value: CLAIM_VALUE } },
+);
+const { view: page, targets: refers } = read(defined, [], naive(AT), "claimed", "every", "[]", null);
+const claimed = page.entries.find((entry) => entry.todo === "claimed");
+check(claimed?.value === CLAIM_VALUE, "a call: the row shows its value");
+check(
+  (page.explain.claimed as { kind?: string } | undefined)?.kind === "gate",
+  "a call: the page explains the expanded term",
+);
+check(page.marks.claimed?.values.every((v) => v === CLAIM_VALUE) === true, "a call: its value on the trace");
+check(refers.claimed?.length === 0, "a call with numbers for arguments waits on no todo");
+for (const [todo, text] of Object.entries(why)) {
+  const shown = page.entries.find((entry) => entry.todo === todo);
+  check(shown?.value === null && shown.unlinked === text, `${todo}: the row keeps the library's words`);
+  check(page.explain[todo] === undefined, `${todo}: no explanation tree`);
+  check(page.marks[todo]?.values.every((v) => v === null) === true, `${todo}: no value on the trace`);
 }
 
 if (failures.length > 0) throw new Error(`view: ${failures.length} checks failed`);

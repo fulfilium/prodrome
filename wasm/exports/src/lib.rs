@@ -16,9 +16,9 @@
 //! | `tips`     | §3: the objects' tips, and each prodrome's heads by its genesis |
 //! | `since`    | §3: what a replica holding these tips lacks, in causal order |
 //! | `readings` | §6: each entity's registers, each its maximal writes          |
-//! | `entries`  | §6.7, `priced` only: every entity as the folds see it        |
-//! | `prices`   | §6.1, §6.4, `priced` only: the environment and every function |
-//! | `next_changes` | §7, `priced` only: when each entity's observed price next changes |
+//! | `entries`  | §6.7, `composed` only: every todo as the folds see it        |
+//! | `prices`   | §6.1, §6.4, `composed` only: the environment, every function and the bodies |
+//! | `next_changes` | §7, `composed` only: when each todo's observed price next changes |
 //! | `append`   | §3: an event sealed into this replica, and the object to send |
 //! | `sign`     | §3: a held object signed by a device key the host passes, and the object to send |
 //! | `proven`   | §5: the objects a key registered to their actor signed       |
@@ -53,17 +53,23 @@
 //! A schema crosses the boundary by [`Json`]: the field its events
 //! name an entity by, each register's name, and each value's JSON, a function
 //! of the value so that a reading's JSON is a function of the reading. A
-//! schema with a row adds [`RowJson`], its reading's JSON; `priced`, its
-//! `entries` and `prices`, asks for that row and the schema's
-//! [`prodrome::schema::History`] and [`prodrome::schema::Bind`] too.
-//! The todo schema has both, at any payload.
+//! schema with a row adds [`RowJson`], its reading's JSON.
+//!
+//! A STORE OF TODOS IS READ AT ONE SCHEMA, [`Composed`]: the todo schema
+//! composed with the schema of definitions (SPEC §4, "A store of todos with
+//! definitions"), whatever the objects hold. `schema!(Todos = Record,
+//! composed)` is its class. Its `entries`, `prices` and `next_changes` read
+//! the todo side's nodes and the bodies of each prodrome
+//! ([`prodrome::sides::Sided`]), so a call reads its value as the command
+//! line reads it. A set of objects that holds no `Defined` answers every
+//! export as it answers at the todo schema alone.
 //!
 //! A MODULE is a `cdylib` crate that depends on this one, on
 //! `prodrome-core`, and on `wasm-bindgen` at the version this crate pins
 //! (the version of the CLI it runs anyway); implements `Json` for each of
-//! its schemas (and `RowJson` for each `priced` one); and says, once
-//! per schema, `prodrome_wasm_exports::schema!(Reviews = Review);` or
-//! `prodrome_wasm_exports::schema!(Todos = TodoEvent<Record>, priced);`. It
+//! its schemas; and says, once per schema,
+//! `prodrome_wasm_exports::schema!(Reviews = Review);` or, for its store
+//! of todos, `prodrome_wasm_exports::schema!(Todos = Record, composed);`. It
 //! builds for `wasm32-unknown-unknown` and runs `wasm-bindgen` over the
 //! result, as `nix build .#prodrome-wasm` does for `prodrome-wasm`, the
 //! reference module. A module exports its classes and nothing of this
@@ -83,23 +89,30 @@ mod tags;
 mod unread;
 pub mod wire;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
+pub use prodrome::composed::Composed;
 use prodrome::dag::{Dag, Excluded, Finding, Unread};
 pub use prodrome::declared::Declared;
 use prodrome::declared::{Datum, Declaration, Slot};
+use prodrome::definitions::{Definitions, DefinitionsVocabulary};
 use prodrome::event::{
-    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, TodoEvent,
+    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, Name, TodoEvent,
 };
-use prodrome::fold::{Kind, Product};
-use prodrome::fpl::{datetime_of, instant_of, iso, print_term, Instant};
+use prodrome::fold::sole::Only;
+use prodrome::fold::{prodrome_of, Kind, Product};
+use prodrome::fpl::{datetime_of, instant_of, iso, print_body, print_term, Instant};
 use prodrome::literal::{Datetime, Value as Literal};
 use prodrome::payload::Payload;
 use prodrome::policy::Everything;
 use prodrome::registers::Node;
+use prodrome::schema::both::{Both, Listed, Union};
+use prodrome::schema::side::Side;
 use prodrome::schema::{self, Bind, History, Schema};
+use prodrome::sides::Sided;
 use prodrome::sign::{Proof, Registrar, Secret};
 pub use prodrome::store::Sender;
 use prodrome::store::{MemoryStore, Replica as _};
@@ -124,15 +137,31 @@ use wire::{
 /// time names them as its declaration does, and a Rust one as its type does.
 pub trait Json: Schema {
     /// The fields an event names its entity by, in printed order, and so the
-    /// fields a row names it under: `["todo"]` for the todo schema.
+    /// fields a row names it under: `["todo"]` for the todo schema. A row
+    /// whose object carries no event, such as a genesis, shows each of these
+    /// fields as `""`.
     fn key_fields(schema: &Self::Vocabulary) -> Vec<&str>;
 
+    /// The fields that name the entity `key`, in printed order. The default
+    /// is [`Json::key_fields`], for a schema whose every event names its
+    /// entity by the same fields.
+    fn fields_of<'s>(schema: &'s Self::Vocabulary, _key: &Self::Key) -> Vec<&'s str> {
+        Self::key_fields(schema)
+    }
+
     /// The values of `key`'s fields, as JSON, in the order of
-    /// [`Json::key_fields`].
+    /// [`Json::fields_of`].
     fn key_values(key: &Self::Key) -> Vec<Value>;
 
     /// A register's name, the key its reading is under.
     fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str;
+
+    /// The registers of the entity `key`, which its row reads. The default
+    /// is [`Schema::registers`], for a schema whose every entity has every
+    /// register.
+    fn registers_of(schema: &Self::Vocabulary, _key: &Self::Key) -> Vec<Self::Register> {
+        Self::registers(schema)
+    }
 
     /// The VALUE this event writes to `register`, one [`Schema::writes`]
     /// names, as JSON.
@@ -201,6 +230,87 @@ impl Json for Declared {
     }
 }
 
+/// The schema of definitions crosses as the todo schema does: each row names
+/// its definition under `name`, and the one register of a name, under
+/// `definition`, holds the whole `Defined` that wrote it, as its §2 literal.
+impl Json for Definitions {
+    fn key_fields(_: &DefinitionsVocabulary) -> Vec<&str> {
+        vec!["name"]
+    }
+
+    fn key_values(key: &Name) -> Vec<Value> {
+        vec![json!(key.as_str())]
+    }
+
+    fn register(_: &DefinitionsVocabulary, _: Only) -> &str {
+        "definition"
+    }
+
+    fn value(&self, _: Only) -> Value {
+        json_literal(&Schema::to_value(self))
+    }
+}
+
+/// A composed schema crosses as each side crosses (SPEC §4, "A composed
+/// schema"): an entity of `A` under the fields and registers of `A`, and an
+/// entity of `B` under those of `B`. So a store of `A` that holds no event of
+/// `B` answers at `Both<A, B>` as it answers at `A` alone.
+impl<A, B> Json for Both<A, B>
+where
+    A: Json<Vocabulary: Listed>,
+    B: Json<Vocabulary: Listed>,
+{
+    /// The fields of `A`: a row whose object carries no event shows them,
+    /// as a store of `A` alone shows them.
+    fn key_fields(schema: &Union<A::Vocabulary, B::Vocabulary>) -> Vec<&str> {
+        A::key_fields(schema.left())
+    }
+
+    fn fields_of<'s>(schema: &'s Self::Vocabulary, key: &Self::Key) -> Vec<&'s str> {
+        match key {
+            Side::Left(key) => A::fields_of(schema.left(), key),
+            Side::Right(key) => B::fields_of(schema.right(), key),
+        }
+    }
+
+    fn key_values(key: &Self::Key) -> Vec<Value> {
+        match key {
+            Side::Left(key) => A::key_values(key),
+            Side::Right(key) => B::key_values(key),
+        }
+    }
+
+    fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str {
+        match register {
+            Side::Left(register) => A::register(schema.left(), register),
+            Side::Right(register) => B::register(schema.right(), register),
+        }
+    }
+
+    fn registers_of(schema: &Self::Vocabulary, key: &Self::Key) -> Vec<Self::Register> {
+        match key {
+            Side::Left(key) => A::registers_of(schema.left(), key)
+                .into_iter()
+                .map(Side::Left)
+                .collect(),
+            Side::Right(key) => B::registers_of(schema.right(), key)
+                .into_iter()
+                .map(Side::Right)
+                .collect(),
+        }
+    }
+
+    /// An event writes only the registers of its own schema, so it gives a
+    /// register of the other schema no value: `null`.
+    fn value(&self, register: Self::Register) -> Value {
+        match (self.side(), register) {
+            (Side::Left(event), Side::Left(register)) => event.value(register),
+            (Side::Right(event), Side::Right(register)) => event.value(register),
+            (Side::Left(_), Side::Right(_)) | (Side::Right(_), Side::Left(_)) => Value::Null,
+        }
+    }
+}
+
 fn datum_json(datum: &Datum) -> Value {
     match datum {
         Datum::Text(text) | Datum::Alternative(text) => json!(text),
@@ -226,15 +336,17 @@ impl<P: Payload> RowJson for TodoEvent<P> {
 
 /// A schema's exports, in ONE module beside every other schema's: a JS class
 /// named `$name` for the schema `$schema`, which must implement
-/// [`Json`], and where `priced` is said, also [`prodrome::schema::History`],
-/// [`prodrome::schema::Bind`] and [`RowJson`]. The invoking
+/// [`Json`]. `$name = $payload, composed` is the store of todos at the
+/// payload `$payload`, opened at [`Composed`] whatever the objects hold
+/// ([`Replica::composed`]), with the priced methods `entries`, `prices`
+/// and `next_changes`. The invoking
 /// crate depends on `wasm-bindgen` at this
 /// crate's pinned version, which is the version of the `wasm-bindgen` CLI it
 /// builds its module with anyway.
 ///
 /// ```text
 /// prodrome_wasm_exports::schema!(Reviews = my_host::Review);
-/// prodrome_wasm_exports::schema!(Todos = prodrome::event::TodoEvent<my_host::Record>, priced);
+/// prodrome_wasm_exports::schema!(Todos = my_host::Record, composed);
 /// prodrome_wasm_exports::schema!(Plugins, declared);
 /// ```
 ///
@@ -249,7 +361,7 @@ impl<P: Payload> RowJson for TodoEvent<P> {
 #[macro_export]
 macro_rules! schema {
     ($name:ident = $schema:ty) => {
-        $crate::schema!(@class $name = $schema);
+        $crate::schema!(@class $name = $crate::Replica<$schema>);
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
@@ -275,7 +387,7 @@ macro_rules! schema {
         }
     };
     ($name:ident, declared) => {
-        $crate::schema!(@class $name = $crate::Declared);
+        $crate::schema!(@class $name = $crate::Replica<$crate::Declared>);
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
@@ -309,10 +421,10 @@ macro_rules! schema {
             }
         }
     };
-    (@class $name:ident = $schema:ty) => {
-        #[doc = concat!("The exports of the schema `", stringify!($schema), "`.")]
+    (@class $name:ident = $held:ty) => {
+        #[doc = concat!("The exports of `", stringify!($held), "`.")]
         #[wasm_bindgen::prelude::wasm_bindgen]
-        pub struct $name($crate::Replica<$schema>);
+        pub struct $name($held);
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
@@ -320,19 +432,19 @@ macro_rules! schema {
             /// at which tips. Every row names its entity under the schema's
             /// key.
             pub fn verify(&self) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::verify(&self.0))
+                $crate::thrown($crate::verify($crate::Holds::replica(&self.0)))
             }
 
             /// §3: the objects' tips, and each prodrome's heads by its
             /// genesis.
             pub fn tips(&self) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::tips(&self.0))
+                $crate::thrown($crate::tips($crate::Holds::replica(&self.0)))
             }
 
             /// §3: what a replica holding `tips` (a JSON array of names)
             /// lacks, in causal order: the names to send it.
             pub fn since(&self, tips: &str) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::since(&self.0, tips))
+                $crate::thrown($crate::since($crate::Holds::replica(&self.0), tips))
             }
 
             /// §6: every entity's registers, each its maximal writes, at
@@ -342,7 +454,11 @@ macro_rules! schema {
                 at: Option<String>,
                 untrusted: &str,
             ) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::readings(&self.0, at, untrusted))
+                $crate::thrown($crate::readings(
+                    $crate::Holds::replica(&self.0),
+                    at,
+                    untrusted,
+                ))
             }
 
             /// §3: `event`, its §2 print, sealed into this replica as a
@@ -355,7 +471,11 @@ macro_rules! schema {
                 event: &str,
                 genesis: Option<String>,
             ) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::append(&mut self.0, event, genesis))
+                $crate::thrown($crate::append(
+                    $crate::Holds::written(&mut self.0),
+                    event,
+                    genesis,
+                ))
             }
 
             /// §3: the held object `object` signed by the device key whose
@@ -367,14 +487,18 @@ macro_rules! schema {
                 secret: &str,
                 object: &str,
             ) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::sign(&mut self.0, secret, object))
+                $crate::thrown($crate::sign(
+                    $crate::Holds::written(&mut self.0),
+                    secret,
+                    object,
+                ))
             }
 
             /// §5: `{proven}`, the objects a key registered to their actor
             /// signed, key objects counted where one of `roots` (a JSON
             /// array of keys) signed them, or every one for `null`.
             pub fn proven(&self, roots: Option<String>) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::proven(&self.0, roots))
+                $crate::thrown($crate::proven($crate::Holds::replica(&self.0), roots))
             }
 
             /// §3: the public key of the seed `secret`, to register.
@@ -383,14 +507,35 @@ macro_rules! schema {
             }
         }
     };
-    ($name:ident = $schema:ty, priced) => {
-        $crate::schema!($name = $schema);
+    ($name:ident = $payload:ty, composed) => {
+        $crate::schema!(@class $name = $crate::SideReplica<$crate::Composed<$payload>>);
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
-            /// §6.7: every entity, as the folds see it at `at` (ISO, or
+            /// The objects, `[{hash, text}]`, read once at the store of
+            /// todos with definitions (SPEC §4), as a stranger's: a print
+            /// that does not hash to its name is left out.
+            #[wasm_bindgen(constructor)]
+            pub fn new(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
+                $crate::Replica::composed(objects, $crate::Sender::Stranger)
+                    .map($crate::SideReplica::of)
+                    .map($name)
+                    .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
+            }
+
+            /// The objects, read as their keeper of record's (SPEC §3).
+            #[wasm_bindgen(js_name = fromKeeper)]
+            pub fn from_keeper(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
+                $crate::Replica::composed(objects, $crate::Sender::Keeper)
+                    .map($crate::SideReplica::of)
+                    .map($name)
+                    .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
+            }
+
+            /// §6.7: every todo, as the folds see it at `at` (ISO, or
             /// `null` for the latest instant the objects stamp) under
-            /// `untrusted`, in list order.
+            /// `untrusted`, in list order. A call calls the bodies of its
+            /// own prodrome.
             pub fn entries(
                 &self,
                 at: Option<String>,
@@ -399,8 +544,8 @@ macro_rules! schema {
                 $crate::thrown($crate::entries(&self.0, at, untrusted))
             }
 
-            /// §6.1 and §6.4, per prodrome: the environment, and every
-            /// entity's fulfillment function.
+            /// §6.1 and §6.4, per prodrome: the environment, every todo's
+            /// fulfillment function, and the bodies that its calls call.
             pub fn prices(
                 &self,
                 at: Option<String>,
@@ -409,7 +554,7 @@ macro_rules! schema {
                 $crate::thrown($crate::prices(&self.0, at, untrusted))
             }
 
-            /// §7, per prodrome: when each entity's price, read through
+            /// §7, per prodrome: when each todo's price, read through
             /// `observation` (`{levels, rounding}`), next changes after `at`,
             /// so a page schedules each row's redraw then.
             pub fn next_changes(
@@ -594,6 +739,25 @@ impl<E: Schema> Replica<E> {
     }
 }
 
+impl<P: Payload> Replica<Composed<P>> {
+    /// [`Replica::at`] the store of todos with definitions at the payload
+    /// `P` (SPEC §4, "A store of todos with definitions"): the vocabulary
+    /// of [`prodrome::composed::vocabulary`], whatever the objects hold. A
+    /// set of objects that holds no `Defined` reads as it reads at the todo
+    /// schema alone.
+    ///
+    /// # Errors
+    ///
+    /// The payload's vocabulary does not compose with the schema of
+    /// definitions ([`prodrome::composed::vocabulary`]); then
+    /// [`Replica::at`]'s.
+    pub fn composed(objects: &str, sender: Sender) -> Result<Replica<Composed<P>>, Refusal> {
+        let schema = prodrome::composed::vocabulary::<P>()
+            .map_err(|collision| format!("schema: {collision}"))?;
+        Replica::at(schema, objects, sender)
+    }
+}
+
 impl Replica<Declared> {
     /// [`Replica::at`] a schema declared as data: `schema` is its text,
     /// admitted first.
@@ -608,6 +772,77 @@ impl Replica<Declared> {
     ) -> Result<Replica<Declared>, Refusal> {
         let schema = Declaration::admit(schema).map_err(|refusal| format!("schema: {refusal}"))?;
         Replica::at(schema, objects, sender)
+    }
+}
+
+/// What a class of [`schema!`] holds its replica in: the replica alone, or a
+/// [`SideReplica`]. Each method of a class reads [`Holds::replica`], and a
+/// write writes through [`Holds::written`], so that a holder that keeps a
+/// reading of the replica reads it again after the write.
+pub trait Holds<E: Schema> {
+    /// The replica, to read.
+    fn replica(&self) -> &Replica<E>;
+
+    /// The replica, to write into.
+    fn written(&mut self) -> &mut Replica<E>;
+}
+
+impl<E: Schema> Holds<E> for Replica<E> {
+    fn replica(&self) -> &Replica<E> {
+        self
+    }
+
+    fn written(&mut self) -> &mut Replica<E> {
+        self
+    }
+}
+
+/// The nodes of a schema's side, and the bodies of each prodrome
+/// ([`Sided::sides`]).
+type Split<E> = (Vec<Node<<E as Sided>::Side>>, prodrome::fpl::Library);
+
+/// A replica at a composed schema `E`, with what a reader of its side reads
+/// of it: the side's nodes and the bodies of each prodrome
+/// ([`Sided::sides`]). The split is made at the first reading that asks for
+/// it, and again after a write, so each question of the side does not split
+/// the nodes again.
+pub struct SideReplica<E: Sided> {
+    replica: Replica<E>,
+    split: OnceCell<Split<E>>,
+}
+
+impl<E: Sided> SideReplica<E> {
+    /// `replica`, with no split made yet.
+    pub fn of(replica: Replica<E>) -> SideReplica<E> {
+        SideReplica {
+            replica,
+            split: OnceCell::new(),
+        }
+    }
+
+    /// The history read, and its side's nodes with the bodies of each
+    /// prodrome.
+    ///
+    /// # Errors
+    ///
+    /// [`Replica::read`]'s.
+    pub fn read(&self) -> Result<(Read<'_, E>, &Split<E>), Refusal> {
+        let read = self.replica.read()?;
+        let split = self.split.get_or_init(|| E::sides(read.nodes.to_vec()));
+        Ok((read, split))
+    }
+}
+
+impl<E: Sided> Holds<E> for SideReplica<E> {
+    fn replica(&self) -> &Replica<E> {
+        &self.replica
+    }
+
+    /// The replica, with the split let go: the next reading splits the
+    /// nodes that the write leaves.
+    fn written(&mut self) -> &mut Replica<E> {
+        self.split = OnceCell::new();
+        &mut self.replica
     }
 }
 
@@ -904,7 +1139,8 @@ struct Row {
     computed: String,
     parents: Vec<Hash>,
     kind: String,
-    key: Vec<Value>,
+    /// Each field that names the row's entity, with its value.
+    key: Vec<(String, Value)>,
     actor: String,
     at: String,
     problem: String,
@@ -914,13 +1150,18 @@ struct Row {
 }
 
 impl Row {
-    fn blank(hash: String, computed: String) -> Row {
+    /// The row of an object that carries no event: each key field of the
+    /// schema `E` is `""`.
+    fn blank<E: Json>(schema: &E::Vocabulary, hash: String, computed: String) -> Row {
         Row {
             hash,
             computed,
             parents: Vec::new(),
             kind: String::new(),
-            key: Vec::new(),
+            key: E::key_fields(schema)
+                .into_iter()
+                .map(|field| (field.to_owned(), json!("")))
+                .collect(),
             actor: String::new(),
             at: String::new(),
             problem: String::new(),
@@ -944,7 +1185,7 @@ impl Row {
     /// The four fields an event gives its row, read from the object's own
     /// bytes: its constructor, its entity, its writer and its instant. An
     /// object with no event leaves them "" and is kinded by its name.
-    fn describe<E: Json>(&mut self, envelope: &Envelope<E>) {
+    fn describe<E: Json>(&mut self, schema: &E::Vocabulary, envelope: &Envelope<E>) {
         self.parents = parents_of(envelope);
         self.root = matches!(
             envelope,
@@ -956,7 +1197,10 @@ impl Row {
                     Literal::Call(call) => call.name,
                     _ => String::new(),
                 };
-                self.key = E::key_values(event.key());
+                self.key = keyed::<E>(schema, event.key())
+                    .into_iter()
+                    .map(|(field, value)| (field.to_owned(), value))
+                    .collect();
                 event.actor().as_str().clone_into(&mut self.actor);
                 self.at = iso(instant_of(event.at()));
             }
@@ -968,7 +1212,7 @@ impl Row {
     /// (SPEC §3), whose bytes do not hash to its name, says `husk: true`;
     /// every other row has no `husk` field, so a store without husks
     /// answers as it did before husks.
-    fn json<E: Json>(&self, schema: &E::Vocabulary, husk: Form) -> Value {
+    fn json(&self, husk: Form) -> Value {
         let mut fields = vec![
             ("hash", json!(self.hash)),
             ("computed", json!(self.computed)),
@@ -983,7 +1227,11 @@ impl Row {
             ("depth", json!(self.depth)),
             ("kind", json!(self.kind)),
         ]);
-        fields.extend(keyed::<E>(schema, &self.key));
+        fields.extend(
+            self.key
+                .iter()
+                .map(|(field, value)| (field.as_str(), value.clone())),
+        );
         fields.extend(vec![
             ("actor", json!(self.actor)),
             ("at", json!(self.at)),
@@ -1000,13 +1248,11 @@ enum Form {
     Husk,
 }
 
-/// Each of a row's key fields under its name, with its value in `values`,
-/// or `""` for a row whose object carries no event.
-fn keyed<'s, E: Json>(schema: &'s E::Vocabulary, values: &[Value]) -> Vec<(&'s str, Value)> {
-    E::key_fields(schema)
+/// Each field that names the entity `key`, under its name, with its value.
+fn keyed<'s, E: Json>(schema: &'s E::Vocabulary, key: &E::Key) -> Vec<(&'s str, Value)> {
+    E::fields_of(schema, key)
         .into_iter()
-        .enumerate()
-        .map(|(at, field)| (field, values.get(at).cloned().unwrap_or_else(|| json!(""))))
+        .zip(E::key_values(key))
         .collect()
 }
 
@@ -1031,7 +1277,7 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
             continue;
         }
         index.insert(sent.hash.clone(), rows.len());
-        let mut row = Row::blank(sent.hash.clone(), sent.computed.clone());
+        let mut row = Row::blank::<E>(&replica.schema, sent.hash.clone(), sent.computed.clone());
         if !sent.named {
             row.problem = row.tampered();
             problems.push(format!("object {} {}", sent.hash, row.problem));
@@ -1039,7 +1285,7 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
         rows.push(row);
     }
     for (name, object) in dag.objects() {
-        rows[index[name.as_str()]].describe(object);
+        rows[index[name.as_str()]].describe(&replica.schema, object);
     }
     for finding in dag.verify(&Everything) {
         match finding {
@@ -1133,7 +1379,7 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
                         let husk = Hash::new(row.hash.clone())
                             .is_ok_and(|name| dag.husks().contains(&name));
                         let form = if husk { Form::Husk } else { Form::Whole };
-                        row.json::<E>(&replica.schema, form)
+                        row.json(form)
                     })
                     .collect(),
             ),
@@ -1226,7 +1472,7 @@ pub fn readings<E: Json>(
     for (genesis, prodrome) in state.prodromes() {
         for (key, stream) in prodrome {
             let registers = prodrome::fold::read(stream, at, &policy);
-            let readings = E::registers(&replica.schema)
+            let readings = E::registers_of(&replica.schema, key)
                 .into_iter()
                 .map(|register| {
                     let reading = registers
@@ -1248,7 +1494,7 @@ pub fn readings<E: Json>(
             rows.push(object(
                 vec![("genesis", json!(genesis.as_ref().map(Hash::as_str)))]
                     .into_iter()
-                    .chain(keyed::<E>(&replica.schema, &E::key_values(key)))
+                    .chain(keyed::<E>(&replica.schema, key))
                     .chain([("registers", Value::Object(readings))])
                     .collect::<Vec<_>>(),
             ));
@@ -1259,7 +1505,7 @@ pub fn readings<E: Json>(
 
 // --- §6.7 and §7: a schema's price -----------------------------------------------
 
-/// The moment a priced reading is taken at: `at` (ISO), or `None` for the
+/// The moment a reading of prices is taken at: `at` (ISO), or `None` for the
 /// latest instant the objects stamp ([`Read::moment`]).
 fn moment<E: Schema>(read: &Read<'_, E>, at: Option<String>) -> Result<Datetime, Refusal> {
     read.moment(parse_moment("at", at)?)
@@ -1268,7 +1514,7 @@ fn moment<E: Schema>(read: &Read<'_, E>, at: Option<String>) -> Result<Datetime,
 fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
     let head: Vec<(&str, Value)> =
         std::iter::once(("genesis", json!(entry.genesis.as_ref().map(Hash::as_str))))
-            .chain(keyed::<E>(schema, &E::key_values(&entry.key)))
+            .chain(keyed::<E>(schema, &entry.key))
             .collect();
     object(
         head.into_iter()
@@ -1322,27 +1568,32 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>) -> Value {
 /// its price (`value` a number, `"absent"` for `∅`, `null` where it does not
 /// link and `unlinked` says why), its conflicts by register, its function as
 /// its §2 print, and its stream.
-pub fn entries<E: RowJson + History + Bind>(
-    replica: &Replica<E>,
+///
+/// The rows are the entities of the side [`Sided::Side`], and a call in a
+/// function calls the bodies of its own prodrome ([`Sided::sides`]). A row
+/// whose call does not expand does not link, and `unlinked` gives the
+/// finding (`definition not held: <hash>`, a call that does not fit its
+/// body, or one that costs more than the limit).
+pub fn entries<E>(
+    replica: &SideReplica<E>,
     at: Option<String>,
     untrusted: &str,
-) -> Result<String, Refusal> {
-    let read = replica.read()?;
+) -> Result<String, Refusal>
+where
+    E: Sided<Side: RowJson + History + Bind>,
+{
+    let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
     let mut rows =
-        prodrome::view::entries(read.nodes, &prodrome::fpl::Library::new(), moment, &policy)
-            .map_err(|e| e.to_string())?;
+        prodrome::view::entries(nodes, bodies, moment, &policy).map_err(|e| e.to_string())?;
     rows.sort_by(list_order);
+    let schema = E::side_vocabulary(&replica.replica.schema);
     read.answer(vec![
         ("at", Value::String(iso(instant_of(moment)))),
         (
             "entries",
-            Value::Array(
-                rows.iter()
-                    .map(|entry| json_entry(&replica.schema, entry))
-                    .collect(),
-            ),
+            Value::Array(rows.iter().map(|entry| json_entry(schema, entry)).collect()),
         ),
     ])
 }
@@ -1352,16 +1603,25 @@ pub fn entries<E: RowJson + History + Bind>(
 /// where it has none), in `json.rs`'s term shape: what `link`,
 /// `fulfillment`, `explain` and `series_knots` take, so a page draws a price
 /// without a second reading of it.
-pub fn prices<E: History + Bind>(
-    replica: &Replica<E>,
+///
+/// A function holds its calls as they are stored. A prodrome that holds a
+/// `Defined` adds `bodies`: the §2 print of the body of each `Defined` of
+/// the prodrome, of every name and every writer, by hash (SPEC §7.5, "The
+/// bodies of a prodrome"). `link_nodes` reads them, so that a call links
+/// to its expansion. A prodrome that holds none has no key `bodies`.
+pub fn prices<E>(
+    replica: &SideReplica<E>,
     at: Option<String>,
     untrusted: &str,
-) -> Result<String, Refusal> {
-    let read = replica.read()?;
+) -> Result<String, Refusal>
+where
+    E: Sided<Side: History + Bind>,
+{
+    let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
     let now = instant_of(moment);
-    let state = prodrome::registers::fold(read.nodes);
+    let state = prodrome::registers::fold(nodes);
     let mut prices = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
         let functions = prodrome::fold::flatten(prodrome, now, &policy).map_err(|e| e.0)?;
@@ -1369,14 +1629,18 @@ pub fn prices<E: History + Bind>(
             .into_iter()
             .map(|(key, term)| (key, json::to_json(&term)))
             .collect();
-        prices.push(object(vec![
+        let mut member = vec![
             ("genesis", json!(genesis.as_ref().map(Hash::as_str))),
             (
                 "env",
                 json_env(&prodrome::fold::env(prodrome, now, &policy)),
             ),
             ("functions", Value::Object(functions)),
-        ]));
+        ];
+        if let Some(held) = bodies.get(&prodrome_of(genesis.as_ref())) {
+            member.push(("bodies", strings(held.iter().map(print_body))));
+        }
+        prices.push(object(member));
     }
     read.answer(vec![
         ("at", Value::String(iso(now))),
@@ -1398,19 +1662,21 @@ pub fn prices<E: History + Bind>(
 ///
 /// What `prices` refuses, and an observation [`wire::parse_observation`]
 /// refuses.
-pub fn next_changes<E: History + Bind>(
-    replica: &Replica<E>,
+pub fn next_changes<E>(
+    replica: &SideReplica<E>,
     at: Option<String>,
     untrusted: &str,
     observation: &str,
-) -> Result<String, Refusal> {
-    let read = replica.read()?;
+) -> Result<String, Refusal>
+where
+    E: Sided<Side: History + Bind>,
+{
+    let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
     let observation = parse_observation(observation)?;
     let now = instant_of(moment(&read, at)?);
-    let state = prodrome::registers::fold(read.nodes);
-    let stores = prodrome::fold::stores(&state, &prodrome::fpl::Library::new(), now, &policy)
-        .map_err(|e| e.0)?;
+    let state = prodrome::registers::fold(nodes);
+    let stores = prodrome::fold::stores(&state, bodies, now, &policy).map_err(|e| e.0)?;
     let mut links = prodrome::fpl::Links::new(&stores);
     let mut changes = Vec::new();
     for (genesis, prodrome) in state.prodromes() {

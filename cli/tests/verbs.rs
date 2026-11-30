@@ -1597,6 +1597,63 @@ fn the_help_of_a_price_names_as() {
     }
 }
 
+/// The directory of the fixtures that this crate shares with the others.
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures")
+}
+
+/// A new store that holds the objects of the fixture store `name`.
+fn a_copy_of_the_fixture(name: &str) -> PathBuf {
+    let root = a_store();
+    std::fs::create_dir_all(root.join("objects")).expect("a directory");
+    for file in std::fs::read_dir(fixtures().join(name).join("objects")).expect("the fixture") {
+        let file = file.expect("a file").path();
+        std::fs::copy(
+            &file,
+            root.join("objects").join(file.file_name().expect("a name")),
+        )
+        .expect("copies");
+    }
+    root
+}
+
+/// The answer recorded in the fixture file `name`, without its last line end.
+fn recorded(name: &str) -> String {
+    let text = std::fs::read_to_string(fixtures().join(name)).expect("a recorded answer");
+    text.strip_suffix('\n').unwrap_or(&text).to_owned()
+}
+
+/// A STORE WITH DEFINITIONS AND CALLS LISTS AS RECORDED (SPEC law 97, with
+/// `wasm/src/defined.rs`, which reads the same answers). The fixture
+/// `core/tests/fixtures/todos-defined` holds the bodies `not`, `or`,
+/// `claim` and `d1` to `d4` by `ada`, a body `half` by the untrusted actor
+/// `triage`, a second body of `or` by `ben` that `ada` did not see, and
+/// seven todos: a call that links (`claimed`), a call of a body that the
+/// store does not hold (`orphan`), a call that does not fit its body
+/// (`misfit`), a call that costs more than the limit (`huge`), a todo
+/// priced as `orphan` (`follows`), a call of `half` (`halved`), and a flat
+/// price (`plain`). The command line answers `list --json` as recorded,
+/// under no roster and under the roster `triage`, and `verify` finds
+/// nothing.
+#[test]
+fn a_store_with_definitions_lists_as_recorded() {
+    let root = a_copy_of_the_fixture("todos-defined");
+    let at = "2026-09-10T12:00:00";
+    assert_eq!(
+        said(&root, &["list", "--json", "--at", at]),
+        recorded("todos-defined.list.json")
+    );
+    assert_eq!(
+        said(
+            &root,
+            &["--untrusted", "triage", "list", "--json", "--at", at]
+        ),
+        recorded("todos-defined.untrusted.json")
+    );
+    assert_eq!(said(&root, &["verify"]), "ok: 24 objects, 16 heads");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A STORE WRITTEN BEFORE DEFINITIONS READS AS IT DID (SPEC law 110). The
 /// command line of release 0.11.0 wrote the store
 /// `core/tests/fixtures/todos-0.11` and recorded its answers beside it. This
@@ -1605,21 +1662,7 @@ fn the_help_of_a_price_names_as() {
 /// under a roster, `show` and `verify`.
 #[test]
 fn a_store_written_by_release_0_11_reads_as_it_did() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures");
-    let root = a_store();
-    std::fs::create_dir_all(root.join("objects")).expect("a directory");
-    for file in std::fs::read_dir(fixtures.join("todos-0.11/objects")).expect("the fixture") {
-        let file = file.expect("a file").path();
-        std::fs::copy(
-            &file,
-            root.join("objects").join(file.file_name().expect("a name")),
-        )
-        .expect("copies");
-    }
-    let recorded = |name: &str| {
-        let text = std::fs::read_to_string(fixtures.join(name)).expect("an answer of 0.11.0");
-        text.strip_suffix('\n').unwrap_or(&text).to_owned()
-    };
+    let root = a_copy_of_the_fixture("todos-0.11");
     let at = "2027-01-10T09:00:00";
     assert_eq!(
         said(&root, &["list", "--at", at]),
