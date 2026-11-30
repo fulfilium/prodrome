@@ -1,0 +1,1 @@
+Genesis(label='work', nonce='8f5ccc33a858090b4ec5e2f2d656d19a')

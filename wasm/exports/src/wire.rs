@@ -38,7 +38,7 @@ use prodrome::policy::{Policy, Proven, Standing, Untrusted};
 use prodrome::schedule::Schedule;
 use prodrome::schema::Schema;
 use prodrome::sign::PublicKey;
-use prodrome::term::Term;
+use prodrome::term::{Bodies, Term};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -189,17 +189,19 @@ fn specs_of(raw: BTreeMap<String, Value>) -> Result<BTreeMap<String, Term>, Refu
         .collect()
 }
 
-/// `[{"genesis": "<name>" | null, "env": <env>, "functions": <specs>}]`,
-/// the `prices` answer's `prices`: the set of prodromes that a link reads
-/// (SPEC §7.2), each member by its genesis, its entities' functions and the
-/// environment its terms read. A member whose `genesis` is `null` is the
+/// `[{"genesis": "<name>" | null, "env": <env>, "functions": <specs>,
+/// "bodies": ["<body>", …]}]`, the `prices` answer's `prices`: the set of
+/// prodromes that a link reads (SPEC §7.2), each member by its genesis, its
+/// entities' functions, the environment its terms read, and the bodies that
+/// its calls call, each its §2 print (SPEC §7.5). A member with no key
+/// `bodies` holds no body. A member whose `genesis` is `null` is the
 /// legacy prodrome, which no qualifier names: only its own terms read it.
 /// A member named twice, the legacy one included, is refused, never merged.
 ///
 /// # Errors
 ///
-/// Text that is not that shape, a name that is not a genesis's, or one
-/// prodrome named twice.
+/// Text that is not that shape, a name that is not a genesis's, a body that
+/// does not parse, or one prodrome named twice.
 pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
     let raw: Vec<MemberIn> = serde_json::from_str(json_text).map_err(|e| format!("stores: {e}"))?;
     let mut members = BTreeMap::new();
@@ -207,6 +209,7 @@ pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
         genesis,
         env,
         functions,
+        bodies,
     } in raw
     {
         let label = genesis.clone().unwrap_or_else(|| "legacy".to_owned());
@@ -215,11 +218,23 @@ pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
             specs: specs_of(functions).map_err(|e| format!("stores.{label}.{e}"))?,
             env: env_of(env).map_err(|e| format!("stores.{label}.{e}"))?,
         };
-        if members.insert(prodrome, member).is_some() {
+        let bodies = bodies
+            .iter()
+            .map(|body| fpl::parse_body(body))
+            .collect::<Result<Bodies, _>>()
+            .map_err(|e| format!("stores.{label}.bodies: {e}"))?;
+        if members.insert(prodrome, (member, bodies)).is_some() {
             return Err(format!("stores: the prodrome {label} is named twice"));
         }
     }
-    Ok(members.into_iter().collect())
+    Ok(members.into_iter().fold(
+        fpl::Stores::new(),
+        |stores, (prodrome, (member, bodies))| {
+            stores
+                .defining(prodrome.clone(), bodies)
+                .with(prodrome, member)
+        },
+    ))
 }
 
 /// A prodrome as a member of [`parse_stores`] names it: a genesis, or `null`
@@ -255,6 +270,8 @@ struct MemberIn {
     genesis: Option<String>,
     env: EnvIn,
     functions: BTreeMap<String, Value>,
+    #[serde(default)]
+    bodies: Vec<String>,
 }
 
 /// A term the evaluator can read: one with no `ref` in it (SPEC §7).

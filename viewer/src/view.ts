@@ -4,7 +4,9 @@
 // Nothing here evaluates FPL. Every number is one the core answered:
 // `entries` composes the rows (SPEC §6.7), `fold` gives each todo's function
 // and the environment, `link` closes a function over the others, and
-// `fulfillment`, `series_knots` and `explain` read it. What this file adds is
+// `fulfillment`, `series_knots` and `explain` read it. The core reads each
+// store with its definitions (SPEC §4), so a function that calls a body
+// links to the body's expansion, and `explain` explains the expanded term. What this file adds is
 // WHICH instants to ask about — the thirty days of the trace, fifteen back
 // and fifteen ahead — and the shape `typst/lib.typ` reads. A value is a number or `∅`
 // (`null`): a term with no value at an instant, never read as a number.
@@ -60,6 +62,14 @@ export interface Entry {
   claimed: string;
   /** A number, `"absent"` where the function reads ∅, `null` where it does not link. */
   value: number | "absent" | null;
+  /**
+   * Why the function does not link, or `null`: each todo that the stores do
+   * not hold, and each call that did not expand (a body that the store does
+   * not hold, a call that does not fit its body, or one that costs more than
+   * the limit), in the words that `prodrome show` prints after
+   * `does not link: ` (`view::Unlinked` in `prodrome-reading`). The page
+   * shows the text, and formats no finding itself.
+   */
   unlinked: string | null;
   /** The path of the loop through the todo where it is on one and reads `"absent"`, else `null`. */
   loop: LoopPath | null;
@@ -92,7 +102,7 @@ export interface Folded {
  */
 export type ExplainAnswer =
   | { standing: "loop"; value: null }
-  | { standing: "unknown"; nodes: string[]; value: null }
+  | { standing: "unknown"; nodes: string[]; calls?: unknown[]; value: null }
   | { kind: string; value: number | null };
 
 /**
