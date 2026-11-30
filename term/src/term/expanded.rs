@@ -146,7 +146,7 @@ pub struct Expanded {
 
 impl Expanded {
     /// An expanded term of one layer, built without checks. It is not
-    /// inlined, as [`Term::new`] is not.
+    /// inlined, as [`Term::new`](super::Term::new) is not.
     #[inline(never)]
     pub fn new(layer: ExpandedF<Expanded>) -> Expanded {
         let depth = match &layer {
