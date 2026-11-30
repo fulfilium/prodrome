@@ -167,24 +167,40 @@ pub fn parse_moment(field: &str, text: Option<String>) -> Result<Option<Instant>
     text.map(|t| parse_instant(field, &t)).transpose()
 }
 
+/// The JSON value of an argument that holds a term, read by
+/// [`crate::json_text::read`], so that the JSON of every term within the
+/// bound on the depth of a term reads (SPEC §7, "Depth").
+///
+/// # Errors
+///
+/// Text that is not JSON, or JSON that nests deeper than the JSON of a term
+/// within the bound.
+pub fn parse_value(field: &str, json_text: &str) -> Result<Value, Refusal> {
+    crate::json_text::read(json_text).map_err(|e| format!("{field}: not JSON ({e})"))
+}
+
 pub fn parse_term(field: &str, json_text: &str) -> Result<Term, Refusal> {
-    let value: Value =
-        serde_json::from_str(json_text).map_err(|e| format!("{field}: not JSON ({e})"))?;
+    let value = parse_value(field, json_text)?;
     crate::json::from_json(&value).map_err(|e| format!("{field}: {e}"))
 }
 
 /// `{"<todo>": <term>}` — what `link` binds each `ref` to, every
 /// term in the JSON shape above.
 pub fn parse_specs(json_text: &str) -> Result<BTreeMap<String, Term>, Refusal> {
-    specs_of(serde_json::from_str(json_text).map_err(|e| format!("specs: {e}"))?)
+    specs_of("specs", parse_value("specs", json_text)?)
 }
 
-fn specs_of(raw: BTreeMap<String, Value>) -> Result<BTreeMap<String, Term>, Refusal> {
+/// Each term of the object `raw` of terms, keyed by its todo. `field` names
+/// the object in a refusal.
+fn specs_of(field: &str, raw: Value) -> Result<BTreeMap<String, Term>, Refusal> {
+    let Value::Object(raw) = raw else {
+        return Err(format!("{field}: expected an object of terms"));
+    };
     raw.into_iter()
         .map(|(todo, term)| {
             crate::json::from_json(&term)
                 .map(|term| (todo.clone(), term))
-                .map_err(|e| format!("specs.{todo}: {e}"))
+                .map_err(|e| format!("{field}.{todo}: {e}"))
         })
         .collect()
 }
@@ -203,19 +219,28 @@ fn specs_of(raw: BTreeMap<String, Value>) -> Result<BTreeMap<String, Term>, Refu
 /// Text that is not that shape, a name that is not a genesis's, a body that
 /// does not parse, or one prodrome named twice.
 pub fn parse_stores(json_text: &str) -> Result<fpl::Stores, Refusal> {
-    let raw: Vec<MemberIn> = serde_json::from_str(json_text).map_err(|e| format!("stores: {e}"))?;
+    let Value::Array(raw) = parse_value("stores", json_text)? else {
+        return Err("stores: expected a list of members".to_owned());
+    };
     let mut members = BTreeMap::new();
-    for MemberIn {
-        genesis,
-        env,
-        functions,
-        bodies,
-    } in raw
-    {
+    for member in raw {
+        // The functions are taken out before `serde_json` reads the rest of
+        // the member, because it reads a `Value` by one call for each level.
+        let (functions, rest) = match member {
+            Value::Object(mut fields) => (fields.remove("functions"), Value::Object(fields)),
+            other => (None, other),
+        };
+        let MemberIn {
+            genesis,
+            env,
+            bodies,
+        } = serde_json::from_value(rest).map_err(|e| format!("stores: {e}"))?;
         let label = genesis.clone().unwrap_or_else(|| "legacy".to_owned());
+        let functions =
+            functions.ok_or_else(|| format!("stores.{label}: missing field `functions`"))?;
         let prodrome = parse_prodrome("stores", genesis)?;
         let member = fpl::Member {
-            specs: specs_of(functions).map_err(|e| format!("stores.{label}.{e}"))?,
+            specs: specs_of(&format!("stores.{label}.functions"), functions)?,
             env: env_of(env).map_err(|e| format!("stores.{label}.{e}"))?,
         };
         let bodies = bodies
@@ -259,8 +284,7 @@ pub fn parse_prodrome(field: &str, genesis: Option<String>) -> Result<fpl::Prodr
 ///
 /// Text that is neither, or a term that holds a ref.
 pub fn parse_linked(field: &str, json_text: &str) -> Result<fpl::Linked, Refusal> {
-    let value: Value =
-        serde_json::from_str(json_text).map_err(|e| format!("{field}: not JSON ({e})"))?;
+    let value = parse_value(field, json_text)?;
     crate::linked::linked_from_json(&value).map_err(|e| format!("{field}: {e}"))
 }
 
@@ -269,7 +293,6 @@ pub fn parse_linked(field: &str, json_text: &str) -> Result<fpl::Linked, Refusal
 struct MemberIn {
     genesis: Option<String>,
     env: EnvIn,
-    functions: BTreeMap<String, Value>,
     #[serde(default)]
     bodies: Vec<String>,
 }

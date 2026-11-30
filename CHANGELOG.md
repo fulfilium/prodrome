@@ -30,6 +30,23 @@ constructor's fields never change, in any release.
   removal, and draws one key most of the time: over 20,000 cases, it finds
   the fault in 110 cases with two holders and in 248 with three, and the
   former generator found it in none.
+- **The wasm exports read back the JSON of every term that the link gives**
+  (issue 165). The exports read the text of a term, a link or a list of
+  stores with `serde_json`, which refuses JSON that nests more than 128
+  levels. The JSON of a term nests up to three levels for each layer, so
+  an export refused a linked term deeper than about 64 levels, which the
+  link gives. The exports now read that text with a reader that keeps its
+  own stack. The reader admits the JSON of every term within the bound on
+  the depth of a term, 1,160 levels, and the term reader admits a path of
+  386 layers. Both limits are computed from the bound of 192 levels, and a
+  deeper text is refused with an error that names the bound, never by an
+  overflow. The JSON shape of a term does not change, so a viewer that a
+  browser cached works with the new module as before. A call in its literal
+  form, which the JSON of a term can hold, is now refused where it is
+  deeper than the bound, as every other layer is. SPEC section 7.2 states
+  the rule, and law 124 checks it on a stack of one MiB. The measurement
+  in the pull request compares this reader with a flatter JSON shape, a
+  list of nodes: the flatter shape is 7% larger and reads no faster.
 
 ## [0.12.0] - 2026-11-30
 
