@@ -237,11 +237,13 @@ its genesis. `--as GENESIS/x`, with all 64 characters of the genesis,
 writes the same `RefIn` without a copy of the store. The tool cannot check
 that form, and it says so on the standard error. `list` and `show` read
 two directories of one store as one store, with their objects joined. A
-program writes a `RefIn` in Rust:
+program writes a `RefIn` in Rust. The stores of this guide hold no
+`Defined` event (SPEC §4), so each reading gives `entries` the empty set of
+bodies, `Library::new()`:
 
 ```rust
 use prodrome::event::{mk_created, mk_spec_revised, TodoEvent};
-use prodrome::fpl::{mk_flat, mk_ref_in};
+use prodrome::fpl::{mk_flat, mk_ref_in, Library};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
@@ -280,11 +282,11 @@ let price = |rows: &[Entry<Event>]| {
         .find(|row| row.key.as_str() == "buy-the-bread")
         .map(|row| row.value().ok().flatten())
 };
-let together = entries(&both.held()?.dag.nodes()?, now, &Untrusted::none())?;
+let together = entries(&both.held()?.dag.nodes()?, &Library::new(), now, &Untrusted::none())?;
 assert_eq!(price(&together), Some(Some(0.3)), "it reads the shared todo's price");
 
 // Without the shared store, the reference reads no value.
-let alone = entries(&private.dag()?.nodes()?, now, &Untrusted::none())?;
+let alone = entries(&private.dag()?.nodes()?, &Library::new(), now, &Untrusted::none())?;
 assert_eq!(price(&alone), Some(None));
 let _ = std::fs::remove_dir_all(&dir);
 Ok::<(), Box<dyn std::error::Error>>(())
@@ -491,6 +493,7 @@ use prodrome::policy::{Proven, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::{EventStore, Replica, Sender};
+use prodrome::fpl::Library;
 use prodrome::view::entries;
 
 type Event = TodoEvent<Todo>;
@@ -544,10 +547,10 @@ store.append(mk_completed("plan-the-picnic", done, "lin", "")?)?;
 let dag = store.dag()?;
 let now = Datetime::new(2026, 9, 10, 9, 0, 0, 0)?;
 let required = Proven::new(Untrusted::none(), [root.public()], &dag);
-let signed = entries(&dag.nodes()?, now, &required)?;
+let signed = entries(&dag.nodes()?, &Library::new(), now, &required)?;
 assert_eq!(signed[0].state(), "open");
 assert!(signed[0].claim.is_some(), "the row shows the claim");
-let trusting = entries(&dag.nodes()?, now, &Untrusted::none())?;
+let trusting = entries(&dag.nodes()?, &Library::new(), now, &Untrusted::none())?;
 assert_eq!(trusting[0].state(), "completed");
 let _ = std::fs::remove_dir_all(&dir);
 Ok::<(), Box<dyn std::error::Error>>(())
@@ -600,8 +603,10 @@ and refer to it by a key that tells nothing.
 **Reading another person's store.** A program reads a store from one of
 these places:
 
-- **A directory.** `prodrome … --store DIR`, or `EventStore::new(DIR,
-  policy)` in Rust.
+- **A directory.** `prodrome … --store DIR`, or, in Rust,
+  `EventStore::at(DIR, policy, vocabulary)` at the schema of the store:
+  for a store of todos, the composed schema `composed::Composed` with
+  `composed::vocabulary()`.
 - **A git repository of objects.** Clone the repository, and read the
   store's directory. The store writes `.gitattributes` with `objects/**
   -text -diff`, so that git does not change the bytes of an object, and

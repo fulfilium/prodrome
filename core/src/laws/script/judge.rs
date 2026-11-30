@@ -1,4 +1,4 @@
-//! Law 117's judge: what an append of an event answers by the plain
+//! Law 119's judge: what an append of an event answers by the plain
 //! definition of SPEC §3, read from the writer's whole stream of the entity.
 //!
 //! The store answers from what its fold keeps for each entity
@@ -63,7 +63,7 @@ pub(super) fn judged<E: Schema>(held: &Held<E>, genesis: &Hash, event: &E) -> Ju
     }
 }
 
-/// Law 117: the append answered `answer` where the judge answers `judged`.
+/// Law 119: the append answered `answer` where the judge answers `judged`.
 ///
 /// # Errors
 ///
@@ -81,7 +81,7 @@ pub(super) fn agrees(judged: &Judged, answer: &Result<Hash, ProdromeError>) -> R
         Ok(())
     } else {
         Err(Broken::of(
-            117,
+            119,
             format!("an append answered {answer:?}, and the scan of its stream {judged:?}"),
         ))
     }

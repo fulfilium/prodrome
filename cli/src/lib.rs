@@ -33,6 +33,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use prodrome::composed::{self, Composed};
 use prodrome::dag::{Dag, Finding};
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
@@ -43,6 +44,9 @@ use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
+use prodrome::schema::both::Both;
+use prodrome::schema::side::Side;
+use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::view::Entry;
 use prodrome_wire::{Ambiguous, Rows};
@@ -53,9 +57,32 @@ use others::{short, Others};
 use price::{Named, Stated, Target};
 use waits::Waits;
 
-/// The store this binary reads and writes: the reference payload, under the
-/// reference policy.
-pub type Store = EventStore<TodoEvent<Todo>, Untrusted>;
+/// The store this binary reads and writes: the todo schema of the reference
+/// payload composed with the schema of definitions, under the reference
+/// policy.
+///
+/// The binary opens every directory at this schema, the directories of
+/// `--with` and `--as` included, so it reads a `Defined` that another
+/// program wrote, and each call of a todo's price calls the body of that
+/// `Defined`. A directory that holds no `Defined` reads as it reads at the
+/// todo schema alone. This binary writes no `Defined`.
+pub type Store = EventStore<Composed<Todo>, Untrusted>;
+
+/// The store at `root`, opened at [`Store`]'s schema under `policy`.
+///
+/// # Errors
+///
+/// The two schemas do not compose ([`prodrome::composed::vocabulary`]).
+pub fn open(root: impl Into<PathBuf>, policy: Untrusted) -> Result<Store, Error> {
+    let vocabulary = composed::vocabulary::<Todo>()
+        .map_err(|collision| ProdromeError::invalid(collision.to_string()))?;
+    Ok(EventStore::at(root, policy, vocabulary))
+}
+
+/// `event` as an event of [`Store`]'s schema.
+fn of_todos(event: TodoEvent<Todo>) -> Composed<Todo> {
+    Both::of(Side::Left(event))
+}
 
 /// A row of the todo schema, as this binary reads one.
 pub type Row = Entry<TodoEvent<Todo>>;
@@ -150,7 +177,7 @@ impl Outcome {
 
 /// What a reading of `dag` leaves out ([`prodrome::dag::Dag::excluded`]),
 /// one line each: the name, why, and how many objects rest on it.
-pub(crate) fn left_out(dag: &Dag<TodoEvent<Todo>>) -> Vec<String> {
+pub(crate) fn left_out(dag: &Dag<Composed<Todo>>) -> Vec<String> {
     dag.excluded()
         .into_iter()
         .map(|out| {
@@ -244,7 +271,7 @@ fn actor_of(stamp: &Stamp) -> Result<String, Error> {
 /// The rows, the bodies and the details are of the store of `--store`
 /// alone. The other stores give only prices.
 pub struct Reading {
-    pub rows: Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>,
+    pub rows: Rows<Arc<Dag<Composed<Todo>>>, Composed<Todo>>,
     pub untrusted: Vec<String>,
     /// The other stores of the reading.
     pub others: Others,
@@ -344,12 +371,21 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
             left.join("; ")
         ))));
     }
-    Ok(store
-        .events()?
+    // The todos that the reading reads: the events of the todo side.
+    let (nodes, _) = Composed::sides(dag.nodes()?);
+    Ok(nodes
         .iter()
-        .filter_map(|event| match event {
-            TodoEvent::Created(e) => Some(e.todo.clone()),
-            _ => None,
+        .filter_map(|node| match node.event() {
+            Some(TodoEvent::Created(e)) => Some(e.todo.clone()),
+            Some(
+                TodoEvent::Completed(_)
+                | TodoEvent::Cancelled(_)
+                | TodoEvent::Reopened(_)
+                | TodoEvent::Tended(_)
+                | TodoEvent::SpecRevised(_)
+                | TodoEvent::Authored(_),
+            )
+            | None => None,
         })
         .collect())
 }
@@ -441,9 +477,9 @@ fn admit(
     }
     let overlay = Overlay::new(store);
     for event in before {
-        overlay.append(event)?;
+        overlay.append(of_todos(event))?;
     }
-    let name = overlay.append(spec)?;
+    let name = overlay.append(of_todos(spec))?;
     let rows = Rows::with_stores(
         overlay.held()?.dag,
         at,
@@ -491,7 +527,7 @@ fn lifecycle(store: &Store, id: &str, stamp: &Stamp, make: MkLifecycle) -> Resul
     require_known(store, &todo)?;
     let at = price::instant(stamp.at.as_deref())?;
     let actor = actor_of(stamp)?;
-    let digest = store.append(make(id, at, &actor, &stamp.note)?)?;
+    let digest = store.append(of_todos(make(id, at, &actor, &stamp.note)?))?;
     Ok(Outcome::said(digest.as_str()))
 }
 
@@ -506,7 +542,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
     // sits in the same match as everything else even though its store is the
     // one that does not exist yet.
     let root = store_root(cli.store.as_deref());
-    let store = Store::new(&root, policy_of(&cli.untrusted)?);
+    let store = open(&root, policy_of(&cli.untrusted)?)?;
 
     match &cli.command {
         Command::Init { dir } => init(dir, store.policy().clone()),
@@ -542,7 +578,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 revised.clone(),
                 at,
             )?;
-            let digest = store.append(revised)?;
+            let digest = store.append(of_todos(revised))?;
             Ok(Outcome::said(digest.as_str()).warning(unchecked(&stated, &others)))
         }
 
@@ -553,8 +589,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 verified(&store, &reading)?;
                 return Ok(Outcome::said(json::list(&reading)?));
             }
-            let waits = Waits::of(&reading, store.policy())?;
-            Ok(Outcome::said(render::list(&reading, &waits)).reading(&reading))
+            let mut waits = Waits::of(&reading, store.policy())?;
+            Ok(Outcome::said(render::list(&reading, &mut waits)).reading(&reading))
         }
 
         Command::Show { id, at, with, json } => {
@@ -567,8 +603,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
-            let waits = Waits::of(&reading, store.policy())?;
-            render::show(&reading, &waits, &todo)
+            let mut waits = Waits::of(&reading, store.policy())?;
+            render::show(&reading, &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }
@@ -635,7 +671,7 @@ fn init(dir: &Path, policy: Untrusted) -> Result<Outcome, Error> {
     let label = dir
         .file_name()
         .map_or(String::new(), |name| name.to_string_lossy().into_owned());
-    Store::new(dir, policy).init(&label)?;
+    open(dir, policy)?.init(&label)?;
     Ok(Outcome::said(format!("initialised {}", dir.display())))
 }
 
@@ -683,9 +719,9 @@ fn add(
         }
         None => (None, Vec::new()),
     };
-    let mut written = vec![store.append(created)?];
+    let mut written = vec![store.append(of_todos(created))?];
     if let Some(priced) = priced {
-        written.push(store.append(priced)?);
+        written.push(store.append(of_todos(priced))?);
     }
     if !detail.is_empty() {
         let record = mk_authored(
@@ -705,7 +741,7 @@ fn add(
             Vec::new(),
             "",
         )?;
-        written.push(store.append(record)?);
+        written.push(store.append(of_todos(record))?);
     }
     Ok(Outcome::said(
         written

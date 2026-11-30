@@ -19,7 +19,7 @@ constructor's fields never change, in any release.
   each write. An append reads only these. By law 32, the product of those
   writes refuses what the product of every write refuses. The names, the
   deps, the refusals and the readings do not change, and no stored byte
-  changes (SPEC law 117). The script machine of law 68 checks the law at
+  changes (SPEC law 119). The script machine of law 68 checks the law at
   every append of every script, against the scan of the whole stream. The
   new provided method `Product::readings` gives the writes of the readings
   of a list of registers; `verify` and the append both use it. On generated
@@ -38,6 +38,44 @@ constructor's fields never change, in any release.
   data, 10,000 appends with one key and one instant made 50,015,000 prints
   in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
   `cargo run --release --example twin_run -p prodrome-core` for the table.
+- **A reading links every row against one state, so its cost no longer
+  grows with the square of the rows that share a todo** (issue 144).
+  `fpl::Links` is a value made from a `Stores` that answers `link`,
+  `link_term` and `lacks` for any node of the set. It keeps the graph of
+  the references, its components, the stretches of each component and the
+  schedule of each node in each place, so a reading builds each of them
+  once and not once for each row. `fpl::link(node, stores)` is the value
+  asked once. `view::read_with` (and so `entries`, `entries_with` and
+  `Rows`), the wasm export `next_changes` and the command line's waits
+  link through one value. The new wasm export `link_nodes(genesis, stores)`
+  answers the link of every todo of a member from one value, keyed by the
+  todo, and the viewer reads it in place of one `link_node` for each todo.
+  For the viewer's links of a store, natively in a release build, the
+  random set of 2,000 todos takes 129 ms in place of 31.3 s, and the chain
+  of 1,000 takes 7.1 ms in place of 2.09 s. The value builds the components from the bottom
+  up, so a chain of 10,000 references links on a stack of 1 MiB; before,
+  a chain of 2,000 overflowed it. No reading changes: laws 94, 97, 98 and
+  115 and every vector pass unchanged, and a new law holds each answer of
+  the value to the link made alone, in any order of the questions (SPEC
+  law 117). On generated sets (`cargo run --release --example link_cost
+  -p prodrome-core`), `view::entries` takes, before and after:
+
+  | set | before | after |
+  |---|--:|--:|
+  | 200 random todos | 5.1 ms | 5.1 ms |
+  | 2,000 random todos | 76 ms | 67 ms |
+  | 10,000 random todos | 546 ms | 487 ms |
+  | a chain of 1,000 | 807 ms | 19 ms |
+  | a chain of 10,000 | stack overflow | 235 ms |
+  | a ring of 50 | 172 ms | 7.7 ms |
+  | a ring of 200 | 13.9 s | 148 ms |
+  | 2,000 todos that reach an unknown todo | 1.15 s | 74 ms |
+  | 10,000 todos that reach an unknown todo | 15.3 s | 419 ms |
+
+  The link of each node alone costs more than before, by 1.1 to 7 times
+  on these sets, because it builds the graph of what it reaches before it
+  builds a term. A reader that links more than one node of a set makes one
+  `Links`.
 
 ### Added
 
@@ -260,6 +298,132 @@ a host passes: no event of a store defines a body yet.
   bodies and eleven calls. The generator of law 94 draws stores with bodies
   and functions with calls of every finding. The vector vocabulary gains
   `Expansions`, `BodyCase` and `CallCase`.
+
+### Added: definitions as events, and readings that call them
+
+A store of todos holds definitions (`docs/design-kernel-definitions.md`,
+stage 3, the third pull request). A host opens every store of todos at the
+composed schema `Composed<P> = Both<TodoEvent<P>, Definitions>`, with the
+vocabulary of `composed::vocabulary()`, whatever the directory holds. A
+`Defined(name, at, actor, body, note)` gives a name a body. Every reading
+collects the body of every `Defined` of a prodrome, of every name and every
+writer, and each call of that prodrome calls those bodies. A store that
+holds no `Defined` reads at the composed schema as before, byte for byte
+(law 110). A program that opens a store at the todo schema alone reads it
+as before until some program writes the first `Defined` to it. From then,
+that program reads the `Defined` as a print that does not parse, and it
+refuses every write to the store (SPEC §4). THE STORED FORMAT gains one
+event constructor, `Defined`, in the new schema of definitions. No
+existing stored byte, print, hash, reading or vector changes.
+
+- **`prodrome-term`: the schema of definitions.** `definitions::Definitions`
+  is the event, `Definition` its body and note, `DefinitionsVocabulary` its
+  vocabulary, and `mk_defined` builds one. Its key is a `Name`, and its one
+  register is discrete. The parse of a `Defined` admits its body through
+  `mk_body`. `Body` implements `Literal`, with `Body::to_value` and
+  `Body::from_value`, which `parse_body` reads through.
+- **`prodrome-todo`: the store of todos with definitions.**
+  `composed::Composed`, `composed::ComposedVocabulary` and
+  `composed::vocabulary`, which refuses a payload whose names collide with
+  the schema of definitions.
+- **`prodrome-reading`: the bodies of a prodrome.** `fold::bodies` collects
+  the body of every `Defined` among the nodes of a composed store, by
+  prodrome, at no instant and under no policy. `sides::Sided` gives a
+  reader of one schema the nodes of its side and the bodies: the todo
+  schema alone holds none, and `Both<A, Definitions>` holds the bodies of
+  its right side.
+- **The limit of the gas of one call is the policy's.** `Policy::limit`
+  gives it, and its default is `policy::LIMIT`, 49,150 nodes.
+  `term::LIMIT` is the same constant. `Proven<P>` gives the limit of `P`.
+- **`prodrome-fpl`:** `fpl::Library` is the bodies of each prodrome.
+- **`prodrome-data`:** `Name` implements `Literal`. The trait
+  `schema::headed::Body` gains `nested` and `nested_names`, whose defaults
+  read `NESTED`, so that a schema can nest a vocabulary that is built at run
+  time.
+- **The command line opens every store at the composed schema.** It writes
+  no `Defined`, and its help text says when a program at the todo schema
+  alone stops writing. `prodrome_cli::open` opens a store.
+- Law 118, the law of the bodies that a reading holds, and the second
+  exception of law 2 (SPEC §9). Law 108 holds for the store of todos with
+  definitions, and law 110 for the store that the command line of release
+  0.11.0 wrote, which `core/tests/fixtures/todos-0.11` holds with the
+  answers of that release.
+- `conformance/define.py` is new: six stores of todos with definitions,
+  written by hand from the laws. The vector vocabulary gains `Defines`,
+  `DefineCase`, `Wrote`, `Priced` and `Named` (SPEC §2).
+
+Three rules that the review of the pull request asked for:
+
+- **A body that arrives never takes a number away.** A call whose plain
+  expansion reaches a callee that the reading does not hold, in its body or
+  in an argument that the expansion copies, does not expand: its leaf is
+  `Undefined` with the first such callee, because its gas is not defined
+  yet. Before, such a call was priced with the missing callee as one node,
+  so a `Defined` that arrived later could make the call `TooLarge` and take
+  away the value of a row whose leaf stood in a piece not in force. No
+  vector of `bodies.py` moves.
+- **The todo side reads every todo write.** `Node::left` and `Node::right`
+  keep every event of their side, also a change whose deps name an object
+  of the other side, and drop only the other side's events and the objects
+  with no event that rest on one. Before, a todo change with a dep on a
+  `Defined`, which any peer can deliver, was dropped with every later write
+  of its todo, while the composed append rested on it. The command line's
+  check of the todos that a store holds reads the todo side.
+
+The public signatures that change:
+
+| Item | Before | After |
+|---|---|---|
+| `prodrome_reading::fold::stores` | `stores(folded, at, policy)` | `stores(folded, bodies: &Library, at, policy)` |
+| `prodrome_reading::view::entries` | `entries(nodes, t, policy)` | `entries(nodes, bodies: &Library, t, policy)` |
+| `prodrome_reading::view::entries_with`, `stores_with`, `read_with` | `(nodes, t, policy, others)` | `(nodes, bodies: &Library, t, policy, others)` |
+| `prodrome_wire::Rows` | `Rows<D, P>`, `dag() -> &Dag<TodoEvent<P>>` | `Rows<D, E>` with `E: Sided<Side = TodoEvent<P>>`, and `dag() -> &Dag<E>`; `Rows::of` and `Rows::with_stores` read the todo side and the bodies of the DAG |
+| `prodrome_wire::json_entries` | `json_entries<D, P>(&Rows<D, P>, …)` | `json_entries<D, E, P>(&Rows<D, E>, …)` |
+| `prodrome_cli::Store` | `EventStore<TodoEvent<Todo>, Untrusted>` | `EventStore<Composed<Todo>, Untrusted>` |
+| `prodrome_cli::Reading::rows` | `Rows<Arc<Dag<TodoEvent<Todo>>>, Todo>` | `Rows<Arc<Dag<Composed<Todo>>>, Composed<Todo>>` |
+| `prodrome_cli::others::geneses` | `geneses(&Dag<TodoEvent<Todo>>)` | `geneses(&Dag<Composed<Todo>>)` |
+| `prodrome_github::plan` | `dag: &Dag<TodoEvent<Todo>>` | `dag: &Dag<Composed<Todo>>` |
+
+A reader of a store that holds no `Defined` passes the empty `Library`.
+`Body::to_value` and `Body::from_value` are new, and `Rows::nodes()` gives
+the nodes of the todo side alone.
+
+### Changed: the WebAssembly module reads the store with its definitions
+
+The WebAssembly module and the viewer read every store of todos at the
+composed schema `Composed<P>`, as the command line does, so a row priced
+by a call reads its value in the browser (SPEC §4, law 97). A row whose
+call does not expand does not link, and its `unlinked` text gives the
+finding in the library's words: `definition not held: <hash>`, a call that
+does not fit its body, or a call that costs more than the limit. The item
+page explains the expanded term of a call. A set of objects that holds no
+`Defined` answers every export with the same bytes as before
+(`wasm/snapshots/dag-1.txt` does not change). A new snapshot,
+`wasm/snapshots/defined.txt`, pins every answer over the store
+`core/tests/fixtures/todos-defined`, and a test reads each row of the
+module against the command line's recorded answers for that directory.
+
+For a host that embeds the module:
+
+| Item | Before | After |
+|---|---|---|
+| the macro `schema!` | `schema!(Todos = TodoEvent<P>, priced)` | `schema!(Todos = P, composed)`: the class reads the objects at `Composed<P>`; the arm `priced` is gone |
+| `Replica` | `Replica::of` for the todo schema | `Replica::composed(objects, sender)` for `Composed<P>`, whose vocabulary has no `Default` |
+| `entries`, `prices`, `next_changes` | `<E: RowJson + History + Bind>(&Replica<E>, …)` | `<E: Sided<Side: RowJson + History + Bind>>(&SideReplica<E>, …)` (`Side: History + Bind` for `prices` and `next_changes`); each reads the todo side's nodes and the bodies of each prodrome |
+| `Json` | `key_fields`, `key_values`, `register`, `value` | adds `fields_of(schema, key)` and `registers_of(schema, key)`, with defaults; `Json` is implemented for `Definitions` and for `Both<A, B>` |
+| `prodrome_reading::sides::Sided` | `on_side`, `sides` | adds `side_vocabulary(vocabulary)` |
+| the answer of `Todos.prices` | `{genesis, env, functions}` for each prodrome | the same, and `bodies`, the §2 print of each body of the prodrome, where the prodrome holds a `Defined` |
+| `link_in`, `link_node`, `link_nodes` (`stores`) | `[{genesis, env, functions}]` | each member can hold `bodies`, which the link calls |
+
+`Holds` and `SideReplica` are new: a class of `schema!(…, composed)` keeps
+its replica's todo side and bodies between questions, and lets them go at
+each write. On generated stores of 200 and 2,000 todos with no `Defined`,
+`Todos.entries`, `Todos.prices` and `link_nodes` take the same time as
+before, within the noise. The free `verify_objects`, `fold`, `registers`
+and `entries`, and `seal` and `merge_object`, read and write at
+`Composed<P>` too; a sealed event is a todo event, as the command line
+writes one. The viewer shows no `Defined` as a row, and it does not list
+the definitions of a store.
 
 ## [0.11.0] - 2026-11-29
 

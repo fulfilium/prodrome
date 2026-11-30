@@ -147,11 +147,16 @@ where
     /// [`crate::dag::Dag::nodes`] gives them.
     ///
     /// In a prodrome that a `Genesis` begins, an event of `B` is no object of
-    /// `A`, and neither is an object that rests on one, such as a signature
-    /// of it or a snapshot above it: a store of `A` alone would not hold them
-    /// in its history. In the legacy prodrome, an event of `B` is a node with
-    /// no event, which keeps its place in the prodrome's order, so that a
-    /// write of `A` above it still descends from the writes of `A` below it.
+    /// `A`, and neither is an object with no event that rests on one, such as
+    /// a signature of it or a snapshot above it: a store of `A` alone would
+    /// not hold them in its history. An event of `A` is always a node of `A`,
+    /// also where its deps name an object of `B`: the fold reads such a dep
+    /// as it reads a dep on an object of another entity, a foreign dep, which
+    /// places nothing. So every write of `A` that a composed append rests on
+    /// is a write that the side reads. In the legacy prodrome, an event of
+    /// `B` is a node with no event, which keeps its place in the prodrome's
+    /// order, so that a write of `A` above it still descends from the writes
+    /// of `A` below it.
     #[must_use]
     pub fn left(nodes: Vec<Self>) -> Vec<Node<A>> {
         Self::side(nodes, Side::left)
@@ -172,8 +177,10 @@ where
             let keeps = match (&event, &node.genesis) {
                 // An event of the other side in a prodrome that a `Genesis` begins.
                 (Some(None), Some(_)) => false,
-                // Anything else, unless it rests on a dropped object.
-                (Some(_) | None, _) => !node.parents.iter().any(|parent| dropped.contains(parent)),
+                // An event of this side, or any object of the legacy prodrome.
+                (Some(Some(_)), _) | (Some(None) | None, None) => true,
+                // An object with no event, unless it attests a dropped object.
+                (None, Some(_)) => !node.parents.iter().any(|parent| dropped.contains(parent)),
             };
             if keeps {
                 side.push(Node {
@@ -491,7 +498,7 @@ pub fn since<'a, E: Schema>(state: &Folded<E>, nodes: &'a [Node<E>]) -> Vec<&'a 
 /// holds. It reads them, and the readings that the refusal asks, from what
 /// the fold keeps for the entity, so its cost grows with the number of heads
 /// and of the writes of those readings, and not with the number of writes
-/// to the entity (law 117).
+/// to the entity (law 119).
 ///
 /// # Errors
 ///

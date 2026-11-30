@@ -21,7 +21,7 @@
 //! - no reading of an inflationary register falls in any replica, though a
 //!   fault writes a value below the reading (law 32);
 //! - at each append, that it answers what the scan of the writer's whole
-//!   stream answers: the same name, or the same refusal (law 117);
+//!   stream answers: the same name, or the same refusal (law 119);
 //! - and, at the step itself, that an append or a receipt done twice changes
 //!   nothing, that a refused receipt takes nothing, and that a sync of all
 //!   leaves every replica holding the same objects.

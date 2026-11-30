@@ -147,8 +147,9 @@ newtype_str! {
 }
 
 newtype_str! {
-    /// An identifier in a payload's vocabulary, such as a kind or a category,
-    /// which matches `^[A-Za-z][A-Za-z0-9_]*$`.
+    /// An identifier, which matches `^[A-Za-z][A-Za-z0-9_]*$`: a word of a
+    /// payload's vocabulary, such as a kind or a category, or the name of a
+    /// definition.
     Name
 }
 
@@ -278,6 +279,18 @@ impl Literal for Hash {
 
     fn from_value(value: &Value) -> Result<Self, ProdromeError> {
         Hash::new(String::from_value(value)?)
+    }
+}
+
+/// The literal of a name is its text. A parse that finds no identifier
+/// refuses it as a `name`.
+impl Literal for Name {
+    fn to_value(&self) -> Value {
+        Value::str(self.as_str())
+    }
+
+    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+        Name::new("name", String::from_value(value)?)
     }
 }
 

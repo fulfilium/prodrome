@@ -1,4 +1,4 @@
-//! Law 117: an append reads what the fold keeps for its entity, and answers
+//! Law 119: an append reads what the fold keeps for its entity, and answers
 //! what the scan of the entity's whole stream answers (SPEC §3, "Appending
 //! writes a `Change`").
 //!
@@ -38,7 +38,7 @@ const STEPS: usize = 80;
 proptest! {
     #![proptest_config(crate::common::cases::cases(64))]
 
-    /// Law 117 over the composed schema `Both<Mark, Peak>`: each append
+    /// Law 119 over the composed schema `Both<Mark, Peak>`: each append
     /// answers the name that the scan of its entity's stream gives, or
     /// refuses in the same words.
     #[test]
@@ -48,7 +48,7 @@ proptest! {
         script::run(&pair(), &script).map_err(failed)?;
     }
 
-    /// Law 117 over the floored review, whose refusal holds a rule that its
+    /// Law 119 over the floored review, whose refusal holds a rule that its
     /// order does not state.
     #[test]
     fn a_floored_append_answers_what_the_scan_answers(
@@ -57,7 +57,7 @@ proptest! {
         script::run(&Default::default(), &script).map_err(failed)?;
     }
 
-    /// Law 117 over the proposal, under a host's policy where `ben` does not
+    /// Law 119 over the proposal, under a host's policy where `ben` does not
     /// bind: the append reads every write that the writer holds, whoever
     /// wrote it, so the policy changes no answer.
     #[test]

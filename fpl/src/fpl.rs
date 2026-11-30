@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 pub use crate::lack::Lack;
-pub use crate::link::{link, link_term, Linked, Standing};
+pub use crate::link::{link, link_term, Linked, Links, Standing};
 pub use crate::node::{Node, Prodrome};
-pub use crate::stores::{Member, Stores};
+pub use crate::stores::{Library, Member, Stores};
 pub use crate::unknown::Unknown;
 pub use crate::walk::{lacks, loop_path, returns, steps, First, Path, Read, Step};
 pub use prodrome_term::fpl::*;

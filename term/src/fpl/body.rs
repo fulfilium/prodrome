@@ -8,7 +8,8 @@
 //! entity field or a `RefIn` (rule 3).
 
 use prodrome_data::event::Hash;
-use prodrome_data::literal::{self, print_literal, Call};
+use prodrome_data::literal::codec::Literal;
+use prodrome_data::literal::{self, print_literal, Call, ProdromeError};
 use thiserror::Error;
 
 use super::printed::{
@@ -36,7 +37,7 @@ pub enum BodyError {
 /// parameter as `Arg(index=…, sort=…)`.
 #[must_use]
 pub fn print_body(body: &Body) -> String {
-    print_literal(&body.draft().to_value())
+    print_literal(&body.to_value())
 }
 
 /// The body that `text` writes, admitted by [`mk_body`].
@@ -48,14 +49,45 @@ pub fn print_body(body: &Body) -> String {
 /// body breaks.
 pub fn parse_body(text: &str) -> Result<Body, BodyError> {
     let value = literal::parse_literal(text, signatures()).map_err(FplError::from)?;
-    let mut holes = Vec::new();
-    holes_of(&value, &mut holes)?;
-    sorts_of(holes)?;
-    let mut refusal = None;
-    let draft = draft_of(&value, ROOT, &mut refusal);
-    match (refusal, draft) {
-        (Some(refusal), _) => Err(refusal.into()),
-        (None, draft) => Ok(mk_body(draft?)?),
+    Body::from_value(&value)
+}
+
+impl Body {
+    /// The body as one expression of the grammar of SPEC §2.
+    #[must_use]
+    pub fn to_value(&self) -> literal::Value {
+        self.draft().to_value()
+    }
+
+    /// The body that one expression of the grammar of SPEC §2 writes,
+    /// admitted by [`mk_body`], as [`parse_body`] reads its text.
+    ///
+    /// # Errors
+    ///
+    /// [`parse_body`]'s, for the expression.
+    pub fn from_value(value: &literal::Value) -> Result<Body, BodyError> {
+        let mut holes = Vec::new();
+        holes_of(value, &mut holes)?;
+        sorts_of(holes)?;
+        let mut refusal = None;
+        let draft = draft_of(value, ROOT, &mut refusal);
+        match (refusal, draft) {
+            (Some(refusal), _) => Err(refusal.into()),
+            (None, draft) => Ok(mk_body(draft?)?),
+        }
+    }
+}
+
+/// A body in a field of a stored type: the body of a `Defined`. The parse
+/// admits the body through [`mk_body`], so an event whose body it refuses
+/// does not parse.
+impl Literal for Body {
+    fn to_value(&self) -> literal::Value {
+        Body::to_value(self)
+    }
+
+    fn from_value(value: &literal::Value) -> Result<Body, ProdromeError> {
+        Body::from_value(value).map_err(|refusal| ProdromeError::invalid(refusal.to_string()))
     }
 }
 

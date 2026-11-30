@@ -9,10 +9,14 @@
 //!   [`payload::Payload`]. `reference` is the payload of the conformance
 //!   vectors.
 //!
-//! `prodrome-core` re-exports [`event`], [`payload`] and `reference` at
-//! the same paths, and the items of [`todo`](mod@todo) at `prodrome::todo` and
+//! - Open: a host opens a store of todos at [`composed::Composed`], the
+//!   todo schema composed with the schema of definitions.
+//!
+//! `prodrome-core` re-exports [`composed`], [`event`], [`payload`] and
+//! `reference` at the same paths, and the items of [`todo`](mod@todo) at `prodrome::todo` and
 //! `prodrome::fold`.
 
+pub mod composed;
 pub mod event;
 pub mod payload;
 /// The reference payload, with which `conformance/*.py` was taken. A host

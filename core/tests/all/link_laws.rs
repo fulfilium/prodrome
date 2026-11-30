@@ -4,9 +4,10 @@
 //! node and its function as an anonymous term read alike off the loops
 //! (law 14), a piece that no walk reaches decides nothing (law 96), a set
 //! with no loop links as release 0.10 linked it (law 98), a walk starts
-//! at the steps of the piece in force (law 113), and the qualified
+//! at the steps of the piece in force (law 113), the qualified
 //! references that a walk meets and the set does not hold are what a set
-//! that holds them adds to the walk (law 115).
+//! that holds them adds to the walk (law 115), and the links of one set
+//! answer each question as a link made alone does, in any order (law 117).
 
 use crate::common;
 
@@ -209,6 +210,67 @@ proptest! {
                     };
                     let node = Node::new(prodrome.clone(), key);
                     prop_assert_eq!(fpl::link(&node, stores), Linked::from(before), "{}", node);
+                }
+            }
+        }
+    }
+}
+
+/// One question that a law asks of the links of a set: the link of a node,
+/// the link of a node's function as an anonymous term, or the lacks of a
+/// node at a probe. Each index picks a node or a probe of the drawn set.
+#[derive(Debug, Clone)]
+enum Ask {
+    Link(prop::sample::Index),
+    Term(prop::sample::Index),
+    Lacks(prop::sample::Index, prop::sample::Index),
+}
+
+/// A sequence of questions, a node asked again included.
+fn questions() -> impl Strategy<Value = Vec<Ask>> {
+    let ask = prop_oneof![
+        any::<prop::sample::Index>().prop_map(Ask::Link),
+        any::<prop::sample::Index>().prop_map(Ask::Term),
+        (any::<prop::sample::Index>(), any::<prop::sample::Index>())
+            .prop_map(|(node, at)| Ask::Lacks(node, at)),
+    ];
+    prop::collection::vec(ask, 1..16)
+}
+
+proptest! {
+    #![proptest_config(cases(256))]
+
+    /// Law 117: the links of one set are the link made alone. For every
+    /// generated set and every sequence of questions, each answer of one
+    /// `Links` of the set, which keeps what it built between questions,
+    /// equals the answer of a value made for that question alone: `link`,
+    /// `link_term` of the node's function, and `lacks` at a probe.
+    #[test]
+    fn the_links_of_a_set_answer_as_a_link_made_alone(
+        drawn in a_set_with_loops(),
+        asks in questions(),
+    ) {
+        let stores = drawn.set();
+        let nodes = drawn.nodes();
+        let mut links = fpl::Links::new(stores);
+        for ask in &asks {
+            match ask {
+                Ask::Link(node) => {
+                    let node = node.get(&nodes);
+                    prop_assert_eq!(links.link(node), fpl::link(node, stores), "{}", node);
+                }
+                Ask::Term(node) => {
+                    let node = node.get(&nodes);
+                    let Some((function, _)) = stores.function(node) else { continue };
+                    prop_assert_eq!(
+                        links.link_term(function, &node.prodrome),
+                        fpl::link_term(function, &node.prodrome, stores),
+                        "{}", node
+                    );
+                }
+                Ask::Lacks(node, at) => {
+                    let (node, at) = (node.get(&nodes), *at.get(&drawn.probes));
+                    prop_assert_eq!(links.lacks(node, at), fpl::lacks(stores, node, at), "{} at {}", node, at);
                 }
             }
         }

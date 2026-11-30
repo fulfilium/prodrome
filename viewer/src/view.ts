@@ -4,7 +4,9 @@
 // Nothing here evaluates FPL. Every number is one the core answered:
 // `entries` composes the rows (SPEC §6.7), `fold` gives each todo's function
 // and the environment, `link` closes a function over the others, and
-// `fulfillment`, `series_knots` and `explain` read it. What this file adds is
+// `fulfillment`, `series_knots` and `explain` read it. The core reads each
+// store with its definitions (SPEC §4), so a function that calls a body
+// links to the body's expansion, and `explain` explains the expanded term. What this file adds is
 // WHICH instants to ask about — the thirty days of the trace, fifteen back
 // and fifteen ahead — and the shape `typst/lib.typ` reads. A value is a number or `∅`
 // (`null`): a term with no value at an instant, never read as a number.
@@ -25,7 +27,7 @@ export interface Core {
   Todos: new (objects: string) => Replica;
   entries(objects: string, at: string | null | undefined, untrusted: string): string;
   fold(objects: string, at: string | null | undefined, untrusted: string): string;
-  link_node(genesis: string | null, key: string, stores: string): string;
+  link_nodes(genesis: string | null, stores: string): string;
   fulfillment(term: string, now: string, env: string): number | undefined;
   explain(term: string, now: string, env: string): string;
   series_knots(term: string, from: string, to: string, history: string): string;
@@ -60,6 +62,14 @@ export interface Entry {
   claimed: string;
   /** A number, `"absent"` where the function reads ∅, `null` where it does not link. */
   value: number | "absent" | null;
+  /**
+   * Why the function does not link, or `null`: each todo that the stores do
+   * not hold, and each call that did not expand (a body that the store does
+   * not hold, a call that does not fit its body, or one that costs more than
+   * the limit), in the words that `prodrome show` prints after
+   * `does not link: ` (`view::Unlinked` in `prodrome-reading`). The page
+   * shows the text, and formats no finding itself.
+   */
   unlinked: string | null;
   /** The path of the loop through the todo where it is on one and reads `"absent"`, else `null`. */
   loop: LoopPath | null;
@@ -92,7 +102,7 @@ export interface Folded {
  */
 export type ExplainAnswer =
   | { standing: "loop"; value: null }
-  | { standing: "unknown"; nodes: string[]; value: null }
+  | { standing: "unknown"; nodes: string[]; calls?: unknown[]; value: null }
   | { kind: string; value: number | null };
 
 /**
@@ -281,17 +291,21 @@ export function read(
   const marks: View["marks"] = {};
   const explain: View["explain"] = {};
   const refers: Folded["targets"] = {};
+  // The link of every todo of the store, from one reading of the set: each
+  // a closed term, or the schedule of its standings, which `fulfillment`,
+  // `series_knots` and `explain` read. A set that the core refuses gives no
+  // link here; each row says why it has no value.
+  let links: Record<string, unknown>;
+  try {
+    links = JSON.parse(core.link_nodes(genesis, stores)) as Record<string, unknown>;
+  } catch {
+    links = {};
+  }
   for (const [todo, term] of Object.entries(fold.functions)) {
     refers[todo] = targets(term);
-    // The link of the todo: a closed term, or the schedule of its standings,
-    // which `fulfillment`, `series_knots` and `explain` read. A store that
-    // the set lacks has no link here; its row says why it has no value.
-    let closed: string;
-    try {
-      closed = core.link_node(genesis, todo, stores);
-    } catch {
-      continue;
-    }
+    const linked = links[todo];
+    if (linked === undefined) continue;
+    const closed = JSON.stringify(linked);
     marks[todo] = marksOf(core, closed, now, env, history);
     if (explained === "every" || todo === focus) {
       const tree = treeOf(JSON.parse(core.explain(closed, at, env)) as ExplainAnswer);

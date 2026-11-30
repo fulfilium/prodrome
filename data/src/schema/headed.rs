@@ -56,6 +56,22 @@ pub trait Body: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The constructors that occur inside the fields of an event.
     const NESTED: &'static [Constructor] = &[];
 
+    /// The signature of the constructor `name` inside the fields of an
+    /// event. The default reads [`Body::NESTED`]. A schema whose fields
+    /// nest a vocabulary that is built at run time, such as the terms of
+    /// `prodrome-term`, gives that vocabulary here and in
+    /// [`Body::nested_names`].
+    #[must_use]
+    fn nested(name: &str) -> Option<Signature<'static>> {
+        Table(Self::NESTED).find(name)
+    }
+
+    /// Every name that [`Body::nested`] admits.
+    #[must_use]
+    fn nested_names() -> Vec<&'static str> {
+        Self::NESTED.iter().map(|(name, _)| *name).collect()
+    }
+
     /// The registers that the event writes, each once.
     fn writes(&self) -> impl Iterator<Item = Self::Register>;
 
@@ -131,7 +147,8 @@ impl<B: Body<Refusal = Infallible>> Event<B> {
     }
 }
 
-/// The vocabulary of `Event<B>`: `B::EVENTS`, then `B::NESTED`.
+/// The vocabulary of `Event<B>`: `B::EVENTS`, then the names of
+/// [`Body::nested`].
 pub struct Constructors<B>(PhantomData<fn() -> B>);
 
 impl<B> Default for Constructors<B> {
@@ -154,20 +171,19 @@ impl<B> Debug for Constructors<B> {
 
 impl<B: Body> Vocabulary for Constructors<B> {
     fn signature(&self, name: &str) -> Option<Signature<'_>> {
-        Table(B::EVENTS)
-            .find(name)
-            .or_else(|| Table(B::NESTED).find(name))
+        Table(B::EVENTS).find(name).or_else(|| B::nested(name))
     }
 }
 
-/// The event constructors are `B::EVENTS`, and the nested ones `B::NESTED`.
+/// The event constructors are `B::EVENTS`, and the nested ones those of
+/// [`Body::nested_names`].
 impl<B: Body> Listed for Constructors<B> {
     fn events(&self) -> Vec<&str> {
         B::EVENTS.iter().map(|(name, _)| *name).collect()
     }
 
     fn nested(&self) -> Vec<&str> {
-        B::NESTED.iter().map(|(name, _)| *name).collect()
+        B::nested_names()
     }
 }
 

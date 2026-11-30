@@ -8,8 +8,11 @@ use prodrome::event::{Envelope, Hash, TodoEvent};
 use prodrome::fold::{self, Product};
 use prodrome::fpl::{datetime_of, instant_of, iso, print_term, scalars};
 use prodrome::policy::Policy;
-use prodrome::registers;
-use prodrome_wasm_exports::{self as exports, json, name_of, Read, Replica, Sender};
+use prodrome::registers::{self, Node};
+use prodrome::schema::both::Both;
+use prodrome::schema::side::Side;
+use prodrome::sides::Sided;
+use prodrome_wasm_exports::{self as exports, json, name_of, Composed, Read, Replica, Sender};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
@@ -29,11 +32,16 @@ use prodrome_wasm_exports::wire::{
 type Record = prodrome::reference::Todo;
 
 type Event = TodoEvent<Record>;
-type Object = Envelope<Event>;
 
-// The todo schema's exports through the generic path, beside the free
-// functions below that have always answered for it: `new Todos(objects)`.
-prodrome_wasm_exports::schema!(Todos = Event, priced);
+/// The schema of every store this module reads: the todo schema composed with
+/// the schema of definitions (SPEC §4, "A store of todos with definitions").
+/// A store that holds no `Defined` reads at it as at the todo schema alone.
+type Kept = Composed<Record>;
+type Object = Envelope<Kept>;
+
+// The store of todos through the generic path, beside the free functions
+// below that have always answered for it: `new Todos(objects)`.
+prodrome_wasm_exports::schema!(Todos = Record, composed);
 
 // Any schema declared as data, given at construction and admitted when its
 // laws hold: `new Declared(schemaText, objects)`.
@@ -73,15 +81,22 @@ pub fn printable() -> String {
 /// canonical print that name is a hash of.
 #[wasm_bindgen]
 pub fn verify_objects(objects: &str) -> Result<String, JsError> {
-    exports::verify(&Replica::<Event>::of(objects, Sender::Stranger).map_err(refused)?)
+    exports::verify(&Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?)
         .map_err(refused)
+}
+
+/// The objects, read at [`Kept`], and the nodes of their todo side.
+fn todo_nodes(replica: &Replica<Kept>) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
+    let read = replica.read().and_then(Read::whole).map_err(refused)?;
+    let (nodes, _) = Kept::sides(read.nodes.to_vec());
+    Ok((read, nodes))
 }
 
 /// Per todo, its events in causal order with the object that carries each —
 /// `json_entry`'s `stream` and `json_series`'s `markers`, from one pass.
-fn streams(read: &Read<'_, Event>) -> BTreeMap<String, Vec<(Hash, Event)>> {
+fn streams(nodes: &[Node<Event>]) -> BTreeMap<String, Vec<(Hash, Event)>> {
     let mut out: BTreeMap<String, Vec<(Hash, Event)>> = BTreeMap::new();
-    for node in read.nodes {
+    for node in nodes {
         if let Some(event) = node.event() {
             out.entry(event.todo().as_str().to_owned())
                 .or_default()
@@ -122,13 +137,13 @@ fn streams(read: &Read<'_, Event>) -> BTreeMap<String, Vec<(Hash, Event)>> {
 /// one computed here.
 #[wasm_bindgen]
 pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Event>::of(objects, Sender::Stranger).map_err(refused)?;
-    let read = replica.read().and_then(Read::whole).map_err(refused)?;
+    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
+    let (read, nodes) = todo_nodes(&replica)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = read
         .moment(parse_moment("at", at).map_err(refused)?)
         .map_err(refused)?;
-    let state = registers::fold(read.nodes);
+    let state = registers::fold(&nodes);
     let now = instant_of(moment);
     let mut env = prodrome::fpl::Env::new();
     let (mut specs, mut content, mut flat) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -180,7 +195,7 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
     }
     let history = json!({ "bindings": bindings, "tended": json_tended(&tended) });
     let stream = Value::Object(
-        streams(&read)
+        streams(&nodes)
             .iter()
             .map(|(todo, events)| {
                 (
@@ -217,15 +232,15 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
 /// per object is not a cost to pay on every fold to learn that again.
 #[wasm_bindgen]
 pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Event>::of(objects, Sender::Stranger).map_err(refused)?;
-    let read = replica.read().and_then(Read::whole).map_err(refused)?;
+    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
+    let (_, nodes) = todo_nodes(&replica)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = parse_moment("at", at)
         .map_err(refused)?
         .map(datetime_of)
         .transpose()
         .map_err(|e| refused(format!("at: {e}")))?;
-    let state = registers::fold(read.nodes);
+    let state = registers::fold(&nodes);
     let conflicts = Value::Object(
         state
             .entities()
@@ -278,7 +293,7 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
 /// that content records alone make has no `Created` (law 87).
 #[wasm_bindgen]
 pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Event>::of(objects, Sender::Stranger).map_err(refused)?;
+    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
     let read = replica.read().and_then(Read::whole).map_err(refused)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = read
@@ -343,12 +358,14 @@ fn object_of(envelope: &Object) -> Result<String, JsError> {
 }
 
 /// The event a sealing call was given, or `None` — a print, read back through
-/// the closed vocabulary and every `mk_*` rule, so a caller cannot seal a
-/// record the constructors would have refused.
-fn event_of(event: Option<String>) -> Result<Option<Event>, JsError> {
+/// the closed vocabulary of the todo schema and every `mk_*` rule, so a
+/// caller cannot seal a record the constructors would have refused. The event
+/// is a todo event of [`Kept`], as the command line writes one.
+fn event_of(event: Option<String>) -> Result<Option<Kept>, JsError> {
     event
         .map(|print| {
-            prodrome::event::parse_event(&Default::default(), &print)
+            prodrome::event::parse_event::<Event>(&Default::default(), &print)
+                .map(|event| Both::of(Side::Left(event)))
                 .map_err(|e| refused(format!("event: {e}")))
         })
         .transpose()
@@ -596,6 +613,32 @@ pub fn link_node(genesis: Option<String>, key: &str, stores: &str) -> Result<Str
     printed(&linked_json(&prodrome::fpl::link(&node, &stores)))
 }
 
+/// §7.2's `link` of every todo of the member `genesis` (`null` for the
+/// legacy chain) of `stores`, through one `fpl::Links`: `{<key>: link}`,
+/// each link the JSON that [`link_node`] answers for the key. The value
+/// builds each function and each component once for all the todos, so a
+/// page that shows every todo of a store pays the graph once and not once
+/// for each todo. A member that `stores` does not hold has no todo, and the
+/// answer is `{}`.
+#[wasm_bindgen]
+pub fn link_nodes(genesis: Option<String>, stores: &str) -> Result<String, JsError> {
+    let home = parse_prodrome("genesis", genesis).map_err(refused)?;
+    let stores = parse_stores(stores).map_err(refused)?;
+    let mut links = prodrome::fpl::Links::new(&stores);
+    let keys = stores
+        .member(&home)
+        .map(|member| member.specs.keys())
+        .into_iter()
+        .flatten();
+    let answer = keys
+        .map(|key| {
+            let node = prodrome::fpl::Node::new(home.clone(), key);
+            (key.clone(), linked_json(&links.link(&node)))
+        })
+        .collect();
+    printed(&Value::Object(answer))
+}
+
 /// §7's knots — the curve a graph draws over `[from, to]`, and whether the
 /// knots ARE the curve. A knot's value is `null` where the term reads `∅`.
 ///
@@ -658,6 +701,8 @@ mod tests {
     use prodrome::event::{canonical_envelope, mk_created, seal_hash, Envelope};
     use prodrome::genesis::mk_genesis;
     use prodrome::literal::Datetime;
+    use prodrome::schema::both::Both;
+    use prodrome::schema::side::Side;
     use serde_json::{json, Value};
 
     /// A decay read in whole percents steps where its line crosses one, and
@@ -792,6 +837,34 @@ mod tests {
         );
     }
 
+    /// `link_nodes` answers, for each todo of the member, the link that
+    /// `link_node` answers for it alone, and `{}` for a member that the set
+    /// does not hold.
+    #[test]
+    fn the_links_of_every_todo_are_the_links_of_each_alone() {
+        let stores = json!([{"genesis": null, "env": {}, "functions": {
+            "a": {"kind": "ref", "todo": "a"},
+            "b": {"kind": "ref", "todo": "zeta"},
+            "c": {"kind": "offset", "delta": 0.5, "term": {"kind": "ref", "todo": "a"}},
+            "d": {"kind": "least", "terms": [{"kind": "ref", "todo": "c"}, {"kind": "flat", "value": 0.4}]},
+        }}])
+        .to_string();
+        let parse = |text: String| -> Value { serde_json::from_str(&text).expect("JSON") };
+        let every = parse(super::link_nodes(None, &stores).unwrap_or_else(|_| panic!("links")));
+        let alone: serde_json::Map<String, Value> = ["a", "b", "c", "d"]
+            .into_iter()
+            .map(|key| {
+                let linked =
+                    super::link_node(None, key, &stores).unwrap_or_else(|_| panic!("links"));
+                (key.to_owned(), parse(linked))
+            })
+            .collect();
+        assert_eq!(every, Value::Object(alone));
+        let elsewhere =
+            super::link_nodes(Some("1".repeat(64)), &stores).unwrap_or_else(|_| panic!("links"));
+        assert_eq!(parse(elsewhere), json!({}));
+    }
+
     /// A store of changes begins at its `Genesis`: a change with no deps
     /// names no parents, and is no beginning.
     #[test]
@@ -800,7 +873,9 @@ mod tests {
         let genesis: super::Object =
             Envelope::Genesis(mk_genesis("roadmap", &"0".repeat(32)).expect("a genesis"));
         let root = seal_hash(&genesis);
-        let created = mk_created("a", at, "bassel", "a todo", "").expect("an event");
+        let created = Both::of(Side::Left(
+            mk_created("a", at, "ada", "a todo", "").expect("an event"),
+        ));
         let created: super::Object =
             Envelope::Change(mk_change(root.clone(), vec![], created).expect("a change"));
         let sent: Vec<Value> = [&genesis, &created]
