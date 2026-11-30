@@ -14,19 +14,36 @@ constructor's fields never change, in any release.
   length, not faster than its square** (issue 158). An append read every
   write to its entity twice: once to ask the refusal of the product of all
   of them (`Product::grows`), and once to find the heads, its deps. The
-  fold of a store now keeps, for each entity, the heads and the writes of
-  the readings of the inflationary registers, and updates them as it places
-  each write. An append reads only these. By law 32, the product of those
-  writes refuses what the product of every write refuses. The names, the
-  deps, the refusals and the readings do not change, and no stored byte
-  changes (SPEC law 119). The script machine of law 68 checks the law at
-  every append of every script, against the scan of the whole stream. The
-  new provided method `Product::readings` gives the writes of the readings
-  of a list of registers; `verify` and the append both use it. On generated
-  data, 10,000 appends to one entity in memory took 19.1 s before and take
-  141 ms now; on disk, 20.2 s before and 1.3 s now. Run
-  `cargo run --release --example append_run -p prodrome-core` for the
-  table.
+  fold of a store now keeps, for each entity, the heads and, for each
+  inflationary register, the writes of its reading, and updates them as it
+  places each write. A write costs one check for each head, and a write to
+  an inflationary register costs a product of two writes for each write of
+  its reading; a write to no inflationary register costs nothing more. An
+  append reads only what the fold keeps. By law 32, the product of the
+  writes of the readings refuses what the product of every write refuses.
+  The names, the deps, the refusals and the readings do not change, and no
+  stored byte changes (SPEC law 119). The script machine of law 68 checks
+  at every append that it answers what the scan of the whole stream
+  answers, and at every step that what the fold keeps equals what the
+  stream gives fresh (`laws::basis::fresh`). The new provided method
+  `Product::of_writes` builds the product of a set of writes, and
+  `Product::readings` gives the writes of the readings of a list of
+  registers; `verify` and the append both use them. On generated data,
+  10,000 appends to one entity in memory took 19.1 s before and take about
+  110 to 150 ms now; on disk, 20.2 s before and 1.0 to 2.7 s now. An entity
+  of 10,000 concurrent writes folds cold in 158 ms (30 ms before), and one
+  append above them takes 13 ms (199 ms before). Where those 10,000 writes
+  are incomparable values of one inflationary register, the cold fold takes
+  39 s (28 ms before) and the append 34 s (23 s before): each write is
+  compared with each value of the reading. Run
+  `cargo run --release --example append_run -p prodrome-core` and
+  `... --example wide_run ...` for the tables.
+- **A receipt into a store in memory or an overlay changes the DAG in place.**
+  `MemoryStore::receive` and `Overlay::receive` held a second reference to
+  the DAG until `Memory::admit` ran, so each receipt copied the whole DAG.
+  On generated data, two writers who append 10,000 events to one entity and
+  sync after each turn of 5 took 1.9 s of appends and 3.7 s of syncs, and
+  take about 150 ms of each now.
 
 - **A run of appends that share one key and one instant takes time that
   grows linearly with its length, not with its square.** The twin check of
