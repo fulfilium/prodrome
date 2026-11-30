@@ -20,7 +20,7 @@ pub use closed::Closed;
 #[doc(hidden)]
 pub use expand::expand_counted;
 pub use expand::{expand, mk_call, Bodies, LIMIT};
-pub use expanded::{Expanded, ExpandedF, Unexpanded, Unfit};
+pub use expanded::{Expanded, ExpandedF, Said, Unexpanded, Unfit};
 pub use functor::{Argument, CurvePoint, KernelF, Term, TermF};
 pub use gas::gas;
 pub use hash::Hashed;

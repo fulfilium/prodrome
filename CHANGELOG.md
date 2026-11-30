@@ -61,6 +61,65 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The command line defines words and calls them**
+  (`docs/design-kernel-definitions.md`, stage 4). `prodrome define NAME
+  BODY` writes one `Defined` and prints the hash of the body. In the body,
+  `Call(definition=WORD, …)` takes a hash or a word of the store, which the
+  command writes as the hash that the word names now. The first `Defined`
+  of a store is a step that cannot be undone, because a program at the todo
+  schema alone, such as prodrome 0.11.0, then refuses every write to the
+  store (SPEC §4). So `define` writes it only with `--start-definitions`,
+  and without the flag it refuses with the exit status 2 and says what that
+  program loses. `add` and `revise` take `--call NAME|HASH` with one `--arg`
+  for each parameter, a fourth form of the group `price`. Each `--arg` is
+  read by the sort of its parameter: a number for `unit` and `real`, an ISO
+  instant, whole days (`3d`) or hours (`12h`) for a span, a todo id for
+  `entity`, and, for `term`, a number as `Flat`, a todo id as `Ref` and
+  `STORE/TODO` as `RefIn`, as `--as` reads them. The command builds the call
+  with `mk_call` against the bodies of the store before it writes, and
+  refuses, with the exit status 2 and no object written: a word that the
+  store does not define, a word in conflict (with both hashes), a word that
+  only an untrusted writer defines, a body that the store does not hold, a
+  wrong count of arguments, an argument that its sort does not read, a
+  finding of `mk_call`, a todo that the store does not hold, and a loop.
+  The store itself refuses none of these. A call holds the hash, so a later
+  `define` of the word changes no call (SPEC law 119), and `define` says so
+  on the standard error where the word named another body.
+- **`show` and `list` print a call by its word.** `show`'s line `spec`
+  prints `claim(0.7, 0.4)`, and not the expansion of the body; a word in
+  conflict prints `or?(…)`, and a body that no word names prints
+  `#8d007a77(…)`. The new line `calls` gives, for each body that the price
+  calls, its word and hash, the other words of the body, the conflict, the
+  word that named it before and until when, a claim by an untrusted writer,
+  or that the store does not hold it. The line `stated` gives `--call` with
+  the word where the word names the call's body now, and with the whole
+  hash where it does not. A finding of a call that does not expand prints
+  the library's words with the word beside the hash. `list` ends with the
+  line `defined: …`, the words of the store. A store with no `Defined`
+  prints as before. One formatter, `prodrome_reading::words`, prints these
+  words for the command line, the JSON and the viewer, and
+  `prodrome_reading::names::Names` reads the names of each prodrome under a
+  policy (`Sided::names`).
+- **The JSON names the calls** (SPEC §6.7). `list --json`, `show --json`
+  and the WebAssembly module's `entries` and `Todos.entries` keep every key
+  of 0.11.0 with its value. A row adds `shown`, `calls` (each body that the
+  function calls, with its words, its line and what its expansion reads)
+  and `unexpanded` (the finding of each call that keeps the row from
+  linking, or `null`). The answer adds `definitions`, each word with the
+  hashes that it names. In `prodrome-wire`, `json_entry` takes the
+  `Words` of the row's prodrome, `json_calls` and `json_definitions` are
+  new, `Rows::names` and `Rows::words` are new, and `Rows::of` and
+  `Rows::with_stores` take a policy over definitions too. `Stores::bodies`
+  and `Stores::limit` are public, `Unexpanded::shown` prints a finding with
+  another print of its hash, and `view::Unlinked` holds the names.
+  `wasm/snapshots/dag-1.txt` and `defined.txt` and the recorded answers of
+  `core/tests/fixtures/todos-defined` gain only the new keys.
+- **The viewer shows a call by its word, and the words of a store.** A row
+  priced by a call says "priced by" and the call; the item page names the
+  call above the explanation of the expanded term; the list ends with the
+  definitions of the stores; and a todo that an entity argument of a call
+  names is a wait, as a reference is.
+
 - **The command line prices a todo as another todo of its store**
   (`docs/design-cli-references.md`, stages 1 and 2). `add` and `revise`
   take `--as <todo>`, a third form of the group `price` beside

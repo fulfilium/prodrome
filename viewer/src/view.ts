@@ -54,6 +54,20 @@ export interface LoopPath {
   text: string;
 }
 
+/**
+ * One body that a row's function calls (SPEC §7.5), as `prodrome-wire`'s
+ * `json_calls` gives it: the body's hash, the words of the store whose
+ * register reads it, the line that `prodrome show` prints for it, and each
+ * reference that its calls read once expanded (`store` is `null` for the
+ * row's own store).
+ */
+export interface Call {
+  definition: string;
+  names: string[];
+  text: string;
+  reads: { store: string | null; entity: string }[];
+}
+
 /** An §6.7 row, as prodrome-wasm's `entries` puts it on the wire. */
 export interface Entry {
   todo: string;
@@ -80,6 +94,16 @@ export interface Entry {
   stream: string[];
   /** The instant of the todo's first event of any kind: the todo exists from it on (SPEC §6.7). */
   begun: string;
+  /**
+   * The function as `prodrome show` prints it, each call by its word:
+   * `claim(0.7, 0.4)`, and not the expansion of its body. It is `spec` for
+   * a function with no call. The page shows it, and formats no call itself.
+   */
+  shown: string;
+  /** Each body that the function calls, in the order of its first call. */
+  calls: Call[];
+  /** Why a call of the function does not expand at the instant, with the word beside the hash, or `null`. */
+  unexpanded: string[] | null;
 }
 
 /**
@@ -146,6 +170,8 @@ export interface View {
   records: Record<string, Record<string, unknown>>;
   /** Per todo, its first `Created`'s instant and its last one's text. */
   created: Record<string, { at: string; text: string }>;
+  /** Each word of the store, with the hash of each body that it names: two or more in a conflict. */
+  definitions: Record<string, string[]>;
   marks: Record<string, Marks>;
   explain: Record<string, unknown>;
   history: Record<string, Marker[]>;
@@ -243,6 +269,25 @@ export function targets(term: unknown): Target[] {
   return [...found.values()];
 }
 
+/** `targets` with each reference of `reads` that it does not hold yet, in order. */
+function merged(targets: Target[], reads: Call["reads"]): Target[] {
+  const out = [...targets];
+  const key = (target: Target) =>
+    target.kind === "home" ? `home/${target.todo}` : `other/${target.store}/${target.entity}`;
+  const held = new Set(out.map(key));
+  for (const read of reads) {
+    const target: Target =
+      read.store === null
+        ? { kind: "home", todo: read.entity }
+        : { kind: "other", store: read.store, entity: read.entity };
+    if (!held.has(key(target))) {
+      held.add(key(target));
+      out.push(target);
+    }
+  }
+  return out;
+}
+
 /**
  * Which todos `read` explains. A page of the viewer shows one item, so it
  * asks for the explanation of its focus only. A program that writes the page
@@ -283,6 +328,7 @@ export function read(
     order: string[];
     records: View["records"];
     created: View["created"];
+    definitions?: View["definitions"];
   };
   const fold = JSON.parse(core.fold(sent, at, "[]")) as Fold;
   const env = JSON.stringify(fold.env);
@@ -312,6 +358,14 @@ export function read(
       if (tree !== null) explain[todo] = tree;
     }
   }
+  // A call waits on what its expansion reads: a reference of a term
+  // argument, which the stored function holds too, and the `Ref` of an
+  // entity argument, which only the expansion holds.
+  for (const entry of rows.entries) {
+    for (const call of entry.calls ?? []) {
+      refers[entry.todo] = merged(refers[entry.todo] ?? [], call.reads);
+    }
+  }
 
   const view = {
     at: rows.at,
@@ -319,6 +373,7 @@ export function read(
     order: rows.order,
     records: rows.records,
     created: rows.created,
+    definitions: rows.definitions ?? {},
     marks,
     explain,
     history: fold.stream,

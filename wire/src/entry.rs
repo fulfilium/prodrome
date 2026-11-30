@@ -1,8 +1,13 @@
 //! One row (§6.7) as JSON.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use prodrome_fpl::fpl;
 use prodrome_reading::fold;
-use prodrome_reading::view::{Entry, Loop};
+use prodrome_reading::names::{Names, Reads};
+use prodrome_reading::schema::Row;
+use prodrome_reading::view::{Entry, Loop, Standing};
+use prodrome_reading::words::{self, Words};
 use prodrome_todo::event::{Hash, TodoEvent};
 use prodrome_todo::payload::Payload;
 use serde_json::{json, Value};
@@ -17,7 +22,7 @@ fn hashes<'a>(names: impl IntoIterator<Item = &'a Hash>) -> Value {
     )
 }
 
-/// One §6.7 entry as a JSON object with thirteen keys. The browser and the
+/// One §6.7 entry as a JSON object with sixteen keys. The browser and the
 /// command line's `--json` read the same object.
 ///
 /// `value` is a number, `"absent"` where the function reads `∅`, or `null`
@@ -29,8 +34,11 @@ fn hashes<'a>(names: impl IntoIterator<Item = &'a Hash>) -> Value {
 /// the JSON shape of a term. The print is the identity of the value (§3), and
 /// the vectors compare it. A caller that wants a term as JSON uses the wasm
 /// export `term_json`.
-pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
-    json!({
+///
+/// The three keys of a row's calls are [`json_calls`]'s, read with `words`,
+/// the words of the row's own prodrome.
+pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>, words: &Words<'_>) -> Value {
+    let mut row = json!({
         "todo": entry.key.as_str(),
         "state": entry.state(),
         "at": entry.at(),
@@ -63,7 +71,97 @@ pub fn json_entry<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Value {
         "spec": fpl::print_term(entry.spec()),
         "stream": hashes(&entry.stream),
         "begun": fpl::iso(fpl::instant_of(entry.begun)),
-    })
+    });
+    if let Value::Object(keys) = &mut row {
+        keys.extend(
+            json_calls(entry, words)
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value)),
+        );
+    }
+    row
+}
+
+/// The three keys of a row that name the calls of its function, read with
+/// `words`, the words of the row's own prodrome:
+///
+/// - `shown`: the function as `prodrome show` prints it, each call by its
+///   name ([`words::Shown`]). For a function with no call, it is `spec`.
+/// - `calls`: each body that the function calls, in the order of
+///   [`words::calls`], as `{definition, names, text, reads}`: the hash of
+///   the body, the names whose register reads it, the line that `show`
+///   prints for it ([`words::Called`]), and each reference that its calls
+///   read once expanded, as `{store, entity}`, `store` `null` for the
+///   row's own prodrome ([`words::reads`]).
+/// - `unexpanded`: where the row does not link at the instant because a call
+///   did not expand, the finding of each such call, with the name beside
+///   the hash ([`words::Finding`]); `null` otherwise.
+pub fn json_calls<E: Row>(entry: &Entry<E>, words: &Words<'_>) -> [(&'static str, Value); 3] {
+    let spec = entry.spec();
+    let calls: Vec<Value> = words::calls(spec)
+        .into_iter()
+        .map(|hash| {
+            let naming = words.named.naming(hash);
+            let names: BTreeSet<String> = naming
+                .names
+                .iter()
+                .chain(naming.conflicts.iter().map(|(name, _)| name))
+                .map(ToString::to_string)
+                .collect();
+            json!({
+                "definition": hash.as_str(),
+                "names": names.into_iter().collect::<Vec<_>>(),
+                "text": words.called(hash).to_string(),
+                "reads": words::reads(spec, hash, words.bodies, words.limit)
+                    .into_iter()
+                    .map(|(store, entity)| json!({"store": store, "entity": entity}))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let unexpanded = match entry.price.standing() {
+        Standing::Unknown(unknown) if !unknown.calls.is_empty() => Value::Array(
+            unknown
+                .calls
+                .iter()
+                .map(|finding| Value::String(words.finding(finding).to_string()))
+                .collect(),
+        ),
+        Standing::Unknown(_) | Standing::Value(_) | Standing::OnLoop(_) => Value::Null,
+    };
+    [
+        ("shown", Value::String(words.shown(spec).to_string())),
+        ("calls", Value::Array(calls)),
+        ("unexpanded", unexpanded),
+    ]
+}
+
+/// The names of the bodies of `names` as JSON: each name, with the hash of
+/// each body that its register reads under the policy of the reading,
+/// sorted. A name in conflict has two hashes or more. A name that the
+/// policy binds no `Defined` of has none: only a writer whom the policy does
+/// not trust gives it a body. The names of every prodrome of the reading
+/// are joined.
+pub fn json_definitions(names: &Names) -> Value {
+    let mut joined: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    for (_, named) in names.iter() {
+        for (name, reads) in named.iter() {
+            let held = joined.entry(name.to_string()).or_default();
+            match reads {
+                Reads::One(hash) => {
+                    held.insert(hash.as_str());
+                }
+                Reads::Conflict(hashes) => held.extend(hashes.iter().map(Hash::as_str)),
+                Reads::Claimed(_) => {}
+            }
+        }
+    }
+    Value::Object(
+        joined
+            .into_iter()
+            .map(|(name, hashes)| (name, json!(hashes)))
+            .collect(),
+    )
 }
 
 /// The path of a loop as JSON: `{"from": node, "steps": [{"to": node,
@@ -121,10 +219,11 @@ mod tests {
     /// in the core, and this freezes the JSON keys and forms the browser reads
     /// them under — the lowercased state, `isoformat(" ")`, `""` for an absent
     /// claim, `"absent"` for an absent value, a term as its §2 PRINT and
-    /// never as `to_json`'s shape, and `begun` as an ISO instant, which the
-    /// page compares with the answer's `at` (law 87).
+    /// never as `to_json`'s shape, `begun` as an ISO instant, which the
+    /// page compares with the answer's `at` (law 87), and, for a function
+    /// with no call, `shown` as `spec`, no `calls` and no `unexpanded`.
     #[test]
-    fn an_entry_crosses_as_the_thirteen_keys_the_page_reads() {
+    fn an_entry_crosses_as_the_sixteen_keys_the_page_reads() {
         let entry: Row = Entry {
             genesis: None,
             key: TodoId::new("alpha").expect("valid"),
@@ -142,7 +241,7 @@ mod tests {
             begun: at(1),
         };
         assert_eq!(
-            json_entry(&entry),
+            json_entry(&entry, &Words::none()),
             json!({
                 "todo": "alpha",
                 "state": "completed",
@@ -157,6 +256,9 @@ mod tests {
                 "spec": "Flat(value=0.25)",
                 "stream": ["a".repeat(64), "b".repeat(64)],
                 "begun": "2026-09-01T12:00:00",
+                "shown": "Flat(value=0.25)",
+                "calls": [],
+                "unexpanded": Value::Null,
             })
         );
     }
@@ -184,7 +286,7 @@ mod tests {
             begun: at(1),
         };
         assert_eq!(
-            json_entry(&entry),
+            json_entry(&entry, &Words::none()),
             json!({
                 "todo": "beta",
                 "state": "open",
@@ -199,6 +301,9 @@ mod tests {
                 "spec": "Absent()",
                 "stream": [],
                 "begun": "2026-09-01T12:00:00",
+                "shown": "Absent()",
+                "calls": [],
+                "unexpanded": Value::Null,
             })
         );
     }
@@ -207,7 +312,7 @@ mod tests {
     #[test]
     fn an_unlinked_entry_crosses_with_its_reason() {
         let entry = open_entry(None, "alpha", linked_price("alpha", "ghost"));
-        let json = json_entry(&entry);
+        let json = json_entry(&entry, &Words::none());
         assert_eq!(json["value"], Value::Null);
         assert_eq!(json["unlinked"], "Ref(\"ghost\") names no known todo");
         assert_eq!(json["spec"], "Ref(todo='ghost')");
@@ -219,7 +324,7 @@ mod tests {
     #[test]
     fn a_row_on_a_loop_crosses_with_its_path() {
         let entry = open_entry(None, "alpha", linked_price("alpha", "alpha"));
-        let json = json_entry(&entry);
+        let json = json_entry(&entry, &Words::none());
         assert_eq!(json["value"], "absent");
         assert_eq!(json["unlinked"], Value::Null);
         assert_eq!(
@@ -309,7 +414,7 @@ mod tests {
             instant_of(at(9)),
             &Env::new(),
         );
-        json_entry(&open_entry(genesis, key, price))["loop"].clone()
+        json_entry(&open_entry(genesis, key, price), &Words::none())["loop"].clone()
     }
 
     /// An open, confirmed row of `key` in the prodrome `genesis`, with `price`.

@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod command;
+pub mod define;
 pub mod exit;
 pub mod findings;
 pub mod json;
@@ -35,12 +36,15 @@ use std::sync::Arc;
 
 use prodrome::composed::{self, Composed};
 use prodrome::dag::{Dag, Finding};
+use prodrome::definitions::Definitions;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
     TodoId,
 };
-use prodrome::fpl::FplError;
+use prodrome::fpl::{FplError, Library, Prodrome};
 use prodrome::literal::{Datetime, ProdromeError};
+use prodrome::names::Names;
+use prodrome::policy::Policy;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
@@ -48,7 +52,9 @@ use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
+use prodrome::term::Bodies;
 use prodrome::view::Entry;
+use prodrome::words::Words;
 use prodrome_wire::{Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
@@ -82,6 +88,11 @@ pub fn open(root: impl Into<PathBuf>, policy: Untrusted) -> Result<Store, Error>
 /// `event` as an event of [`Store`]'s schema.
 fn of_todos(event: TodoEvent<Todo>) -> Composed<Todo> {
     Both::of(Side::Left(event))
+}
+
+/// `event` as an event of [`Store`]'s schema.
+pub(crate) fn of_definitions(event: Definitions) -> Composed<Todo> {
+    Both::of(Side::Right(event))
 }
 
 /// A row of the todo schema, as this binary reads one.
@@ -256,7 +267,7 @@ fn policy_of(untrusted: &[String]) -> Result<Untrusted, Error> {
 /// same field), then `$USER`. There is no fourth fallback: an event without an
 /// actor is not an event this format can hold, so a machine with no `$USER`
 /// gets a refusal rather than a name this program invented.
-fn actor_of(stamp: &Stamp) -> Result<String, Error> {
+pub(crate) fn actor_of(stamp: &Stamp) -> Result<String, Error> {
     stamp
         .actor
         .clone()
@@ -355,14 +366,43 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
     })
 }
 
-/// The todos the chain has ever named — what an id is checked against before a
-/// write, so a typo appends nothing.
+/// What a write reads of its store before it writes: the todos that the
+/// chain has ever named, which an id is checked against so that a typo
+/// appends nothing, and the names and the bodies of the prodrome that the
+/// write goes to, which `--call` and `define` read.
 ///
 /// A store that leaves objects out cannot say what it holds: a file that no
-/// longer hashes may be the `Created` of this todo. So the check refuses such
-/// a store first, as `--json` does, and an unreadable store is never reported
-/// as a todo that does not exist.
-fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
+/// longer hashes may be the `Created` of this todo, or a `Defined`. So the
+/// check refuses such a store first, as `--json` does, and an unreadable
+/// store is never reported as a todo that does not exist.
+pub(crate) struct Writable {
+    known: Vec<TodoId>,
+    names: Names,
+    bodies: Library,
+    home: Prodrome,
+    limit: u128,
+}
+
+/// The bodies of a prodrome that holds no `Defined`.
+static NO_BODIES: Bodies = Bodies::new();
+
+impl Writable {
+    /// The names and the bodies of the prodrome of the write.
+    pub(crate) fn words(&self) -> Words<'_> {
+        Words {
+            named: self.names.of(&self.home),
+            bodies: self.bodies.get(&self.home).unwrap_or(&NO_BODIES),
+            limit: self.limit,
+        }
+    }
+
+    /// Whether the store holds no `Defined`, in any prodrome.
+    pub(crate) fn defines_nothing(&self) -> bool {
+        self.names.iter().next().is_none()
+    }
+}
+
+pub(crate) fn writable(store: &Store) -> Result<Writable, Error> {
     let dag = store.dag()?;
     let left = left_out(&dag);
     if !left.is_empty() {
@@ -371,9 +411,15 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
             left.join("; ")
         ))));
     }
+    let home = match others::geneses(&dag).0.into_iter().next() {
+        Some(genesis) => Prodrome::Genesis(genesis),
+        None => Prodrome::Legacy,
+    };
+    let nodes = dag.nodes()?;
+    let names = Composed::names(&nodes, store.policy());
     // The todos that the reading reads: the events of the todo side.
-    let (nodes, _) = Composed::sides(dag.nodes()?);
-    Ok(nodes
+    let (nodes, bodies) = Composed::sides(nodes);
+    let known = nodes
         .iter()
         .filter_map(|node| match node.event() {
             Some(TodoEvent::Created(e)) => Some(e.todo.clone()),
@@ -387,12 +433,20 @@ fn known(store: &Store) -> Result<Vec<TodoId>, Error> {
             )
             | None => None,
         })
-        .collect())
+        .collect();
+    Ok(Writable {
+        known,
+        names,
+        bodies,
+        home,
+        limit: Policy::<Definitions>::limit(store.policy()),
+    })
 }
 
-fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
-    if known(store)?.contains(id) {
-        Ok(())
+fn require_known(store: &Store, id: &TodoId) -> Result<Writable, Error> {
+    let writable = writable(store)?;
+    if writable.known.contains(id) {
+        Ok(writable)
     } else {
         Err(Error::NoSuchTodo(id.clone()))
     }
@@ -407,17 +461,21 @@ fn require_known(store: &Store, id: &TodoId) -> Result<(), Error> {
 /// todo must be in exactly one of its prodromes. The genesis form names the
 /// genesis, and nothing is opened. Both forms refuse the store that the
 /// write goes to, because a `Ref` is the one way to name a todo of it.
-fn stated(store: &Store, price: &Price) -> Result<(Option<Stated>, Others), Error> {
+fn stated(
+    store: &Store,
+    price: &Price,
+    words: &Words<'_>,
+) -> Result<(Option<Stated>, Others), Error> {
     let home = others::geneses(&*store.dag()?).0;
     let mut others = Others::none();
-    let stated = Stated::of(price, |text, named| match named {
+    let stated = Stated::of(price, words, |flag, text, named| match named {
         Named::Here(id) => Ok(Target::Here(id)),
         Named::Genesis(genesis, id) if home.contains(&genesis) => Err(Error::usage(format!(
-            "--as {text}: this is the store you write to; write --as {id}"
+            "{flag} {text}: this is the store you write to; write {flag} {id}"
         ))),
         Named::Genesis(genesis, id) => Ok(Target::There(genesis, id)),
         Named::Dir(dir, id) => {
-            let genesis = others.priced_as(text, dir, &id, &home, store.policy())?;
+            let genesis = others.priced_as(flag, text, dir, &id, &home, store.policy())?;
             Ok(Target::There(genesis, id))
         }
     })?;
@@ -433,7 +491,8 @@ fn unchecked(stated: &Stated, others: &Others) -> Vec<String> {
         .into_iter()
         .filter_map(|target| match target {
             Target::There(genesis, _) if !held.contains(genesis) => Some(format!(
-                "--as {target}: not checked: no store with the genesis {} was read; a reader that does not hold it reads absent, and a loop through that store cannot be found",
+                "{} {target}: not checked: no store with the genesis {} was read; a reader that does not hold it reads absent, and a loop through that store cannot be found",
+                stated.flag(),
                 short(genesis)
             )),
             Target::There(..) | Target::Here(_) => None,
@@ -467,13 +526,22 @@ fn admit(
     at: Datetime,
 ) -> Result<(), Error> {
     let references = stated.references();
-    if references.is_empty() {
+    if references.is_empty() && stated.entities().is_empty() {
         return Ok(());
     }
-    if references.contains(&&Target::Here(todo.clone())) {
-        return Err(Error::usage(format!(
-            "--as {todo}: a todo cannot be priced as itself; price {todo} with --priority or --deadline, or give --as another todo"
-        )));
+    match stated {
+        Stated::As(_) | Stated::MostUrgentOf(_)
+            if references.contains(&&Target::Here(todo.clone())) =>
+        {
+            return Err(Error::usage(format!(
+                "--as {todo}: a todo cannot be priced as itself; price {todo} with --priority or --deadline, or give --as another todo"
+            )));
+        }
+        Stated::Priority(_)
+        | Stated::Deadline(_)
+        | Stated::As(_)
+        | Stated::MostUrgentOf(_)
+        | Stated::Call(_) => {}
     }
     let overlay = Overlay::new(store);
     for event in before {
@@ -492,17 +560,22 @@ fn admit(
         .iter()
         .filter(|entry| entry.stream.contains(&name))
     {
-        for target in &references {
-            let Target::Here(id) = target else {
-                continue;
-            };
+        let here = references
+            .iter()
+            .filter_map(|target| match target {
+                Target::Here(id) => Some(id),
+                Target::There(..) => None,
+            })
+            .chain(stated.entities());
+        for id in here {
             let held = rows
                 .entries()
                 .iter()
                 .any(|other| other.genesis == entry.genesis && other.key == *id);
             if !held {
+                let flag = stated.flag();
                 return Err(Error::usage(format!(
-                    "--as {id}: the store holds no todo {id}; add it first with `prodrome add {id} --body <text>`, or give --as a todo that the store holds"
+                    "{flag} {id}: the store holds no todo {id}; add it first with `prodrome add {id} --body <text>`, or give {flag} a todo that the store holds"
                 )));
             }
         }
@@ -555,16 +628,25 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             stamp,
         } => add(&store, id, body, detail, spec, stamp),
 
+        Command::Define {
+            name,
+            body,
+            start_definitions,
+            stamp,
+        } => define::define(&store, name, body, *start_definitions, stamp),
+
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),
         Command::Reopen { id, stamp } => lifecycle(&store, id, stamp, mk_reopened),
 
         Command::Revise { id, price, stamp } => {
             let todo = TodoId::new(id)?;
-            require_known(&store, &todo)?;
-            let (stated, others) = stated(&store, price)?;
+            let writable = require_known(&store, &todo)?;
+            let (stated, others) = stated(&store, price, &writable.words())?;
             let stated = stated.ok_or_else(|| {
-                Error::usage("revise needs a new price: give --priority, --deadline or --as")
+                Error::usage(
+                    "revise needs a new price: give --priority, --deadline, --as or --call",
+                )
             })?;
             let at = price::instant(stamp.at.as_deref())?;
             let actor = actor_of(stamp)?;
@@ -690,7 +772,8 @@ fn add(
     stamp: &Stamp,
 ) -> Result<Outcome, Error> {
     let todo = TodoId::new(id)?;
-    if known(store)?.contains(&todo) {
+    let writable = writable(store)?;
+    if writable.known.contains(&todo) {
         return Err(Error::usage(format!(
             "todo {id:?} is already in this store"
         )));
@@ -702,7 +785,7 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let (stated, others) = stated(store, price_args)?;
+    let (stated, others) = stated(store, price_args, &writable.words())?;
     let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, "")?;

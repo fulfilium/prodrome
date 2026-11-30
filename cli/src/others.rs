@@ -48,9 +48,13 @@ struct Opened {
 pub enum Opening {
     /// `--with DIR`, on `list` and `show`.
     With(PathBuf),
-    /// `--as DIR/TODO`, on `add` and `revise`: the text of the value, and
-    /// the directory.
-    As { text: String, dir: PathBuf },
+    /// `--as DIR/TODO` or `--arg DIR/TODO`, on `add` and `revise`: the
+    /// option, the text of the value, and the directory.
+    As {
+        flag: &'static str,
+        text: String,
+        dir: PathBuf,
+    },
 }
 
 impl Opening {
@@ -64,7 +68,7 @@ impl Opening {
     fn words(&self) -> String {
         match self {
             Opening::With(dir) => format!("--with {}", dir.display()),
-            Opening::As { text, .. } => format!("--as {text}"),
+            Opening::As { flag, text, .. } => format!("{flag} {text}"),
         }
     }
 }
@@ -91,9 +95,7 @@ pub enum Legacy {
 }
 
 /// A genesis as a reader prints it: its first 8 characters and `…`.
-pub fn short(genesis: &Hash) -> String {
-    format!("{}…", &genesis.as_str()[..8])
-}
+pub use prodrome::words::short;
 
 impl Others {
     /// No other store.
@@ -136,7 +138,8 @@ impl Others {
         Ok(())
     }
 
-    /// Open `dir` for the value `text` of `--as`, which names the todo
+    /// Open `dir` for the value `text` of `flag`, `--as` or `--arg`, which
+    /// names the todo
     /// `todo` of the store in `dir`, beside the store whose geneses are
     /// `home`. It answers the genesis of the one prodrome of `dir` that
     /// holds an event of `todo`.
@@ -148,6 +151,7 @@ impl Others {
     /// a store with no prodrome that holds `todo`, or with two.
     pub fn priced_as(
         &mut self,
+        flag: &'static str,
         text: &str,
         dir: PathBuf,
         todo: &TodoId,
@@ -155,6 +159,7 @@ impl Others {
         policy: &Untrusted,
     ) -> Result<Hash, Error> {
         let named = Opening::As {
+            flag,
             text: text.to_owned(),
             dir,
         };
@@ -163,7 +168,7 @@ impl Others {
         let (geneses, dag) = open(&named, policy)?;
         if !geneses.is_disjoint(home) {
             return Err(Error::usage(format!(
-                "{words}: this is the store you write to; write --as {todo}"
+                "{words}: this is the store you write to; write {flag} {todo}"
             )));
         }
         let left = left_out(&dag);
@@ -185,12 +190,12 @@ impl Others {
             [one] => one.clone(),
             [] => {
                 return Err(Error::usage(format!(
-                    "{words}: the store at {shown} holds no todo {todo}; give --as a todo that `prodrome list --store {shown}` shows"
+                    "{words}: the store at {shown} holds no todo {todo}; give {flag} a todo that `prodrome list --store {shown}` shows"
                 )))
             }
             [first, second, ..] => {
                 return Err(Error::usage(format!(
-                    "{words}: two stores at {shown} hold a todo {todo}, with the geneses {} and {}; name one by its genesis: --as {}/{todo} or --as {}/{todo}",
+                    "{words}: two stores at {shown} hold a todo {todo}, with the geneses {} and {}; name one by its genesis: {flag} {}/{todo} or {flag} {}/{todo}",
                     first.as_str(),
                     second.as_str(),
                     first.as_str(),
