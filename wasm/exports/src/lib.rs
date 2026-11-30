@@ -216,7 +216,9 @@ impl<P: Payload> Json for TodoEvent<P> {
 /// under its key field, each register under its name, and a value as its
 /// register's order sees it (a list under inclusion as its set), each
 /// datum as JSON: text, an enum's alternative and a reference as strings,
-/// an integer as a number, an instant as ISO, a list as an array.
+/// an integer as a number, an instant as ISO, a list as an array, and a
+/// term as its canonical print (SPEC §2), the string that a todo's spec
+/// crosses as.
 impl Json for Declared {
     fn key_fields(schema: &Declaration) -> Vec<&str> {
         vec![schema.key()]
@@ -326,6 +328,7 @@ fn datum_json(datum: &Datum) -> Value {
         Datum::Real(real) => json!(real.get()),
         Datum::Instant(at) => json!(iso(instant_of(*at))),
         Datum::List(items) => Value::Array(items.iter().map(datum_json).collect()),
+        Datum::Term(term) => json!(print_term(term.term())),
     }
 }
 

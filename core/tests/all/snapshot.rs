@@ -72,8 +72,11 @@ const ITEMS: [&str; 2] = ["item", "other"];
 /// One member of the price of a todo of `items`: a number; a todo of
 /// `claims`, read where it stands, a day earlier, after the completion of a
 /// todo of `items`, from the last tending of a todo of `items`, or beneath
-/// `n` offsets, so that some prints nest deeper than a stored event holds;
-/// or a todo of `items`.
+/// `n` offsets, so that the price nests as deep as a stored event holds and
+/// some snapshots nest deeper once the link puts the claim's function in
+/// place of the reference; or a todo of `items`. A store refuses a price
+/// that nests deeper than it holds (law 126), so `n` is at most 123: the
+/// offsets, the reference and a `Least` around them nest 126 levels.
 #[derive(Debug, Clone)]
 enum Member {
     Flat(f64),
@@ -94,7 +97,7 @@ fn a_member() -> impl Strategy<Value = Member> {
         1 => claim().prop_map(Member::Moved),
         1 => (item(), claim()).prop_map(|(event, todo)| Member::After(event, todo)),
         1 => (item(), claim()).prop_map(|(tended, todo)| Member::Recur(tended, todo)),
-        1 => (118usize..132, claim()).prop_map(|(n, todo)| Member::Deep(n, todo)),
+        1 => (118usize..=123, claim()).prop_map(|(n, todo)| Member::Deep(n, todo)),
         1 => item().prop_map(Member::Here),
     ]
 }

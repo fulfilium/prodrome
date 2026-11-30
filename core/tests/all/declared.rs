@@ -41,6 +41,8 @@ use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 
 use crate::common::draw::{a_draw, history, Draw};
+use crate::common::terms::an_open_term;
+use crate::declared_term::term_datum;
 use crate::schema_laws::{free, routed};
 
 #[path = "../schemas/proposal.rs"]
@@ -248,6 +250,7 @@ fn a_datum(ty: &Type) -> BoxedStrategy<Datum> {
         Type::List(item) => prop::collection::vec(a_datum(item), 0..3)
             .prop_map(Datum::List)
             .boxed(),
+        Type::Term => an_open_term().prop_map(|term| term_datum(&term)).boxed(),
     }
 }
 
@@ -301,6 +304,7 @@ fn a_type() -> impl Strategy<Value = Type> {
         Just(Type::ReferenceTo(String::new())),
         prop::sample::subsequence(vec!["p", "q", "r", "s"], 1..4)
             .prop_map(|alts| Type::Enum(alts.into_iter().map(str::to_owned).collect())),
+        Just(Type::Term),
     ];
     prop_oneof![
         3 => simple.clone(),
@@ -362,7 +366,8 @@ fn pointed(ty: &Type, to: &str) -> Type {
         | Type::Real
         | Type::Instant
         | Type::Reference
-        | Type::Enum(_) => ty.clone(),
+        | Type::Enum(_)
+        | Type::Term => ty.clone(),
     }
 }
 
@@ -468,13 +473,19 @@ fn broken(form: &Form, defect: u8, pick: usize) -> (String, Law) {
             return (text, Law::Canonical);
         }
         2 => {
-            match pick % 4 {
+            match pick % 5 {
                 0 => form.events.push(form.events[event].clone()),
                 1 => {
                     let field = form.events[event].fields[0].clone();
                     form.events[event].fields.push(field);
                 }
                 2 => form.events[event].name = "Change".to_owned(),
+                3 => {
+                    // Where a field is a term, an event may not take the
+                    // name of a constructor of a term.
+                    add_field(&mut form, "goal", Type::Term);
+                    form.events[event].name = "Least".to_owned();
+                }
                 _ => {
                     let alternatives = Type::Enum(vec!["p".to_owned(), "p".to_owned()]);
                     add_field(&mut form, "dup", alternatives);

@@ -8,7 +8,48 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added
+
+- **A declared schema can have a field whose type is a term** (issue 136).
+  The schema language has the new field type `Term()`. A field of this type
+  holds a term of SPEC section 7, such as a price or a goal, in the term's
+  canonical print. The parse of an event builds the term with the smart
+  constructors of a todo's spec, so it refuses a term that a constructor
+  refuses, with the constructor's words after the name of the field. A
+  reference in the term names a todo and not an object, so neither an
+  append nor `verify` checks it, and the store never evaluates, links or
+  expands the term. A reader links the term with `fpl::link_term`. A
+  register reads a term under `Discrete()`, and a list of terms under
+  `Inclusion()`. Two terms are one value when their canonical prints are
+  equal, so `Flat(value=0.0)` and `Flat(value=-0.0)`, which have one hash,
+  are two values. Where a field is a term, the unique law refuses an event
+  that takes the name of one of the 22 constructors of a term. The crate
+  `prodrome-declared` now depends on `prodrome-term`. The enums
+  `declared::Type` and `declared::Datum` have the new variants `Type::Term`
+  and `Datum::Term`, so a program that matches on them must handle the new
+  variants. The stored format gains a new field type only: a schema that
+  declares no `Term()` keeps its text and its name, and every stored byte,
+  print, hash and reading stays as it was. A program of an earlier version
+  refuses a schema text that names `Term()` under the grammar law, so it
+  reads no store at such a schema. SPEC section 6 states the rules, law 125
+  checks them, and `conformance/declared_term.py` holds hand-written
+  vectors.
+
 ### Fixed
+
+- **A store no longer writes an object that no reader can parse** (law
+  126). An append refuses an event whose object would print nesting deeper
+  than the 128 levels that the parser reads, with the nesting of the
+  object, and writes nothing. Before, a program could append a todo's
+  `SpecRevised` that it built without a parse, with a spec that nests more
+  than 126 levels: the store wrote the object, every reader left it out,
+  and `verify` reported it as an object that does not parse. A store that
+  holds such an object keeps it. The store makes the check where it seals
+  each object that it writes, so the check holds for every schema and for
+  the store on disk, the store in memory and the overlay. The new function
+  `literal::readable` states the check. The
+  generator of law 104 drew such specs, and it now draws them within the
+  bound.
 
 - **A holder of a cache file no longer drops a pair after another holder
   compacts the file** (issue 168). A holder keeps an index of the place,

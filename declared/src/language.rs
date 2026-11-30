@@ -19,6 +19,7 @@ const SIGNATURES: &[(&str, &[&str])] = &[
     ("Reference", &["to"]),
     ("Enum", &["alternatives"]),
     ("List", &["item"]),
+    ("Term", &[]),
     ("Register", &["name", "order", "inflationary", "writes"]),
     ("Discrete", &[]),
     ("Total", &["least"]),
@@ -77,6 +78,12 @@ pub enum Type {
     Enum(Vec<String>),
     /// A tuple of values of one type.
     List(Box<Type>),
+    /// `Term()`: a term of SPEC §7, such as `Least(terms=(Ref(todo='a'),
+    /// Flat(value=0.5)))`. The parse of an event builds the term with the
+    /// smart constructors, and it refuses what they refuse. A reference in
+    /// the term names an entity of a reading, not an object, so neither an
+    /// append nor `verify` checks it.
+    Term,
 }
 
 /// A register's order (design §3). Each order except `Machine` is a
@@ -308,6 +315,7 @@ impl Type {
                 "Reference",
                 "Enum",
                 "List",
+                "Term",
             ],
         )?;
         Ok(match ty.name.as_str() {
@@ -320,6 +328,7 @@ impl Type {
                 Some(to) => Type::ReferenceTo(text(to)?),
             },
             "Enum" => Type::Enum(each(ty, "alternatives", text)?),
+            "Term" => Type::Term,
             _ => Type::List(Box::new(Type::from_value(
                 required(ty, "item").map_err(|e| grammar(e.to_string()))?,
             )?)),
@@ -335,7 +344,8 @@ impl Type {
             | Type::Real
             | Type::Instant
             | Type::Reference
-            | Type::ReferenceTo(_) => {}
+            | Type::ReferenceTo(_)
+            | Type::Term => {}
         }
     }
 
@@ -357,6 +367,7 @@ impl Type {
                 )],
             ),
             Type::List(item) => Value::call("List", vec![("item".to_owned(), item.to_value())]),
+            Type::Term => Value::call("Term", vec![]),
         }
     }
 }

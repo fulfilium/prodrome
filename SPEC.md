@@ -93,11 +93,12 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`;
+`Findings`, `DeclaredTerms`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
-`BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`;
+`BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
+`DeclaredCase`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
@@ -504,6 +505,15 @@ since this grammar has tuples and no mapping.
     registers `event` writes, so a writer's add and complete of one entity
     were recorded as concurrent; objects written then keep their bytes and
     read as they did.)
+  - An append writes only an object that a reader parses back: it refuses
+    an event whose object would print nesting deeper than the 128 levels
+    that the parser reads (§2), before any object carries it, with the
+    nesting of the object (law 126). The check is the store's, so it holds
+    for every schema and every event, also one that a program built
+    without a parse, such as a `SpecRevised` whose spec nests too deep.
+    Before this rule a store wrote such an object, and every reader left it
+    out; a store that holds one keeps it, and `verify` reports it as an
+    object that does not parse.
   - A write to an INFLATIONARY register (§6) that is below, or does not
     stand on, the reading it supersedes is refused before any object
     carries it, by the same structural reading. The empty reading is
@@ -1051,7 +1061,8 @@ TEXT, in the §2 grammar under the schema language's own closed vocabulary:
 whose `Field(name, type)`s are in printed order, a type one of `Text()`,
 `Integer()`, `Real()`, `Instant()`, `Reference()` (a §3 name),
 `Reference(to)` (the name of an event of the constructor `to`),
-`Enum(alternatives)` and `List(item)`, and each `Register(name, order,
+`Enum(alternatives)`, `List(item)` and `Term()` (a term of §7), and each
+`Register(name, order,
 inflationary, writes)` ordered by one of `Discrete()`, `Total()` (over an
 integer or a real), `Total(least)` (the same order, over the numbers at or
 above `least`, an integer over an integer field and a real over a real
@@ -1062,7 +1073,8 @@ a set), written by `Write(event, field)`s. It is ADMITTED only when, in this
 order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
-an envelope's or the grammar's own; every event has the key field, a text;
+an envelope's or the grammar's own, nor, where a field is a term, the name of
+a constructor of §7; every event has the key field, a text;
 every event has `at`, an instant, and `actor`, a text; every
 `Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
@@ -1072,7 +1084,8 @@ events print as their constructor with every field in declared order, its
 registers are read as every register is (the maximal values of the
 frontier under the declared order), but an inflationary one is read as the
 maximal values of all its writes, and is held to §3's refusal. A declared
-schema carries no price.
+schema carries no price, and a term in a field is a value of the event, not
+a price.
 
 A `Real()` field holds a finite 64-bit float. Its literal is a float of §2,
 the print that a term's numbers have, so the grammar gains no spelling of
@@ -1103,6 +1116,60 @@ is no `E` event, which only a receipt brings. To name an object of another
 store, a schema declares `Reference()`. Law 21 does not change: a
 reference is a field and not a dep, so it adds no edge to the DAG (law
 107).
+
+A `Term()` field, in a list or not, holds a term of §7 as a VALUE: a
+function from instants to a fulfillment, whose references name entities of
+a set of stores (§7.2). The parse of an event builds the term from its
+literal with the smart constructors of §7, so it refuses each literal that
+the parse of a todo's spec refuses, with the words of the smart
+constructor after the name of the field, as in `Aimed.term: Flat.value
+must be in [0, 1], got 1.5`. A term prints in its canonical print (§2), so
+an event with a term field round-trips byte for byte, and the field adds no
+spelling to the grammar. A literal in another form, such as positional
+arguments, parses, and the event prints it in the canonical form. An append
+writes a term only as deep as a reader parses the object back (§3, law
+126): an object writes two levels above a field, `Change(event=E(field=…))`,
+so the print of a term in a field nests at most 126 levels, the bound of a
+todo's spec, and one level less for each list around it.
+
+Two terms are one value of a register exactly when their canonical prints
+are equal, so one value is one stored form. Two terms with one hash (§7.4)
+can have two prints, such as `Flat(value=0.0)` and `Flat(value=-0.0)`, and
+they are two values: `Discrete()` reads two concurrent writes of them as a
+conflict, and `Inclusion()` reads a list of terms as the set of their
+prints, which prints alike whatever the order of the list. A term keeps
+`-0.0`, as a todo's spec does, so a term field holds every term that a
+todo's spec holds. No other order reads a term.
+
+The admitted schema's vocabulary is its events and, where a field is a
+term, the 22 constructors of §7: `Absent`, `After`, `Arg`, `Call`, `Conj`,
+`Curve`, `CurvePoint`, `Decay`, `Flat`, `Gate`, `Importance`, `Least`,
+`Offset`, `OffsetBy`, `Periodic`, `Piece`, `Piecewise`, `Recur`, `Ref`,
+`RefIn`, `Shift` and `Within`. The unique law keeps the two sets apart, so
+a schema with a term field names no event with one of these names, and a
+schema whose events already take one of them cannot gain a term field: it
+keeps its text, and a new schema with new event names holds the terms. A
+program of a version before `Term()` refuses a declaration that names it
+under the grammar law, because `Term` is no constructor of its schema
+language; it reads no store at that schema, and so it misreads none.
+
+A term field's references and calls are not the store's. A reference
+inside a term names an entity of a reading, and not an object, so an
+append and `verify` do not check it, `verify` reports none, and it adds no
+edge to the DAG. A term admits a `Call` (§7.5) in its literal form, as a
+todo's spec does, and the parse checks no body: the call names its body by
+the body's hash, so its meaning does not depend on the store that holds the
+event, and only whether a reader holds the body does. The store's reading
+never evaluates, links or expands the term: the schema has no price, and
+nothing refers to an event of a declared schema, so the term is no node of
+a link (§7.2), lies on no loop, and closes none. A reader does what the
+store does not. It chooses the set of stores that the references name and
+the home store whose bodies the calls call, and it links the term with
+`link_term`, as a term that is no node's function: `steps` gives the nodes
+that the term reads and the stores that the set lacks, a call that does
+not expand is `Unknown`, and a reference to a node on a loop reads `∅`
+there. Whether a store should see the references of a declared term, so
+that it can report a missing referent, is an open question of its own.
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -1692,7 +1759,7 @@ function, its revisions and its lifecycle, a completed child reads 1.0 from
 its completion, and a reference to an unpriced todo links and reads `∅`,
 which a conjunction passes over. `link_term` links a term that is no node's
 function, as if it were the function of a node of `prodrome` that nothing
-refers to.
+refers to, such as the term of a `Term()` field of a declared event (§6).
 
 **One value for the rows of a reading.** `Links::new(stores)` is a value
 that answers `link`, `link_term` and `lacks` for any node of `stores`, and
@@ -1924,8 +1991,11 @@ term within the bound of depth can still print deeper than the parse reads
 (§2): an object writes two levels above the term of its event,
 `Change(event=SpecRevised(spec=…))`, so the NESTING of the print of the
 term (§2, the level of its deepest expression) is at most `MAX_DEPTH − 2`,
-126 (`TERM_NESTING`). A deeper snapshot is refused (`Nests`), because a
-reader of the store would leave its object out.
+126 (`TERM_NESTING`). A deeper snapshot is refused (`Nests`), because the
+store refuses to write an object that nests deeper than the parse reads
+(§3, law 126). Each layer of a term holds its children one level or more
+deeper in its print, so a term within `TERM_NESTING` is within the bound
+on depth.
 
 The command line writes a snapshot with `--snapshot-of TODO` or
 `--snapshot-of DIR/TODO`, at the write's instant, and the note of the write
@@ -4302,6 +4372,71 @@ refuse alike.
     `wasm/exports/src/json_text.rs::a_term_beyond_the_bound_is_refused_with_the_bound`,
     `wasm/exports/src/json_text.rs::a_key_given_twice_is_refused`,
     `wasm/src/reference.rs::a_term_at_the_bound_crosses_every_export_on_one_mib`.
+
+Law 125 is the `Term()` field of a declared schema (§6, "A schema may be
+declared"). A schema that declares no `Term()` keeps its text, its name and
+every reading, and laws 105 to 107 and 112 hold over schemas with term
+fields: their tests declare one and draw its terms from the generator of
+law 125.
+
+125. **A term field holds a term.** For every term of the smart
+    constructors, with references, calls, `0.0` and `-0.0`, the parse of an
+    event whose `Term()` field is the canonical print of the term gives that
+    term and that print, the event prints back the same text, and a store
+    writes it as an object whose parse gives the same event; so does a list
+    of terms. A term in positional form parses, and the event prints it in
+    the canonical form. The parse refuses each literal that a smart
+    constructor refuses, in the field or deeper, with the words of the
+    constructor after the name of the field. Under `Discrete()` two terms
+    are one value exactly when their prints are equal, also where their
+    hashes are equal, and under `Inclusion()` two lists are one value
+    exactly when they hold the same prints, which print alike in any order;
+    both are partial orders. Two writers who state two terms of one entity
+    at once read, after a sync, one value where the terms print alike and a
+    conflict where they do not, and each replica reads the same prints. An
+    event with a term field gives no reference to the append or to
+    `verify`; a store writes and reads a call that no store's bodies hold
+    and one whose expansion is deeper than the bound, so it expands no
+    call; and a reader that links the term steps to each node that it
+    names, names each store that the set lacks, and reads `∅` for a node on
+    a loop. Where a field is a term, an event that takes the name of any of
+    the 22 constructors of §7 is refused under the unique law, a register
+    over a term under `Total()` under the typing law, and an inflationary
+    one under `Discrete()` under the bottom law. Such a schema nests the
+    constructors of §7 with the fields of the todo schema, so the two
+    compose (law 109).
+    `declared_term.rs::a_term_field_round_trips_byte_for_byte`,
+    `declared_term.rs::a_refused_term_is_refused_in_the_words_of_its_constructor`,
+    `declared_term.rs::the_orders_over_terms_compare_prints`,
+    `declared_term.rs::concurrent_terms_read_by_their_prints`,
+    `declared_term.rs::a_term_field_names_no_object_and_a_reader_links_it`,
+    `declared_term.rs::a_term_field_keeps_the_laws_of_admission`,
+    `declared_term.rs::a_term_field_composes_with_the_todo_schema`,
+    `declared.rs::a_lawful_schema_is_admitted_in_its_canonical_print`,
+    `declared.rs::a_broken_schema_is_refused_under_the_law_it_breaks`.
+    `conformance/declared_term.py` holds events of a schema of aims, each
+    with its canonical print, its object and the object's name, or its
+    refusal: the record of issue 136, a positional form, `0.0` and `-0.0`,
+    a `RefIn`, a call, a list, three refusals by a smart constructor, a
+    term written as a string, and the bound of law 126 in a field and in a
+    list: `declared_term.rs::the_term_vectors_read_as_frozen`.
+
+Law 126 is the append's bound on the nesting of an object (§3,
+"Appending writes a `Change`").
+
+126. **A store writes only an object that a reader parses.** An append
+    refuses an event whose object would print nesting deeper than the 128
+    levels that the parser reads, with the nesting of the object, and
+    writes nothing; it writes every event within the bound, and the object
+    parses back to the event. A todo's `SpecRevised` that a program built
+    with a spec nesting 126 levels is written by the store in memory and by
+    the store on disk, and one nesting 127 levels is refused. A declared
+    event whose term nests 126 levels in a field, or 125 in a list, is
+    written, and one level more parses as an event and is refused by the
+    append.
+    `readable.rs::a_store_writes_only_an_object_that_a_reader_parses`,
+    `declared_term.rs::a_term_field_is_written_as_deep_as_a_reader_parses`,
+    `declared_term.rs::the_term_vectors_read_as_frozen`.
 
 ## 10. Non-goals
 

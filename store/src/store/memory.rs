@@ -13,8 +13,8 @@ use crate::store::{Form, HuskObject, Sender};
 use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
-use prodrome_data::event::{canonical_envelope, parents_of, rests_on, Envelope, Hash};
-use prodrome_data::literal::ProdromeError;
+use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
+use prodrome_data::literal::{print_literal, readable, ProdromeError};
 use prodrome_data::schema::Schema;
 
 /// A store's objects as it last read them, and their fold.
@@ -77,17 +77,22 @@ pub struct Verified<E> {
 impl<E: Schema> Verified<E> {
     /// An object sealed here, and the print it is named by, which is what
     /// its file holds.
-    pub fn sealed(object: Envelope<E>) -> Printed<E> {
-        let print = canonical_envelope(&object).into_bytes();
+    ///
+    /// # Errors
+    ///
+    /// The print nests deeper than a reader parses ([`readable`]): a store
+    /// writes no object that it cannot read back (SPEC §3, law 126).
+    pub fn sealed(object: Envelope<E>) -> Result<Printed<E>, ProdromeError> {
+        let print = print_literal(readable(&object.to_value())?).into_bytes();
         let name = Hash::of_bytes(&print);
-        (
+        Ok((
             Verified {
                 name,
                 object,
                 form: Form::Whole,
             },
             print,
-        )
+        ))
     }
 
     pub fn name(&self) -> &Hash {
@@ -252,7 +257,7 @@ impl<E: Schema> Memory<E> {
         }
         let deps = deps_for(self.folded()?, &prodrome, &event)?;
         let (verified, print) =
-            Verified::sealed(Envelope::Change(mk_change(genesis, deps, event)?));
+            Verified::sealed(Envelope::Change(mk_change(genesis, deps, event)?))?;
         Ok((verified.name.clone(), Some((verified, print))))
     }
 

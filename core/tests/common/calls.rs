@@ -137,3 +137,27 @@ pub fn a_call(inner: BoxedStrategy<Term>, keys: Vec<&'static str>) -> BoxedStrat
     ]
     .boxed()
 }
+
+/// A term as a program writes it into a field (SPEC law 125): an open term
+/// with references, a call over one, or a term that holds `0.0` or `-0.0`,
+/// two numbers with one hash (SPEC §7.4) and two prints.
+pub fn a_written_term() -> BoxedStrategy<Term> {
+    use crate::common::terms::{an_open_term, TODOS};
+    let zero = prop::sample::select(vec!["0.0", "-0.0"]);
+    let signed = prop_oneof![
+        zero.clone().prop_map(|z| format!("Flat(value={z})")),
+        zero.clone()
+            .prop_map(|z| format!("Offset(delta={z}, term=Ref(todo='alpha'))")),
+        zero.clone()
+            .prop_map(|z| format!("Conj(terms=(Flat(value=0.5), Ref(todo='beta')), p={z})")),
+        (zero.clone(), zero)
+            .prop_map(|(a, b)| format!("Least(terms=(Flat(value={a}), Flat(value={b})))")),
+    ]
+    .prop_map(|text| parse_term(&text).unwrap_or_else(|e| panic!("{text}: {e}")));
+    prop_oneof![
+        3 => an_open_term().boxed(),
+        1 => a_call(an_open_term().boxed(), TODOS.to_vec()),
+        2 => signed,
+    ]
+    .boxed()
+}

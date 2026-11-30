@@ -7,23 +7,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use prodrome::dag::{Finding, Unmet};
 use prodrome::declared::{Declaration, Declared, Law};
 use prodrome::event::{canonical_envelope, parse_event, seal_hash, Envelope, Hash};
+use prodrome::fpl::print_term;
 use prodrome::genesis::mk_genesis;
 use prodrome::policy::Everything;
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
+use prodrome::term::Term;
 use proptest::prelude::*;
+
+use crate::common::calls::a_written_term;
 
 /// Probes that are measured, and notes that cite measurements: `sources`
 /// must name `Measured` events, and `seen` may name any object, also of
-/// another store.
+/// another store. The term `claim` of a citation is drawn (law 125): its
+/// references name todos that no store of the script holds, and neither an
+/// append nor `verify` reads it.
 const CITATIONS: &str = "Schema(key='probe', events=(\
 Event(name='Cited', fields=(Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='sources', type=List(item=Reference(to='Measured'))), \
-Field(name='seen', type=Reference()))), \
+Field(name='seen', type=Reference()), Field(name='claim', type=Term()))), \
 Event(name='Measured', fields=(Field(name='probe', type=Text()), Field(name='at', type=Instant()), \
 Field(name='actor', type=Text()), Field(name='level', type=Integer())))), registers=())";
 
 fn citations() -> Declaration {
     Declaration::admit(CITATIONS).expect("the schema of citations is lawful")
+}
+
+/// A claim that refers to a todo of another store.
+fn claim() -> Term {
+    prodrome::fpl::parse_term("RefIn(store='elsewhere', entity='ring-625')").expect("a term")
 }
 
 /// The time of the step `step`.
@@ -43,12 +54,20 @@ fn measured(schema: &Declaration, actor: &str, step: usize, level: u8) -> Declar
     .expect("a measurement parses")
 }
 
-fn cited(schema: &Declaration, actor: &str, step: usize, source: &Hash, seen: &Hash) -> Declared {
+fn cited(
+    schema: &Declaration,
+    actor: &str,
+    step: usize,
+    (source, seen): (&Hash, &Hash),
+    claim: &Term,
+) -> Declared {
     parse_event::<Declared>(
         schema,
         &format!(
-            "Cited(probe='p0', at={}, actor='{actor}', sources=('{source}',), seen='{seen}')",
-            at(step)
+            "Cited(probe='p0', at={}, actor='{actor}', sources=('{source}',), seen='{seen}', \
+             claim={})",
+            at(step),
+            print_term(claim)
         ),
     )
     .expect("a citation parses")
@@ -126,19 +145,20 @@ fn unmet(replica: &MemoryStore<Declared>) -> BTreeSet<(Hash, String, Hash, Unmet
 
 /// A step of a script: the replica `.0` writes a measurement, or a
 /// citation whose source and seen object are the names that two numbers
-/// pick, or receives what the other replica holds.
+/// pick, with a drawn term as its claim, or receives what the other replica
+/// holds.
 #[derive(Debug, Clone)]
 enum Step {
     Measure(usize, u8),
-    Cite(usize, usize, usize),
+    Cite(usize, usize, usize, Term),
     Receive(usize),
 }
 
 fn a_step() -> impl Strategy<Value = Step> {
     prop_oneof![
         2 => (0usize..2, any::<u8>()).prop_map(|(at, level)| Step::Measure(at, level)),
-        3 => (0usize..2, any::<usize>(), any::<usize>())
-            .prop_map(|(at, source, seen)| Step::Cite(at, source, seen)),
+        3 => (0usize..2, any::<usize>(), any::<usize>(), a_written_term())
+            .prop_map(|(at, source, seen, claim)| Step::Cite(at, source, seen, claim)),
         1 => (0usize..2).prop_map(Step::Receive),
     ]
 }
@@ -207,7 +227,7 @@ proptest! {
                         names.push(name);
                     }
                 }
-                Step::Cite(at, source, seen) => {
+                Step::Cite(at, source, seen, claim) => {
                     let (source, seen) = (
                         names[source % names.len()].clone(),
                         names[seen % names.len()].clone(),
@@ -215,7 +235,7 @@ proptest! {
                     let held = replicas[at].held().expect("holds").dag;
                     let refused = held.get(&source).is_some() && kinds[&source] != Kind::Measured;
                     let written = replicas[at]
-                        .append(cited(&schema, actor(at), step, &source, &seen));
+                        .append(cited(&schema, actor(at), step, (&source, &seen), &claim));
                     prop_assert_eq!(written.is_err(), refused, "{:?}", written);
                     if let Ok(name) = written {
                         if kinds.insert(name.clone(), Kind::Cited).is_none() {
@@ -269,7 +289,7 @@ fn a_citation_names_a_measurement() {
         .append(measured(&schema, "bo", 1, 7))
         .expect("written");
     let citation = here
-        .append(cited(&schema, "ada", 2, &elsewhere, &nowhere()))
+        .append(cited(&schema, "ada", 2, (&elsewhere, &nowhere()), &claim()))
         .expect("a name that the store does not hold is taken");
     let found = here.held().expect("holds").dag.verify(&Everything);
     assert_eq!(found.len(), 1, "{found:?}");
@@ -286,7 +306,7 @@ fn a_citation_names_a_measurement() {
 
     // The genesis is held, and it is no measurement.
     let refused = here
-        .append(cited(&schema, "ada", 3, &genesis, &genesis))
+        .append(cited(&schema, "ada", 3, (&genesis, &genesis), &claim()))
         .unwrap_err();
     assert!(
         refused

@@ -5,7 +5,7 @@
 //! holds it. The parser refuses a print whose nesting is more than
 //! [`MAX_DEPTH`](super::MAX_DEPTH).
 
-use super::Value;
+use super::{ProdromeError, Value, MAX_DEPTH};
 
 /// The nesting of the print of `value`.
 pub fn nesting(value: &Value) -> usize {
@@ -17,6 +17,24 @@ pub fn nesting(value: &Value) -> usize {
         Value::Tuple(items) => below(items.iter()),
         Value::Call(call) => below(call.fields.iter().map(|(_, value)| value)),
     }
+}
+
+/// `value`, where the parser reads its print: where its nesting is at most
+/// [`MAX_DEPTH`]. A store calls it before it writes an object, so that it
+/// writes no object that a reader cannot parse (SPEC §3, law 126).
+///
+/// # Errors
+///
+/// The print of `value` nests deeper than [`MAX_DEPTH`], with its nesting.
+pub fn readable(value: &Value) -> Result<&Value, ProdromeError> {
+    let nests = nesting(value);
+    if nests > MAX_DEPTH {
+        return Err(ProdromeError::invalid(format!(
+            "the print of the object nests {nests} levels deep, and a reader parses an object to \
+             {MAX_DEPTH} levels: write a value that nests less deep"
+        )));
+    }
+    Ok(value)
 }
 
 /// The nesting of an expression whose elements are `items`: none for no

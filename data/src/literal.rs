@@ -9,7 +9,7 @@ pub mod codec;
 mod nesting;
 pub mod printable;
 
-pub use nesting::nesting;
+pub use nesting::{nesting, readable};
 
 use std::fmt::Write as _;
 

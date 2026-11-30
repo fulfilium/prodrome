@@ -518,7 +518,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         }
         let nonce = format!("{:016x}{:016x}", random(), random());
         let genesis = Envelope::Genesis(mk_genesis(label, &nonce)?);
-        decision.write(Verified::sealed(genesis))
+        decision.write(Verified::sealed(genesis)?)
     }
 
     /// Write `event` as a `Change` over its entity's heads, or answer the
@@ -576,7 +576,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             Attestation::Standing(previous) => return Ok(previous),
             Attestation::Fresh(snapshot) => snapshot,
         };
-        decision.write(Verified::sealed(Envelope::Snapshot(snapshot)))
+        decision.write(Verified::sealed(Envelope::Snapshot(snapshot))?)
     }
 
     /// Join two or more tips into one `Woven`: a legacy store's merge (SPEC
@@ -591,7 +591,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             None => decision.memory.dag().tips_in(&None).into_iter().collect(),
         };
         self.require_present(&on)?;
-        decision.write(Verified::sealed(mk_woven(on, event)?))
+        decision.write(Verified::sealed(mk_woven(on, event)?)?)
     }
 
     /// Take in, verified, everything that `digest` in `source` rests on, and
@@ -1357,7 +1357,7 @@ mod tests {
     /// One object written as the writers above write theirs: under a
     /// decision, into a memory that has just looked.
     fn put(store: &Store, object: Envelope<TodoEvent<Todo>>) -> Result<Hash, ProdromeError> {
-        store.decision()?.write(Verified::sealed(object))
+        store.decision()?.write(Verified::sealed(object)?)
     }
 
     fn change(store: &Store, name: &Hash) -> Change<TodoEvent<Todo>> {
