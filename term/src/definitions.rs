@@ -3,7 +3,8 @@
 //! live"): one event, `Defined(name, at, actor, body, note)`, which gives the
 //! name `name` the body `body`.
 //!
-//! The key of a `Defined` is its name, a [`Name`]. Each `Defined` writes the
+//! The key of a `Defined` is its name, a [`Word`]: an identifier that does
+//! not read as a hash. Each `Defined` writes the
 //! one register of its name, whose order is discrete. So a later `Defined` of
 //! a name replaces each earlier one that its writer saw, and two writers who
 //! define one name without seeing each other give the register two
@@ -23,7 +24,7 @@
 
 use std::convert::Infallible;
 
-use prodrome_data::event::{Actor, Name};
+use prodrome_data::event::Actor;
 use prodrome_data::fold::sole::{One, Only, Whole};
 use prodrome_data::literal::codec::{Constructor, Fields, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Value, Vocabulary};
@@ -31,6 +32,7 @@ use prodrome_data::schema::headed::{Body as Part, Constructors, Event};
 
 use crate::term::schema::signatures;
 use crate::term::Body;
+use crate::word::Word;
 
 /// The one event constructor of the schema, with its declared field order.
 const DEFINED: Constructor = ("Defined", &["name", "at", "actor", "body", "note"]);
@@ -68,7 +70,7 @@ pub type DefinitionsVocabulary = Constructors<Definition>;
 /// The event `Defined(name, at, actor, body, note)`.
 #[must_use]
 pub fn mk_defined(
-    name: Name,
+    name: Word,
     at: Datetime,
     actor: Actor,
     body: Body,
@@ -86,7 +88,7 @@ pub fn mk_defined(
 }
 
 impl Part for Definition {
-    type Key = Name;
+    type Key = Word;
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Definitions>>;
     type Refusal = Infallible;

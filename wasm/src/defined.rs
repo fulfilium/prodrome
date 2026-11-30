@@ -156,7 +156,7 @@ fn every_export_answers_the_snapshot_of_a_store_with_definitions() {
 /// The free `entries` answers what `prodrome list --json` answers, whole.
 /// `Todos.entries` gives each row the same value, the same reason where it
 /// does not link, the same loop, function and stream, the same words of its
-/// calls (`shown`, `calls` and `unexpanded`), in the same order, and the
+/// calls (`shown`, `calls`, `unexpanded` and `waits`), in the same order, and the
 /// same names of the bodies (`definitions`).
 /// And the link that `link_nodes` gives each row, over the set that
 /// `Todos.prices` answers, reads the row's value at the instant, or does not
@@ -202,6 +202,7 @@ fn the_module_reads_each_row_as_the_command_line() {
                 "shown",
                 "calls",
                 "unexpanded",
+                "waits",
             ] {
                 assert_eq!(row[key], theirs[key], "{todo} {key} {untrusted}");
             }

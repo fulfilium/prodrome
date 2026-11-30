@@ -49,7 +49,7 @@ pub const VECTORS: Table = Table(&[
     ("Loops", &["cases"]),
     ("Hashes", &["cases"]),
     ("Expansions", &["bodies", "calls", "gas"]),
-    ("Defines", &["untrusted", "cases"]),
+    ("Defines", &["untrusted", "cases", "unread"]),
     ("Findings", &["schema", "untrusted", "cases"]),
     // --- one case of each ---------------------------------------------------
     (
@@ -189,6 +189,8 @@ pub const VECTORS: Table = Table(&[
     // The hashes of the bodies that a name's register reads, confirmed and
     // claimed.
     ("Named", &["name", "confirmed", "claimed"]),
+    // A print that is no event of the schema, and why.
+    ("Unread", &["why", "event"]),
     // One `fulfillment` sample: the moment and the number.
     ("Sample", &["now", "value"]),
     // One knot of a series (§7 breakpoints).

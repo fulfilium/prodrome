@@ -100,7 +100,7 @@ pub use prodrome::declared::Declared;
 use prodrome::declared::{Datum, Declaration, Slot};
 use prodrome::definitions::{Definitions, DefinitionsVocabulary};
 use prodrome::event::{
-    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, Name, TodoEvent,
+    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, TodoEvent,
 };
 use prodrome::fold::sole::Only;
 use prodrome::fold::{prodrome_of, Kind, Product};
@@ -108,7 +108,6 @@ use prodrome::fpl::{datetime_of, instant_of, iso, print_body, print_term, Instan
 use prodrome::literal::{Datetime, Value as Literal};
 use prodrome::payload::Payload;
 use prodrome::policy::Everything;
-use prodrome::policy::Policy;
 use prodrome::registers::Node;
 use prodrome::schema::both::{Both, Listed, Union};
 use prodrome::schema::side::Side;
@@ -117,9 +116,9 @@ use prodrome::sides::Sided;
 use prodrome::sign::{Proof, Registrar, Secret};
 pub use prodrome::store::Sender;
 use prodrome::store::{MemoryStore, Replica as _};
-use prodrome::term::Bodies;
 use prodrome::todo::{self, TodoVocabulary};
 use prodrome::view::{list_order, Entry};
+use prodrome::word::Word;
 use prodrome::words::Words;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -241,7 +240,7 @@ impl Json for Definitions {
         vec!["name"]
     }
 
-    fn key_values(key: &Name) -> Vec<Value> {
+    fn key_values(key: &Word) -> Vec<Value> {
         vec![json!(key.as_str())]
     }
 
@@ -1514,7 +1513,12 @@ fn moment<E: Schema>(read: &Read<'_, E>, at: Option<String>) -> Result<Datetime,
     read.moment(parse_moment("at", at)?)
 }
 
-fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>, words: &Words<'_>) -> Value {
+fn json_entry<E: RowJson>(
+    schema: &E::Vocabulary,
+    entry: &Entry<E>,
+    words: &Words<'_>,
+    at: Instant,
+) -> Value {
     let head: Vec<(&str, Value)> =
         std::iter::once(("genesis", json!(entry.genesis.as_ref().map(Hash::as_str))))
             .chain(keyed::<E>(schema, &entry.key))
@@ -1560,7 +1564,7 @@ fn json_entry<E: RowJson>(schema: &E::Vocabulary, entry: &Entry<E>, words: &Word
                 ("stream", names(&entry.stream)),
                 ("begun", json!(iso(instant_of(entry.begun)))),
             ])
-            .chain(prodrome_wire::json_calls(entry, words))
+            .chain(prodrome_wire::json_calls(entry, words, at))
             .collect(),
     )
 }
@@ -1594,21 +1598,30 @@ where
     let policy = parse_policy(untrusted, read.dag)?;
     let moment = moment(&read, at)?;
     let names = E::names(read.nodes, &policy);
-    let mut rows =
-        prodrome::view::entries(nodes, bodies, moment, &policy).map_err(|e| e.to_string())?;
+    let prodrome::view::Read {
+        set,
+        entries: mut rows,
+    } = prodrome::view::read_with(
+        nodes,
+        bodies,
+        moment,
+        &policy,
+        &prodrome::fpl::Stores::new(),
+    )
+    .map_err(|e| e.to_string())?;
     rows.sort_by(list_order);
     let schema = E::side_vocabulary(&replica.replica.schema);
-    let limit = Policy::<E::Side>::limit(&policy);
     let entries = rows
         .iter()
         .map(|entry| {
             let home = prodrome_of(entry.genesis.as_ref());
-            let words = Words {
-                named: names.of(&home),
-                bodies: bodies.get(&home).unwrap_or(&NO_BODIES),
-                limit,
-            };
-            json_entry(schema, entry, &words)
+            let named = names.of(&home);
+            json_entry(
+                schema,
+                entry,
+                &Words::of(&set, home, named),
+                instant_of(moment),
+            )
         })
         .collect();
     read.answer(vec![
@@ -1617,9 +1630,6 @@ where
         ("definitions", prodrome_wire::json_definitions(&names)),
     ])
 }
-
-/// The bodies of a prodrome that holds no `Defined`.
-static NO_BODIES: Bodies = Bodies::new();
 
 /// §6.1 and §6.4, per prodrome: the environment FPL's terms read at `at`
 /// under `untrusted`, and every entity's fulfillment function (`absent`

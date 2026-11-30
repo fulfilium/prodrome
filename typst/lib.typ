@@ -206,21 +206,28 @@
 
 // --- the list ----------------------------------------------------------------
 
-/// The words of the stores (`data.definitions`): each word with the first 12
-/// characters of the hash of each body that it names, two or more where
-/// writers who did not see each other gave it two bodies, and none where
-/// only a writer whom the reading does not trust defined it. Nothing for
-/// stores that define no word.
+/// The words of the stores (`data.definitions`, one member for each
+/// prodrome that holds a `Defined`): each word with the first 12 characters
+/// of the hash of each body that it names, two or more where writers who did
+/// not see each other gave it two bodies, and none where only a writer whom
+/// the reading does not trust defined it. Where several prodromes define
+/// words, each list is headed by the first 12 characters of its genesis.
+/// Nothing for stores that define no word.
 #let _definitions(data) = {
-  let words = data.at("definitions", default: (:))
-  if words.len() > 0 {
+  let members = data.at("definitions", default: ()).filter(m => m.names.len() > 0)
+  if members.len() > 0 {
     heading(level: 2)[Definitions]
-    list(..words.pairs().map(((word, hashes)) => _sep(
-      raw(word),
-      if hashes.len() == 0 [defined only by an untrusted writer] else if hashes.len() == 1 {
-        raw(hashes.at(0).slice(0, 12))
-      } else [in conflict: #hashes.map(h => raw(h.slice(0, 12))).join([, ])],
-    )))
+    for member in members {
+      if members.len() > 1 {
+        _aside("store", if member.genesis == none [The legacy chain] else [Store #raw(member.genesis.slice(0, 12))])
+      }
+      list(..member.names.pairs().map(((word, hashes)) => _sep(
+        raw(word),
+        if hashes.len() == 0 [defined only by an untrusted writer] else if hashes.len() == 1 {
+          raw(hashes.at(0).slice(0, 12))
+        } else [in conflict: #hashes.map(h => raw(h.slice(0, 12))).join([, ])],
+      )))
+    }
   }
 }
 

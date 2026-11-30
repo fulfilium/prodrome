@@ -21,6 +21,7 @@ pub mod definitions;
 pub mod fpl;
 pub mod schedule;
 pub mod term;
+pub mod word;
 
 // The property tests' case counts, one rule with the core's tests.
 #[cfg(test)]

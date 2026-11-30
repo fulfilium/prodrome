@@ -126,35 +126,45 @@ pub fn list(reading: &Reading, waits: &mut Waits) -> String {
             provisional(entry)
         ));
     }
-    if let Some(defined) = defined(reading) {
-        out.push(defined);
-    }
+    out.extend(defined(reading));
     out.join("\n")
 }
 
-/// The words of the store, as the last line of `list` says them, by name:
-/// a word that names one body, a word in conflict with the hash of each
-/// body, and a word that only a writer whom the policy does not trust
-/// defines. `None` for a store with no `Defined`.
-fn defined(reading: &Reading) -> Option<String> {
-    let words: Vec<String> = reading
-        .rows
-        .names()
-        .iter()
-        .flat_map(|(_, named)| named.iter())
-        .map(|(name, reads)| match reads {
-            Reads::One(_) => name.to_string(),
-            Reads::Conflict(hashes) => {
-                let all: Vec<String> = hashes.iter().map(short).collect();
-                format!("{name} (in conflict: {})", all.join(", "))
-            }
-            Reads::Claimed(claims) => {
-                let by: Vec<String> = claims.iter().map(|(_, actor)| actor.to_string()).collect();
-                format!("{name} (only claimed, by {})", by.join(", "))
-            }
+/// The words of the store, as the last lines of `list` say them: one line
+/// for each prodrome that holds a `Defined`, as the JSON's `definitions`
+/// has one member for each, with the prodrome's genesis where the store
+/// holds more than one such prodrome. Each word by name: a word that names
+/// one body, a word in conflict with the hash of each body, and a word that
+/// only a writer whom the policy does not trust defines.
+fn defined(reading: &Reading) -> Vec<String> {
+    let names: Vec<_> = reading.rows.names().iter().collect();
+    let several = names.len() > 1;
+    names
+        .into_iter()
+        .map(|(prodrome, named)| {
+            let words: Vec<String> = named
+                .iter()
+                .map(|(name, reads)| match reads {
+                    Reads::One(_) => name.to_string(),
+                    Reads::Conflict(hashes) => {
+                        let all: Vec<String> = hashes.iter().map(short).collect();
+                        format!("{name} (in conflict: {})", all.join(", "))
+                    }
+                    Reads::Claimed(claims) => {
+                        let by: Vec<String> =
+                            claims.iter().map(|(_, actor)| actor.to_string()).collect();
+                        format!("{name} (only claimed, by {})", by.join(", "))
+                    }
+                })
+                .collect();
+            let label = match (several, prodrome) {
+                (false, _) => String::new(),
+                (true, Prodrome::Genesis(genesis)) => format!(" in {}", short(genesis)),
+                (true, Prodrome::Legacy) => " in the legacy chain".to_owned(),
+            };
+            format!("defined{label}: {}", words.join(", "))
         })
-        .collect();
-    (!words.is_empty()).then(|| format!("defined: {}", words.join(", ")))
+        .collect()
 }
 
 /// A field of `show`: its name in a column of eleven, and its value. A name

@@ -186,7 +186,7 @@ pub use prodrome_reading::{fold, names, schema, sides, todo, view, words};
 // re-exports the constructors, the print and the parse of a term with the
 // evaluator.
 pub use prodrome_fpl::{breaks, chain, fpl, observe};
-pub use prodrome_term::{definitions, schedule, term};
+pub use prodrome_term::{definitions, schedule, term, word};
 
 // The events and the payload of the todo schema, from `prodrome-todo`, at
 // the paths that a program has always named. `todo` and `fold` re-export

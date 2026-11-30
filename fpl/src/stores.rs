@@ -117,8 +117,7 @@ impl Stores {
     /// The bodies of `prodrome`; none where the set holds none.
     #[must_use]
     pub fn bodies(&self, prodrome: &Prodrome) -> &Bodies {
-        static NONE: Bodies = Bodies::new();
-        self.bodies.get(prodrome).unwrap_or(&NONE)
+        self.bodies.get(prodrome).unwrap_or(Bodies::none())
     }
 
     /// The limit of the gas of one call.

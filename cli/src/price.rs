@@ -5,14 +5,15 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::PathBuf;
 
-use prodrome::event::{Hash, Name, TodoId};
+use prodrome::event::{Hash, TodoId};
 use prodrome::fpl::{
     self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref,
     mk_ref_in, Delta, Instant,
 };
 use prodrome::literal::Datetime;
-use prodrome::names::Reads;
+use prodrome::names::Unresolved;
 use prodrome::term::{mk_call, Argument, KernelF, Sort, Term, TermF};
+use prodrome::word::Word;
 use prodrome::words::{self, Words};
 
 use crate::command::Price;
@@ -70,14 +71,14 @@ pub struct Called {
 /// What `--call` names: a word of the store, or the hash of a body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Callee {
-    Name(Name),
+    Word(Word),
     Hash(Hash),
 }
 
 impl fmt::Display for Callee {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Callee::Name(name) => write!(f, "{name}"),
+            Callee::Word(word) => write!(f, "{word}"),
             Callee::Hash(hash) => write!(f, "{hash}"),
         }
     }
@@ -222,10 +223,12 @@ impl fmt::Display for Target {
 }
 
 impl Named {
-    /// One value of `flag`, `--as` or `--arg`. The text splits at its last `/`, because a todo id
-    /// holds no `/`. The part after it is the todo. The part before it is a
-    /// genesis where it is exactly 64 lowercase hex characters, and the path
-    /// of a store directory otherwise.
+    /// One value of `flag`, `--as` or `--arg`. `todo:ID` names the todo
+    /// `ID` of this store, also where `ID` reads as a number
+    /// ([`words::TODO_PREFIX`]). Otherwise the text splits at its last `/`,
+    /// because a todo id holds no `/`. The part after it is the todo. The
+    /// part before it is a genesis where it is exactly 64 lowercase hex
+    /// characters, and the path of a store directory otherwise.
     ///
     /// # Errors
     ///
@@ -233,6 +236,9 @@ impl Named {
     pub fn parse(flag: &str, text: &str) -> Result<Named, Error> {
         let todo =
             |id: &str| TodoId::new(id).map_err(|why| Error::Usage(format!("{flag} {text}: {why}")));
+        if let Some(id) = text.strip_prefix(words::TODO_PREFIX) {
+            return Ok(Named::Here(todo(id)?));
+        }
         let Some((store, id)) = text.rsplit_once('/') else {
             return Ok(Named::Here(todo(text)?));
         };
@@ -365,37 +371,16 @@ impl Stated {
         let (callee, hash) = match Hash::new(callee) {
             Ok(hash) => (Callee::Hash(hash.clone()), hash),
             Err(_) => {
-                let name = Name::new("--call", callee)?;
-                let hash = match words.named.reads(&name) {
-                    None => {
-                        return Err(refused(format!(
-                            "the store defines no word {name}; define it first with `prodrome define {name} '<a body>'`, or give --call the hash of a body"
-                        )))
-                    }
-                    Some(Reads::One(hash)) => hash.clone(),
-                    Some(Reads::Conflict(hashes)) => {
-                        let all: Vec<&str> = hashes.iter().map(Hash::as_str).collect();
-                        return Err(refused(format!(
-                            "{name} has {} definitions, which writers wrote without seeing each other: {}; give --call the hash of the one you mean, or define {name} again",
-                            hashes.len(),
-                            all.join(", ")
-                        )));
-                    }
-                    Some(Reads::Claimed(claims)) => {
-                        let all: Vec<String> = claims
-                            .iter()
-                            .map(|(hash, actor)| format!("{actor} claims {hash}"))
-                            .collect();
-                        return Err(refused(format!(
-                            "no Defined of {name} binds under this reading, because the policy does not trust its writer: {}; give --call that hash to call the body anyway",
-                            all.join(", ")
-                        )));
-                    }
-                };
-                (Callee::Name(name), hash)
+                let word = Word::new("--call", callee)?;
+                let hash = words
+                    .named
+                    .resolve(&word)
+                    .map_err(|why| refused(unresolved(&word, why, "give --call")))?
+                    .clone();
+                (Callee::Word(word), hash)
             }
         };
-        let Some(body) = words.bodies.get(&hash) else {
+        let Some(body) = words.bodies().get(&hash) else {
             return Err(refused(format!(
                 "the store holds no body {hash}; define it first with `prodrome define <NAME> '<a body>'`"
             )));
@@ -424,7 +409,7 @@ impl Stated {
             }
             built.push(arg.into_argument()?);
         }
-        let term = mk_call(words.bodies, hash, built).map_err(|finding| {
+        let term = mk_call(words.bodies(), hash, built).map_err(|finding| {
             Error::Usage(format!(
                 "--call {callee}: nothing was written: {}",
                 words.finding(&finding)
@@ -562,6 +547,29 @@ impl Stated {
         }
     }
 
+    /// One line for each word that the words of the price resolved to a
+    /// hash, for the standard error, so that a writer sees which body a
+    /// word names now: `claim = 2d9accbc…`.
+    pub fn resolved(&self) -> Vec<String> {
+        match self {
+            Stated::Call(Called {
+                callee: Callee::Word(word),
+                term,
+                ..
+            }) => match term.out() {
+                TermF::Call { definition, .. } => {
+                    vec![format!("{word} = {}", words::short(definition))]
+                }
+                TermF::Kernel(_) | TermF::Ref { .. } => Vec::new(),
+            },
+            Stated::Priority(_)
+            | Stated::Deadline(_)
+            | Stated::As(_)
+            | Stated::MostUrgentOf(_)
+            | Stated::Call(_) => Vec::new(),
+        }
+    }
+
     /// The option that names the todos of [`Stated::references`], as a
     /// refusal quotes it.
     pub fn flag(&self) -> &'static str {
@@ -592,21 +600,42 @@ impl Read {
     }
 }
 
-/// A text that reads as a number: it starts with a digit, a sign or a
-/// point, and Rust reads it as a float. So `inf` and `nan` are todo ids.
-fn number(text: &str) -> Option<f64> {
-    text.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
-        .then(|| text.parse::<f64>().ok())
-        .flatten()
+/// Why `word` names no one body, as a refusal says it, with what to give
+/// `instead` (`give --call`, or `write` in a body).
+pub fn unresolved(word: &Word, why: Unresolved<'_>, instead: &str) -> String {
+    match why {
+        Unresolved::Undefined => format!(
+            "the store defines no word {word}; define it first with `prodrome define {word} '<a body>'`, or {instead} the hash of a body"
+        ),
+        Unresolved::Conflict(hashes) => {
+            let all: Vec<&str> = hashes.iter().map(Hash::as_str).collect();
+            format!(
+                "{word} has {} definitions, which writers wrote without seeing each other: {}; {instead} the hash of the one you mean, or define {word} again",
+                hashes.len(),
+                all.join(", ")
+            )
+        }
+        Unresolved::Claimed(claims) => {
+            let all: Vec<String> = claims
+                .iter()
+                .map(|(hash, actor)| format!("{actor} claims {hash}"))
+                .collect();
+            format!(
+                "no Defined of {word} binds under this reading, because the policy does not trust its writer: {}; {instead} that hash to call the body anyway",
+                all.join(", ")
+            )
+        }
+    }
 }
 
-/// Whole days (`3d`) or whole hours (`12h`), with an optional sign.
+/// Whole days (`3d`) or whole hours (`12h`), with an optional sign, where
+/// the span is one that a span field can hold.
 fn span(text: &str) -> Option<Delta> {
-    let (count, unit) = text.split_at(text.len().checked_sub(1)?);
-    let count: i64 = count.parse().ok()?;
+    let unit = text.chars().last()?;
+    let count: i64 = text[..text.len() - unit.len_utf8()].parse().ok()?;
     match unit {
-        "d" => Some(Delta::days(count)),
-        "h" => Some(Delta::hours(count)),
+        'd' => Delta::try_days(count),
+        'h' => Delta::try_hours(count),
         _ => None,
     }
 }
@@ -626,7 +655,7 @@ fn argument(
         ))
     };
     match sort {
-        Sort::Term => match number(text) {
+        Sort::Term => match words::number(text) {
             Some(value) => mk_flat(value)
                 .map(|flat| Read::Value(Argument::Term(flat)))
                 .map_err(|why| refused(format!("a number as Flat: {why}"))),
@@ -636,7 +665,7 @@ fn argument(
                 Named::parse("--arg", text)?,
             )?)),
         },
-        Sort::Unit | Sort::Real => number(text)
+        Sort::Unit | Sort::Real => words::number(text)
             .map(|value| Read::Value(Argument::Number(value)))
             .ok_or_else(|| refused("a number".to_owned())),
         Sort::Instant => fpl::parse_iso(text)
@@ -758,17 +787,22 @@ mod tests {
         fpl::parse_body(EVERY_SORT).expect("a body")
     }
 
-    static BODIES: std::sync::LazyLock<prodrome::term::Bodies> =
-        std::sync::LazyLock::new(|| prodrome::term::Bodies::new().with(every_sort()));
+    /// A set of stores whose legacy prodrome holds the body [`EVERY_SORT`].
+    static STORES: std::sync::LazyLock<fpl::Stores> = std::sync::LazyLock::new(|| {
+        fpl::Stores::new().defining(
+            fpl::Prodrome::Legacy,
+            prodrome::term::Bodies::new().with(every_sort()),
+        )
+    });
 
     /// The words of a store that holds the body [`EVERY_SORT`] and names no
     /// body: a call is written by its hash.
     fn words() -> Words<'static> {
-        Words {
-            named: prodrome::names::Named::none(),
-            bodies: &BODIES,
-            limit: prodrome::term::LIMIT,
-        }
+        Words::of(
+            &STORES,
+            fpl::Prodrome::Legacy,
+            prodrome::names::Named::none(),
+        )
     }
 
     /// The target of each value of `--as`, as the command line resolves it
@@ -1075,6 +1109,78 @@ mod tests {
         );
     }
 
+    /// The two spans that a reader of `--arg` once read by panicking: a text
+    /// whose last character is more than one byte, and a count of days that
+    /// no span holds. Each is refused in the words of the table.
+    #[test]
+    fn a_span_that_is_no_span_is_refused_and_does_not_panic() {
+        for text in [
+            "é",
+            "1é",
+            "106751991168d",
+            "-106751991168d",
+            "9223372036854775807h",
+            "d",
+            "",
+        ] {
+            let refusal = argument(2, Sort::Span, text, &mut resolve)
+                .err()
+                .unwrap_or_else(|| panic!("{text:?} is no span"));
+            assert_eq!(
+                refusal.to_string(),
+                format!("--arg {text}: argument 2 has the sort span, which takes whole days, such as 3d, or whole hours, such as 12h")
+            );
+        }
+    }
+
+    /// A todo whose id reads as a number is given to a term parameter as
+    /// `todo:ID`, and the words of such a call print that form, so that they
+    /// write the call again.
+    #[test]
+    fn a_todo_whose_id_is_digits_is_given_as_todo_colon() {
+        let body = fpl::parse_body("Arg(index=0, sort='term')").expect("a body");
+        let stores = fpl::Stores::new().defining(
+            fpl::Prodrome::Legacy,
+            prodrome::term::Bodies::new().with(body.clone()),
+        );
+        let words = Words::of(
+            &stores,
+            fpl::Prodrome::Legacy,
+            prodrome::names::Named::none(),
+        );
+        let call = |arg: &str| {
+            Stated::of(
+                &Price {
+                    call: Some(body.hash().as_str().to_owned()),
+                    args: vec![arg.to_owned()],
+                    ..price()
+                },
+                &words,
+                resolve,
+            )
+            .expect("a call")
+            .expect("a price")
+            .term()
+            .expect("a term")
+        };
+        assert_eq!(
+            print_term(&call("todo:1")),
+            format!("Call(definition='{}', args=(Ref(todo='1'),))", body.hash())
+        );
+        assert_eq!(
+            print_term(&call("1")),
+            format!(
+                "Call(definition='{}', args=(Flat(value=1.0),))",
+                body.hash()
+            )
+        );
+        let stated = Stated::of_term(&call("todo:1"), &words).expect("words");
+        assert_eq!(
+            stated.to_string(),
+            format!("--call {} --arg todo:1", body.hash())
+        );
+    }
+
     /// A value of the group, as clap would hand it over: one form, with any
     /// value that its option takes. A value of `--as` is a todo of this
     /// store, a todo of a store named by its genesis, or a todo of a store
@@ -1121,6 +1227,7 @@ mod tests {
                 prop_oneof![
                     (0_u32..=100).prop_map(|n| format!("{}", f64::from(n) / 100.0)),
                     id,
+                    "todo:[0-9]{1,3}",
                 ],
                 prop_oneof![
                     (0_u32..=1000).prop_map(|n| f64::from(n) / 1000.0),
@@ -1161,6 +1268,22 @@ mod tests {
 
     proptest! {
         #![proptest_config(crate::cases::cases(256))]
+
+        /// No text makes the reader of an argument panic, whatever the sort
+        /// of its parameter, and every refusal names the argument.
+        #[test]
+        fn no_text_makes_the_reader_of_an_argument_panic(
+            text in prop_oneof![any::<String>(), "[0-9a-z:/.+-]{0,24}[dh]?"],
+            sort in prop::sample::select(Sort::ALL.to_vec()),
+        ) {
+            if let Err(refusal) = argument(0, sort, &text, &mut resolve) {
+                prop_assert!(
+                    refusal.to_string().starts_with(&format!("--arg {text}")),
+                    "{}",
+                    refusal
+                );
+            }
+        }
 
         /// The round trip of the words, for every value of the group that
         /// the command line accepts, `--as STORE/TODO` in its directory form

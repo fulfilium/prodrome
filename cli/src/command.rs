@@ -183,6 +183,15 @@ pub enum Command {
     ///   prodrome define not "Gate(gate=Arg(index=0, sort='term'),
     ///     body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))"
     ///
+    /// A call in the body whose arguments hold no parameter must fit its
+    /// callee now, or the command refuses it, because it never fits. A call
+    /// whose arguments hold a parameter is checked at each call of the body.
+    /// The standard error names the hash that each word of the body named
+    /// (`not = 1767cb11…`).
+    ///
+    /// NAME is a letter, then letters, digits and `_`, and it is not 64
+    /// lowercase hex characters, which read as a hash.
+    ///
     /// A todo calls the word with `add` or `revise` and `--call NAME --arg V`.
     /// A call holds the hash of the body and never the word, so a later
     /// `define` of the word changes no call that exists, and the command says
@@ -209,7 +218,8 @@ pub enum Command {
     ///      cannot be read or written
     #[command(verbatim_doc_comment)]
     Define {
-        /// The word: a letter, then letters, digits and `_`.
+        /// The word: a letter, then letters, digits and `_`, and not 64
+        /// lowercase hex characters.
         #[arg(value_name = "NAME")]
         name: String,
         /// The body, as one literal.
@@ -445,8 +455,9 @@ pub struct Price {
     /// Priced by a call of the word NAME, which `define` gave this store,
     /// or of the body whose hash is HASH (all 64 characters). The call holds
     /// the hash of the body that NAME names now, so a later `define` of NAME
-    /// changes nothing that this write writes. Give one `--arg` for each
-    /// parameter of the body.
+    /// changes nothing that this write writes, and the standard error names
+    /// that hash (`claim = 2d9accbc…`). Give one `--arg` for each parameter
+    /// of the body.
     ///
     /// The command refuses a word that the store does not define, a word
     /// that two writers defined without seeing each other (it prints both
@@ -463,8 +474,9 @@ pub struct Price {
     /// whole days (`3d`) or hours (`12h`) for `span`; a todo id for
     /// `entity`. For `term`, a number writes `Flat`, a todo id writes `Ref`,
     /// and `STORE/TODO` writes `RefIn`, as `--as` reads them. A text that
-    /// reads as a number is a number. Give `--arg` once for each parameter,
-    /// in order. Only with `--call`.
+    /// reads as a number is a number; `todo:ID` writes `Ref` of a todo whose
+    /// id reads as a number, such as `todo:12`. Give `--arg` once for each
+    /// parameter, in order. Only with `--call`.
     #[arg(
         long = "arg",
         value_name = "V",

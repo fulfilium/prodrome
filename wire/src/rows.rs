@@ -102,7 +102,7 @@ where
     pub fn words(&self, entry: &Entry<TodoEvent<P>>) -> Words<'_> {
         let home = prodrome_of(entry.genesis.as_ref());
         let named = self.names.of(&home);
-        Words::of(&self.stores, &home, named)
+        Words::of(&self.stores, home, named)
     }
 
     /// The DAG that the rows were folded from.

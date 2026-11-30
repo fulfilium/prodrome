@@ -13,19 +13,35 @@
 //! An argument prints as the words of `--arg` on the command line
 //! ([`word`]): a number, an ISO instant, a span of whole days (`3d`) or
 //! hours (`12h`), and a todo id. A term argument prints as the words that
-//! write it: `0.7` for `Flat(value=0.7)`, the id for `Ref`, and
-//! `STORE/TODO` for `RefIn`. Any other argument prints as the term, with
-//! its calls by name.
+//! write it: `0.7` for `Flat(value=0.7)`, the id for `Ref` (`todo:ID` where
+//! the id reads as a number, [`number`]), and `STORE/TODO` for `RefIn`. Any
+//! other argument prints as the term, with its calls by name. A subterm
+//! with no call prints as its canonical print, so there is one printer of
+//! terms, `print_literal`.
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{print_literal, Value};
-use prodrome_fpl::fpl::{self, Stores};
-use prodrome_term::term::{expand, Bodies, ExpandedF, Term, TermF, Unexpanded};
+use prodrome_fpl::fpl::{self, First, Instant, Lack, Node, Prodrome, Stores};
+use prodrome_term::term::{Bodies, Term, TermF, Unexpanded};
 
 use crate::names::{Head, Named, Reads};
+
+/// The prefix of the words of a reference to a todo of the term's own
+/// prodrome whose id reads as a number: `todo:12` writes `Ref(todo='12')`
+/// for a parameter of sort `term`, where `12` writes `Flat(value=12.0)`.
+pub const TODO_PREFIX: &str = "todo:";
+
+/// A text that a reader of `--arg` reads as a number: it starts with a
+/// digit, a sign or a point, and parses as a float. So `inf` and `nan` are
+/// todo ids, and `12` is a number.
+#[must_use]
+pub fn number(text: &str) -> Option<f64> {
+    text.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.'))
+        .then(|| text.parse::<f64>().ok())
+        .flatten()
+}
 
 const MICROS_PER_HOUR: i128 = 3_600_000_000;
 const MICROS_PER_DAY: i128 = 24 * MICROS_PER_HOUR;
@@ -55,6 +71,9 @@ impl fmt::Display for Shown<'_> {
 /// The value of a term with each call by its name. The value is a term's
 /// canonical value, so a `Call` is a call of SPEC §7.5.
 fn shown(value: &Value, named: &Named) -> String {
+    if !holds_call(value) {
+        return print_literal(value);
+    }
     match value {
         Value::Call(call) if call.name == "Call" => match parts(value) {
             Some((hash, args)) => format!(
@@ -89,6 +108,23 @@ fn shown(value: &Value, named: &Named) -> String {
         | Value::Str(_)
         | Value::Datetime(_)
         | Value::Timedelta(_) => print_literal(value),
+    }
+}
+
+/// Whether `value` holds the value of a call.
+fn holds_call(value: &Value) -> bool {
+    match value {
+        Value::Call(call) => {
+            call.name == "Call" || call.fields.iter().any(|(_, field)| holds_call(field))
+        }
+        Value::Tuple(items) => items.iter().any(holds_call),
+        Value::None
+        | Value::Bool(_)
+        | Value::Int(_)
+        | Value::Float(_)
+        | Value::Str(_)
+        | Value::Datetime(_)
+        | Value::Timedelta(_) => false,
     }
 }
 
@@ -136,7 +172,10 @@ pub fn word(value: &Value) -> Option<String> {
             let text = |field: &str| call.field(field).and_then(Value::as_str);
             match call.name.as_str() {
                 "Flat" => call.field("value").map(print_literal),
-                "Ref" => text("todo").map(str::to_owned),
+                "Ref" => text("todo").map(|todo| match number(todo) {
+                    Some(_) => format!("{TODO_PREFIX}{todo}"),
+                    None => todo.to_owned(),
+                }),
                 "RefIn" => Some(format!("{}/{}", text("store")?, text("entity")?)),
                 _ => None,
             }
@@ -314,72 +353,42 @@ pub fn calls(term: &Term) -> Vec<&Hash> {
     found
 }
 
-/// The references that the calls of the body `hash` in `term` read once
-/// they are expanded, each once, by store (`None`: the term's own
-/// prodrome) and entity: a reference of a term argument, and the `Ref` of
-/// an entity argument that the body reads as a price. A call that does not
-/// expand reads nothing.
-#[must_use]
-pub fn reads(
-    term: &Term,
-    hash: &Hash,
-    bodies: &Bodies,
-    limit: u128,
-) -> Vec<(Option<String>, String)> {
-    let mut found: BTreeSet<(Option<String>, String)> = BTreeSet::new();
-    let mut walk = vec![term];
-    while let Some(next) = walk.pop() {
-        if let TermF::Call { definition, .. } = next.out() {
-            if definition == hash {
-                expand(next, bodies, limit).cata(|layer| {
-                    if let ExpandedF::Ref { store, entity } = layer {
-                        found.insert((store, entity));
-                    }
-                });
-            }
-        }
-        walk.extend(next.out().children());
-    }
-    found.into_iter().collect()
-}
-
-/// The words of a reading of one prodrome: its names, and the bodies and
-/// the limit of the set of stores that its prices read. A reader of the
-/// command line, of the wire and of the viewer reads a call through one
-/// value of this type.
-#[derive(Debug, Clone, Copy)]
+/// The words of a reading of one prodrome: its names, and the set of stores
+/// that its prices read, which holds the prodrome's bodies and the limit of
+/// the gas of a call. A reader of the command line, of the wire and of the
+/// viewer reads a call through one value of this type.
+#[derive(Debug, Clone)]
 pub struct Words<'a> {
     pub named: &'a Named,
-    pub bodies: &'a Bodies,
-    pub limit: u128,
+    stores: &'a Stores,
+    home: Prodrome,
 }
 
-/// The bodies of a reading that holds no `Defined`.
-static NO_BODIES: Bodies = Bodies::new();
-
-impl Words<'static> {
-    /// The words of a reading that holds no `Defined`: no name and no body,
-    /// under the default limit.
-    #[must_use]
-    pub fn none() -> Words<'static> {
-        Words {
-            named: Named::none(),
-            bodies: &NO_BODIES,
-            limit: prodrome_term::term::LIMIT,
-        }
-    }
-}
+/// A reference that a function reads, as the wire names it: by store, `None`
+/// for the function's own prodrome, and by entity.
+pub type Wait = (Option<String>, String);
 
 impl<'a> Words<'a> {
-    /// The words of the prodrome `prodrome` of `stores`, with the names
-    /// `named`.
+    /// The words of the prodrome `home` of `stores`, with the names `named`.
     #[must_use]
-    pub fn of(stores: &'a Stores, prodrome: &fpl::Prodrome, named: &'a Named) -> Words<'a> {
+    pub fn of(stores: &'a Stores, home: Prodrome, named: &'a Named) -> Words<'a> {
         Words {
             named,
-            bodies: stores.bodies(prodrome),
-            limit: stores.limit(),
+            stores,
+            home,
         }
+    }
+
+    /// The bodies of the prodrome.
+    #[must_use]
+    pub fn bodies(&self) -> &'a Bodies {
+        self.stores.bodies(&self.home)
+    }
+
+    /// The limit of the gas of one call in the reading.
+    #[must_use]
+    pub fn limit(&self) -> u128 {
+        self.stores.limit()
     }
 
     /// `term` with each call by its name.
@@ -397,7 +406,7 @@ impl<'a> Words<'a> {
         Called {
             hash,
             named: self.named,
-            bodies: self.bodies,
+            bodies: self.bodies(),
         }
     }
 
@@ -407,6 +416,40 @@ impl<'a> Words<'a> {
         Finding {
             finding,
             named: self.named,
+        }
+    }
+
+    /// The references in force of `term`, a function of the prodrome, at
+    /// `at`: each node that the walk of the function steps to first, and
+    /// each qualified reference that the set does not hold ([`fpl::steps`]),
+    /// each once, in the walk's order. A reference inside a call is the one
+    /// of its expansion, so a todo that an entity argument names is a wait.
+    #[must_use]
+    pub fn waits(&self, term: &Term, at: Instant) -> Vec<Wait> {
+        let mut waits: Vec<Wait> = Vec::new();
+        for first in fpl::steps(self.stores, term, &self.home, at) {
+            let wait = match first {
+                First::Step(step) => self.of_node(step.to),
+                First::Lack(Lack::Entity(node)) => self.of_node(node),
+                First::Lack(Lack::Store { store, entity }) => Some((Some(store), entity)),
+            };
+            if let Some(wait) = wait {
+                if !waits.contains(&wait) {
+                    waits.push(wait);
+                }
+            }
+        }
+        waits
+    }
+
+    /// A node as a wait: by its key in the home prodrome, and by genesis in
+    /// another. A legacy chain outside the home has no name that a
+    /// reference can give.
+    fn of_node(&self, node: Node) -> Option<Wait> {
+        match node.prodrome {
+            prodrome if prodrome == self.home => Some((None, node.key)),
+            Prodrome::Genesis(genesis) => Some((Some(genesis.as_str().to_owned()), node.key)),
+            Prodrome::Legacy => None,
         }
     }
 }

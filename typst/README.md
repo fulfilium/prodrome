@@ -76,7 +76,7 @@ store by the viewer's own `viewer/src/view.ts`.
 | `created` | per todo, its first `Created`'s `at` and its last one's `text`, the body of a todo with no record | `entries(..).created` |
 | `marks`   | per todo, `back` and `ahead` (days) and `values`, evenly spaced from `back` days before `at` to `ahead` days after it, both ends included, one of them at `at`; `null` where it reads `∅` | `fulfillment`, `series_knots` |
 | `explain` | per todo, the explanation tree (optional)                         | `explain`                       |
-| `definitions` | each word of the store, with the hash of each body that it names (optional) | `entries(..).definitions` |
+| `definitions` | for each prodrome that holds a `Defined`, `genesis` and `names`: each word with the hash of each body that it names (optional) | `entries(..).definitions` |
 | `history` | per todo, its events: `at`, `kind`, `actor`, `hash` (optional)    | `fold(..).stream`               |
 | `focus`   | the key of the todo a page is about, or `null`                    | the host                        |
 

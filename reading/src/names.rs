@@ -12,19 +12,23 @@
 //! The names are read at no instant: every `Defined` that the replica
 //! holds counts, whatever its `at`. So the name that a reader prints beside
 //! a call is the name that a write with `--call NAME` would resolve to the
-//! same hash now.
+//! same hash now ([`Named::resolve`]), and a `Defined` dated in the future
+//! names its body from the moment the replica holds it. Names are ordered
+//! by the bytes of their text, so "the first name" of a body is the least
+//! in that order.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::{fold, Node, Stamp};
-use prodrome_data::event::{Actor, Hash, Name};
+use prodrome_data::event::{Actor, Hash};
 use prodrome_data::fold::sole::Only;
 use prodrome_data::policy::Everything;
 use prodrome_data::schema::both::{Both, Listed};
 use prodrome_data::schema::Schema;
-use prodrome_fpl::fpl::{Instant, Prodrome};
+use prodrome_fpl::fpl::{instant_of, Instant, Prodrome};
 use prodrome_term::definitions::Definitions;
+use prodrome_term::word::Word;
 
 use crate::fold::{self as folds, Product};
 
@@ -36,15 +40,15 @@ pub struct Names(BTreeMap<Prodrome, Named>);
 /// The names of the bodies of one prodrome: each name, with what its
 /// register reads.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Named(BTreeMap<Name, Register>);
+pub struct Named(BTreeMap<Word, Register>);
 
 /// What the register of one name reads, and the bodies that it held before.
 #[derive(Debug, Clone, PartialEq)]
 struct Register {
     reads: Reads,
-    /// Each body that the confirmed register held at an earlier instant and
-    /// does not hold now, with the instant of the first write after which it
-    /// no longer held the body.
+    /// Each body that a write of the name gave it, that the policy binds,
+    /// and that the register does not read now: with the `at` of the first
+    /// write that replaced that write, whatever the order of their `at`s.
     was: BTreeMap<Hash, Instant>,
 }
 
@@ -66,27 +70,38 @@ pub enum Reads {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Naming<'n> {
     /// The names whose register reads this body and no other, sorted.
-    pub names: Vec<&'n Name>,
+    pub names: Vec<&'n Word>,
     /// The names whose register reads this body among others, a conflict,
     /// with the hash of each body that the register reads.
-    pub conflicts: Vec<(&'n Name, &'n [Hash])>,
+    pub conflicts: Vec<(&'n Word, &'n [Hash])>,
     /// The names that a writer whom the policy does not trust claims for
     /// this body, where the policy binds no `Defined` of the name, with the
     /// writer.
-    pub claims: Vec<(&'n Name, &'n Actor)>,
+    pub claims: Vec<(&'n Word, &'n Actor)>,
     /// The name that held this body last, where no name holds it now, with
     /// the instant from which it no longer held it.
-    pub was: Option<(&'n Name, Instant)>,
+    pub was: Option<(&'n Word, Instant)>,
+}
+
+/// Why a word names no one body: what `--call WORD` refuses.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Unresolved<'n> {
+    /// No `Defined` of the prodrome has the word.
+    Undefined,
+    /// The register reads two bodies or more, a conflict.
+    Conflict(&'n [Hash]),
+    /// The policy binds no `Defined` of the word; these are claimed.
+    Claimed(&'n [(Hash, Actor)]),
 }
 
 /// The word that a reader prints for a call of one body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Head<'n> {
     /// The first name whose register reads the body alone.
-    Name(&'n Name),
+    Name(&'n Word),
     /// No name reads the body alone, and this name reads it in a conflict.
     /// A reader prints it with `?` after it.
-    InConflict(&'n Name),
+    InConflict(&'n Word),
     /// No name reads the body. A reader prints `#` and the first 8
     /// characters of the hash.
     Unnamed,
@@ -143,12 +158,28 @@ impl Named {
     /// What the register of `name` reads, or `None` where no `Defined` of
     /// the prodrome has the name.
     #[must_use]
-    pub fn reads(&self, name: &Name) -> Option<&Reads> {
+    pub fn reads(&self, name: &Word) -> Option<&Reads> {
         self.0.get(name).map(|register| &register.reads)
     }
 
+    /// The hash of the body that `word` names: the one function that resolves
+    /// a word, for a call by name and for a word in a body.
+    ///
+    /// # Errors
+    ///
+    /// [`Unresolved`]: a word with no `Defined`, in conflict, or claimed
+    /// only by writers whom the policy does not trust.
+    pub fn resolve(&self, word: &Word) -> Result<&Hash, Unresolved<'_>> {
+        match self.reads(word) {
+            Some(Reads::One(hash)) => Ok(hash),
+            Some(Reads::Conflict(hashes)) => Err(Unresolved::Conflict(hashes)),
+            Some(Reads::Claimed(claims)) => Err(Unresolved::Claimed(claims)),
+            None => Err(Unresolved::Undefined),
+        }
+    }
+
     /// Each name with what its register reads, by name.
-    pub fn iter(&self) -> impl Iterator<Item = (&Name, &Reads)> {
+    pub fn iter(&self) -> impl Iterator<Item = (&Word, &Reads)> {
         self.0
             .iter()
             .map(|(name, register)| (name, &register.reads))
@@ -185,7 +216,7 @@ impl Named {
     /// The first name whose register reads the body `hash` and no other
     /// body: the name that a call by name resolves to `hash`.
     #[must_use]
-    pub fn reads_alone(&self, hash: &Hash) -> Option<&Name> {
+    pub fn reads_alone(&self, hash: &Hash) -> Option<&Word> {
         match self.head(hash) {
             Head::Name(name) => Some(name),
             Head::InConflict(_) | Head::Unnamed => None,
@@ -220,19 +251,27 @@ impl Register {
             [one] => Reads::One(one.clone()),
             [..] => Reads::Conflict(confirmed.clone()),
         };
-        // The bodies that the confirmed register held at each instant at
-        // which a write is dated, in time order.
-        let mut was = BTreeMap::new();
-        let mut before: Vec<Hash> = Vec::new();
-        for (instant, registers) in folds::readings(stream, None, policy).into_parts().1 {
-            let now = hashes(&registers.reading(Only));
-            for gone in before.iter().filter(|hash| !now.contains(hash)) {
-                was.insert(gone.clone(), instant);
+        // A write that the register does not read was replaced by each
+        // write that descends from it; the first of those, by its `at`,
+        // ends the body's time under the name.
+        let bound: Vec<&Stamp<Definitions>> = stream
+            .iter()
+            .filter(|stamp| policy.standing(&stamp.name, &stamp.event).binds())
+            .collect();
+        let mut was: BTreeMap<Hash, Instant> = BTreeMap::new();
+        for gone in bound
+            .iter()
+            .filter(|stamp| !confirmed.contains(hash_of(stamp)))
+        {
+            let until = bound
+                .iter()
+                .filter(|later| later.name != gone.name && later.descends(gone))
+                .map(|later| instant_of(later.event.at()))
+                .min();
+            if let Some(until) = until {
+                let held = was.entry(hash_of(gone).clone()).or_insert(until);
+                *held = (*held).max(until);
             }
-            for back in &now {
-                was.remove(back);
-            }
-            before = now;
         }
         Register { reads, was }
     }
