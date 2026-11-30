@@ -17,6 +17,7 @@
 use crate::common;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use prodrome::event::{Hash, TodoEvent};
 use prodrome::laws;
@@ -170,8 +171,49 @@ fn a_layered_step() -> impl Strategy<Value = Layered> {
     ]
 }
 
+/// Whether `to`, receiving everything that `from` holds, changes its DAG in
+/// place: the `Arc` of the DAG that it holds after the receipt points where
+/// the one before pointed. Each `Arc` read for the check is dropped before
+/// the receipt, so the receipt itself holds the only other one.
+fn changes_in_place(from: &impl Replica<Event>, to: &impl Replica<Event>) -> bool {
+    let before = Arc::as_ptr(&to.held().expect("reads").dag);
+    sync(from, to, Sender::Stranger).expect("syncs");
+    let after = Arc::as_ptr(&to.held().expect("reads").dag);
+    std::ptr::eq(before, after)
+}
+
 proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
+
+    /// A RECEIPT CHANGES THE DAG IN PLACE. A store in memory, and an
+    /// overlay over one, that receive everything another replica holds keep
+    /// the one copy of their DAG: the receipt does not copy the DAG that the
+    /// replica holds, so it costs what it takes and not what is held. An
+    /// overlay shares the DAG of the store under it until its first change,
+    /// which copies it, so the overlay takes one object before the receipt
+    /// that the test holds.
+    #[test]
+    fn a_receipt_changes_the_dag_in_place(logs in two_writers()) {
+        let scratch = Scratch::new("in-place");
+        let (disk, there) = replicas(&scratch, &logs);
+        let memory = in_memory(&disk);
+        prop_assert!(changes_in_place(&there, &memory), "a store in memory copied its DAG");
+        let base = in_memory(&disk);
+        let overlay = Overlay::new(&base);
+        let held = overlay.held().expect("reads").dag;
+        let theirs = there.held().expect("reads").dag;
+        let lacked: Vec<Hash> = theirs
+            .linearise()
+            .expect("orders")
+            .iter()
+            .filter(|name| held.get(name).is_none())
+            .cloned()
+            .collect();
+        drop(held);
+        prop_assume!(lacked.len() >= 2);
+        accept(&there, &overlay, [lacked[0].clone()].into(), Sender::Stranger).expect("accepts");
+        prop_assert!(changes_in_place(&there, &overlay), "an overlay copied its DAG");
+    }
 
     /// AN OVERLAY READS AS ITS UNION, AND ITS FLUSH LEAVES THE STORE READING
     /// IT. Beside the overlay a store on disk is given everything the overlay
