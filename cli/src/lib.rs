@@ -38,27 +38,30 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
-    TodoId,
+    canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_reopened, mk_sealed,
+    mk_spec_revised, parse_envelope, Actor, Hash, TodoEvent, TodoId,
 };
-use prodrome::fpl::{FplError, Prodrome, Stores};
+use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
+use prodrome::registers::Genesis;
 use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
+use prodrome::term::DEPTH;
 use prodrome::view::Entry;
+use prodrome::view::Unlinked;
 use prodrome::words::Words;
 use prodrome_wire::{Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
 use others::{short, Others};
-use price::{Named, Stated, Target};
+use price::{Named, Stated, Taken, Target};
 use waits::Waits;
 
 /// The store this binary reads and writes: the todo schema of the reference
@@ -451,8 +454,9 @@ fn require_known(store: &Store, id: &TodoId, at: Datetime) -> Result<Writable, E
     }
 }
 
-/// The price that the group `price` states for a write to `store`, and the
-/// other stores that the words of `--as` opened.
+/// The price that the group `price` states for a write to `store` at `at`,
+/// and the other stores that `--with` and the words of `--as` and
+/// `--snapshot-of` opened.
 ///
 /// Each value of `--as` is resolved here, once, at the edge
 /// (`docs/design-cli-references.md`, section 3). A todo of this store is
@@ -460,25 +464,170 @@ fn require_known(store: &Store, id: &TodoId, at: Datetime) -> Result<Writable, E
 /// todo must be in exactly one of its prodromes. The genesis form names the
 /// genesis, and nothing is opened. Both forms refuse the store that the
 /// write goes to, because a `Ref` is the one way to name a todo of it.
+///
+/// A value of `--snapshot-of` is resolved as a value of `--as` is, except
+/// that the genesis form is refused, because a snapshot reads the price of
+/// the todo now and the command opens no store by its genesis. The
+/// snapshot is taken by [`taken`], at the write's instant `at`.
 fn stated(
     store: &Store,
     price: &Price,
-    words: &Words<'_>,
+    writable: &Writable,
+    at: Datetime,
+    with: &[PathBuf],
 ) -> Result<(Option<Stated>, Others), Error> {
     let home = others::geneses(&*store.dag()?).0;
-    let mut others = Others::none();
-    let stated = Stated::of(price, words, |flag, text, named| match named {
+    let others = std::cell::RefCell::new(with_stores(store, with)?);
+    let resolve = |flag: &'static str, text: &str, named: Named| match named {
         Named::Here(id) => Ok(Target::Here(id)),
         Named::Genesis(genesis, id) if home.contains(&genesis) => Err(Error::usage(format!(
             "{flag} {text}: this is the store you write to; write {flag} {id}"
         ))),
+        Named::Genesis(_, id) if flag == "--snapshot-of" => Err(by_genesis(text, &id)),
         Named::Genesis(genesis, id) => Ok(Target::There(genesis, id)),
         Named::Dir(dir, id) => {
-            let genesis = others.priced_as(flag, text, dir, &id, &home, store.policy())?;
+            let mut opened = others.borrow_mut();
+            let genesis = opened.priced_as(flag, text, dir, &id, &home, store.policy())?;
             Ok(Target::There(genesis, id))
         }
+    };
+    let take = |text: &str, target| taken(store, writable, &others.borrow(), text, target, at);
+    let stated = Stated::of(price, &writable.words(), resolve, take)?;
+    Ok((stated, others.into_inner()))
+}
+
+/// The refusal of the value `text` of `--snapshot-of`, which names the todo
+/// `id` of a store by its genesis.
+fn by_genesis(text: &str, id: &TodoId) -> Error {
+    Error::usage(format!(
+        "--snapshot-of {text}: a snapshot reads the price of {id} now, and the command opens no store by its genesis; give the directory of the store: --snapshot-of DIR/{id}"
+    ))
+}
+
+/// The snapshot of `target` for the value `text` of `--snapshot-of`, read
+/// at `at` under the store's policy, through the store and the stores of
+/// `others` (SPEC §7.2, "A snapshot"). Each refusal writes nothing, and its
+/// exit status is 2.
+fn taken(
+    store: &Store,
+    writable: &Writable,
+    others: &Others,
+    text: &str,
+    target: Target,
+    at: Datetime,
+) -> Result<Taken, Error> {
+    let flag = "--snapshot-of";
+    let node = match &target {
+        Target::Here(id) if !writable.known.contains(id) => {
+            return Err(Error::usage(format!(
+                "{flag} {text}: the store holds no todo {id}; give {flag} a todo that `prodrome list` shows"
+            )))
+        }
+        Target::Here(id) => prodrome::fpl::Node::new(writable.home.clone(), id.as_str()),
+        Target::There(genesis, id) => {
+            prodrome::fpl::Node::new(Prodrome::Genesis(genesis.clone()), id.as_str())
+        }
+    };
+    let todo = match &target {
+        Target::Here(id) | Target::There(_, id) => id,
+    };
+    let rows = Rows::with_stores(
+        store.dag()?,
+        at,
+        store.policy(),
+        &others.stores(at, store.policy())?,
+    )?;
+    let mut links = prodrome::fpl::Links::new(rows.stores());
+    let home: Genesis = match &writable.home {
+        Prodrome::Genesis(genesis) => Some(genesis.clone()),
+        Prodrome::Legacy => None,
+    };
+    let refused = |why: String| {
+        Error::usage(format!(
+            "{flag} {text}: nothing was written: {why}; to read {todo} at every instant as it changes, give --as {text}"
+        ))
+    };
+    let term = prodrome::fpl::snapshot(&mut links, &node).map_err(|why| match why {
+        Unsnapped::OnLoop(stretch) => refused(format!(
+            "{todo} is on a loop {stretch}, and a snapshot holds a value at every instant"
+        )),
+        Unsnapped::Unlinked(stretch, unknown) => refused(format!(
+            "{todo} does not link {stretch}: {}, and a snapshot holds a value at every instant",
+            Unlinked {
+                nodes: &unknown,
+                home: &home,
+                names: prodrome::names::Named::none(),
+            }
+        )),
+        Unsnapped::TooDeep(depth) => refused(format!(
+            "the snapshot of {todo} nests {depth} levels deep, and a term nests at most {DEPTH}"
+        )),
+        Unsnapped::Unprintable(why) => refused(format!(
+            "the snapshot of {todo} holds a field that the grammar cannot print: {why}"
+        )),
     })?;
-    Ok((stated, others))
+    // A store that the reading lacks reads `∅` where it stands (law 41), so
+    // a snapshot would hold `∅` there for good. The command checks the
+    // instant of the write and the start of each stretch of the link.
+    let linked = links.link(&node);
+    let starts = std::iter::once(prodrome::fpl::instant_of(at))
+        .chain(std::iter::once(prodrome::fpl::FIRST))
+        .chain(linked.schedule().knots().iter().map(|(knot, _)| *knot));
+    for instant in starts {
+        let lacked = links
+            .lacks(&node, instant)
+            .into_iter()
+            .find_map(|lack| match lack {
+                Lack::Store { store, entity } => Some((store, entity)),
+                Lack::Entity(_) => None,
+            });
+        if let Some((store, entity)) = lacked {
+            return Err(refused(format!(
+                "at {} {todo} reads the todo {entity} of the store {}, which the command did not read, and the snapshot would hold absent there; give the directory of that store with --with DIR",
+                prodrome::fpl::iso(instant),
+                waits::store_name(&store)
+            )));
+        }
+    }
+    Ok(Taken::new(target, at, term))
+}
+
+/// Succeeds where a reader of a store at [`Store`]'s schema parses the
+/// object that an append of `event` writes, to the same event: the
+/// reader's own parse, at the depth at which a stored object holds the
+/// event. A term that the smart constructors built prints, but its print
+/// can nest deeper than the levels that the parse reads (SPEC §2), and an
+/// object that does not parse is left out of every reading.
+///
+/// # Errors
+///
+/// The refusal of the parse, after the words of the price.
+fn reads_back(stated: &Stated, event: &TodoEvent<Todo>) -> Result<(), Error> {
+    let vocabulary = composed::vocabulary::<Todo>()
+        .map_err(|collision| ProdromeError::invalid(collision.to_string()))?;
+    let written = of_todos(event.clone());
+    let object = mk_sealed(None, written.clone());
+    let instead = match stated {
+        Stated::Snapshot(_) => {
+            "; to read the todo at every instant as it changes, give --as in place of --snapshot-of"
+        }
+        Stated::Priority(_)
+        | Stated::Deadline(_)
+        | Stated::As(_)
+        | Stated::MostUrgentOf(_)
+        | Stated::Call(_)
+        | Stated::Term(_) => "",
+    };
+    let refused = |why: String| {
+        Error::usage(format!(
+            "{stated}: nothing was written: a reader of the store could not parse the event: {why}{instead}"
+        ))
+    };
+    match parse_envelope::<Composed<Todo>>(&vocabulary, &canonical_envelope(&object)) {
+        Ok(read) if read == object => Ok(()),
+        Ok(_) => Err(refused("it parses to another event".to_owned())),
+        Err(why) => Err(refused(why.to_string())),
+    }
 }
 
 /// One line for each todo of another store that `stated` reads and that no
@@ -540,7 +689,9 @@ fn admit(
         | Stated::Deadline(_)
         | Stated::As(_)
         | Stated::MostUrgentOf(_)
-        | Stated::Call(_) => {}
+        | Stated::Call(_)
+        | Stated::Snapshot(_)
+        | Stated::Term(_) => {}
     }
     let overlay = Overlay::new(store);
     for event in before {
@@ -624,8 +775,9 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             body,
             detail,
             price: spec,
+            with,
             stamp,
-        } => add(&store, id, body, detail, spec, stamp),
+        } => add(&store, id, body, detail, spec, &with.dirs, stamp),
 
         Command::Define {
             name,
@@ -638,18 +790,25 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),
         Command::Reopen { id, stamp } => lifecycle(&store, id, stamp, mk_reopened),
 
-        Command::Revise { id, price, stamp } => {
+        Command::Revise {
+            id,
+            price,
+            with,
+            stamp,
+        } => {
             let todo = TodoId::new(id)?;
             let at = price::instant(stamp.at.as_deref())?;
             let writable = require_known(&store, &todo, at)?;
-            let (stated, others) = stated(&store, price, &writable.words())?;
+            let (stated, others) = stated(&store, price, &writable, at, &with.dirs)?;
             let stated = stated.ok_or_else(|| {
                 Error::usage(
-                    "revise needs a new price: give --priority, --deadline, --as or --call",
+                    "revise needs a new price: give --priority, --deadline, --as, --call, --snapshot-of or --term",
                 )
             })?;
             let actor = actor_of(stamp)?;
-            let revised = mk_spec_revised(id, at, &actor, stated.term()?, &stamp.note)?;
+            let revised =
+                mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(&stamp.note))?;
+            reads_back(&stated, &revised)?;
             admit(
                 &store,
                 &todo,
@@ -770,6 +929,7 @@ fn add(
     body: &str,
     detail: &str,
     price_args: &Price,
+    with: &[PathBuf],
     stamp: &Stamp,
 ) -> Result<Outcome, Error> {
     let todo = TodoId::new(id)?;
@@ -786,10 +946,11 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let (stated, others) = stated(store, price_args, &writable.words())?;
+    let (stated, others) = stated(store, price_args, &writable, at, with)?;
     let (priced, warnings) = match stated {
         Some(stated) => {
-            let priced = mk_spec_revised(id, at, &actor, stated.term()?, "")?;
+            let priced = mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(""))?;
+            reads_back(&stated, &priced)?;
             admit(
                 store,
                 &todo,

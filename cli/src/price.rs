@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use prodrome::event::{Hash, TodoId};
 use prodrome::fpl::{
     self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref,
-    mk_ref_in, Delta, Instant,
+    mk_ref_in, Closed, Delta, Instant,
 };
 use prodrome::literal::Datetime;
 use prodrome::names::Unresolved;
@@ -53,6 +53,31 @@ pub enum Stated {
     /// `Call(definition=HASH, args=(…))`, which `mk_call` built against the
     /// bodies of the store.
     Call(Called),
+    /// `--snapshot-of TODO` or `--snapshot-of DIR/TODO`: the price of
+    /// another todo over all of time, as the command read it at the write,
+    /// as one term with no reference and no call (SPEC §7.2, "A
+    /// snapshot").
+    Snapshot(Taken),
+    /// `--term TERM`: a term with no reference and no call, as its literal
+    /// writes it.
+    Term(Term),
+}
+
+/// A snapshot that the command line took: the todo that it read, the
+/// instant of the reading, and the term.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Taken {
+    of: Target,
+    at: Datetime,
+    term: Term,
+}
+
+impl Taken {
+    /// The snapshot `term` of the todo `of`, read at `at`.
+    #[must_use]
+    pub fn new(of: Target, at: Datetime, term: Term) -> Taken {
+        Taken { of, at, term }
+    }
 }
 
 /// A call that the command line built: what `--call` named, the call, and
@@ -302,17 +327,28 @@ impl Stated {
     /// checks the value. A todo named twice is refused, in any two forms
     /// that name it, because the second `--as` changes nothing. `words`
     /// gives the names and the bodies that `--call` reads ([`Stated::call`]).
+    /// `take` takes the snapshot of the target of `--snapshot-of`, which
+    /// `resolve` gives first: it is where the command line reads the stores.
     ///
     /// # Errors
     ///
     /// A percentage above 100, a day that is not `YYYY-MM-DD`, a lead-up
     /// that is not positive, a `--as` that is no todo id, a refusal of
-    /// `resolve`, a todo named twice, or a refusal of [`Stated::call`].
+    /// `resolve`, a todo named twice, a refusal of [`Stated::call`], of
+    /// `take` or of [`Stated::literal`].
     pub fn of(
         price: &Price,
         words: &Words<'_>,
         mut resolve: impl FnMut(&'static str, &str, Named) -> Result<Target, Error>,
+        take: impl FnOnce(&str, Target) -> Result<Taken, Error>,
     ) -> Result<Option<Stated>, Error> {
+        if let Some(text) = price.snapshot_of.as_deref() {
+            let target = resolve("--snapshot-of", text, Named::parse("--snapshot-of", text)?)?;
+            return take(text, target).map(|taken| Some(Stated::Snapshot(taken)));
+        }
+        if let Some(text) = price.term.as_deref() {
+            return Stated::literal(text).map(Some);
+        }
         match (
             price.priority,
             price.deadline.as_deref(),
@@ -345,6 +381,24 @@ impl Stated {
                 }
                 Ok(Some(Stated::MostUrgentOf(Several(targets))))
             }
+        }
+    }
+
+    /// `--term text`: the term that `text` writes, where it holds no
+    /// reference and no call.
+    ///
+    /// # Errors
+    ///
+    /// A text that does not parse as a term, and a term that holds a
+    /// reference or a call, with the form to give instead.
+    pub fn literal(text: &str) -> Result<Stated, Error> {
+        let term =
+            fpl::parse_term(text).map_err(|why| Error::Usage(format!("--term {text}: {why}")))?;
+        match Closed::of(&term) {
+            Some(_) => Ok(Stated::Term(term)),
+            None => Err(Error::Usage(format!(
+                "--term {text}: the term holds a reference or a call; to read another todo at every instant, give --as or --call, and to take its price as it stands now, give --snapshot-of"
+            ))),
         }
     }
 
@@ -448,7 +502,32 @@ impl Stated {
                     .collect::<Result<_, _>>()?,
             )?,
             Stated::Call(called) => called.term.clone(),
+            Stated::Snapshot(taken) => taken.term.clone(),
+            Stated::Term(term) => term.clone(),
         })
+    }
+
+    /// The note of the write of this price, after the note `note` that the
+    /// writer gave: for a snapshot, where the term came from (`snapshot of
+    /// TODO as read at ISO`), because the term holds no reference that
+    /// says so; for any other form, `note` itself.
+    #[must_use]
+    pub fn noted(&self, note: &str) -> String {
+        match self {
+            Stated::Snapshot(taken) => {
+                let source = format!("snapshot of {} as read at {}", taken.of, iso(taken.at));
+                match note {
+                    "" => source,
+                    note => format!("{source}; {note}"),
+                }
+            }
+            Stated::Priority(_)
+            | Stated::Deadline(_)
+            | Stated::As(_)
+            | Stated::MostUrgentOf(_)
+            | Stated::Call(_)
+            | Stated::Term(_) => note.to_owned(),
+        }
     }
 
     /// The words that write `term` again, or `None` where no words write
@@ -463,8 +542,21 @@ impl Stated {
     /// body now, alone, and give the whole hash where no word does. So
     /// after a later `define` of the word, the words still write the call
     /// that is stored.
+    ///
+    /// A term with no reference and no call that no other words write has
+    /// the words `--term` with its print, where the print parses to the
+    /// term: a snapshot has these words.
     #[must_use]
     pub fn of_term(term: &Term, words: &Words<'_>) -> Option<Stated> {
+        Stated::shorter(term, words).or_else(|| {
+            Closed::of(term)?;
+            let again = fpl::parse_term(&fpl::print_term(term)).ok()?;
+            (again == *term).then_some(Stated::Term(again))
+        })
+    }
+
+    /// The words of a form other than `--term` that write `term` again.
+    fn shorter(term: &Term, words: &Words<'_>) -> Option<Stated> {
         let stated = match term.out() {
             TermF::Kernel(KernelF::Flat { value }) => Stated::Priority(Percent::nearest(*value)?),
             TermF::Kernel(KernelF::Decay {
@@ -526,10 +618,13 @@ impl Stated {
     }
 
     /// The todos that the price reads, in the order of [`Target`]: none
-    /// for a number or a decay.
+    /// for a number, a decay, a snapshot or a term, which hold no
+    /// reference.
     pub fn references(&self) -> Vec<&Target> {
         match self {
-            Stated::Priority(_) | Stated::Deadline(_) => Vec::new(),
+            Stated::Priority(_) | Stated::Deadline(_) | Stated::Snapshot(_) | Stated::Term(_) => {
+                Vec::new()
+            }
             Stated::As(target) => vec![target],
             Stated::MostUrgentOf(targets) => targets.targets().collect(),
             Stated::Call(called) => called.targets.iter().collect(),
@@ -540,9 +635,12 @@ impl Stated {
     /// none for the other forms.
     pub fn entities(&self) -> &[TodoId] {
         match self {
-            Stated::Priority(_) | Stated::Deadline(_) | Stated::As(_) | Stated::MostUrgentOf(_) => {
-                &[]
-            }
+            Stated::Priority(_)
+            | Stated::Deadline(_)
+            | Stated::As(_)
+            | Stated::MostUrgentOf(_)
+            | Stated::Snapshot(_)
+            | Stated::Term(_) => &[],
             Stated::Call(called) => &called.entities,
         }
     }
@@ -566,7 +664,9 @@ impl Stated {
             | Stated::Deadline(_)
             | Stated::As(_)
             | Stated::MostUrgentOf(_)
-            | Stated::Call(_) => Vec::new(),
+            | Stated::Call(_)
+            | Stated::Snapshot(_)
+            | Stated::Term(_) => Vec::new(),
         }
     }
 
@@ -578,6 +678,8 @@ impl Stated {
                 "--as"
             }
             Stated::Call(_) => "--arg",
+            Stated::Snapshot(_) => "--snapshot-of",
+            Stated::Term(_) => "--term",
         }
     }
 }
@@ -717,6 +819,14 @@ impl fmt::Display for Stated {
                 }
                 Ok(())
             }
+            Stated::Snapshot(taken) => write!(f, "--snapshot-of {}", taken.of),
+            // The print in single quotes, as a POSIX shell reads one word,
+            // with each quote of the print closed, escaped and opened again.
+            Stated::Term(term) => write!(
+                f,
+                "--term '{}'",
+                fpl::print_term(term).replace('\'', "'\\''")
+            ),
         }
     }
 }
@@ -773,6 +883,8 @@ mod tests {
             lead_up_days: 3.0,
             call: None,
             args: Vec::new(),
+            snapshot_of: None,
+            term: None,
         }
     }
 
@@ -825,8 +937,14 @@ mod tests {
         })
     }
 
+    /// The snapshot of a todo, which these tests never take: a store is
+    /// read for it, in `cli/tests/snapshot.rs`.
+    fn take(_: &str, _: Target) -> Result<Taken, Error> {
+        Err(Error::usage("no store is read here"))
+    }
+
     fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-        Stated::of(price, &words(), resolve)?
+        Stated::of(price, &words(), resolve, take)?
             .map(|stated| stated.term())
             .transpose()
     }
@@ -1022,12 +1140,24 @@ mod tests {
         );
     }
 
-    /// A term that no words write has no words: a number that is no whole
-    /// percentage, a `Least` out of order, a `Least` of one, and a
-    /// qualified reference whose store is a declared name and not a
-    /// genesis.
+    /// A term that no words write has no words: a `Least` out of order, a
+    /// `Least` of one, and a qualified reference whose store is a declared
+    /// name and not a genesis. A term with no reference and no call that no
+    /// shorter words write, such as a number that is no whole percentage,
+    /// has the words `--term`, which write it again.
     #[test]
     fn a_term_that_no_words_write_has_no_words() {
+        for term in [mk_flat(0.705).expect("a value"), fpl::mk_absent()] {
+            let stated = Stated::of_term(&term, &words()).expect("words");
+            assert_eq!(
+                stated.to_string(),
+                format!("--term '{}'", print_term(&term))
+            );
+            let Stated::Term(again) = Stated::literal(&print_term(&term)).expect("a term") else {
+                panic!("--term writes a term")
+            };
+            assert_eq!(again, term);
+        }
         let unsorted = mk_least(vec![
             mk_ref("b".to_owned()).expect("an id"),
             mk_ref("a".to_owned()).expect("an id"),
@@ -1040,14 +1170,7 @@ mod tests {
         .expect("two members");
         let one = mk_least(vec![mk_ref("a".to_owned()).expect("an id")]).expect("a member");
         let qualified = fpl::mk_ref_in("g".to_owned(), "a".to_owned()).expect("a reference");
-        for term in [
-            mk_flat(0.705).expect("a value"),
-            unsorted,
-            there_first,
-            one,
-            qualified,
-            fpl::mk_absent(),
-        ] {
+        for term in [unsorted, there_first, one, qualified] {
             assert_eq!(
                 Stated::of_term(&term, &words()),
                 None,
@@ -1157,6 +1280,7 @@ mod tests {
                 },
                 &words,
                 resolve,
+                take,
             )
             .expect("a call")
             .expect("a price")
@@ -1293,7 +1417,7 @@ mod tests {
         /// store are its genesis form.
         #[test]
         fn the_words_write_the_term_that_they_state(price in a_price()) {
-            let Ok(Some(stated)) = Stated::of(&price, &words(), resolve) else {
+            let Ok(Some(stated)) = Stated::of(&price, &words(), resolve, take) else {
                 // A refused value writes nothing, so it has no words.
                 return Ok(());
             };
@@ -1308,7 +1432,7 @@ mod tests {
             let mut argv = vec!["words".to_owned()];
             argv.extend(said.split(' ').map(str::to_owned));
             let parsed = Group::try_parse_from(argv).expect("the words parse");
-            let again = Stated::of(&parsed.price, &words(), resolve)
+            let again = Stated::of(&parsed.price, &words(), resolve, take)
                 .expect("the words are admitted")
                 .expect("the words state a price")
                 .term()

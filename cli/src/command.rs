@@ -61,19 +61,22 @@ pub enum Command {
     /// Append a todo: a `Created`, the `SpecRevised` that prices it, and a
     /// content record when there is a `--detail` to record.
     ///
-    /// Give the price in one of four forms: a number (`--priority`), a
+    /// Give the price in one of six forms: a number (`--priority`), a
     /// decay onto a day (`--deadline`), the price of another todo, of this
-    /// store or of another store (`--as`), or a call of a word that `define`
-    /// gave the store (`--call`). With `--as`, the todo reads the other
-    /// todo's price at every instant, and nobody writes to it when that
-    /// price changes. A todo of another store is read only where `list` and
-    /// `show` are given that store with `--with`.
+    /// store or of another store (`--as`), a call of a word that `define`
+    /// gave the store (`--call`), the price of another todo as it stands
+    /// now (`--snapshot-of`), or a term (`--term`). With `--as`, the todo
+    /// reads the other todo's price at every instant, and nobody writes to
+    /// it when that price changes. A todo of another store is read only
+    /// where `list` and `show` are given that store with `--with`. With
+    /// `--snapshot-of`, the todo reads the other todo's price as the command
+    /// reads it now, and no later write changes it.
     ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
     ///   2  the command refused: a bad argument, a todo that the store
-    ///      already holds, a price that `--as` or `--call` refuses, or a
-    ///      store that cannot be read or written
+    ///      already holds, a price that `--as`, `--call`, `--snapshot-of`
+    ///      or `--term` refuses, or a store that cannot be read or written
     #[command(verbatim_doc_comment)]
     Add {
         #[arg(value_name = "ID")]
@@ -88,6 +91,8 @@ pub enum Command {
         detail: String,
         #[command(flatten)]
         price: Price,
+        #[command(flatten)]
+        with: With,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -154,10 +159,17 @@ pub enum Command {
     /// nothing that this revise wrote. To follow the new body, revise the
     /// todo with `--call` again.
     ///
+    /// With `--snapshot-of`, the todo reads, from the revise's instant on,
+    /// the other todo's price as the command reads it at that instant, for
+    /// every instant. A later write to the other todo changes nothing that
+    /// this revise wrote. To take the price again, revise with
+    /// `--snapshot-of` again; to follow it, revise with `--as`.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
-    ///   2  the command refused: a bad argument, a price that `--as` or
-    ///      `--call` refuses, or a store that cannot be read or written
+    ///   2  the command refused: a bad argument, a price that `--as`,
+    ///      `--call`, `--snapshot-of` or `--term` refuses, or a store that
+    ///      cannot be read or written
     ///   3  the store holds no todo with this id
     #[command(verbatim_doc_comment)]
     Revise {
@@ -165,6 +177,8 @@ pub enum Command {
         id: String,
         #[command(flatten)]
         price: Price,
+        #[command(flatten)]
+        with: With,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -384,7 +398,8 @@ pub enum Command {
 #[derive(Debug, Args)]
 pub struct With {
     /// The directory of a store whose todos the todos of `--store` are
-    /// priced as. Give `--with` once for each store. Two directories of one
+    /// priced as. On `add` and `revise`, the reading of `--snapshot-of` and
+    /// the check of a loop read it too. Give `--with` once for each store. Two directories of one
     /// store are read as one store, with their objects joined. The command
     /// refuses a directory that is no store, a legacy chain, and a copy of
     /// the store of `--store`.
@@ -408,16 +423,18 @@ pub struct Stamp {
     pub note: String,
 }
 
-/// What a todo is worth as a function of time, in the four forms a command
+/// What a todo is worth as a function of time, in the six forms a command
 /// line can state: a constant, a decay onto a date, the price of other
-/// todos, or a call of a word of this store.
+/// todos, a call of a word of this store, the price of a todo as it stands
+/// now, or a term.
 ///
-/// A GROUP AND NOT FOUR OPTIONS: `--priority`, `--deadline`, `--as` and
-/// `--call` are four ways to say one thing, and clap refuses two of them at
-/// once rather than this code choosing a winner.
+/// A GROUP AND NOT SIX OPTIONS: `--priority`, `--deadline`, `--as`,
+/// `--call`, `--snapshot-of` and `--term` are six ways to say one thing,
+/// and clap refuses two of them at once rather than this code choosing a
+/// winner.
 /// [`crate::price::Stated::of`] parses the group once into one sum.
 ///
-/// The group holds the four forms and not `--start`, `--end`,
+/// The group holds the six forms and not `--start`, `--end`,
 /// `--lead-up-days` and `--arg`, which only refine `--deadline` and
 /// `--call`: each option names the group itself, and the group that clap
 /// makes from those names takes at most one of them.
@@ -468,6 +485,35 @@ pub struct Price {
     /// these: the check is a courtesy of the command line.
     #[arg(long, group = "price", value_name = "NAME|HASH")]
     pub call: Option<String>,
+
+    /// Priced as the todo TODO is priced now, and never again as it
+    /// changes: the command reads the price of TODO over all of time, as
+    /// `show` reads it at the write's instant, and writes it as one term
+    /// with no reference and no call. TODO alone is a todo of this store,
+    /// and DIR/TODO is a todo of the store in the directory DIR. A later
+    /// write to TODO, to a todo that TODO reads, or a `define` changes
+    /// nothing that this write wrote, and a reader that does not hold the
+    /// other store reads the same price. The note of the write says where
+    /// the term came from (`snapshot of TODO as read at ISO`). This is not
+    /// the verb `snapshot`, which attests a store.
+    ///
+    /// The command refuses a todo that the store does not hold, a todo of
+    /// another store named by its genesis (give its directory), a
+    /// directory that `--as` refuses, and a price that has no term at every
+    /// instant: a todo that does not link or is on a loop at some instant,
+    /// a term deeper than 192 levels, a term with an instant outside the
+    /// years 1 to 9999, and an event that a reader of the store could not
+    /// parse. Each refusal names the instants and what to type instead.
+    #[arg(long = "snapshot-of", group = "price", value_name = "[DIR/]TODO")]
+    pub snapshot_of: Option<String>,
+
+    /// Priced by the term TERM, written in the grammar of SPEC §2, such as
+    /// `Flat(value=0.705)`. The term holds no reference and no call: to
+    /// read another todo give `--as`, `--snapshot-of` or `--call`. The line
+    /// `stated` of `show` gives this form for a price that no shorter words
+    /// write, such as a snapshot.
+    #[arg(long, group = "price", value_name = "TERM")]
+    pub term: Option<String>,
 
     /// One argument of `--call`, read by the sort of its parameter: a
     /// number for `unit` (0 to 1) and `real`; an ISO instant for `instant`;
