@@ -102,15 +102,27 @@ fn call_object(definition: &Hash, args: &[Argument<Term>]) -> Map<String, Value>
     out
 }
 
-/// One argument that [`call_object`] wrote, whose term holds at most
-/// `layers` layers on a path.
-fn argument_from_json(value: &Value, layers: usize) -> Result<Argument<Term>, FplError> {
-    let malformed = || FplError(format!("a call's argument is malformed: {value}"));
+/// The argument at `index` that [`call_object`] wrote, whose term holds at
+/// most `layers` layers on a path. A refusal names the index and the kind
+/// of the argument, and not its value, which can be as long as the text.
+fn argument_from_json(
+    index: usize,
+    value: &Value,
+    layers: usize,
+) -> Result<Argument<Term>, FplError> {
     let Some((key, inner)) = value.as_object().and_then(|one| match one.len() {
         1 => one.iter().next(),
         _ => None,
     }) else {
-        return Err(malformed());
+        return Err(FplError(format!(
+            "a call's argument {index} is not an object of one key, `term`, `number`, \
+             `instant`, `spanHours` or `entity`"
+        )));
+    };
+    let malformed = || {
+        FplError(format!(
+            "a call's argument {index} of kind {key:?} is malformed"
+        ))
     };
     match key.as_str() {
         "term" => layer_from_json(inner, layers).map(Argument::Term),
@@ -263,7 +275,8 @@ impl FieldSource for JsonSource<'_> {
         self.read(name, false, Value::as_array).and_then(|items| {
             items
                 .iter()
-                .map(|item| argument_from_json(item, below))
+                .enumerate()
+                .map(|(index, item)| argument_from_json(index, item, below))
                 .collect()
         })
     }
