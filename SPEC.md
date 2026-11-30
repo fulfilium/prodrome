@@ -793,9 +793,14 @@ whose events are the events of `A` and the events of `B`:
   reads at `Both<A, B>` as it reads at `A`.
 - A reader of one schema reads the nodes of that side alone, at the types of
   that schema. In a prodrome that a `Genesis` begins, the other side's
-  objects are not among them, and neither is an object that rests on one,
-  such as a signature of it: a store of the schema alone would not hold them
-  in its history. In the legacy prodrome, the other side's objects are nodes
+  objects are not among them, and neither is an object with no event that
+  rests on one, such as a signature of it or a snapshot above it: a store
+  of the schema alone would not hold them in its history. Every event of
+  the reader's own schema is among them, also a change whose deps name an
+  object of the other side: the fold reads such a dep as a dep on an object
+  of another entity (§3, a foreign dep), which places nothing, and `verify`
+  reports it. So every write that a composed append rests its deps on is a
+  write that the side reads (law 108). In the legacy prodrome, the other side's objects are nodes
   with no event, which keep the prodrome's order, so that a write above one
   still descends from the writes below it.
 - A reference (§3, "`verify`") requires an event of one constructor of its
@@ -841,10 +846,18 @@ schema alone: every object has its own bytes and its own name, `verify`
 finds the same, and the todo side lists the same rows (law 110). A program
 that opens the directory at the todo schema alone reads it as before until
 the first `Defined` is written to it. From then, by the second limit above,
-that program reads the `Defined` as a print that does not parse, and it
-refuses every write to the directory. The command line of this repository
-opens every store at the composed schema, writes no `Defined`, and says in
-its help text when a program at the todo schema alone stops writing.
+that program reads each `Defined` as a print that does not parse, and its
+reading leaves out each `Defined` and everything that rests on one: each
+signature of a `Defined`, each snapshot taken after it (a snapshot names
+every tip), and each todo change whose deps name a `Defined`. It keeps
+every other todo write. A store on disk at the todo schema alone refuses
+every append while it holds such a print, and its `receive` of a replica
+whose objects include a `Defined` refuses the receipt whole. The command
+line of this repository opens every store at the composed schema, writes
+no `Defined`, and says in its help text when a program at the todo schema
+alone stops writing. The WebAssembly module of this repository reads a
+replica at the todo schema alone, so it reads a store with a `Defined` as
+that program does, and a call there as "definition not held".
 
 ## 5. Standing
 
@@ -1880,8 +1893,19 @@ does not expand where:
 
 A leaf with the finding takes the call's place. Only `link` reads it
 (§7.2), so a row whose walk reaches the leaf does not link, with the
-finding. A call inside a body that names no body, or that has a wrong count
-or sort of arguments, is a leaf in its own place: the body's text alone
+finding. A call whose PLAIN EXPANSION REACHES a callee that `bodies` does
+not hold, in its body, in a body that the body calls, or in a term
+argument that the plain expansion copies, does not expand either: its gas
+is not defined yet, because the body that arrives adds its nodes. Its leaf
+is `Undefined` with the first such callee in declaration order. So the
+readings are monotone in the set of bodies: a body that arrives changes
+only rows that did not link, into a value or into another finding, at
+every instant, under every limit. The cost is locality inside one call: an
+unheld callee in a piece of an argument that is not in force blocks the
+call that holds the argument, where it is read. A call of the term that
+stands in a piece not in force still decides nothing of the rest. A call
+inside a body that has a wrong count or sort of arguments, of a callee
+that is held, is a leaf in its own place: the body's text alone
 decides it. A value that a sort or a smart constructor refuses inside a
 body depends on the arguments of the call of the term that reached it, so
 it makes that call `Unfit`, as the plain substitution of that call is
@@ -1944,6 +1968,12 @@ the body nor the instant of its event changes what the call means. A
 policy decides which body a NAME reads (§6, "The registers of a name"), and
 which events that write calls bind. So two replicas that hold one object
 set read every call alike, whatever order the objects arrived in (law 117).
+
+A `Defined` is an object of the DAG like any other, so a `Defined` whose
+deps name an object that the store does not hold, or one that it cannot
+read, waits outside the interior (§3, law 40): its body is not held until
+its parents are. The bodies stay a function of the object set, and they
+only grow with it.
 
 The store refuses nothing. A row whose walk reaches a call of a body that
 the set does not hold does not link, with `Undefined`, whoever wrote the

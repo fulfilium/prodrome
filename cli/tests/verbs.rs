@@ -2438,3 +2438,75 @@ fn as_refuses_a_loop_through_the_store_that_it_opens() {
         format!("absent: on a loop: p → {g}/c → p; to end the loop, revise p or {g}/c to remove its reference")
     );
 }
+
+/// TWO COPIES OF ONE STORE, EACH WITH ITS OWN `Defined`, READ AS ONE (SPEC
+/// §7.5, "The bodies of a prodrome"). The store `shared` prices its todo `a`
+/// with a call of the body `unit`; one copy holds a `Defined` of `not`, and
+/// the other a `Defined` of `unit`. The todo `item` of another store is
+/// priced as `shared/a`. Read with the first copy alone, `item` waits on the
+/// body of `unit`; read with both copies, whose objects are joined, it reads
+/// the call's value.
+#[test]
+fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
+    use prodrome::definitions::mk_defined;
+    use prodrome::event::{mk_created, Actor, Name};
+    use prodrome::fpl::{parse_body, parse_term};
+    use prodrome::schema::{both::Both, side::Side};
+
+    let unit = parse_body("Flat(value=Arg(index=0, sort='unit'))").expect("a body");
+    let not = parse_body(
+        "Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))",
+    )
+    .expect("a body");
+    let defined = |name: &str, body: &prodrome::term::Body| {
+        Both::of(Side::Right(mk_defined(
+            Name::new("name", name).expect("a name"),
+            noon(1),
+            Actor::new("ada").expect("an actor"),
+            body.clone(),
+            "",
+        )))
+    };
+    let shared = a_store();
+    said(&shared, &["init", &shared.display().to_string()]);
+    let open = |root: &Path| prodrome_cli::open(root, Untrusted::none()).expect("opens");
+    let call = parse_term(&format!(
+        "Call(definition='{}', args=(0.25,))",
+        unit.hash().as_str()
+    ))
+    .expect("a call");
+    for event in [
+        mk_created("a", noon(1), "ada", "a", "").expect("an event"),
+        mk_spec_revised("a", noon(1), "ada", call, "").expect("an event"),
+    ] {
+        open(&shared)
+            .append(Both::of(Side::Left(event)))
+            .expect("appends");
+    }
+    let copy = union_of(&[&shared]);
+    open(&shared).append(defined("not", &not)).expect("appends");
+    open(&copy).append(defined("unit", &unit)).expect("appends");
+
+    let home = store_of(&[]);
+    write(
+        &home,
+        &[
+            "add",
+            "item",
+            "--body",
+            "item",
+            "--as",
+            &format!("{}/a", shared.display()),
+        ],
+        2,
+    );
+    let alone = with_shown(&home, "item", 3, &[&shared]);
+    assert!(
+        field(&alone, "price").contains(&format!("definition not held: {}", unit.hash().as_str())),
+        "{alone}"
+    );
+    assert_eq!(
+        field(&with_shown(&home, "item", 3, &[&shared, &copy]), "price"),
+        "0.250"
+    );
+}

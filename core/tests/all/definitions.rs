@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prodrome::change::mk_change;
 use prodrome::composed::{self, Composed, ComposedVocabulary};
@@ -434,15 +435,43 @@ fn a_body() -> impl Strategy<Value = Body> {
     prop::sample::select(bodies)
 }
 
-/// A price of a todo: a term of the todo generator, or a call of each shape
-/// of `common::calls::a_call` over such a term, or the least of a call and
-/// a `Flat`.
+/// A price of a todo: a term of the todo generator, a call of each shape of
+/// `common::calls::a_call` over such a term or over a call, a call of `d1`
+/// to `d3`, whose callees a writer can define later than the call's body, or
+/// the least of a call and a `Flat`, or a call of `identity` over a schedule
+/// whose later piece is a call.
 fn a_price() -> BoxedStrategy<Term> {
-    let inner = a_spec_with_absence().boxed();
+    let plain = a_spec_with_absence().boxed();
     let keys = common::TODOS.to_vec();
-    let call = a_call(inner.clone(), keys);
+    let inner = prop_oneof![
+        3 => plain.clone(),
+        1 => a_call(plain.clone(), keys.clone()),
+    ]
+    .boxed();
+    let family = (1..4usize, inner.clone())
+        .prop_map(|(k, t)| call(&library().family[k], &[term(&t)]))
+        .boxed();
+    let call = prop_oneof![
+        3 => a_call(inner.clone(), keys),
+        2 => family,
+    ]
+    .boxed();
+    // A call of `identity` whose argument holds a call in a piece from the
+    // second hour: before that hour the piece is not in force.
+    let scheduled = (plain.clone(), call.clone())
+        .prop_map(|(head, later)| {
+            let schedule = fpl::mk_piecewise(head, vec![(instant_of(moment(7200)), later)])
+                .expect("a schedule");
+            crate::common::calls::call(&library().identity, &[term(&schedule)])
+        })
+        .boxed();
+    let call = prop_oneof![
+        3 => call,
+        1 => scheduled,
+    ]
+    .boxed();
     prop_oneof![
-        2 => inner,
+        2 => plain,
         4 => call.clone(),
         1 => (call, 0.0..=1.0f64).prop_map(|(call, value)| {
             fpl::least_of(vec![call, flat(value)]).expect("a least")
@@ -476,13 +505,39 @@ fn instants() -> Vec<Instant> {
         .collect()
 }
 
+/// The limits of the gas of one call that the readings of law 117 sweep: the
+/// default, and the values on either side of the gas of small calls and of
+/// `d3` on one node (766).
+const LIMITS: [u128; 11] = [prodrome::term::LIMIT, 1, 2, 3, 4, 10, 11, 46, 47, 766, 767];
+
+/// The reference policy with `cai` on its roster, under the limit `limit`.
+#[derive(Debug, Clone)]
+struct Reader {
+    roster: Untrusted,
+    limit: u128,
+}
+
+impl Policy<TodoEvent<Todo>> for Reader {
+    fn standing(&self, object: &Hash, event: &TodoEvent<Todo>) -> Stands {
+        self.roster.standing(object, event)
+    }
+
+    fn confirms(&self, object: &Hash, event: &TodoEvent<Todo>) -> bool {
+        Policy::<TodoEvent<Todo>>::confirms(&self.roster, object, event)
+    }
+
+    fn limit(&self) -> u128 {
+        self.limit
+    }
+}
+
 /// What a row reads at an instant: a value, `∅` on a loop, or the nodes and
 /// calls that keep it from linking.
 type Readings = BTreeMap<Key, Vec<Standing<Option<f64>>>>;
 
 /// The reading of every row of `todos` at each of [`instants`], as of the
 /// end of the script, with the bodies `bodies`, under `policy`.
-fn readings(todos: &[Node<TodoEvent<Todo>>], bodies: &Library, policy: &Untrusted) -> Readings {
+fn readings(todos: &[Node<TodoEvent<Todo>>], bodies: &Library, policy: &Reader) -> Readings {
     let folded = fold(todos);
     let far = instant_of(common::far());
     // The set that `view::entries` reads.
@@ -518,12 +573,22 @@ fn broken(what: String) -> Broken {
 /// Law 117 at one step, for the replica `who`: `then` and `now` are the
 /// readings of its todos with the bodies that it held at the step before and
 /// with the bodies that it holds.
-fn held_bodies(who: Who, then: &Readings, now: &Readings, bodies: &Library) -> Result<(), Broken> {
-    let held: BTreeSet<&Hash> = bodies
-        .values()
-        .flat_map(|b| b.iter())
-        .map(Body::hash)
-        .collect();
+fn held_bodies(
+    who: Who,
+    then: &Readings,
+    now: &Readings,
+    before: &Library,
+    bodies: &Library,
+) -> Result<(), Broken> {
+    let hashes = |library: &Library| -> BTreeSet<Hash> {
+        library
+            .values()
+            .flat_map(|b| b.iter())
+            .map(|body| body.hash().clone())
+            .collect()
+    };
+    let held = hashes(bodies);
+    let arrived: BTreeSet<Hash> = held.difference(&hashes(before)).cloned().collect();
     for (node, read) in now {
         let before = &then[node];
         for (at, (was, is)) in instants().iter().zip(before.iter().zip(read)) {
@@ -540,11 +605,26 @@ fn held_bodies(who: Who, then: &Readings, now: &Readings, bodies: &Library) -> R
                     }
                 }
             }
-            // The bodies that arrived change only rows that did not link, and
-            // never one number into another.
+            // The bodies that arrived change only rows that did not link for a
+            // body that arrived, and never one number into another. A row that
+            // did not link for an unknown todo, a call that does not fit or a
+            // call too large, and for no body that arrived, reads as before.
+            let waited = |unknown: &prodrome::fpl::Unknown| {
+                unknown.calls.iter().any(|call| match call {
+                    Unexpanded::Undefined(hash) => arrived.contains(hash),
+                    Unexpanded::Unfit(..) | Unexpanded::TooLarge(..) => false,
+                })
+            };
             let kept = match (was, is) {
                 (Standing::Term(one), Standing::Term(other)) => one == other,
-                (Standing::OnLoop, Standing::OnLoop) | (Standing::Unknown(_), _) => true,
+                (Standing::OnLoop, Standing::OnLoop) => true,
+                (Standing::Unknown(unknown), _) if waited(unknown) => {
+                    if was != is {
+                        LATE.fetch_add(1, Ordering::Relaxed);
+                    }
+                    true
+                }
+                (Standing::Unknown(_), _) => was == is,
                 (Standing::Term(_) | Standing::OnLoop, _) => false,
             };
             if !kept {
@@ -557,19 +637,37 @@ fn held_bodies(who: Who, then: &Readings, now: &Readings, bodies: &Library) -> R
     Ok(())
 }
 
-/// The host check of law 117 over a script: it keeps the bodies of each
-/// replica at the step before, and the readings of each set of objects that
-/// a replica held.
-#[derive(Default)]
+/// The number of readings, over every script run, that a body changed when
+/// it arrived later than a call that reaches it.
+static LATE: AtomicUsize = AtomicUsize::new(0);
+
+/// The host check of law 117 over a script: the limit of its readings, the
+/// bodies of each replica at the step before, and the readings of each set
+/// of objects that a replica held.
 struct Hold {
+    policy: Reader,
     bodies: BTreeMap<Who, Library>,
     sets: BTreeMap<BTreeSet<Hash>, (Who, Readings)>,
 }
 
 impl Hold {
+    /// The check of a script, whose readings take the limit of [`LIMITS`]
+    /// that the number of its steps chooses.
+    fn of(script: &Script<Kept>) -> Hold {
+        Hold {
+            policy: Reader {
+                roster: Untrusted::of([actor("cai")]),
+                limit: LIMITS[script.steps.len() % LIMITS.len()],
+            },
+            bodies: BTreeMap::new(),
+            sets: BTreeMap::new(),
+        }
+    }
+
     fn check(&mut self, who: Who, held: &Held<Kept>) -> Result<(), Broken> {
-        let policy = Untrusted::of([actor("cai")]);
+        let policy = self.policy.clone();
         let nodes = held.dag.nodes().map_err(|e| broken(e.to_string()))?;
+        sides_read_what_appends_rest_on(who, &nodes)?;
         let (todos, bodies) = Kept::sides(nodes);
         let before = self.bodies.get(&who).cloned().unwrap_or_default();
         let grown = before.iter().all(|(prodrome, then)| {
@@ -584,7 +682,7 @@ impl Hold {
         }
         let now = readings(&todos, &bodies, &policy);
         let then = readings(&todos, &before, &policy);
-        held_bodies(who, &then, &now, &bodies)?;
+        held_bodies(who, &then, &now, &before, &bodies)?;
         // Two replicas that hold one object set read every call alike.
         let set: BTreeSet<Hash> = held.dag.objects().keys().cloned().collect();
         match self.sets.get(&set) {
@@ -606,8 +704,47 @@ impl Hold {
 /// The steps of the scripts of law 117.
 const STEPS: usize = 24;
 
+/// Law 108 at the composed schema, after every step: each entity of the todo
+/// side has, in the fold of the todo side's nodes, exactly the writes that it
+/// has in the fold of the composed store, on which an append rests its deps.
+/// So no object that a peer delivers, with deps on a `Defined` or not, makes
+/// a later write unread.
+fn sides_read_what_appends_rest_on(who: Who, nodes: &[Node<Kept>]) -> Result<(), Broken> {
+    let composed = fold(nodes);
+    let side = fold(&Node::left(nodes.to_vec()));
+    let mut appended: BTreeMap<_, Vec<Hash>> = BTreeMap::new();
+    for (genesis, prodrome) in composed.prodromes() {
+        for (key, stream) in prodrome {
+            if let Side::Left(key) = key {
+                appended.insert(
+                    (genesis.clone(), key.clone()),
+                    stream.iter().map(|stamp| stamp.name.clone()).collect(),
+                );
+            }
+        }
+    }
+    let mut read: BTreeMap<_, Vec<Hash>> = BTreeMap::new();
+    for (genesis, prodrome) in side.prodromes() {
+        for (key, stream) in prodrome {
+            read.insert(
+                (genesis.clone(), key.clone()),
+                stream.iter().map(|stamp| stamp.name.clone()).collect(),
+            );
+        }
+    }
+    if appended != read {
+        return Err(Broken {
+            law: 108,
+            what: format!(
+                "{who:?}: the todo side reads {read:?}, and an append rests on {appended:?}"
+            ),
+        });
+    }
+    Ok(())
+}
+
 fn runs_held(script: &Script<Kept>) -> Result<script::Ran, Broken> {
-    let mut hold = Hold::default();
+    let mut hold = Hold::of(script);
     script::run_with(
         &kept(),
         script,
@@ -627,7 +764,11 @@ proptest! {
     /// `Undefined`, whoever wrote the call; the bodies that arrived since
     /// the step before change, at every instant, only the readings of rows
     /// that did not link, and no number into another number; and two
-    /// replicas that hold one object set read every row alike. Every
+    /// replicas that hold one object set read every row alike. A row that
+    /// did not link for anything but a body that arrived reads as before.
+    /// The readings take a limit of [`LIMITS`]. Law 108: the todo side reads
+    /// every write that the composed store holds, so every write that an
+    /// append rests on, also where a write's deps name a `Defined`. Every
     /// invariant of law 68 holds over the script too.
     #[test]
     fn a_reading_calls_exactly_the_bodies_that_it_holds(script in a_script(a_held_write, STEPS)) {
@@ -646,7 +787,11 @@ fn a_long_run_of_held_bodies() {
         crate::common::cases::cases(20_000),
         runs_held,
     ) {
-        Ok(rate) => println!("{rate}"),
+        Ok(rate) => {
+            let late = LATE.load(Ordering::Relaxed);
+            println!("{rate}; {late} readings changed by a body that arrived late");
+            assert!(late > 0, "no body ever arrived later than a call of it");
+        }
         Err(failure) => panic!("{failure}"),
     }
 }
@@ -860,4 +1005,68 @@ fn a_store_of_todos_written_before_definitions_opens_at_the_composed_schema() {
     composed
         .append(todo(later))
         .expect("the composed store takes it");
+}
+
+/// Law 117: a body that arrives never takes a number away, under any limit.
+/// The bodies held are `identity` and `d0` to `d2`, and the limit is 767. A
+/// row is `identity` over a schedule whose piece from the second hour is a
+/// call of `d3` on one node. While `d3` is not held, the call of `identity`
+/// reaches it, so it does not expand: the row does not link, at every
+/// instant, with `definition not held: d3`. Once `d3` arrives, the call costs
+/// 768 nodes, more than the limit: the row does not link, `TooLarge`. Under
+/// the default limit it then reads 0.3 before the second hour and 0.5 from
+/// it.
+#[test]
+fn a_body_that_arrives_never_takes_a_number_away() {
+    let lib = library();
+    let at = moment(0);
+    let schedule = fpl::mk_piecewise(
+        flat(0.3),
+        vec![(
+            instant_of(moment(7200)),
+            call(&lib.family[3], &[term(&flat(0.5))]),
+        )],
+    )
+    .expect("a schedule");
+    let x = priced("x", at, "ada", call(&lib.identity, &[term(&schedule)]));
+    let mut events = vec![defined("identity", at, "ada", &lib.identity)];
+    for (k, body) in lib.family.iter().take(3).enumerate() {
+        events.push(defined(&format!("d{k}"), at, "ada", body));
+    }
+    events.push(x);
+    let (_, before) = prodrome_of("late", events.clone());
+    events.push(defined("d3", at, "ben", &lib.family[3]));
+    let (_, after) = prodrome_of("late", events);
+    let read = |objects: &[Envelope<Kept>], limit: u128, seconds: i64| {
+        let reader = Reader {
+            roster: Untrusted::none(),
+            limit,
+        };
+        let rows = rows(
+            dag_of(objects).nodes().expect("a history"),
+            moment(seconds),
+            &reader,
+        );
+        let row = row(&rows, "x");
+        (row.value().ok(), calls(row))
+    };
+    for seconds in [3600, 10_800] {
+        let (value, findings) = read(&before, 767, seconds);
+        assert_eq!(value, None);
+        assert_eq!(
+            findings,
+            [Unexpanded::Undefined(lib.family[3].hash().clone())].into()
+        );
+        let (value, findings) = read(&after, 767, seconds);
+        assert_eq!(value, None);
+        assert_eq!(
+            findings,
+            [Unexpanded::TooLarge(lib.identity.hash().clone(), 768)].into()
+        );
+    }
+    assert_eq!(read(&after, prodrome::term::LIMIT, 3600).0, Some(Some(0.3)));
+    assert_eq!(
+        read(&after, prodrome::term::LIMIT, 10_800).0,
+        Some(Some(0.5))
+    );
 }

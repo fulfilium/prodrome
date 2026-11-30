@@ -296,6 +296,28 @@ existing stored byte, print, hash, reading or vector changes.
   written by hand from the laws. The vector vocabulary gains `Defines`,
   `DefineCase`, `Wrote`, `Priced` and `Named` (SPEC §2).
 
+Three rules that the review of the pull request asked for:
+
+- **A body that arrives never takes a number away.** A call whose plain
+  expansion reaches a callee that the reading does not hold, in its body or
+  in an argument that the expansion copies, does not expand: its leaf is
+  `Undefined` with the first such callee, because its gas is not defined
+  yet. Before, such a call was priced with the missing callee as one node,
+  so a `Defined` that arrived later could make the call `TooLarge` and take
+  away the value of a row whose leaf stood in a piece not in force. No
+  vector of `bodies.py` moves.
+- **The todo side reads every todo write.** `Node::left` and `Node::right`
+  keep every event of their side, also a change whose deps name an object
+  of the other side, and drop only the other side's events and the objects
+  with no event that rest on one. Before, a todo change with a dep on a
+  `Defined`, which any peer can deliver, was dropped with every later write
+  of its todo, while the composed append rested on it. The command line's
+  check of the todos that a store holds reads the todo side.
+- **The viewer does not read calls yet.** The WebAssembly module reads a
+  replica at the todo schema alone, so it reads a `Defined` as a print that
+  does not parse and every call as "definition not held". A next pull
+  request opens the replica at the composed schema.
+
 The public signatures that change:
 
 | Item | Before | After |
@@ -312,7 +334,9 @@ The public signatures that change:
 
 A reader of a store that holds no `Defined` passes the empty `Library`. The
 wasm exports read a replica at the todo schema alone, so they pass the
-empty `Library`, and their types do not change.
+empty `Library`, and their types do not change. `Body::to_value` and
+`Body::from_value` are new, and `Rows::nodes()` gives the nodes of the todo
+side alone.
 
 ## [0.11.0] - 2026-11-29
 
