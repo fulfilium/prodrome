@@ -4187,6 +4187,38 @@ Law 122 is the law of a call by name (§4, "A call by name").
     `cli/tests/verbs.rs::a_later_define_changes_no_call`,
     `define_vectors.rs::every_store_with_definitions_reads_its_rows_and_its_names`.
 
+Law 123 is about what the fold of a store keeps for each entity, so that an
+append need not read the entity's whole stream: the heads, and the writes of
+the reading of each inflationary register. An append reads only these. By
+law 32, a product of the writes of the readings reads each inflationary
+register with the same values as the product of every write, so the two
+refuse alike.
+
+123. **An append answers what the scan of its entity answers.** For any
+    script of appends, partial receipts and syncs by three writers, with
+    twins and faults among the writes, under any policy and any schema, a
+    composed schema included, each append answers what the definition of
+    §3 answers over every write to the entity that the writer holds: the
+    first twin in the linearisation; a refusal in the store's words where
+    the event names a held object of another constructor than its field
+    requires; a refusal in the same words where the product of every write
+    to the entity refuses the event (`Product::grows`); and otherwise the
+    name of the change whose deps are the writes to the entity that no
+    other such write descends from. And after every step, in every
+    replica and for every entity, the heads that the fold keeps are those
+    writes, and the product of the writes that the fold keeps reads each
+    inflationary register with the same values as the product of every
+    write: also after a husk replaces a whole, under the declared schema,
+    and in the legacy prodrome, where a write placed before later writes
+    moves their positions. The script machine of law 68 checks the law at
+    every append and every step of every script.
+    `append_basis.rs::a_composed_append_answers_what_the_scan_answers`,
+    `append_basis.rs::a_floored_append_answers_what_the_scan_answers`,
+    `append_basis.rs::a_proposal_append_answers_what_the_scan_answers`,
+    `husk.rs::a_husked_store_reads_as_its_whole_for_a_keyless_holder`,
+    `declared_least.rs::an_inflationary_count_never_reads_below_its_least`,
+    `both.rs::each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

@@ -579,6 +579,31 @@ fn a_legacy_step() -> impl Strategy<Value = Legacy> {
     ]
 }
 
+/// The fold of `nodes`, made by [`Folded::insert`] in another parents-first
+/// order than theirs: of the nodes whose parents are placed, the one with the
+/// greatest name first.
+fn inserted(nodes: &[Node<Pair>]) -> Result<Folded<Pair>, String> {
+    let mut folded = Folded::empty();
+    let mut rest: Vec<&Node<Pair>> = nodes.iter().collect();
+    while !rest.is_empty() {
+        let ready = rest
+            .iter()
+            .enumerate()
+            .filter(|(_, node)| {
+                node.parents()
+                    .iter()
+                    .all(|parent| !rest.iter().any(|other| other.name() == parent))
+            })
+            .max_by(|(_, one), (_, other)| one.name().cmp(other.name()))
+            .map(|(at, _)| at)
+            .ok_or("no node of the rest has its parents placed")?;
+        folded
+            .insert(rest.remove(ready))
+            .map_err(|_| "a legacy node rests on another scope".to_owned())?;
+    }
+    Ok(folded)
+}
+
 /// The objects of a legacy chain of `steps`: no `Genesis`, every event
 /// `Sealed` on its branch's tip, and a merge a `Woven` with no event.
 fn legacy_chain(steps: &[Legacy]) -> Vec<(Hash, Envelope<Pair>)> {
@@ -675,7 +700,9 @@ proptest! {
     /// nodes with no event, so every event of the side is in its entity's
     /// stream, each register's frontier is its writes that no other write to
     /// it descends from through the whole DAG (law 37), and the composed
-    /// product reads each register alike.
+    /// product reads each register alike. The fold, made in the chain's
+    /// order and by insertion in another, keeps what an append reads (law
+    /// 123).
     #[test]
     fn each_side_of_a_legacy_chain_reads_its_writes_through_the_other_side(
         steps in prop::collection::vec(a_legacy_step(), 1..40),
@@ -693,13 +720,21 @@ proptest! {
         let nodes = dag.nodes().map_err(fails)?;
         prop_assert_eq!(Node::left(nodes.clone()).len(), nodes.len());
         let composed = fold(&nodes);
+        // Law 123 in the legacy scope: the fold keeps what an append reads,
+        // also where a write lands before later writes and moves their
+        // positions.
+        let inserted = inserted(&nodes).map_err(TestCaseError::fail)?;
+        prop_assert_eq!(&inserted, &composed);
+        for folded in [&composed, &inserted] {
+            prodrome::laws::basis::fresh(folded).map_err(failed)?;
+        }
         legacy_side_reads_its_writes(&dag, &composed, &fold(&Node::left(nodes.clone())), Side::Left, marks)?;
         legacy_side_reads_its_writes(&dag, &composed, &fold(&Node::right(nodes)), Side::Right, peaks)?;
     }
 }
 
 /// An event of either side, by `who`, for the script of law 68.
-fn a_pair_write(who: Who) -> impl Strategy<Value = Pair> {
+pub(crate) fn a_pair_write(who: Who) -> impl Strategy<Value = Pair> {
     (a_draw(), 0i64..WINDOW).prop_map(move |(draw, at)| {
         let event = match draw.event(moment(at)) {
             Side::Left(mark) => Side::Left(HeadedEvent::of(

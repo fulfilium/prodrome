@@ -173,14 +173,18 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
         print_of: &dyn Fn(&Hash) -> Option<Vec<u8>>,
         sender: Sender,
     ) -> Result<Vec<Hash>, ProdromeError> {
-        let dag = self.layer()?.union.dag().clone();
-        let taken = memory::receive(
-            self.schema(),
-            |name| dag.get(name).is_some(),
-            seeds,
-            print_of,
-            sender,
-        )?;
+        // The walk's copy of the DAG ends with the walk, as in
+        // `MemoryStore::receive`.
+        let taken = {
+            let dag = self.layer()?.union.dag().clone();
+            memory::receive(
+                self.schema(),
+                |name| dag.get(name).is_some(),
+                seeds,
+                print_of,
+                sender,
+            )?
+        };
         let mut layer = self.lock();
         let mut names = Vec::new();
         let mut fresh = Vec::new();

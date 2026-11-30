@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc dbcb8078ec5087d99620708fb419ea2ef85b573948daa3b3e7fc84f69d44363f # shrinks to logs = ([], [], [Created(Created { todo: TodoId("alpha"), at: Datetime { year: 2026, month: 11, day: 21, hour: 3, minute: 37, second: 44, microsecond: 0 }, actor: Actor("ada"), text: "t108", note: "theirs" })])

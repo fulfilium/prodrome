@@ -268,7 +268,7 @@ fn begun() -> MemoryStore<Proposal> {
 }
 
 /// A proposal event that `who` writes, as `a_proposal` draws it.
-fn a_proposal_write(who: Who) -> impl Strategy<Value = Proposal> {
+pub(crate) fn a_proposal_write(who: Who) -> impl Strategy<Value = Proposal> {
     a_proposal().prop_map(move |proposal| Proposal {
         actor: who.actor(),
         ..proposal

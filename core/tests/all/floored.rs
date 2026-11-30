@@ -33,7 +33,7 @@ const STEPS: usize = 40;
 /// A move of one of two reviews to any phase, by `who`, on one of four
 /// days. A quarter of the first writes to a review are merges, which the
 /// append refuses.
-fn a_floored_write(who: Who) -> impl Strategy<Value = Floored> {
+pub(crate) fn a_floored_write(who: Who) -> impl Strategy<Value = Floored> {
     (0..2usize, prop::sample::select(PHASES.to_vec()), 1..5u32).prop_map(
         move |(review, phase, day_of)| {
             Event::of(
