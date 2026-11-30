@@ -326,7 +326,8 @@ fn agreeing_twins_are_one_candidate() {
         deps_for(&state, &genesis, &reopened).expect("no register here is inflationary"),
         twins
     );
-    let rows = view::entries(&p.nodes(), at(9), &roster()).expect("folds");
+    let rows =
+        view::entries(&p.nodes(), &prodrome::fpl::Library::new(), at(9), &roster()).expect("folds");
     let [row] = &rows[..] else { panic!("one todo") };
     assert_eq!(row.genesis, genesis);
     assert!(row.is_open());
