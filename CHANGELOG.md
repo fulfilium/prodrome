@@ -37,13 +37,16 @@ constructor's fields never change, in any release.
   an export refused a linked term deeper than about 64 levels, which the
   link gives. The exports now read that text with a reader that keeps its
   own stack. The reader admits the JSON of every term within the bound on
-  the depth of a term, 1,160 levels, and the term reader admits a path of
+  the depth of a term, 1,162 levels, and the term reader admits a path of
   386 layers. Both limits are computed from the bound of 192 levels, and a
   deeper text is refused with an error that names the bound, never by an
-  overflow. The JSON shape of a term does not change, so a viewer that a
-  browser cached works with the new module as before. A call in its literal
-  form, which the JSON of a term can hold, is now refused where it is
-  deeper than the bound, as every other layer is. SPEC section 7.2 states
+  overflow. The reader refuses an object that holds one key twice, where
+  `serde_json` kept the last value. The JSON shape of a term does not
+  change, so a viewer that a browser cached works with the new module as
+  before. A call in its literal form, which the JSON of a term can hold, is
+  now refused where it is deeper than the bound, as every other layer is.
+  The refusal of a malformed argument of a call names its index and its
+  kind, and no longer prints the argument. SPEC section 7.2 states
   the rule, and law 124 checks it on a stack of one MiB. The measurement
   in the pull request compares this reader with a flatter JSON shape, a
   list of nodes: the flatter shape is 7% larger and reads no faster.
