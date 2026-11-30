@@ -15,11 +15,13 @@
 //!    it reaches has a cycle and no node that it reaches is unknown. A clean
 //!    node links as one `Term` stretch: its function with each reference
 //!    replaced by the term of its target, as release 0.10 links it (law 98).
-//! 2. The other components are built from the bottom up. The knots of a
-//!    component are the knots of each `Piecewise` at a same-instant position
-//!    of its members' functions, and the knots at which the standing of a
-//!    node below, that a member reads, changes its case. Between two knots,
-//!    the walk of section 1.2 takes the same steps at every instant.
+//! 2. The components are built from the bottom up, each after the
+//!    components that its members read ([`Links`]). The knots of a
+//!    component that is not clean are the knots of each `Piecewise` at a
+//!    same-instant position of its members' functions, and the knots at
+//!    which the standing of a node below, that a member reads, changes its
+//!    case. Between two knots, the walk of section 1.2 takes the same steps
+//!    at every instant.
 //! 3. On each stretch, a member is on a loop where it lies on a cycle of the
 //!    same-instant reads among the members, or reaches by such reads a member
 //!    whose piece holds a moved read of a member: the member that a moved
@@ -47,7 +49,7 @@ use prodrome_term::schedule::Schedule;
 use prodrome_term::term::{expand, Expanded, ExpandedF, KernelF, Term, Unexpanded};
 
 use crate::chain;
-use crate::fpl::{piecewise, rebuilt, Closed, Env, Instant, FIRST};
+use crate::fpl::{piecewise, Closed, Env, Instant, FIRST};
 use crate::node::{Node, Prodrome};
 use crate::stores::Stores;
 use crate::unknown::Unknown;
@@ -202,145 +204,25 @@ impl From<Closed> for Linked {
 /// does not hold is `Unknown` with that node at every instant. A function
 /// that holds no reference and no call links to itself.
 ///
+/// The function is [`Links::link`] of a value made for this one node. A
+/// reader that links many nodes of one set makes one [`Links`] and links
+/// each node through it.
+///
 /// Law 94: the schedule read at any instant equals the definition there.
 #[must_use]
 pub fn link(node: &Node, stores: &Stores) -> Linked {
-    let Some((function, _)) = stores.expanded(node) else {
-        return Linked(Schedule::constant(Standing::Unknown(Unknown::node(
-            node.clone(),
-        ))));
-    };
-    if let Some(closed) = function.closed() {
-        return Linked::from(closed);
-    }
-    let mut whole = Whole::new(stores);
-    if let Some(closed) = whole.root(node, function) {
-        return Linked::from(closed);
-    }
-    let mut link = Link::new(stores, [node.clone()], whole.done);
-    Rc::unwrap_or_clone(link.linked(node, Place::Root))
+    Links::new(stores).link(node)
 }
 
 /// The link of `term`, a term that is no node's function, as if it were the
 /// function of a node of `prodrome` that nothing refers to, expanded with the
 /// bodies of `prodrome`. Such a term is on no loop: where it reads a node on
 /// a loop, it reads `∅` there. A closed term links to itself.
+///
+/// The function is [`Links::link_term`] of a value made for this one term.
 #[must_use]
 pub fn link_term(term: &Term, prodrome: &Prodrome, stores: &Stores) -> Linked {
-    let term = &expand(term, stores.bodies(prodrome), stores.limit());
-    if let Some(closed) = term.closed() {
-        return Linked::from(closed);
-    }
-    let mut whole = Whole::new(stores);
-    if let Some(closed) = whole.term(term, prodrome, Place::Root) {
-        return Linked::from(closed);
-    }
-    let mut targets = Vec::new();
-    steps(stores, term, prodrome, Read::Moved, FIRST, &mut targets);
-    let mut link = Link::new(
-        stores,
-        targets
-            .iter()
-            .filter(|(to, _)| stores.expanded(to).is_some())
-            .map(|(to, _)| to.clone()),
-        whole.done,
-    );
-    let mut knots = BTreeSet::from([FIRST]);
-    same_instant_knots(term, &mut knots);
-    for (to, _) in &targets {
-        link.case_knots(to, place_of(prodrome, to, Place::Root), &mut knots);
-    }
-    let reps: Vec<Instant> = knots.into_iter().collect();
-    Linked::new(schedule_of(&reps, |index| {
-        let scope = Scope::of(None, &reps, index);
-        standing_of(link.cut(term, prodrome, Place::Root, Read::SameInstant, scope))
-    }))
-}
-
-/// THE FIRST ATTEMPT of a link, which is the link of release 0.10: a term
-/// with each reference replaced by the whole function of the node that it
-/// names, linked in turn, and compiled where it is read in a member. The
-/// attempt gives up at the first reference to a node that the set does not
-/// hold, at the first call that did not expand, and at the first reference to a node whose own substitution is in
-/// progress, which closes a cycle of references in some piece. Where it does
-/// not give up, no function that the term reaches, in any piece, is on a
-/// cycle or names an unknown node, so the link is this one term at every
-/// instant (law 98), and the attempt costs what the link of 0.10 cost.
-struct Whole<'s> {
-    stores: &'s Stores,
-    /// The nodes whose substitution has ended, with their terms.
-    done: BTreeMap<(Node, Place), Closed>,
-    /// The nodes whose substitution is in progress.
-    path: Vec<(Node, Place)>,
-}
-
-impl<'s> Whole<'s> {
-    fn new(stores: &'s Stores) -> Whole<'s> {
-        Whole {
-            stores,
-            done: BTreeMap::new(),
-            path: Vec::new(),
-        }
-    }
-
-    /// `term`, a term of a function of `home` read in `place`, with each
-    /// reference replaced, or `None` where the attempt gives up.
-    fn term(&mut self, term: &Expanded, home: &Prodrome, place: Place) -> Option<Closed> {
-        match term.out() {
-            ExpandedF::Unexpanded(_) => None,
-            ExpandedF::Ref { store, entity } => {
-                match self.stores.target(home, store.as_deref(), entity) {
-                    None => Some(absent()),
-                    Some(to) => {
-                        let place = match store {
-                            Some(_) => Place::Member,
-                            None => place,
-                        };
-                        self.node(&to, place)
-                    }
-                }
-            }
-            ExpandedF::Kernel(layer) => {
-                let layer = layer
-                    .traverse(|child| self.term(child, home, place).ok_or(()))
-                    .ok()?;
-                Some(rebuilt(layer))
-            }
-        }
-    }
-
-    /// `function`, the function of `node`, read where it is linked, with
-    /// each reference replaced. The term is not kept, because no other node
-    /// reads it unless it is on a cycle.
-    fn root(&mut self, node: &Node, function: &Expanded) -> Option<Closed> {
-        self.path.push((node.clone(), Place::Root));
-        let term = self.term(function, &node.prodrome, Place::Root);
-        self.path.pop();
-        term
-    }
-
-    /// The function of `node` read in `place`, with each reference replaced,
-    /// and compiled against its member's environment in a member; `None`
-    /// where the attempt gives up.
-    fn node(&mut self, node: &Node, place: Place) -> Option<Closed> {
-        let key = (node.clone(), place);
-        if let Some(term) = self.done.get(&key) {
-            return Some(term.clone());
-        }
-        if self.path.contains(&key) {
-            return None;
-        }
-        let (function, env) = self.stores.expanded(node)?;
-        self.path.push(key.clone());
-        let term = self.term(function, &node.prodrome, place);
-        self.path.pop();
-        let term = match (term?, place) {
-            (term, Place::Root) => term,
-            (term, Place::Member) => chain::compile(&term, env).into_term(),
-        };
-        self.done.insert(key, term.clone());
-        Some(term)
-    }
+    Links::new(stores).link_term(term, prodrome)
 }
 
 /// Why a term cannot be built on a stretch: a member that reads a moved read
@@ -407,6 +289,34 @@ enum Place {
     Member,
 }
 
+/// How a reference names its node: `Ref(key)` in the reader's own prodrome,
+/// or `RefIn(store, key)` in the member that `store` names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Via {
+    Own,
+    Qualified,
+}
+
+impl Via {
+    /// How a reference with the qualifier `store` names its node.
+    fn of(store: Option<&str>) -> Via {
+        match store {
+            Some(_) => Via::Qualified,
+            None => Via::Own,
+        }
+    }
+
+    /// The place in which a reference read in `place` reads its node: a
+    /// qualified reference reads its node in the node's member, as release
+    /// 0.10 reads it.
+    fn place(self, place: Place) -> Place {
+        match self {
+            Via::Own => place,
+            Via::Qualified => Place::Member,
+        }
+    }
+}
+
 /// A place in which to read the node `to` that a function of `home`, read in
 /// `place`, names, for the knots at which its case changes, which are the
 /// same in every place.
@@ -416,6 +326,32 @@ fn place_of(home: &Prodrome, to: &Node, place: Place) -> Place {
     } else {
         Place::Member
     }
+}
+
+/// The nodes in places that a function of `home`, read in `place`, reads
+/// through `targets`: each target in the place in which `cut` reads it, and
+/// in the place in which `case_knots` reads its knots.
+fn read_by<'t>(
+    home: &'t Prodrome,
+    place: Place,
+    targets: &'t [(Node, Via)],
+) -> impl Iterator<Item = (Node, Place)> + 't {
+    targets.iter().flat_map(move |(to, via)| {
+        let read = via.place(place);
+        let knots = place_of(home, to, place);
+        let other = (knots != read).then(|| (to.clone(), knots));
+        std::iter::once((to.clone(), read)).chain(other)
+    })
+}
+
+/// How the search of [`Links::settle`] reaches a node in a place: from
+/// outside the node's component, where a schedule reads the node's whole
+/// schedule, or from a member of its own component, which reads the node's
+/// standing on each stretch.
+#[derive(Debug, Clone, Copy)]
+enum Reached {
+    Entry,
+    Inside,
 }
 
 /// The instants at which `cut` reads a term, and the component member whose
@@ -469,8 +405,8 @@ struct Info<'s> {
     function: &'s Expanded,
     env: &'s Env,
     /// The nodes that the set holds and that a reference of the function, in
-    /// any piece, names.
-    targets: Vec<Node>,
+    /// any piece, names, each with how the reference names it.
+    targets: Vec<(Node, Via)>,
     component: usize,
 }
 
@@ -492,29 +428,135 @@ struct Stretches {
     loops: Vec<BTreeSet<Node>>,
 }
 
-/// The state of one link: the graph, and the schedules built so far.
-struct Link<'s> {
+/// The links of the nodes of one set of stores, built as a reader asks for
+/// them and kept for the next question (`docs/design-loops-heal.md`,
+/// section 3).
+///
+/// The value holds the graph of the references of every node that a link
+/// has reached, its strongly connected components, the schedule of each
+/// node in each place in which a function reads it, the stretches of each
+/// component that is not clean, and the standing of each member on each
+/// stretch. Each of these is a function of the set of stores and of its own
+/// key alone: the schedule of a node depends only on the schedules of the
+/// nodes that it reads. So a link through the value equals [`link`] of the
+/// node made alone, in any order of the questions (law 117).
+///
+/// A reading that links every row of a set makes one value, so it builds
+/// each function, component and stretch once and not once for each row.
+/// The value builds the nodes in the order of the components, from the
+/// bottom up, so a long chain of references costs no depth of the call
+/// stack.
+pub struct Links<'s> {
     stores: &'s Stores,
     nodes: BTreeMap<Node, Info<'s>>,
+    /// The components, each after every component that its members read.
     components: Vec<Component>,
     linked: BTreeMap<(Node, Place), Rc<Linked>>,
+    /// The nodes in places whose reads [`Links::settle`] has followed, so
+    /// that every schedule below them that is read from outside its
+    /// component is built.
+    explored: BTreeSet<(Node, Place)>,
     stretches: BTreeMap<usize, Rc<Stretches>>,
     standings: BTreeMap<(Node, Place, usize), Standing>,
 }
 
-impl<'s> Link<'s> {
-    /// The graph that `roots`, nodes that `stores` holds, reach, with the
-    /// terms of the nodes that the first attempt linked whole.
-    fn new(
-        stores: &'s Stores,
-        roots: impl IntoIterator<Item = Node>,
-        whole: BTreeMap<(Node, Place), Closed>,
-    ) -> Link<'s> {
-        let mut nodes: BTreeMap<Node, Info<'s>> = BTreeMap::new();
+impl<'s> Links<'s> {
+    /// The links of the nodes of `stores`, none built yet.
+    #[must_use]
+    pub fn new(stores: &'s Stores) -> Links<'s> {
+        Links {
+            stores,
+            nodes: BTreeMap::new(),
+            components: Vec::new(),
+            linked: BTreeMap::new(),
+            explored: BTreeSet::new(),
+            stretches: BTreeMap::new(),
+            standings: BTreeMap::new(),
+        }
+    }
+
+    /// The set of stores that every link of the value reads.
+    #[must_use]
+    pub fn stores(&self) -> &'s Stores {
+        self.stores
+    }
+
+    /// The link of `node` in the set, as [`link`] defines it.
+    pub fn link(&mut self, node: &Node) -> Linked {
+        let Some((function, _)) = self.stores.expanded(node) else {
+            return Linked(Schedule::constant(Standing::Unknown(Unknown::node(
+                node.clone(),
+            ))));
+        };
+        if let Some(closed) = function.closed() {
+            return Linked::from(closed);
+        }
+        self.settle([(node.clone(), Place::Root)]);
+        Rc::unwrap_or_clone(self.linked(node, Place::Root))
+    }
+
+    /// The link of `term` as a function of a node of `prodrome` that
+    /// nothing refers to, as [`link_term`] defines it.
+    pub fn link_term(&mut self, term: &Term, prodrome: &Prodrome) -> Linked {
+        let stores = self.stores;
+        let term = &expand(term, stores.bodies(prodrome), stores.limit());
+        if let Some(closed) = term.closed() {
+            return Linked::from(closed);
+        }
+        let mut found = Vec::new();
+        steps(stores, term, prodrome, Read::Moved, FIRST, &mut found);
+        let references = found.len();
+        let targets: Vec<(Node, Via)> = found
+            .into_iter()
+            .filter(|(to, _, _)| stores.expanded(to).is_some())
+            .map(|(to, _, via)| (to, via))
+            .collect();
+        let held = targets.len() == references;
+        self.settle(read_by(prodrome, Place::Root, &targets));
+        // A term that reaches no cycle, no unknown node and no call that did
+        // not expand links as one term, as a clean node does: its function
+        // with each reference replaced, as release 0.10 links it (law 98).
+        if held && findings(term).is_empty() && targets.iter().all(|(to, _)| self.is_clean(to)) {
+            let resolved = self.cut(term, prodrome, Place::Root, Read::Moved, Scope::whole());
+            return Linked(Schedule::constant(standing_of(resolved)));
+        }
+        let mut knots = BTreeSet::from([FIRST]);
+        same_instant_knots(term, &mut knots);
+        for (to, _) in &targets {
+            self.case_knots(to, place_of(prodrome, to, Place::Root), &mut knots);
+        }
+        let reps: Vec<Instant> = knots.into_iter().collect();
+        Linked::new(schedule_of(&reps, |index| {
+            let scope = Scope::of(None, &reps, index);
+            standing_of(self.cut(term, prodrome, Place::Root, Read::SameInstant, scope))
+        }))
+    }
+
+    /// Whether `node` is on a loop at `at`: whether its link reads `OnLoop`
+    /// there, which is where the walk of its function comes back to it
+    /// (law 94).
+    pub(crate) fn on_loop(&mut self, node: &Node, at: Instant) -> bool {
+        match self.stores.expanded(node) {
+            Some((function, _)) if function.closed().is_none() => {
+                self.settle([(node.clone(), Place::Root)]);
+                matches!(self.linked(node, Place::Root).at(at), Standing::OnLoop)
+            }
+            Some(_) | None => false,
+        }
+    }
+
+    /// Adds to the graph each node that `roots` reach and that it does not
+    /// hold, and the components of those nodes. A node of the graph reaches
+    /// no node outside it, so the components of the new nodes are
+    /// components of the whole graph, and each comes after the components
+    /// that it reads.
+    fn reach(&mut self, roots: impl IntoIterator<Item = Node>) {
+        let stores = self.stores;
+        let mut added: BTreeSet<Node> = BTreeSet::new();
         let mut direct: BTreeMap<Node, Unknown> = BTreeMap::new();
         let mut queue: VecDeque<Node> = roots.into_iter().collect();
         while let Some(node) = queue.pop_front() {
-            if nodes.contains_key(&node) {
+            if self.nodes.contains_key(&node) {
                 continue;
             }
             let Some((function, env)) = stores.expanded(&node) else {
@@ -534,16 +576,17 @@ impl<'s> Link<'s> {
                 calls: findings(function),
                 ..Unknown::default()
             };
-            for (to, _) in found {
+            for (to, _, via) in found {
                 if stores.expanded(&to).is_some() {
                     queue.push_back(to.clone());
-                    targets.push(to);
+                    targets.push((to, via));
                 } else {
                     unknown.nodes.insert(to);
                 }
             }
             direct.insert(node.clone(), unknown);
-            nodes.insert(
+            added.insert(node.clone());
+            self.nodes.insert(
                 node,
                 Info {
                     function,
@@ -555,20 +598,22 @@ impl<'s> Link<'s> {
         }
         // The search walks borrowed nodes, and each component clones its
         // members once.
-        let found: Vec<Vec<Node>> = components(nodes.keys(), |node| {
-            nodes
+        let found: Vec<Vec<Node>> = components(added.iter(), |node| {
+            self.nodes
                 .get(*node)
                 .map(|info| info.targets.iter())
                 .into_iter()
                 .flatten()
+                .map(|(to, _)| to)
+                .filter(|to| added.contains(*to))
         })
         .into_iter()
         .map(|members| members.into_iter().cloned().collect())
         .collect();
-        let mut built: Vec<Component> = Vec::with_capacity(found.len());
-        for (index, members) in found.into_iter().enumerate() {
+        for members in found {
+            let index = self.components.len();
             for member in &members {
-                if let Some(info) = nodes.get_mut(member) {
+                if let Some(info) = self.nodes.get_mut(member) {
                     info.component = index;
                 }
             }
@@ -577,16 +622,17 @@ impl<'s> Link<'s> {
             let mut below_clean = true;
             for member in &members {
                 unknown.extend(direct.remove(member).unwrap_or_default());
-                for to in nodes
+                for (to, _) in self
+                    .nodes
                     .get(member)
                     .map(|info| &info.targets)
                     .into_iter()
                     .flatten()
                 {
-                    match nodes.get(to).map(|info| info.component) {
+                    match self.nodes.get(to).map(|info| info.component) {
                         Some(below) if below < index => {
-                            unknown.extend(built[below].unknown.clone());
-                            below_clean &= built[below].clean;
+                            unknown.extend(self.components[below].unknown.clone());
+                            below_clean &= self.components[below].clean;
                         }
                         Some(_) => cycle = true,
                         None => {}
@@ -594,22 +640,71 @@ impl<'s> Link<'s> {
                 }
             }
             let clean = !cycle && below_clean && unknown.is_empty();
-            built.push(Component {
+            self.components.push(Component {
                 members,
                 unknown,
                 clean,
             });
         }
-        Link {
-            stores,
-            nodes,
-            components: built,
-            linked: whole
-                .into_iter()
-                .map(|(key, term)| (key, Rc::new(Linked::from(term))))
-                .collect(),
-            stretches: BTreeMap::new(),
-            standings: BTreeMap::new(),
+    }
+
+    /// Builds the schedule of each node in each place that a link of
+    /// `roots`, nodes in places, reads from outside the node's component, in
+    /// the order of the components, so that a schedule is built after the
+    /// schedules of the components below that it reads. A member of a
+    /// component that is not clean reads another member of its component
+    /// through its standing on a stretch, which [`Links::standing_on`] builds
+    /// when a schedule asks for it. So the call stack holds at most one
+    /// component at a time, whatever the length of a chain of references.
+    fn settle(&mut self, roots: impl IntoIterator<Item = (Node, Place)>) {
+        let roots: Vec<(Node, Place)> = roots.into_iter().collect();
+        self.reach(roots.iter().map(|(node, _)| node.clone()));
+        let mut entered: BTreeSet<(Node, Place)> = BTreeSet::new();
+        let mut order: Vec<(usize, Node, Place)> = Vec::new();
+        let mut queue: VecDeque<((Node, Place), Reached)> =
+            roots.into_iter().map(|key| (key, Reached::Entry)).collect();
+        while let Some((key, reached)) = queue.pop_front() {
+            if self.linked.contains_key(&key) {
+                continue;
+            }
+            let Some(component) = self.nodes.get(&key.0).map(|info| info.component) else {
+                continue;
+            };
+            match reached {
+                Reached::Entry if entered.insert(key.clone()) => {
+                    order.push((component, key.0.clone(), key.1));
+                }
+                Reached::Entry | Reached::Inside => {}
+            }
+            if !self.explored.insert(key.clone()) {
+                continue;
+            }
+            let (node, place) = key;
+            // A member reads the targets of its own function, and the
+            // stretches of a component that is not clean read the case of
+            // each node below that any member reads.
+            let readers: Vec<&Node> = if self.components[component].clean {
+                vec![&node]
+            } else {
+                self.components[component].members.iter().collect()
+            };
+            for reader in readers {
+                let Some(info) = self.nodes.get(reader) else {
+                    continue;
+                };
+                for (to, at) in read_by(&reader.prodrome, place, &info.targets) {
+                    let inside = self.nodes.get(&to).map(|info| info.component) == Some(component);
+                    match (inside, reader == &node) {
+                        (false, _) => queue.push_back(((to, at), Reached::Entry)),
+                        (true, true) => queue.push_back(((to, at), Reached::Inside)),
+                        (true, false) => {}
+                    }
+                }
+            }
+        }
+        order.sort_by_key(|(component, _, _)| *component);
+        for (_, node, place) in order {
+            self.linked(&node, place);
         }
     }
 
@@ -700,7 +795,7 @@ impl<'s> Link<'s> {
                 continue;
             };
             same_instant_knots(function, &mut knots);
-            for to in targets {
+            for (to, _) in targets {
                 if self.nodes.get(&to).map(|info| info.component) != Some(component) {
                     self.case_knots(&to, place_of(&member.prodrome, &to, place), &mut knots);
                 }
@@ -757,7 +852,7 @@ impl<'s> Link<'s> {
             );
             let mut same = Vec::new();
             let mut escape = false;
-            for (to, read) in found {
+            for (to, read, _) in found {
                 if inside(&to) {
                     match read {
                         Read::SameInstant => same.push(to),
@@ -816,15 +911,7 @@ impl<'s> Link<'s> {
             ExpandedF::Ref { store, entity } => {
                 match self.stores.target(home, store.as_deref(), entity) {
                     None => Ok(absent()),
-                    // A qualified reference reads its node in the node's
-                    // member, as release 0.10 reads it.
-                    Some(to) => {
-                        let place = match store {
-                            Some(_) => Place::Member,
-                            None => place,
-                        };
-                        self.read(&to, place, read, scope)
-                    }
+                    Some(to) => self.read(&to, Via::of(store.as_deref()).place(place), read, scope),
                 }
             }
             ExpandedF::Kernel(layer) => match read.modes(layer) {
@@ -899,20 +986,21 @@ fn close(resolved: Resolved, place: Place, env: &Env) -> Standing {
 }
 
 /// Every reference of `term`, a term of a function of `home`, that names a
-/// node, with the mode of the walk at it: in mode at `at` for `read`
-/// `SameInstant`, and every piece for `Moved`.
+/// node, with the mode of the walk at it, in mode at `at` for `read`
+/// `SameInstant` and every piece for `Moved`, and with how it names the
+/// node.
 fn steps(
     stores: &Stores,
     term: &Expanded,
     home: &Prodrome,
     read: Read,
     at: Instant,
-    out: &mut Vec<(Node, Read)>,
+    out: &mut Vec<(Node, Read, Via)>,
 ) {
     match term.out() {
         ExpandedF::Ref { store, entity } => {
             if let Some(to) = stores.target(home, store.as_deref(), entity) {
-                out.push((to, read));
+                out.push((to, read, Via::of(store.as_deref())));
             }
         }
         ExpandedF::Unexpanded(_) => {}

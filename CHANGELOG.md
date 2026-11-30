@@ -20,6 +20,44 @@ constructor's fields never change, in any release.
   data, 10,000 appends with one key and one instant made 50,015,000 prints
   in 42.4 s before, and make 29,998 prints in 8.3 s now. Run
   `cargo run --release --example twin_run -p prodrome-core` for the table.
+- **A reading links every row against one state, so its cost no longer
+  grows with the square of the rows that share a todo** (issue 144).
+  `fpl::Links` is a value made from a `Stores` that answers `link`,
+  `link_term` and `lacks` for any node of the set. It keeps the graph of
+  the references, its components, the stretches of each component and the
+  schedule of each node in each place, so a reading builds each of them
+  once and not once for each row. `fpl::link(node, stores)` is the value
+  asked once. `view::read_with` (and so `entries`, `entries_with` and
+  `Rows`), the wasm export `next_changes` and the command line's waits
+  link through one value. The new wasm export `link_nodes(genesis, stores)`
+  answers the link of every todo of a member from one value, keyed by the
+  todo, and the viewer reads it in place of one `link_node` for each todo.
+  For the viewer's links of a store, natively in a release build, the
+  random set of 2,000 todos takes 129 ms in place of 31.3 s, and the chain
+  of 1,000 takes 7.1 ms in place of 2.09 s. The value builds the components from the bottom
+  up, so a chain of 10,000 references links on a stack of 1 MiB; before,
+  a chain of 2,000 overflowed it. No reading changes: laws 94, 97, 98 and
+  115 and every vector pass unchanged, and a new law holds each answer of
+  the value to the link made alone, in any order of the questions (SPEC
+  law 117). On generated sets (`cargo run --release --example link_cost
+  -p prodrome-core`), `view::entries` takes, before and after:
+
+  | set | before | after |
+  |---|--:|--:|
+  | 200 random todos | 5.1 ms | 5.1 ms |
+  | 2,000 random todos | 76 ms | 67 ms |
+  | 10,000 random todos | 546 ms | 487 ms |
+  | a chain of 1,000 | 807 ms | 19 ms |
+  | a chain of 10,000 | stack overflow | 235 ms |
+  | a ring of 50 | 172 ms | 7.7 ms |
+  | a ring of 200 | 13.9 s | 148 ms |
+  | 2,000 todos that reach an unknown todo | 1.15 s | 74 ms |
+  | 10,000 todos that reach an unknown todo | 15.3 s | 419 ms |
+
+  The link of each node alone costs more than before, by 1.1 to 7 times
+  on these sets, because it builds the graph of what it reaches before it
+  builds a term. A reader that links more than one node of a set makes one
+  `Links`.
 
 ### Added
 

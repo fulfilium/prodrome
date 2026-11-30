@@ -553,8 +553,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 verified(&store, &reading)?;
                 return Ok(Outcome::said(json::list(&reading)?));
             }
-            let waits = Waits::of(&reading, store.policy())?;
-            Ok(Outcome::said(render::list(&reading, &waits)).reading(&reading))
+            let mut waits = Waits::of(&reading, store.policy())?;
+            Ok(Outcome::said(render::list(&reading, &mut waits)).reading(&reading))
         }
 
         Command::Show { id, at, with, json } => {
@@ -567,8 +567,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
-            let waits = Waits::of(&reading, store.policy())?;
-            render::show(&reading, &waits, &todo)
+            let mut waits = Waits::of(&reading, store.policy())?;
+            render::show(&reading, &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }
