@@ -11,7 +11,7 @@ constructor's fields never change, in any release.
 ### Added
 
 - **The list of several stores is the core's (issue 91, SPEC §6 item 8,
-  laws 133 to 135).** The new module `join` of `prodrome-reading`, which
+  laws 134 to 136).** The new module `join` of `prodrome-reading`, which
   `prodrome-core` re-exports, reads several stores as one list.
   `join::group` puts the addresses that share a prodrome into one store,
   refuses an address that does not hold the genesis of its pin, splits each

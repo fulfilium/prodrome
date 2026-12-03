@@ -1,4 +1,4 @@
-//! SPEC laws 133 to 135: the one list of several stores (§6.8).
+//! SPEC laws 134 to 136: the one list of several stores (§6.8).
 //!
 //! The generator draws one to three stores. Each store is a log of todos
 //! whose keys the other stores use too (`common::TODOS`), and revises whose
@@ -7,7 +7,7 @@
 //! log and then diverge. An extra address can hold two stores at once, so
 //! that two stores become one through it. Each address has a pin: any
 //! store, its own genesis, or a genesis that it does not hold. The laws are
-//! over the order of the addresses, so law 134 runs at 20,000 cases before a
+//! over the order of the addresses, so law 135 runs at 20,000 cases before a
 //! change to the join.
 
 use std::collections::BTreeSet;
@@ -253,7 +253,7 @@ fn nodes_of(
 proptest! {
     #![proptest_config(crate::common::cases::cases(48))]
 
-    /// Law 133: the list keeps each store's items apart. For generated
+    /// Law 134: the list keeps each store's items apart. For generated
     /// stores whose todos share keys, served by copies that diverge, and
     /// for addresses of any pins: no two rows have one node; each row's
     /// part holds the row's prodrome, and the part is listed; and the rows
@@ -300,7 +300,7 @@ proptest! {
         }
     }
 
-    /// Law 134: the list does not depend on the order of its addresses. For
+    /// Law 135: the list does not depend on the order of its addresses. For
     /// every permutation of the addresses, the rows are the same rows in
     /// the same order, each with the same node, entry, waits and rows that
     /// wait on it; each address is placed alike, into the store that holds
@@ -350,7 +350,7 @@ proptest! {
         }
     }
 
-    /// Law 135: a wait across stores resolves only when its store is
+    /// Law 136: a wait across stores resolves only when its store is
     /// loaded. For every list `L` of the stores' first copies and every
     /// store `j` that `L` lacks, let `L'` be `L` with `j`. Each row of `L`
     /// has the waits in `L'` that it has in `L`, in the same order, by the

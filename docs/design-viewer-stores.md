@@ -245,7 +245,7 @@ Every rule of this section is the core's, in `prodrome-reading`'s module
   (SPEC §6.7: ascending value, ties by genesis and id, then the rows with
   no number). By law 41 and law 114, a store's rows read the same in the
   union as alone, except that a reference to another loaded store now reads
-  that store's item (law 133).
+  that store's item (law 134).
 - **Items never merge.** With several parts, a row's key in the page is
   `<label>/<id>`, and every map of the page is keyed by it. Two stores
   with the same ids give two rows. Each row shows its key, so it names its
@@ -259,7 +259,7 @@ Every rule of this section is the core's, in `prodrome-reading`'s module
   reference reads `∅`. `Elsewhere`: the list does not hold the store; the
   page shows "waits on `<genesis>…/<id>`, in a store not loaded", and the
   reference reads `∅`. When a link adds the store, each such wait becomes
-  `Loaded` or `Unheld`, and nothing else changes (law 135).
+  `Loaded` or `Unheld`, and nothing else changes (law 136).
 - **One store's failure stays its own.** A store whose listing or objects
   fail is a notice, and the page shows the other stores. An address that
   the core cannot read is a notice too.
@@ -270,7 +270,7 @@ Every rule of this section is the core's, in `prodrome-reading`'s module
   link.
 - **The order of the addresses** changes only the names: which address
   names a store, and so the labels. The rows, their order, their prices and
-  their waits do not depend on it (law 134).
+  their waits do not depend on it (law 135).
 
 ## 5. What it costs a host
 
@@ -406,7 +406,7 @@ addresses into stores, the split of a store into prodromes, the limit on
 legacy chains, the labels and the keys of rows, the resolution of each
 wait, and the words of each notice. No law checked them, and a second
 program that reads several stores would have to write them again. Stage 2
-moves each of them into the core, and adds laws 133 to 135.
+moves each of them into the core, and adds laws 134 to 136.
 
 **The address.** The grammar of section 1 does not change.
 
@@ -451,9 +451,9 @@ stores, `prodrome-reading`'s module `join` (SPEC §6, item 8):
    term. The command line's `show`, the JSON of a row and the list read
    the waits through `waits::on`, so the three cannot disagree.
 
-**The laws.** Law 133: the list keeps each store's items apart, over
-generated stores whose todos share keys. Law 134: the list does not depend
-on the order of its addresses. Law 135: a wait across stores resolves only
+**The laws.** Law 134: the list keeps each store's items apart, over
+generated stores whose todos share keys. Law 135: the list does not depend
+on the order of its addresses. Law 136: a wait across stores resolves only
 when its store is loaded, and is `Elsewhere` otherwise. Each runs over
 stores in diverged copies, an address that holds two stores, and pins that
 an address does not hold.

@@ -18,7 +18,7 @@
 //!    hold ([`Wait`]).
 //!
 //! Neither step depends on the order of the addresses, except that a store
-//! lists its addresses in the order given (law 133).
+//! lists its addresses in the order given (law 134).
 
 use std::collections::{BTreeMap, BTreeSet};
 
