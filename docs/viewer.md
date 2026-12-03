@@ -79,7 +79,18 @@ send. It fetches each store's files from that store's host only.
 
 If an object's bytes do not hash to its name, or the host does not serve an
 object that the listing names, the page shows the rest of the store and
-says which object it left out, and why.
+says which object it left out, and why. If a host refuses, or a store
+cannot be read, the page says so and shows the other stores.
+
+The page makes no decision about the stores itself. It fetches each
+store's listing and objects, and passes them in one call to the core,
+`Todos.join` (SPEC §6, item 8). The core checks each object against its
+name, puts addresses that hold one store together, splits a store of
+several prodromes, orders the rows, gives each row its key, and says for
+each wait whether its item is a row of the list, an item that a loaded
+store does not hold, or an item of a store that the page has not loaded.
+The core also writes the text of each notice. The TypeScript fetches,
+draws the page and makes the links.
 
 - The page `#/` shows the list, with the most urgent item first. Each row
   shows its price as a small pie chart.
@@ -138,8 +149,10 @@ command `node viewer/test/stores.mjs APP viewer/test/stores` serves the four
 small stores in `viewer/test/stores/` from a second local origin, and checks
 pages of them: one list, the wait from one store to another, a changed
 object, an object that the host does not serve, a pinned genesis, joined
-addresses, two prodromes with one id, text crafted to attack the page, and
-a store whose items are content records alone, with no `Created`.
+addresses, two prodromes with one id, text crafted to attack the page, a
+store whose items are content records alone, with no `Created`, one store
+alone, a host that refuses every request, and a site whose own store is
+`delta`, which must list the same rows as a link to `delta`.
 APP is a build that reads stores from this machine:
 `VIEWER_LOOPBACK=1 sh viewer/build.sh APP …`, with the arguments that
 `flake.nix` passes. The hosted build reads https alone. `node viewer/test/measure.mjs` measures what a

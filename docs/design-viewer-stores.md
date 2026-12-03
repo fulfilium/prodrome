@@ -1,8 +1,9 @@
 # Design: one viewer for every public store
 
 This note was written before stage 1 was built, and stage 1 was built to
-it in the same pull request. For how to use the viewer, see
-[`viewer.md`](viewer.md). For the semantics, see `SPEC.md`.
+it in the same pull request. Section 8 was written before stage 2 was
+built, in the same way. For how to use the viewer, see
+[`viewer.md`](viewer.md). For the semantics, see `SPEC.md`, §6 item 8.
 
 ## The problem
 
@@ -195,12 +196,13 @@ checks every object that the page fetches. Stage 1 does not write to the
 The page trusts no host. A host, a mirror, a cache or a hostile server can
 serve any bytes, and only the listing can change.
 
-- **An object is kept only if the core keeps it.** For each address, the
-  page passes the fetched objects to the core's `Todos` (prodrome-wasm) and
-  reads `tips()`. The core leaves out every object whose bytes do not hash
-  to its name, every object that does not parse, and every object that
-  rests on one of those (SPEC §3, law 40). The page keeps exactly the rest.
-  The page has no check of a name or of bytes in TypeScript.
+- **An object is kept only if the core keeps it.** The page passes the
+  fetched objects of every address to the core's `Todos.join`
+  (prodrome-wasm, section 8). The core reads each address's objects on
+  their own. It leaves out every object whose bytes do not hash to its
+  name, every object that does not parse, and every object that rests on
+  one of those (SPEC §3, law 40). The page keeps exactly the rest. The page
+  has no check of a name or of bytes in TypeScript.
 - **One object fails.** The page shows the rest of the store, and a notice
   above the list names the object, says why the core left it out, and
   counts the objects that rest on it.
@@ -221,50 +223,54 @@ serve any bytes, and only the listing can change.
 
 ## 4. Several stores, one list
 
-- **Each prodrome is read on its own.** An address can hold several
-  prodromes. The page splits a store into one part for each prodrome: the
-  objects on which that prodrome's heads rest, as the core's `since` finds
-  them, labelled `<store>-<first 8 hex of its genesis>`. The page reads each
-  part's objects with the core's `entries` and `fold`, as it read one store
-  before. The rows, the records, the text of each item and its history
-  come from that reading. So two prodromes of one address that use one id
-  give two rows. An object of one prodrome that rests on a legacy write is
-  read with that write.
-- **The list is the core's.** The page reads the union of all stores'
-  kept objects once with `Todos.entries`. The core keys every row by its
-  genesis and its id, prices a qualified reference through the set of
-  prodromes in the union, and sorts the rows (SPEC §6.7: ascending value,
-  ties by genesis and id, then the rows with no number). The page takes
-  the order and each row's price from that answer. By law 41, a store's
-  rows read the same in the union as alone, except that a reference to
-  another loaded store now reads that store's item.
-- **Items never merge.** With several stores, a row's key in the page is
+Every rule of this section is the core's, in `prodrome-reading`'s module
+`join` (SPEC §6, item 8). The page calls it once, through `Todos.join`
+(section 8).
+
+- **One store at two addresses.** Addresses that hold the same genesis (or
+  least root), directly or through another address, are one store. The
+  store holds the union of their kept objects, as a merge does, so where
+  the copies differ, the store holds every object that either copy holds.
+  The first address names the store. The page says that it joined the
+  addresses, and names the objects that come from only one of them.
+- **Each prodrome is a part.** An address can hold several prodromes. The
+  core splits a store into one part for each prodrome: the objects on
+  which that prodrome's heads rest. A part of a store with several
+  prodromes is labelled `<store>-<first 8 hex of its genesis>`, or
+  `<store>-<the whole genesis>` where 8 characters do not tell two labels
+  apart. So two prodromes of one address that use one id give two rows.
+- **The list is the core's.** The core reads the union of every shown part
+  once. It keys every row by its prodrome and its id, prices a qualified
+  reference through the set of prodromes in the union, and sorts the rows
+  (SPEC §6.7: ascending value, ties by genesis and id, then the rows with
+  no number). By law 41 and law 114, a store's rows read the same in the
+  union as alone, except that a reference to another loaded store now reads
+  that store's item (law 133).
+- **Items never merge.** With several parts, a row's key in the page is
   `<label>/<id>`, and every map of the page is keyed by it. Two stores
   with the same ids give two rows. Each row shows its key, so it names its
   store.
 - **A filter by store.** Above the list, the page links each store's own
   list, `#/in/<label>`. That list keeps the core's order.
-- **Waits across stores.** For each item, the page finds the references in
-  its function (the JSON terms of `fold`). A `RefIn` to a genesis of a
-  loaded store links to that item, and that item's page links back with
-  "Waited on by". A `RefIn` to a store that is not loaded is shown as
-  "waits on `<genesis>…/<id>`, in a store not loaded", and the core reads
-  its price as `∅`. A `RefIn` to an item that a loaded store does not hold
-  is shown as such, and also reads `∅`.
-- **One store at two addresses.** Addresses that hold the same genesis (or
-  least root), directly or through another address, are one store: an
-  address joins every earlier store with which it shares a prodrome, and
-  those stores become one, so the grouping does not depend on the order of
-  the addresses. The store holds the union of their kept objects, as a
-  merge does, so where the copies differ, the store holds every object
-  that either copy holds. The first address names the store. The page says
-  that it joined the addresses, and names the objects that come from only
-  one of them.
-- **One store's failure stays its own.** A store whose listing, objects or
-  reading fails is a notice, and the page shows the other stores.
-- **Legacy chains.** The core reads every legacy object as one prodrome
-  with no genesis. So the page shows at most one legacy chain in a list,
-  and refuses another one with a notice.
+- **Waits across stores.** The core names each reference in force of a
+  row's function (law 113) as one of three waits. `Loaded`: the item is a
+  row of the list; the row links to it, and its page links back with
+  "Waited on by". `Unheld`: a loaded store does not hold the item, and the
+  reference reads `∅`. `Elsewhere`: the list does not hold the store; the
+  page shows "waits on `<genesis>…/<id>`, in a store not loaded", and the
+  reference reads `∅`. When a link adds the store, each such wait becomes
+  `Loaded` or `Unheld`, and nothing else changes (law 135).
+- **One store's failure stays its own.** A store whose listing or objects
+  fail is a notice, and the page shows the other stores. An address that
+  the core cannot read is a notice too.
+- **Legacy chains.** A reader reads every legacy object as one prodrome
+  with no genesis. Where two stores of a link hold a legacy chain, the list
+  could not keep their items apart, so it shows neither, and says why.
+  Stage 1 showed the first one, so its list depended on the order of the
+  link.
+- **The order of the addresses** changes only the names: which address
+  names a store, and so the labels. The rows, their order, their prices and
+  their waits do not depend on it (law 134).
 
 ## 5. What it costs a host
 
@@ -381,7 +387,8 @@ the person's own action.
 - `viewer/src/address.ts`: the grammar, its parser and printer.
 - `viewer/src/fetch.ts`: the listing and the fetch of a store's objects.
 - `viewer/src/stores.ts`: the check by the core, the grouping by genesis,
-  the split into prodromes, and the one list.
+  the split into prodromes, and the one list. Stage 2 moved these rules
+  into the core (section 8).
 - `wasm/src/reference.rs`: the export `link_in`.
 - `typst/lib.typ`: a row's key, its store and its waits. Each new field is
   optional, so the package's examples render as before.
@@ -391,3 +398,84 @@ the person's own action.
 The size of the viewer's script, built with the same tools before and
 after: `app.js` grew from 138,105 to 159,898 bytes (39,921 to 47,789
 bytes compressed with gzip -9), and `sw.js` from 1,561 to 1,743 bytes.
+
+## 8. Stage 2: every rule in the core
+
+Stage 1 left these rules in `viewer/src/stores.ts`: the grouping of
+addresses into stores, the split of a store into prodromes, the limit on
+legacy chains, the labels and the keys of rows, the resolution of each
+wait, and the words of each notice. No law checked them, and a second
+program that reads several stores would have to write them again. Stage 2
+moves each of them into the core, and adds laws 133 to 135.
+
+**The address.** The grammar of section 1 does not change.
+
+**The listing.** The decision of section 2 does not change: the page reads
+`index.json`, and for a `gh:` address with no index, GitHub's tree
+listing. The measurements, again, with stage 2's module, by
+`viewer/test/measure.mjs` at 80 ms for each round trip:
+
+| Store | Way | Rounds | Requests | Bytes | Time to the list |
+| --- | --- | ---: | ---: | ---: | ---: |
+| this repository's roadmap, 276 objects | all, by the index | 2 | 277 | 138,524 | 277 ms |
+| this repository's roadmap, 276 objects | walk from the heads | 22 | 277 | 125,124 | 2,617 ms |
+| generated, 500 items, 1,267 objects | all, by the index | 2 | 1,268 | 394,073 | 667 ms |
+| generated, 500 items, 1,267 objects | walk from the heads | 4 | 1,268 | 342,684 | 1,019 ms |
+
+The roadmap's index is 18,493 bytes, and its heads are 5,093 bytes (76
+heads). GitHub's tree listing of the branch `roadmap-data` is one request
+of 82,969 bytes, for 286 entries. The generated store was written by the
+command line: 500 items, a third of them revised and a third completed.
+Its index is 84,890 bytes, and its heads are 33,501 bytes (500 heads). A
+walk still costs one round for each level of the history, and a list still
+needs every object, so the index stays the way to list a store.
+
+**An item of another store, and a wait across stores.** The library had
+both: `RefIn(store, entity)` names an entity of the prodrome whose genesis
+is `store` (SPEC §7.2), and it reads `∅` where the set of stores does not
+hold that prodrome or that entity (law 41). Stage 2 adds no constructor
+and changes no stored byte. It adds the reading of a list of several
+stores, `prodrome-reading`'s module `join` (SPEC §6, item 8):
+
+1. `join::group` takes each address's checked objects and its pin. It puts
+   an address that does not hold the genesis of its pin in no store. It
+   joins the addresses that share a prodrome into one store, splits each
+   store into its parts, and shows no legacy chain where two stores hold
+   one.
+2. `join::list` reads the union of the shown parts with
+   `view::read_with`, so each row is the entry of one entity of one
+   prodrome, priced through every shown store. It names each reference in
+   force of a row's function (law 113) as `Loaded`, `Unheld` or
+   `Elsewhere`, and each row names the rows that wait on it.
+3. The module `waits` is the one reader of the references in force of a
+   term. The command line's `show`, the JSON of a row and the list read
+   the waits through `waits::on`, so the three cannot disagree.
+
+**The laws.** Law 133: the list keeps each store's items apart, over
+generated stores whose todos share keys. Law 134: the list does not depend
+on the order of its addresses. Law 135: a wait across stores resolves only
+when its store is loaded, and is `Elsewhere` otherwise. Each runs over
+stores in diverged copies, an address that holds two stores, and pins that
+an address does not hold.
+
+**A store that fails, and an object that does not match its name.** The
+page shows a notice above the list for each, and shows the other stores
+and the other objects: a listing that fails names the host's answer (an
+HTTP status, a bound, or a limit of GitHub's); an object whose bytes do not
+hash to its name is left out with everything that rests on it, and the
+notice names it and counts what rests on it; an address that the core
+cannot read, or a pin that an address does not hold, refuses that address
+alone. The core writes the words of each notice except the fetch's own.
+
+**What stays in TypeScript.** The fetch and its bounds (`fetch.ts`), the
+cache of checked objects and the service worker, the event loop and the
+routes (`main.ts`), the drawing of the page, and the links of each row. The
+grammar of the page's own address (`address.ts`) stays in TypeScript too:
+it reads the page's fragment and makes its links, and its own laws check it
+on every build (section 1). The page's reading of one item for its page
+(`view.ts`'s `read`: the thirty days, the explanation, the history) is
+stage 1's, and asks the core for every number.
+
+**The size of the viewer's script**, built here with the same tools and the
+same Typst packages before and after: `app.js` fell from 75,265 to 71,945
+bytes (23,256 to 22,052 compressed with gzip -9).

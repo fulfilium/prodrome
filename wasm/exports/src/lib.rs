@@ -84,6 +84,7 @@ mod declared;
 pub mod findings;
 #[cfg(test)]
 mod husk;
+pub mod join;
 pub mod json;
 pub mod json_text;
 pub mod linked;
@@ -349,10 +350,10 @@ impl<P: Payload> RowJson for TodoEvent<P> {
 /// [`Json`]. `$name = $payload, composed` is the store of todos at the
 /// payload `$payload`, opened at [`Composed`] whatever the objects hold
 /// ([`Replica::composed`]), with the priced methods `entries`, `prices`
-/// and `next_changes`. The invoking
-/// crate depends on `wasm-bindgen` at this
-/// crate's pinned version, which is the version of the `wasm-bindgen` CLI it
-/// builds its module with anyway.
+/// and `next_changes`, and the static method `join` ([`join::join`]). The
+/// invoking crate depends on `wasm-bindgen` at this crate's pinned
+/// version, which is the version of the `wasm-bindgen` CLI it builds its
+/// module with anyway.
 ///
 /// ```text
 /// prodrome_wasm_exports::schema!(Reviews = my_host::Review);
@@ -575,6 +576,18 @@ macro_rules! schema {
             ) -> Result<String, wasm_bindgen::JsError> {
                 $crate::thrown($crate::next_changes(&self.0, at, untrusted, observation))
             }
+
+            /// §6.8: the one list of several stores, at `at` under
+            /// `untrusted`, of `addresses`, `[{label, pin, objects}]`: one
+            /// for each address of a page's link, `pin` the genesis that
+            /// the link expects there or `null`.
+            pub fn join(
+                addresses: &str,
+                at: Option<String>,
+                untrusted: &str,
+            ) -> Result<String, wasm_bindgen::JsError> {
+                $crate::thrown($crate::join::join::<$payload>(addresses, at, untrusted))
+            }
         }
     };
 }
@@ -677,10 +690,19 @@ impl<E: Schema> Replica<E> {
     ///
     /// [`Replica::of`]'s: `objects` is not `[{hash, text}]`.
     pub fn at(schema: E::Vocabulary, objects: &str, sender: Sender) -> Result<Replica<E>, Refusal> {
+        Ok(Replica::sent(schema, parse_objects(objects)?, sender))
+    }
+
+    /// [`Replica::at`], of objects already read from their JSON.
+    pub(crate) fn sent(
+        schema: E::Vocabulary,
+        objects: Vec<ObjectIn>,
+        sender: Sender,
+    ) -> Replica<E> {
         let mut seen = BTreeSet::new();
         let mut sent = Vec::new();
         let mut prints = Vec::new();
-        for ObjectIn { hash, text } in parse_objects(objects)? {
+        for ObjectIn { hash, text } in objects {
             let computed = name_of(&text);
             let twice = !seen.insert(hash.clone());
             let named = match Hash::new(hash.clone()) {
@@ -707,7 +729,7 @@ impl<E: Schema> Replica<E> {
             Arc::new(prints.interior())
         };
         let nodes = Replica::order(&sent, &history);
-        Ok(Replica {
+        Replica {
             schema,
             sent,
             prints,
@@ -715,7 +737,7 @@ impl<E: Schema> Replica<E> {
             nodes,
             excluded,
             store: None,
-        })
+        }
     }
 
     /// The history in causal order. A claimed name that is no name at all
@@ -1652,22 +1674,36 @@ where
 {
     let (read, (nodes, bodies)) = replica.read()?;
     let policy = parse_policy(untrusted, read.dag)?;
-    let moment = moment(&read, at)?;
-    let now = instant_of(moment);
+    let now = instant_of(moment(&read, at)?);
+    read.answer(vec![
+        ("at", Value::String(iso(now))),
+        (
+            "prices",
+            Value::Array(members(nodes, bodies, now, &policy)?),
+        ),
+    ])
+}
+
+/// The members of [`prices`]: for each prodrome of `nodes`, its genesis,
+/// its environment and every entity's function at `now` under `policy`, and
+/// the bodies of its `Defined`s where it holds one.
+fn members<E: History + Bind>(
+    nodes: &[Node<E>],
+    bodies: &prodrome::fpl::Library,
+    now: Instant,
+    policy: &impl prodrome::policy::Policy<E>,
+) -> Result<Vec<Value>, Refusal> {
     let state = prodrome::registers::fold(nodes);
     let mut prices = Vec::new();
     for (genesis, prodrome) in state.prodromes() {
-        let functions = prodrome::fold::flatten(prodrome, now, &policy).map_err(|e| e.0)?;
+        let functions = prodrome::fold::flatten(prodrome, now, policy).map_err(|e| e.0)?;
         let functions = prodrome::fold::link_specs(&functions, prodrome.keys())
             .into_iter()
             .map(|(key, term)| (key, json::to_json(&term)))
             .collect();
         let mut member = vec![
             ("genesis", json!(genesis.as_ref().map(Hash::as_str))),
-            (
-                "env",
-                json_env(&prodrome::fold::env(prodrome, now, &policy)),
-            ),
+            ("env", json_env(&prodrome::fold::env(prodrome, now, policy))),
             ("functions", Value::Object(functions)),
         ];
         if let Some(held) = bodies.get(&prodrome_of(genesis.as_ref())) {
@@ -1675,10 +1711,7 @@ where
         }
         prices.push(object(member));
     }
-    read.answer(vec![
-        ("at", Value::String(iso(now))),
-        ("prices", Value::Array(prices)),
-    ])
+    Ok(prices)
 }
 
 /// §7, per prodrome: when each entity's price, read through `observation`
