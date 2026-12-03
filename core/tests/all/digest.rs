@@ -234,11 +234,16 @@ fn names<M>(tree: &Tree<M>) -> BTreeSet<Hash> {
         .collect()
 }
 
-/// A part's cost in the view.
-fn cost<M>(tree: &Tree<M>, of: &dyn Fn(&Hash) -> Option<u32>, name: &Hash) -> u64 {
+/// A part's cost in the view, when a line costs `line(node)`.
+fn cost<M>(
+    tree: &Tree<M>,
+    line: &dyn Fn(&Node<M>) -> u64,
+    of: &dyn Fn(&Hash) -> Option<u32>,
+    name: &Hash,
+) -> u64 {
     let node = tree.node(name).expect("a part is a node of the tree");
     if node.is_leaf() {
-        node.bytes()
+        line(node)
     } else {
         u64::from(of(name).expect("a closed part has a summary"))
     }
@@ -249,9 +254,10 @@ fn cost<M>(tree: &Tree<M>, of: &dyn Fn(&Hash) -> Option<u32>, name: &Hash) -> u6
 /// and below none, with, leftward, the node at its level over each part
 /// before it that is lower, until a part as high or the log's start; all
 /// summarised, and each leftward prefix summarised in less than the parts
-/// it spans.
-fn closings_that_lower<M>(
+/// it spans. A line costs `line(node)`.
+pub(crate) fn closings_that_lower<M>(
     tree: &Tree<M>,
+    line: &dyn Fn(&Node<M>) -> u64,
     of: &dyn Fn(&Hash) -> Option<u32>,
     view: &View,
 ) -> Vec<Hash> {
@@ -302,7 +308,7 @@ fn closings_that_lower<M>(
                 summaries += u64::from(summary);
                 replaced += inside(&node.span())
                     .iter()
-                    .map(|part| cost(tree, of, &part.node))
+                    .map(|part| cost(tree, line, of, &part.node))
                     .sum::<u64>();
                 summaries < replaced
             })
@@ -334,7 +340,7 @@ proptest! {
             at = part.span.end;
         }
         prop_assert_eq!(at, tree.lines());
-        let total: u64 = view.parts.iter().map(|part| cost(&tree, &|name| summaries.of(name), &part.node)).sum();
+        let total: u64 = view.parts.iter().map(|part| cost(&tree, &Node::bytes, &|name| summaries.of(name), &part.node)).sum();
         prop_assert_eq!(view.bytes, total);
     }
 
@@ -354,7 +360,7 @@ proptest! {
         prop_assert!(view.bytes <= waters.high().max(lines_cost(&tree)));
         prop_assert!(view.bytes <= lines_cost(&tree));
         if view.bytes > waters.high() {
-            let lowering = closings_that_lower(&tree, &of, &view);
+            let lowering = closings_that_lower(&tree, &Node::bytes, &of, &view);
             prop_assert!(lowering.is_empty(), "{} could close and lower the cost", lowering.len());
         }
         let ready: BTreeSet<Hash> = pending(&tree, of).into_iter().collect();
@@ -403,7 +409,7 @@ proptest! {
                     .filter(|node| !node.is_leaf() && tree.settled(node) && shown(node) && of(node.name()).is_none())
                     .count();
                 prop_assert_eq!(unwritten, 0);
-                prop_assert!(closings_that_lower(&tree, &of, &view).is_empty());
+                prop_assert!(closings_that_lower(&tree, &Node::bytes, &of, &view).is_empty());
             }
             break;
         }
@@ -686,7 +692,7 @@ fn a_view_with_no_budget_is_as_coarse_as_the_log_allows() {
     };
     let view = view_of(&tree, all, Waters::at(0));
     assert!(view.waiting.is_empty());
-    assert!(closings_that_lower(&tree, &|name| all.of(name), &view).is_empty());
+    assert!(closings_that_lower(&tree, &Node::bytes, &|name| all.of(name), &view).is_empty());
     // At most one level of the path to the last line is open per level,
     // each with fewer than `WIDEST` settled children shown.
     let depth = tree.root().level();

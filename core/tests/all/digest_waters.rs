@@ -1,4 +1,4 @@
-//! SPEC laws 88 to 91: a digest's view under two waters.
+//! SPEC laws 88 to 91 and 131: a digest's view under two waters.
 //!
 //! Over generated logs, summaries on a random share of the nodes, costs of
 //! the lines that are a line's bytes or a short placeholder, and two
@@ -6,15 +6,16 @@
 //! that does not put the view over its high water adds one part at the end
 //! and changes no other part; over a run of appended lines, the arrivals
 //! that change a part before the last are bounded by the run's bytes over
-//! the difference of the waters; and a summary recorded late changes no
+//! the difference of the waters; a merge ends at or under the low water
+//! unless no closing lowers the view; and a summary recorded late changes no
 //! view until the line after its node arrives, and then can change parts
 //! on both sides of its node.
 
 use std::collections::BTreeSet;
 
 use crate::digest::{
-    a_budget, a_log, line_costs, line_name, nodes, some_waters, summaries, tree_of, view, Ends,
-    Line, LineCosts, Summaries,
+    a_budget, a_log, closings_that_lower, line_costs, line_name, nodes, some_waters, summaries,
+    tree_of, view, Ends, Line, LineCosts, Summaries,
 };
 use prodrome::digest::{self, Node, Part, Tree, View, Waters};
 use prodrome::event::Hash;
@@ -155,6 +156,44 @@ proptest! {
                 merges <= rare + 1 + high,
                 "{} merges, {} stopped high, {} bytes, room {}", merges, high, bytes, room
             );
+        }
+    }
+
+    /// Law 131: over a run of appended lines, after each arrival that puts
+    /// the view over its high water, the view costs at most its low water,
+    /// or no closing that the view may still make lowers its cost. This is
+    /// the stop condition of a merge, seen from outside: the replay closes
+    /// until the view fits the low water or no admissible closing is left.
+    /// This is a law over sequences: run it once at 20,000 cases before a
+    /// change to the view.
+    #[test]
+    fn a_merge_ends_at_the_low_water_unless_no_closing_lowers(
+        log in a_log(150),
+        run in prop::collection::vec(1..=64u32, 1..40),
+        summaries in summaries(),
+        lines in line_costs(),
+        waters in wide_waters(),
+    ) {
+        let line = |node: &Node<Ends>| lines.of(node);
+        let of = |name: &Hash| summaries.of(name);
+        let mut log = log;
+        let mut previous = view_under(&tree_of(&log), lines, summaries, waters);
+        for bytes in run {
+            let last = last_line(&log, bytes);
+            let name = line_name(last.id);
+            log.push(last);
+            let tree = tree_of(&log);
+            let next = view_under(&tree, lines, summaries, waters);
+            let cost = lines.of(tree.node(&name).expect("the new line is in the tree"));
+            if previous.bytes + cost > waters.high() && next.bytes > waters.low() {
+                let lowering = closings_that_lower(&tree, &line, &of, &next);
+                prop_assert!(
+                    lowering.is_empty(),
+                    "the merge stopped at {} bytes over the low water {}, and {} closings could lower it",
+                    next.bytes, waters.low(), lowering.len()
+                );
+            }
+            previous = next;
         }
     }
 

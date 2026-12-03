@@ -939,11 +939,20 @@ something this document already has.
   writers who write in turn, with every settled node summarised in 200 to
   800 bytes, under a high water of 131,072 bytes. Over the last 500
   arrivals of logs of 2,000 and 13,000 lines, a part before the last
-  changes at 15 to 37 arrivals under one budget, and at 2 to 7 under a low
-  water of half. On average, the previous view loses 1,600 to 6,800 bytes
-  of its prefix at each arrival under one budget, and 450 to 1,500 under
-  the two waters. One view takes the same time under both: about 0.7 ms
-  for 2,000 lines and 5 to 7 ms for 13,000, in the release profile.
+  changes at 15 to 37 arrivals under one budget, at 3 to 14 under a low
+  water of 80% of the high water, and at 2 to 7 under a low water of half.
+  On average, the previous view loses 1,600 to 6,800 bytes of its prefix
+  at each arrival under one budget, 640 to 2,800 under a low water of 80%,
+  and 450 to 1,500 under a low water of half. One view takes the same time
+  under all three: about 0.7 to 1.2 ms for 2,000 lines and 6 ms for
+  13,000, in the release profile.
+- **A merge ends at the low water.** After an arrival that puts the view
+  over the high water, the view costs at most the low water, or no closing
+  that it may still make lowers its cost (SPEC law 131). So the view stays
+  over the low water after a merge only when a summary is missing, or when
+  no summary is shorter than the parts it would replace. With law 89, this
+  gives a reader the whole cycle: the view grows at its end up to the high
+  water, and then a merge brings it down to the low water.
 - **What waits is what to summarise.** A closing more due than the one
   made, or any when none can be, that lacks summaries puts in `waiting` the
   pending nodes at or under each node it lacks one for. A summariser that

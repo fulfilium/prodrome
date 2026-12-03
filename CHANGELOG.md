@@ -10,6 +10,14 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **SPEC law 131: a digest's merge ends at the low water, or where no
+  closing lowers the view (issue #104).** A new property test checks, over
+  a run of appended lines, that each arrival that puts the view over its
+  high water leaves a view that costs at most the low water, or a view
+  that no admissible closing makes cheaper. The test helper that finds the
+  closings that lower a view takes the caller's line cost. The example
+  `digest_prefix` also measures a low water of 80% of the high water. No
+  behaviour and no stored byte changes.
 - **The new crate `prodrome-json`, a JSON reader for a small WebAssembly
   module, and `#[derive(FromJson)]` in `prodrome-derive`.** `Tape::new`
   checks a text once and writes one node of 16 bytes for each value; the

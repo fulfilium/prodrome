@@ -3683,7 +3683,8 @@ replay above law 46), over the generated logs, summaries and costs of
 law 46. They say what a reader that keeps the view's text as a cached prefix
 may rely on. An appended line is one that has seen every line, so it
 comes last in the tree's order. A MERGE, seen from outside, is an arrival
-after which a part other than the new line differs.
+after which a part other than the new line differs. Law 131 says where
+a merge ends.
 
 88. **Equal waters are one budget.** Under `Waters::at(b)`, the view is
     the view that, after each arrival, closes while it costs more than
@@ -4541,6 +4542,22 @@ readers round each number to the nearest `f64`.
     `json_read.rs::an_unknown_arm_is_refused_with_its_path`,
     `json_read.rs::a_skipped_variant_and_a_refused_conversion_are_refused`,
     `json_read.rs::a_field_given_twice_is_refused`.
+
+131. **A merge ends at the low water, or where no closing lowers the
+    view.** This law is about a digest's view under two waters, as laws
+    88 to 91 are, over the same generated logs, summaries, line costs and
+    waters. When an appended line that costs `c` arrives at a view that
+    costs `v`, and `v + c > high`, the new view costs at most the low
+    water, or no closing that the new view may still make lowers its
+    cost. A closing lowers the cost when all its nodes have a summary and
+    each leftward prefix of it costs less than the parts that it replaces
+    (law 46). So a reader may rely on this: after a merge, the view stays
+    over the low water only when a summary is missing, or when no summary
+    is shorter than what it replaces. With law 89, the law gives a reader
+    the whole cycle of the view: an arrival that does not pass the high
+    water adds a part at the end, and an arrival that passes it brings
+    the view down to the low water, as far as the summaries allow.
+    `digest_waters.rs::a_merge_ends_at_the_low_water_unless_no_closing_lowers`.
 
 ## 10. Non-goals
 
