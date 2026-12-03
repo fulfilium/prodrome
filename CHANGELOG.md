@@ -67,6 +67,18 @@ constructor's fields never change, in any release.
 
 ### Fixed
 
+- **A test shows that the pull request check on the roadmap store fails
+  when `verify` fails (#97).** The two steps of the `cargo (test)` job
+  that read the `roadmap-data` store are now one script,
+  `.github/scripts/verify-roadmap.sh`. The script runs the binary that the
+  pull request builds. It verifies and lists the store as a fresh checkout
+  holds it, and verifies a copy of the store after one write. A failed
+  command fails the step, and the step prints one `::error::` line that
+  names the state that `verify` refused. The script writes only to a
+  temporary copy and never to the checkout. The new test
+  `cli/tests/roadmap_check.rs` runs the script over three fixture stores:
+  a store that verifies, a store whose `.gitignore` does not name
+  `/.writes`, and a store with a damaged object. No stored byte changes.
 - **The viewer's list and an item's page read one standing (#96).** The
   viewer decided in two places whether an item is open: the Typst list
   (`typst/lib.typ`'s `roadmap`, with `_existed`) and the plain list that
