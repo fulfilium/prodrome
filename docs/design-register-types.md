@@ -948,7 +948,7 @@ something this document already has.
   13,000, in the release profile.
 - **A merge ends at the low water.** After an arrival that puts the view
   over the high water, the view costs at most the low water, or no closing
-  that it may still make lowers its cost (SPEC law 131). So the view stays
+  that it may still make lowers its cost (SPEC law 132). So the view stays
   over the low water after a merge only when a summary is missing, or when
   no summary is shorter than the parts it would replace. With law 89, this
   gives a reader the whole cycle: the view grows at its end up to the high

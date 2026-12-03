@@ -1,5 +1,5 @@
 //! A digest: a summary tree over an append-only log of lines, read through
-//! a view that fits two waters (design §6.5, laws 46, 88 to 91 and 131).
+//! a view that fits two waters (design §6.5, laws 46, 88 to 91 and 132).
 //!
 //! The caller writes and records each summary; this module reads only which
 //! nodes have a summary and its length in bytes (`summarized(name)`). The
@@ -380,9 +380,10 @@ pub fn zoom<M>(tree: &Tree<M>, name: &Hash) -> Option<Vec<Part>> {
 }
 
 /// The view of the log under the two `waters` (design §6.5, laws 46, 88,
-/// 89 and 131). A line costs `line(node)`, and an inner node with a summary costs
-/// `summarized(name)`. Each of the two must be a function of the node's
-/// name. To charge each line its [`Leaf::bytes`], pass [`Node::bytes`].
+/// 89 and 132). A line costs `line(node)`, and an inner node with a summary
+/// costs `summarized(name)`. Each of the two must be a function of the
+/// node's name. To charge each line its [`Leaf::bytes`], pass
+/// [`Node::bytes`].
 ///
 /// The view is greedy: it can stop over its waters although a fit with a
 /// coarser node to the left exists.
@@ -391,7 +392,7 @@ pub fn zoom<M>(tree: &Tree<M>, name: &Hash) -> Option<Vec<Part>> {
 /// size in lines, and a tie goes to the older node. An arrival that makes no
 /// merge adds one part at the end of the view and changes no other part (law
 /// 89). A merge ends at or under the low water, or where no admissible
-/// closing is left (law 131). With [`Waters::at`], the view closes only
+/// closing is left (law 132). With [`Waters::at`], the view closes only
 /// until it fits (law 88).
 ///
 /// # Cost

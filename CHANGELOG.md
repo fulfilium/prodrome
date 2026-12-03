@@ -10,7 +10,22 @@ constructor's fields never change, in any release.
 
 ### Added
 
-- **SPEC law 131: a digest's merge ends at the low water, or where no
+- **A check of objects that a DAG does not hold yet** (issue 81, law 131).
+  The new method `Dag::would_find(arriving, policy)` answers the findings
+  that `verify` reports of the arriving objects once the DAG holds them, of
+  the kinds `stranger`, `crossing`, `foreign`, `redundant`, `forged`,
+  `dated`, `below` and `unmet`. It refuses an arriving object that rests on
+  a name that neither the history nor the arriving objects hold. It reads
+  the linear order and the index that the DAG keeps, so it does not build
+  a second DAG. A program that admits objects from another program calls
+  it before it stores them. The new method `Finding::object` gives the
+  name of the print that a finding reports. `verify` and the new check
+  read one copy of each rule of one object: the new types `Known` and
+  `Places` of `dag/src/dag/` replace the methods of `Dag` that read only
+  the history and the walk of `Index::beneath`. The new `arriving_cost`
+  example measures the check against a second DAG. No stored byte and no
+  finding of `verify` changes.
+- **SPEC law 132: a digest's merge ends at the low water, or where no
   closing lowers the view (issue #104).** A new property test checks, over
   a run of appended lines, that each arrival that puts the view over its
   high water leaves a view that costs at most the low water, or a view

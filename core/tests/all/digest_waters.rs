@@ -1,4 +1,4 @@
-//! SPEC laws 88 to 91 and 131: a digest's view under two waters.
+//! SPEC laws 88 to 91 and 132: a digest's view under two waters.
 //!
 //! Over generated logs, summaries on a random share of the nodes, costs of
 //! the lines that are a line's bytes or a short placeholder, and two
@@ -159,7 +159,7 @@ proptest! {
         }
     }
 
-    /// Law 131: over a run of appended lines, after each arrival that puts
+    /// Law 132: over a run of appended lines, after each arrival that puts
     /// the view over its high water, the view costs at most its low water,
     /// or no closing that the view may still make lowers its cost. This is
     /// the stop condition of a merge, seen from outside: the replay closes
