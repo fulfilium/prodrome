@@ -10,6 +10,21 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A check of objects that a DAG does not hold yet** (issue 81, law 131).
+  The new method `Dag::would_find(arriving, policy)` answers the findings
+  that `verify` reports of the arriving objects once the DAG holds them, of
+  the kinds `stranger`, `crossing`, `foreign`, `redundant`, `forged`,
+  `dated`, `below` and `unmet`. It refuses an arriving object that rests on
+  a name that neither the history nor the arriving objects hold. It reads
+  the linear order and the index that the DAG keeps, so it does not build
+  a second DAG. A program that admits objects from another program calls
+  it before it stores them. The new method `Finding::object` gives the
+  name of the print that a finding reports. `verify` and the new check
+  read one copy of each rule of one object: the new types `Known` and
+  `Places` of `dag/src/dag/` replace the methods of `Dag` that read only
+  the history and the walk of `Index::beneath`. The new `arriving_cost`
+  example measures the check against a second DAG. No stored byte and no
+  finding of `verify` changes.
 - **The new crate `prodrome-json`, a JSON reader for a small WebAssembly
   module, and `#[derive(FromJson)]` in `prodrome-derive`.** `Tape::new`
   checks a text once and writes one node of 16 bytes for each value; the
