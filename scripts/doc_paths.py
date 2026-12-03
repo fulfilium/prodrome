@@ -39,6 +39,7 @@ UNTRACKED = {
     "roadmap/objects/",
     "refs/",
     "quarantine/",
+    "groups/",
     "roadmap/.lock",
     "root/.lock",
     "index.json",

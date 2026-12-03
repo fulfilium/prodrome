@@ -18,6 +18,7 @@ mod memory;
 mod memory_store;
 mod overlay;
 mod prints;
+mod publish;
 mod record;
 mod replica;
 #[cfg(target_os = "linux")]
@@ -32,7 +33,6 @@ use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::hash::{BuildHasher, Hasher};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
@@ -60,6 +60,7 @@ pub use prints::verify_prints;
 pub use prodrome_data::husk::{
     Form, Hashed, Husk, HuskObject, Husking, NotAHusk, Other, Sender, Stored,
 };
+use publish::{publish, put_durably, rename_into};
 use record::Record;
 pub use replica::{accept, sync, Held, Replica};
 
@@ -754,11 +755,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     }
 
     /// Objects onto disk under their names, in the order given, DURABLY,
-    /// with the fewest syncs that the file system allows. Every object is
-    /// staged in a temp file first ([`Staged`]); then the staged bytes are
-    /// made durable, all of them before the first rename; then each temp is
-    /// renamed under its name, parents first; and `objects/` is synced once
-    /// after the last. So a batch (one adoption, one append) costs one sync
+    /// with the fewest syncs that the file system allows, in the order of
+    /// [`publish`]: every object is staged in a temp file, the staged bytes
+    /// are made durable before the first rename, each temp is renamed under
+    /// its name, parents first, and `objects/` is synced once after the
+    /// last. So a batch (one adoption, one append) costs one sync
     /// of its bytes and one directory sync, and a stop at any step leaves a
     /// prefix of the batch under its names, parents first, and temps that
     /// `verify` reports. The store's `.gitattributes` goes first, durably,
@@ -770,32 +771,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         let dir = self.objects_dir();
         make_dir(&dir)?;
         self.gitattributes()?;
-        let objects: Vec<(&Hash, &[u8])> = objects.into_iter().collect();
-        let staging = Staged::begin(&dir, objects.len());
-        let mut staged: Vec<(PathBuf, &Hash)> = Vec::new();
-        for (at, (digest, bytes)) in objects.into_iter().enumerate() {
-            match fault::at(fault::Step::Stage(at)).and_then(|()| staging.stage(&dir, bytes)) {
-                Ok(temp) => staged.push((temp, digest)),
-                Err(why) => {
-                    unstage(&staged);
-                    return Err(why);
-                }
-            }
-        }
-        if let Err(why) = fault::at(fault::Step::Sync).and_then(|()| staging.sync(&dir)) {
-            unstage(&staged);
-            return Err(why);
-        }
-        for (at, (temp, digest)) in staged.iter().enumerate() {
-            let renamed = fault::at(fault::Step::Rename(at))
-                .and_then(|()| rename_into(temp, &self.object_path(digest)));
-            if let Err(why) = renamed {
-                unstage(&staged[at..]);
-                return Err(why);
-            }
-        }
-        fault::at(fault::Step::SyncDir)?;
-        sync_dir(&dir)
+        let files: Vec<(PathBuf, &[u8])> = objects
+            .into_iter()
+            .map(|(name, bytes)| (self.object_path(name), bytes))
+            .collect();
+        publish(&dir, &files, fault::at).map_err(|stopped| stopped.why)
     }
 
     /// The record of `group` in `groups/`, durably: staged, synced,
@@ -1172,175 +1152,6 @@ objects/** -text -diff
 quarantine/** -text -diff
 ";
 
-/// THE ONE DURABLE WRITE: `bytes` at `path`, through a temp file in the same
-/// directory ([`stage`]), synced, renamed over `path`, and the directory
-/// synced. Every file the store writes is written so, or is a batch of
-/// these sharing the last sync ([`EventStore::place`]).
-///
-/// The file is synced BEFORE its rename, which is the order that matters: a
-/// rename can reach the disk before the bytes it names, and a power loss
-/// between the two would leave a zero-length file under a name that
-/// promises content. Synced first, a crash anywhere leaves either nothing at
-/// `path` or the whole file, and at worst a temp that `verify` reports.
-fn put_durably(path: &Path, bytes: &[u8]) -> Result<(), ProdromeError> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    make_dir(dir)?;
-    rename_into(&stage(dir, bytes)?, path)?;
-    sync_dir(dir)
-}
-
-/// Bytes into a fresh temp file in `dir`, synced to disk: the first half of
-/// a durable write, and all a crash before the rename leaves behind. The
-/// two steps of [`Written`].
-fn stage(dir: &Path, bytes: &[u8]) -> Result<PathBuf, ProdromeError> {
-    Written::into(dir, bytes)?.sync()
-}
-
-/// `bytes` in place of the file `path` in `dir`, by the steps of a durable
-/// write ([`Written`]) up to the rename; the caller syncs `dir`. A stop
-/// between any two steps leaves `path` as it was or with `bytes` (SPEC law
-/// 75).
-fn replace(dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), ProdromeError> {
-    rename_into(&Written::into(dir, bytes)?.sync()?, path)
-}
-
-/// How a batch of temp files in one directory is made durable before the
-/// first of them is renamed: by one sync of the file system, or by a sync
-/// of each file. [`Staged::begin`] chooses.
-enum Staged {
-    /// One `syncfs` through `handle`, a handle on the directory opened
-    /// before the first byte is staged. Each temp is closed once its bytes
-    /// are written, so a batch holds one descriptor however long it is.
-    OneSync { handle: File },
-    /// Each temp synced as it is staged, by `fsync` (on macOS,
-    /// `F_FULLFSYNC`), which reports the errors of that file.
-    EachFile,
-}
-
-/// The size of a batch from which one sync costs less than a sync of each
-/// file, also where another program has data on the file system that is
-/// not yet synced. On the generated store of 50,000 objects (ext4, a virtual
-/// disk), a sync of each file costs about 0.33 ms a print. One `syncfs`
-/// costs about 1 ms with nothing else to write, and about 150 ms where
-/// another program has 64 MiB to write, whatever the batch. The gain with
-/// nothing else to write equals the loss under that load at about 240
-/// prints.
-const ONE_SYNC_FROM: usize = 256;
-
-impl Staged {
-    /// The way for a batch of `len` prints in `dir`: one sync where the
-    /// batch is at least [`ONE_SYNC_FROM`], the kernel's `syncfs` reports
-    /// a lost write, and the file system is one where an answer of success
-    /// from `syncfs` leaves every staged byte durable ([`syncfs`]); a sync
-    /// of each file everywhere else. Where `dir` cannot be opened, each
-    /// file is synced, and the staging then says why it fails.
-    fn begin(dir: &Path, len: usize) -> Staged {
-        #[cfg(target_os = "linux")]
-        if len >= ONE_SYNC_FROM {
-            if let Ok(handle) = File::open(dir) {
-                if syncfs::stands_for_each_file(&handle) {
-                    return Staged::OneSync { handle };
-                }
-            }
-        }
-        let _ = (dir, len);
-        Staged::EachFile
-    }
-
-    /// `bytes` in a fresh temp file in `dir`, closed where one sync follows
-    /// and synced where each file is: its path.
-    fn stage(&self, dir: &Path, bytes: &[u8]) -> Result<PathBuf, ProdromeError> {
-        match self {
-            Staged::OneSync { .. } => Ok(Written::into(dir, bytes)?.temp),
-            Staged::EachFile => stage(dir, bytes),
-        }
-    }
-
-    /// Every staged byte durable. One `syncfs` reports every error of
-    /// writeback on the file system after its handle was opened, which may
-    /// be another program's write: then the batch is not placed.
-    fn sync(self, dir: &Path) -> Result<(), ProdromeError> {
-        match self {
-            Staged::OneSync { handle } => {
-                #[cfg(target_os = "linux")]
-                return rustix::fs::syncfs(&handle).map_err(|error| {
-                    ProdromeError::Store(format!(
-                        "the batch was not placed: syncfs on {} reported an error of writeback \
-                         on the file system, which may be another program's write: {}",
-                        dir.display(),
-                        std::io::Error::from(error)
-                    ))
-                });
-                #[cfg(not(target_os = "linux"))]
-                {
-                    let _ = (handle, dir);
-                    Ok(())
-                }
-            }
-            Staged::EachFile => Ok(()),
-        }
-    }
-}
-
-/// The temps of a batch that is not placed, removed: what a staging or a
-/// sync that failed made. A temp that cannot be removed is removed by the
-/// next hold ([`EventStore::sweep`]).
-fn unstage(staged: &[(PathBuf, &Hash)]) {
-    for (temp, _) in staged {
-        let _ = fs::remove_file(temp);
-    }
-}
-
-/// A temp file written and not yet synced: the first step of a durable
-/// write. Each step is a value, so a stop between any two can be made and
-/// read (SPEC law 75).
-///
-/// The name is RANDOM and the file is created EXCLUSIVELY, never a fixed
-/// `<name>.tmp`: two writers placing the same object would otherwise write
-/// into one temp together, and one of them rename the other's half. A temp
-/// is not named like an object, so no read takes it for one.
-struct Written {
-    temp: PathBuf,
-    file: File,
-}
-
-impl Written {
-    /// `bytes` written into a fresh temp file in `dir`.
-    fn into(dir: &Path, bytes: &[u8]) -> Result<Written, ProdromeError> {
-        loop {
-            let temp = dir.join(temp_name());
-            match File::options().write(true).create_new(true).open(&temp) {
-                Ok(mut file) => {
-                    file.write_all(bytes)
-                        .map_err(|e| ProdromeError::io(&temp, &e))?;
-                    return Ok(Written { temp, file });
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(ProdromeError::io(&temp, &error)),
-            }
-        }
-    }
-
-    /// The temp synced to disk, the second step: its path, which the
-    /// caller renames into place.
-    fn sync(self) -> Result<PathBuf, ProdromeError> {
-        self.file
-            .sync_all()
-            .map_err(|e| ProdromeError::io(&self.temp, &e))?;
-        Ok(self.temp)
-    }
-}
-
-/// `from` renamed to `to`, and `to`'s directory synced when it is not
-/// `from`'s, whose sync the caller owes (one per batch).
-fn rename_into(from: &Path, to: &Path) -> Result<(), ProdromeError> {
-    fs::rename(from, to).map_err(|e| ProdromeError::io(from, &e))?;
-    match to.parent() {
-        Some(dir) if Some(dir) != from.parent() => sync_dir(dir),
-        _ => Ok(()),
-    }
-}
-
 /// `dir`, made if it is missing, DURABLY: each directory made is synced
 /// into its parent, so a crash after a write into it cannot lose the
 /// directory, and so the write, while the file's own sync held.
@@ -1392,6 +1203,7 @@ fn sync_dir(dir: &Path) -> Result<(), ProdromeError> {
 
 #[cfg(test)]
 mod tests {
+    use super::publish::{stage, Written};
     use super::*;
     use prodrome::change::Change;
     use prodrome::event::{
@@ -1406,13 +1218,13 @@ mod tests {
     /// below reads a field of a record.
     type Store = EventStore<TodoEvent<Todo>>;
 
-    fn at(day: u32) -> Datetime {
+    pub(super) fn at(day: u32) -> Datetime {
         Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant")
     }
 
     /// The reference policy, with one name on the roster — every store below
     /// reads under it, and only the dating test can tell.
-    fn roster() -> Untrusted {
+    pub(super) fn roster() -> Untrusted {
         Untrusted::of([Actor::new("triage").expect("valid")])
     }
 
@@ -1428,7 +1240,7 @@ mod tests {
         store.dag()?.linearise().map(<[Hash]>::to_vec)
     }
 
-    fn scratch(name: &str) -> PathBuf {
+    pub(super) fn scratch(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!(
             "prodrome-{name}-{}-{:?}",
             std::process::id(),
@@ -2798,7 +2610,9 @@ mod tests {
                         .and_then(Written::sync)
                         .expect("syncs the temp"),
                 ),
-                _ => replace(&dir, &path, &new).expect("renames"),
+                _ => {
+                    publish(&dir, &[(path.clone(), new.as_slice())], fault::seen).expect("renames")
+                }
             }
             let renamed = stop == 3;
             assert_eq!(

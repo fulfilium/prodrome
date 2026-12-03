@@ -2,14 +2,16 @@
 //! store of record's").
 
 use std::fs::{self, File};
+use std::path::PathBuf;
 use std::sync::{Arc, MutexGuard};
 use std::time::SystemTime;
 
 use super::fault::{self, Step};
 use super::levelled::Levelled;
 use super::memory::{Printed, Seen};
+use super::publish::publish;
 use super::record::{Record, Removal};
-use super::{replace, sync_dir, EventStore};
+use super::EventStore;
 use prodrome_dag::dag::{Dag, Group};
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Folded;
@@ -318,23 +320,19 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             })
             .collect();
         let dir = self.store.objects_dir();
-        let mut done = Vec::new();
-        let mut failed = None;
-        for (name, husk) in husks {
-            let path = self.store.object_path(&name);
-            match replace(&dir, &path, husk.print().as_bytes()) {
-                Ok(()) => done.push((name, husk)),
-                Err(why) => {
-                    failed = Some(why);
-                    break;
-                }
-            }
-        }
-        let synced = if done.is_empty() {
-            Ok(())
-        } else {
-            sync_dir(&dir)
+        let prints: Vec<(PathBuf, Vec<u8>)> = husks
+            .iter()
+            .map(|(name, husk)| (self.store.object_path(name), husk.print().into_bytes()))
+            .collect();
+        let files: Vec<(PathBuf, &[u8])> = prints
+            .iter()
+            .map(|(path, bytes)| (path.clone(), bytes.as_slice()))
+            .collect();
+        let (renamed, failed) = match publish(&dir, &files, fault::seen) {
+            Ok(()) => (husks.len(), None),
+            Err(stopped) => (stopped.renamed, Some(stopped.why)),
         };
+        let done: Vec<(Hash, HuskObject<E>)> = husks.into_iter().take(renamed).collect();
         let names = done.iter().map(|(name, _)| name.clone()).collect();
         let now = SystemTime::now();
         let husked = done
@@ -347,7 +345,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
         self.memory.husk(husked);
         let result = match failed {
             Some(why) => Err(why),
-            None => synced.map(|()| names),
+            None => Ok(names),
         };
         if result.is_err() {
             // A temp can be left: the hold keeps no mark, so the next

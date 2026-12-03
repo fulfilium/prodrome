@@ -217,6 +217,29 @@ since this grammar has tuples and no mapping.
   leaves either no file or the whole one, never an empty file under a name
   that promises content, and at worst temps that `verify` reports until
   the next hold.
+- **A name appears after its content.** A reader of a store's files
+  learns a name by listing `objects/`, `groups/` or the root, or by reading
+  the tips of the record of heads. The store writes each of its files
+  under a name in one order, and every writer of such a name uses it: a
+  batch of placements into `objects/`, a husk that replaces an object, the
+  record of a group, `.gitattributes` and `.gitignore`. The order is
+  these four steps. Every file is written to a temp file in its directory.
+  The bytes of every temp file are made durable. Each temp file is renamed
+  to its name, in the order of the batch. The directory is synced. A name
+  therefore never appears before its file is whole, and a stop between two
+  steps leaves temp files and whole files under their names (law 138).
+  - The record of heads is written after the last sync of a directory of
+    its hold, so every tip that it names is whole and durable when the
+    record is complete. A record that a reader finds cut short is no
+    record (laws 61 and 65). The mark `.writes` names no file.
+  - The record of a group is the one name that appears before the files
+    that it names: it lists the members that the writer has not yet placed.
+    A reader takes it as a declaration, and holds back each member until
+    it holds every member (§3, "A group"). No tip, no history and no
+    record of heads names a member before every member is placed.
+  - A program that changes `objects/` by another door (a checkout, a copy
+    of files) is outside this order. Law 62 and `verify` say what a store
+    reads then.
 - **A store reads the largest down-set it holds.** A history is a set of
   objects closed under parents, and a store's files need not be one: an
   object set aside (`quarantine`) or not yet arrived leaves what rests on
@@ -4865,6 +4888,27 @@ change to the list.
     rows that a row names as waiting on it are exactly the rows whose waits
     name it as `Loaded`, in the list's order.
     `join.rs::a_wait_across_stores_resolves_only_when_its_store_is_loaded`.
+Law 138 is §3's order of a name, over the writes of generated scripts, put
+as the files of a store on disk. A script is a list of writes: an append, a
+run of appends, an adoption of objects from another store, and a group of
+two to four objects. A fault cuts some writes at a step. The law is over
+sequences, so it runs at 20,000 cases before a change to the order of a
+write.
+
+138. **A name appears only where its content is whole.** Before each step
+    of each write of a script, and after the write, whether the write was
+    cut by a fault or not, a fresh handle and a handle that read the store
+    before read the files and find that: no file of `objects/` reads as
+    unread; each tip of the record of heads is an object that loads; each
+    record of a group reads; and no member of a group is in the history
+    while a member is missing. The steps of each write follow this order:
+    the staging of each file, the sync of the bytes, the rename of each
+    file, and the sync of the directory; the record of heads is written
+    only after a sync of a directory, or where the hold placed nothing. A
+    write that renames a file before the sync of its bytes, or that gives
+    a file its name before its bytes are whole, breaks the law.
+    `store/src/store/publish.rs::tests::a_name_appears_only_where_its_content_is_whole`,
+    `store/src/store/publish.rs::tests::the_order_refuses_a_name_before_its_bytes_are_synced`.
 
 ## 10. Non-goals
 
