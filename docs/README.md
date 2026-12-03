@@ -70,6 +70,10 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   body, and for calls that hold the hash of a body. It measures the places
   that match on the term type, reports a prototype of constructs as their
   own types, and orders the work in stages.
+- [`design-declared-term-references.md`](design-declared-term-references.md):
+  a design that makes the terms of a declared schema's registers the price
+  of their entity, so that the walk, `lacks` and the loops of a set of
+  stores read their references as they read a todo's spec.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.

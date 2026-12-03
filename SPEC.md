@@ -1107,8 +1107,9 @@ reading still reads, at an earlier instant, the greatest of what was
 written by then. A schema MAY
 also carry a PRICE: the §7 term each candidate of an entity's reading prices
 as, the reading priced as `Least` over them, their meet (law 34); for the
-todo, a candidate is a world (4). An entity whose schema has no price has
-none at all, which is not `Absent`.
+todo, a candidate is a world (4), and for a declared schema, a candidate
+of a register that holds terms (below). An entity whose schema has no
+price has none at all, which is not `Absent`.
 
 **A schema may be declared.** A schema is a value a store is opened at, and
 no object carries it. Beside a schema written as code, one may arrive as
@@ -1140,8 +1141,8 @@ events print as their constructor with every field in declared order, its
 registers are read as every register is (the maximal values of the
 frontier under the declared order), but an inflationary one is read as the
 maximal values of all its writes, and is held to §3's refusal. A declared
-schema carries no price, and a term in a field is a value of the event, not
-a price.
+schema's price is the terms that its registers hold (below, "The price of
+a declared entity").
 
 A `Real()` field holds a finite 64-bit float. Its literal is a float of §2,
 the print that a term's numbers have, so the grammar gains no spelling of
@@ -1209,23 +1210,55 @@ program of a version before `Term()` refuses a declaration that names it
 under the grammar law, because `Term` is no constructor of its schema
 language; it reads no store at that schema, and so it misreads none.
 
-A term field's references and calls are not the store's. A reference
-inside a term names an entity of a reading, and not an object, so an
-append and `verify` do not check it, `verify` reports none, and it adds no
-edge to the DAG. A term admits a `Call` (§7.5) in its literal form, as a
-todo's spec does, and the parse checks no body: the call names its body by
-the body's hash, so its meaning does not depend on the store that holds the
-event, and only whether a reader holds the body does. The store's reading
-never evaluates, links or expands the term: the schema has no price, and
-nothing refers to an event of a declared schema, so the term is no node of
-a link (§7.2), lies on no loop, and closes none. A reader does what the
-store does not. It chooses the set of stores that the references name and
-the home store whose bodies the calls call, and it links the term with
-`link_term`, as a term that is no node's function: `steps` gives the nodes
-that the term reads and the stores that the set lacks, a call that does
-not expand is `Unknown`, and a reference to a node on a loop reads `∅`
-there. Whether a store should see the references of a declared term, so
-that it can report a missing referent, is an open question of its own.
+**The price of a declared entity.** A register HOLDS TERMS when its type
+is `Term()` or a list of terms, at any depth. Admission reads this from
+the declared types of the fields that write the register, so a schema
+states nothing more, and a reader finds the terms of an entity through the
+schema's price, without reading a type that it does not know. The price of
+an entity (above) is one term for each candidate of each register that
+holds terms, in the order of the registers. A candidate that is a term
+prices as that term. A candidate that is a list prices as `Least` over its
+distinct terms, in the order of their prints, and as `Absent` where the
+list is empty. So an entity prices as `Least` over the terms of its
+registers (law 34), and an entity with no such register written has no
+price. Its function of time is the one of §6.4, built by the same fold as
+a todo's: a piece at each instant at which one of its registers is
+written, and a register that is not written yet at a piece reads as first
+written. A declared entity has no outcome and no tending, so it binds
+nothing in the environment, and an `After` or a `Recur` that names it
+reads it as never resolved.
+
+So each entity of a declared schema is a NODE of a set of stores (§7.2),
+as a todo is. The set that a reader builds over a store at a declared
+schema (`fold::stores`) holds a member whose functions are these prices,
+with `Absent` for an entity with none. A `Ref(x)` in a term of the store
+names the entity `x` of the store, and a `RefIn(store, x)` in a term of
+any member names the entity `x` of that store. Every reader of a link then
+reads the references of the terms as it reads a todo's (law 133). The walk
+steps to each node that a term names. `lacks` names each qualified
+reference to a store or an entity that the set does not hold, and a reader
+that fetches that store and builds the set again steps into it. An
+unqualified reference to an entity that the store does not hold does not
+link (`Unknown`). A node whose references return to it is on a loop: it
+reads `∅` there, and `loop_path` gives the path, whether the loop passes
+through todos, declared entities or both. A store at a schema whose
+registers hold no term gives each entity `Absent`, so it adds no step, no
+lack and no loop to any walk. A term field that no register writes is a
+value of its event and of no reading, so its references are no edges. A
+reader links such a term with `link_term`, as a term that is no node's
+function.
+
+The DAG does not change. A reference in a term names an entity and not an
+object, so an append and `verify` do not check it, `verify` reports none,
+and it adds no edge to the DAG (law 21). A term admits a `Call` (§7.5) in
+its literal form, and the parse checks no body. The call names its body by
+the hash of the body, so its meaning does not depend on the store that
+holds the event. A link expands the call with the bodies of the prodrome
+that holds the entity, as it expands a call of a todo's spec. The append
+never evaluates, links or expands a term. For a store written before this
+rule, no stored byte, no schema text and no schema name changes, and each
+reading of a register reads as before. A reader that puts such a store in
+a set of stores reads its entities as nodes.
 
 Every fold is a projection of one entity's registers at a moment `t` under a
 §5 POLICY. A write joins its register when it is dated at or before `t` and
@@ -1815,7 +1848,8 @@ function, its revisions and its lifecycle, a completed child reads 1.0 from
 its completion, and a reference to an unpriced todo links and reads `∅`,
 which a conjunction passes over. `link_term` links a term that is no node's
 function, as if it were the function of a node of `prodrome` that nothing
-refers to, such as the term of a `Term()` field of a declared event (§6).
+refers to, such as the term of a `Term()` field that no register of a
+declared schema writes (§6, "The price of a declared entity").
 
 **One value for the rows of a reading.** `Links::new(stores)` is a value
 that answers `link`, `link_term` and `lacks` for any node of `stores`, and
@@ -2820,7 +2854,8 @@ through the entry; its law 6 is law 22.
     `∅` the top: below each, and attained. A todo's moment with nothing
     first written and no head is its reading's terms.
     `schema_laws.rs::a_todo_conflict_prices_as_the_least_of_its_candidates`,
-    `schema_laws.rs::a_review_conflict_prices_as_the_least_of_its_candidates`.
+    `schema_laws.rs::a_review_conflict_prices_as_the_least_of_its_candidates`,
+    `declared_links.rs::a_declared_conflict_prices_as_the_least_of_its_candidates`.
 
 The design's law 7 is law 35: replicas, wherever each is held.
 
@@ -4622,6 +4657,34 @@ before a change to the check.
     water adds a part at the end, and an arrival that passes it brings
     the view down to the low water, as far as the summaries allow.
     `digest_waters.rs::a_merge_ends_at_the_low_water_unless_no_closing_lowers`.
+
+Law 133 is the price of a declared entity (§6, "The price of a declared
+entity"), which makes each entity of a declared schema a node of a set of
+stores (§7.2).
+
+133. **A term of a register is an edge of the graph of references.** For
+    generated stores of aims, whose terms name aims of their own store, of
+    a second store and of a store that no set holds, as a term or in a
+    list: the member of each store maps each aim to the term that its
+    register holds, or to `Least` over the distinct terms of its list, and
+    to `Absent` for an empty list. In the set of the home store alone, of
+    both stores, and of both stores with a store whose registers hold no
+    term, a node is on a loop exactly where its references return to it;
+    `lacks` names exactly each qualified reference to a store or an entity
+    that the set does not hold, met by the walk, which does not enter a
+    node on a loop; the link is `Unknown` with exactly the unheld nodes
+    that its unqualified references name, met by that walk; and a set that
+    fetches the second store steps to each of its aims that a term names.
+    The store whose registers hold no term, with a term field that no
+    register writes, gives each entity `Absent`: it adds no step, no lack
+    and no loop, and no link of the other stores changes with it. A loop
+    through a todo and a declared entity is on a loop at the instant of the
+    entity's term, and a later term that names no todo ends the loop from
+    its instant on. Two writers who state two terms of one entity at once
+    give it `Least` over both, and its walk steps to the references of
+    each.
+    `declared_links.rs::a_term_of_a_register_is_a_node_of_the_set`,
+    `declared_links.rs::a_loop_through_a_declared_record_heals_as_a_todos`.
 
 ## 10. Non-goals
 
