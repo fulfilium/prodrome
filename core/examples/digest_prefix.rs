@@ -9,10 +9,11 @@
 //! The example generates a log of several writers that write in turn. Each
 //! line rests on the line before it and on its writer's previous line, so
 //! each new line comes last in the log. A line costs 40 to `LONGEST` bytes,
-//! for each `LONGEST` in `LONGEST_LINES`. A compactor keeps up: every settled node has a summary of 200 to 800
-//! bytes. For logs of `LINES` lines, under a high water of `HIGH` bytes and
-//! a low water of `HIGH` or `HIGH / 2`, the example prints, over the last
-//! `ARRIVALS` arrivals:
+//! for each `LONGEST` in `LONGEST_LINES`. A compactor keeps up: every
+//! settled node has a summary of 200 to 800 bytes. For logs of `LINES`
+//! lines, under a high water of `HIGH` bytes and a low water of `HIGH`, 80%
+//! of `HIGH` or `HIGH / 2`, the example prints, over the last `ARRIVALS`
+//! arrivals:
 //!
 //! - at how many arrivals a part before the last changed;
 //! - how many bytes of the previous view stayed a prefix of the next, on
@@ -129,7 +130,7 @@ fn main() {
         let trees: Vec<Tree<()>> = (lines - ARRIVALS..=lines)
             .map(|length| the_tree(&log[..length]))
             .collect();
-        for low in [HIGH, HIGH / 2] {
+        for low in [HIGH, HIGH * 4 / 5, HIGH / 2] {
             let waters = Waters::new(HIGH, low).expect("the low water is under the high");
             let views: Vec<View> = trees
                 .iter()
