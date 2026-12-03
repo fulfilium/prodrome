@@ -43,6 +43,8 @@ pub(super) struct Interrupted {
 /// under its path, in the order of the list. `cut` is called before each
 /// step, and a step that it refuses does not run ([`Cut`]).
 ///
+/// An empty list writes nothing and syncs nothing.
+///
 /// A rename that fails after others succeeded syncs `dir` once, so that the
 /// names a reader can see are the names that survive a power loss.
 ///
@@ -50,6 +52,9 @@ pub(super) struct Interrupted {
 ///
 /// The first step that fails or that `cut` refuses.
 pub(super) fn publish(dir: &Path, files: &[(PathBuf, &[u8])], cut: Cut) -> Result<(), Interrupted> {
+    if files.is_empty() {
+        return Ok(());
+    }
     let staging = Staged::begin(dir, files.len());
     let mut staged: Vec<PathBuf> = Vec::new();
     for (at, (_, bytes)) in files.iter().enumerate() {
@@ -253,6 +258,7 @@ mod tests {
     use super::super::fault::{self, Step};
     use super::super::record;
     use super::super::tests::{at, roster, scratch};
+    use super::publish;
     use crate::store::{sync, EventStore, Replica, Sender, Unit};
     use prodrome::event::{mk_reopened, Hash, TodoEvent};
     use prodrome::reference::Todo;
@@ -482,6 +488,15 @@ mod tests {
         ) {
             prop_assert_eq!(violations(&script), Vec::<String>::new());
         }
+    }
+
+    /// A batch of no files touches nothing, not even a directory that is
+    /// missing.
+    #[test]
+    fn a_batch_of_no_files_syncs_nothing() {
+        let dir = scratch("empty-batch");
+        publish(&dir, &[], fault::seen).expect("an empty batch is nothing");
+        assert!(!dir.exists());
     }
 
     /// The order of [`follows`] refuses a rename before the sync of the
