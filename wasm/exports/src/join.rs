@@ -160,7 +160,10 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
 ///   `<part label>/<todo>` where it shows several. A wait is `{kind:
 ///   "loaded", key}`, `{kind: "unheld", label}` for a todo that a listed
 ///   store does not hold, or `{kind: "elsewhere", label}` for a store that
-///   the list does not hold. `waitedBy` is `[{kind: "loaded", key}]`.
+///   the list does not hold. A wait on a missing key of the row's own
+///   store is not a wait: `waits` omits it, because the row's `unlinked`
+///   field already reports the missing todo, as it does for a single
+///   store. `waitedBy` is `[{kind: "loaded", key}]`.
 /// - `parts`: each prodrome that the list shows, `{label, genesis,
 ///   addresses, objects}`: `genesis` as `prices` names the prodrome,
 ///   `null` for a legacy chain, and `addresses` the labels of its store's

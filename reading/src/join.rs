@@ -18,7 +18,7 @@
 //!    hold ([`Wait`]).
 //!
 //! Neither step depends on the order of the addresses, except that a store
-//! lists its addresses in the order given (law 134).
+//! lists its addresses in the order given (law 136).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -248,11 +248,16 @@ impl<E: Row + Bind> Line<E> {
     /// The node of the row: its prodrome and its key.
     #[must_use]
     pub fn node(&self) -> Node {
-        Node::new(
-            fold::prodrome_of(self.entry.genesis.as_ref()),
-            self.entry.key.as_ref(),
-        )
+        node_of(&self.entry)
     }
+}
+
+/// The node of an entry: its prodrome and its key.
+fn node_of<E: Row + Bind>(entry: &Entry<E>) -> Node {
+    Node::new(
+        fold::prodrome_of(entry.genesis.as_ref()),
+        entry.key.as_ref(),
+    )
 }
 
 /// The rows of the list, and the set of stores that their prices read.
@@ -303,13 +308,7 @@ where
     let held: BTreeMap<Node, usize> = rows
         .iter()
         .enumerate()
-        .map(|(row, (_, entry))| {
-            let node = Node::new(
-                fold::prodrome_of(entry.genesis.as_ref()),
-                entry.key.as_ref(),
-            );
-            (node, row)
-        })
+        .map(|(row, (_, entry))| (node_of(entry), row))
         .collect();
     let at = fpl::instant_of(t);
     let mut lines: Vec<Line<E::Side>> = rows

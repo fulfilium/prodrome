@@ -1523,17 +1523,21 @@ FPL, below. A content record joins whoever wrote it.
    that the list does not show. A row is one entity of one prodrome, so the
    items of two stores never merge, whatever their keys, and a row reads as
    its store reads through the other shown stores (`view::entries_with`,
-   law 114; law 134). Each reference in force of a row's function at `t`
+   law 114; law 135). Each reference in force of a row's function at `t`
    (law 113) is a WAIT, one of three: `Loaded`, a node that has a row;
    `Unheld`, a key that a shown prodrome does not hold; and `Elsewhere`, a
    store that the list does not show, which reads `∅` (law 41). A row names
    the rows whose waits name it as `Loaded`, in the list's order. When the
    list adds a store, each wait on that store becomes `Loaded` or
-   `Unheld`, and no other wait changes (law 136). Nothing of the list
+   `Unheld`, and no other wait changes (law 137). Nothing of the list
    depends on the order of the addresses, except that a store lists its
-   addresses in that order (law 135). The WebAssembly class of todos reads
+   addresses in that order (law 136). The WebAssembly class of todos reads
    the list in one call, `Todos.join(addresses, at, untrusted)`, with
-   `addresses` as `[{label, pin, objects}]`. Each row of its answer is the
+   `addresses` as `[{label, pin, objects}]`. A row's `waits` lists each
+   wait of the row as `loaded`, `unheld` (a todo that another listed store
+   does not hold) or `elsewhere`. It omits a wait on a missing key of the
+   row's own store, because the row's `unlinked` field already reports
+   that todo, as it does for a single store. Each row of its answer is the
    JSON of a row (item 7) with its `key`, its `store`, its `waits` and
    `waitedBy`. A label is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`.
    A part's label is the label of its store's first address, and where the
@@ -4824,7 +4828,7 @@ admission or to the reading of a group.
     `group.rs::a_reading_shows_no_part_of_a_group`,
     `store/src/store.rs::a_group_cut_at_each_step_of_its_write_reads_whole_or_not_at_all`.
 
-Laws 134 to 136 are the list of several stores (§6, item 8). They are over
+Laws 135 to 137 are the list of several stores (§6, item 8). They are over
 generated stores whose todos share keys, each served by one or two copies
 that share a prefix of its history and then diverge, and an address that
 holds two stores at once. Each address has a pin of any store, of its own
@@ -4833,7 +4837,7 @@ todos of other stores by genesis. The laws are over the order of the
 addresses and over sets of stores, so they run at 20,000 cases before a
 change to the list.
 
-134. **The list keeps each store's items apart.** No two rows of the list
+135. **The list keeps each store's items apart.** No two rows of the list
     have one node. Each row's part holds the row's prodrome, and the list
     shows the part. The rows of each store are the rows that
     `view::entries_with` gives the union of the store's addresses, read
@@ -4842,7 +4846,7 @@ change to the list.
     reference across stores, each store's rows read as the store alone.
     `join.rs::the_list_keeps_each_stores_items_apart`.
 
-135. **The list does not depend on the order of its addresses.** For every
+136. **The list does not depend on the order of its addresses.** For every
     permutation of the addresses, the rows are the same rows in the same
     order, each with the same entry, the same waits and the same rows that
     wait on it. Each address goes into the store of the same addresses, or
@@ -4850,7 +4854,7 @@ change to the list.
     parts, each with the same objects and the same listing.
     `join.rs::the_list_does_not_depend_on_the_order_of_its_addresses`.
 
-136. **A wait across stores resolves only when its store is loaded.** For
+137. **A wait across stores resolves only when its store is loaded.** For
     a list `L` of stores and a store `j` that `L` does not hold, let `L'`
     be `L` with `j`. Each row of `L` has, in `L'`, waits on the same stores
     and keys in the same order. A wait on a todo of `j` is `Elsewhere` in
