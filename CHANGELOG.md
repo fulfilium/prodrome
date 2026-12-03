@@ -10,6 +10,21 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The order in which the store gives a file its name** (issue 83, law
+  135). A reader of a store's files learns a name from a directory
+  listing or from the record of heads. Every writer of a name in
+  `objects/`, in `groups/` or in the root now calls one function, which
+  writes every file to a temp file, makes the bytes durable, renames each
+  temp file to its name, and syncs the directory. The store wrote the same
+  order before, in three copies: the placement of a batch, the write of one
+  file, and the replacement of an object by its husk. The husks of one call
+  are now one batch. No stored byte changes, and no public interface
+  changes. SPEC §3 states the order, and the record of a group is the one
+  name that appears before its content, as a declaration. Law 135 checks,
+  at each step of the writes of generated scripts, that no name a reader
+  can learn is unread or missing. The design note is
+  `docs/design-publish-order.md`.
+
 - **A group of objects that a store admits whole or not at all** (issue
   83, law 134). A writer can post a unit of objects to the new method
   `EventStore::admit(prints, unit, sender)`: one object

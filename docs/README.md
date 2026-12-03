@@ -74,6 +74,10 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   a design that makes the terms of a declared schema's registers the price
   of their entity, so that the walk, `lacks` and the loops of a set of
   stores read their references as they read a todo's spec.
+- [`design-publish-order.md`](design-publish-order.md): a design that lists
+  each place where a reader of a store's files learns a name, states the
+  order in which the store writes each name after its content, and puts the
+  order in one function with a law that tests it.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.

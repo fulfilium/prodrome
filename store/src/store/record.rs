@@ -18,7 +18,9 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
 
-use super::{put_durably, sync_dir};
+use super::fault::{self, Step};
+use super::publish::put_durably;
+use super::sync_dir;
 use prodrome_dag::dag::Heads;
 use prodrome_data::literal::ProdromeError;
 
@@ -149,6 +151,7 @@ fn write(root: &Path, heads: &Heads) -> Result<(), ProdromeError> {
     if !gitignore.exists() {
         put_durably(&gitignore, GITIGNORE.as_bytes())?;
     }
+    fault::seen(Step::Heads)?;
     unlink(root)?;
     let path = root.join(FILE);
     File::options()
