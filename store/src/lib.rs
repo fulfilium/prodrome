@@ -7,7 +7,8 @@
 //! - Read: [`store::EventStore::dag`] and [`store::EventStore::verify`].
 //!   The crate `prodrome-dag` folds the DAG.
 //! - Replicate: [`store::Replica`], [`store::sync`], [`store::accept`],
-//!   [`store::Doors`], [`store::Sender`] and [`store::frontier`].
+//!   [`store::Doors`], [`store::Sender`] and [`store::frontier`]; cut an
+//!   answer into pieces with [`store::pieces`].
 //! - Attest: [`snapshot::attest`].
 //!
 //! `prodrome-core` re-exports each module at the same path under
