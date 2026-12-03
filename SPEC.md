@@ -1502,6 +1502,49 @@ FPL, below. A content record joins whoever wrote it.
    the stored bytes and every expected answer are unchanged.
    No program writes these files. A row changes by hand, as
    `conformance/README.md` says.
+8. **The list of several stores** (`join::group`, `join::list`). A host
+   loads each store from an ADDRESS, a place that serves the store's
+   objects, such as a URL. The host reads the objects of each address on
+   their own, as a replica reads them (§3): it leaves out each object whose
+   bytes do not hash to its name, each object that does not parse, and
+   everything that rests on one of them (law 40). An address can have a
+   PIN: the genesis of the store that the host expects there, for a legacy
+   chain its least root. An address that does not hold the genesis of its
+   pin is in no store. Two other addresses are in one STORE when they hold
+   a prodrome in common, directly or through other addresses, and the
+   store holds the union of their objects. So where two copies of a store
+   differ, the store holds every object that either copy holds. A store's
+   PARTS are its prodromes, each with the objects on which its heads rest.
+   The list shows every part, except a legacy chain where two stores or
+   more hold one: a reader reads every legacy object as one prodrome, so
+   the list cannot keep two legacy chains apart, and it shows neither. The
+   ROWS of the list are the entries (item 7) of the union of the shown
+   parts at `t`, in the list order of item 7, less each row of a prodrome
+   that the list does not show. A row is one entity of one prodrome, so the
+   items of two stores never merge, whatever their keys, and a row reads as
+   its store reads through the other shown stores (`view::entries_with`,
+   law 114; law 135). Each reference in force of a row's function at `t`
+   (law 113) is a WAIT, one of three: `Loaded`, a node that has a row;
+   `Unheld`, a key that a shown prodrome does not hold; and `Elsewhere`, a
+   store that the list does not show, which reads `∅` (law 41). A row names
+   the rows whose waits name it as `Loaded`, in the list's order. When the
+   list adds a store, each wait on that store becomes `Loaded` or
+   `Unheld`, and no other wait changes (law 137). Nothing of the list
+   depends on the order of the addresses, except that a store lists its
+   addresses in that order (law 136). The WebAssembly class of todos reads
+   the list in one call, `Todos.join(addresses, at, untrusted)`, with
+   `addresses` as `[{label, pin, objects}]`. A row's `waits` lists each
+   wait of the row as `loaded`, `unheld` (a todo that another listed store
+   does not hold) or `elsewhere`. It omits a wait on a missing key of the
+   row's own store, because the row's `unlinked` field already reports
+   that todo, as it does for a single store. Each row of its answer is the
+   JSON of a row (item 7) with its `key`, its `store`, its `waits` and
+   `waitedBy`. A label is 1 to 32 characters of `a-z`, `0-9`, `_` and `-`.
+   A part's label is the label of its store's first address, and where the
+   store has several parts, that label, `-` and the first 8 characters of
+   the part's genesis, or the whole genesis where 8 characters do not tell
+   the labels apart. A row's key is its id where the list shows one part,
+   and `<label>/<id>` where it shows several.
 
 **The registers of a name.** An entity of the schema of definitions is a
 word (§4), and it has one register, `definition`. Its value is the whole
@@ -4784,6 +4827,44 @@ admission or to the reading of a group.
     `group.rs::a_refused_unit_leaves_the_store_byte_identical`,
     `group.rs::a_reading_shows_no_part_of_a_group`,
     `store/src/store.rs::a_group_cut_at_each_step_of_its_write_reads_whole_or_not_at_all`.
+
+Laws 135 to 137 are the list of several stores (§6, item 8). They are over
+generated stores whose todos share keys, each served by one or two copies
+that share a prefix of its history and then diverge, and an address that
+holds two stores at once. Each address has a pin of any store, of its own
+genesis, or of a genesis that it does not hold, and revises make todos read
+todos of other stores by genesis. The laws are over the order of the
+addresses and over sets of stores, so they run at 20,000 cases before a
+change to the list.
+
+135. **The list keeps each store's items apart.** No two rows of the list
+    have one node. Each row's part holds the row's prodrome, and the list
+    shows the part. The rows of each store are the rows that
+    `view::entries_with` gives the union of the store's addresses, read
+    through the set of the list, each with the same entry. So a todo never
+    merges with a todo of the same key in another store, and with no
+    reference across stores, each store's rows read as the store alone.
+    `join.rs::the_list_keeps_each_stores_items_apart`.
+
+136. **The list does not depend on the order of its addresses.** For every
+    permutation of the addresses, the rows are the same rows in the same
+    order, each with the same entry, the same waits and the same rows that
+    wait on it. Each address goes into the store of the same addresses, or
+    into no store with the same geneses held, and the stores have the same
+    parts, each with the same objects and the same listing.
+    `join.rs::the_list_does_not_depend_on_the_order_of_its_addresses`.
+
+137. **A wait across stores resolves only when its store is loaded.** For
+    a list `L` of stores and a store `j` that `L` does not hold, let `L'`
+    be `L` with `j`. Each row of `L` has, in `L'`, waits on the same stores
+    and keys in the same order. A wait on a todo of `j` is `Elsewhere` in
+    `L`. In `L'` it is `Loaded` where `j` has a row of that key, and
+    `Unheld` otherwise. Every other wait is the same. A row whose function
+    is the reference alone reads `∅` in `L`, and in `L'` it reads the value
+    of the row that it waits on, where that row exists. In each list, the
+    rows that a row names as waiting on it are exactly the rows whose waits
+    name it as `Loaded`, in the list's order.
+    `join.rs::a_wait_across_stores_resolves_only_when_its_store_is_loaded`.
 
 ## 10. Non-goals
 

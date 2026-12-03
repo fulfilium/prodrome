@@ -22,11 +22,11 @@ import initTypst, * as typstWasm from "typst-wasm";
 import { parseFragment, printStores, type Address, type Read, type Route } from "./address";
 import { editor } from "./editor";
 import { BOUNDS, fetchObjects, list } from "./fetch";
-import { check, hrefOf, readStores, SITE, sources, type Checked, type Notice, type Page, type Shelf, type Source } from "./stores";
+import { hrefOf, readStores, SITE, sources, type Loaded, type Notice, type Page, type Shelf, type Source } from "./stores";
 import { wall, type Naive } from "./time";
 import { body } from "./sanitise";
 import { compile, itemDocument, listDocument, scratchDocument, type Typst } from "./typst";
-import type { Entry } from "./view";
+import type { Entry, ObjectIn } from "./view";
 
 declare const __BUILD__: string;
 
@@ -68,22 +68,23 @@ function asked(read: Read): Source[] {
 }
 
 /**
- * Every store of the address, fetched and checked by the core: one value per
- * address. Each address has its own deadline (`BOUNDS.deadline`), and its
- * own failure: one address that fails is a notice, and the others load.
+ * Every store of the address, fetched: one value per address. Each address
+ * has its own deadline (`BOUNDS.deadline`), and its own failure: one address
+ * that fails is a notice, and the others load. The core checks the objects
+ * afterwards (stores.ts).
  */
-async function load(stores: Source[]): Promise<Checked[]> {
+async function load(stores: Source[]): Promise<Loaded[]> {
   return Promise.all(
-    stores.map(async (source): Promise<Checked> => {
+    stores.map(async (source): Promise<Loaded> => {
       const deadline = new AbortController();
       const timer = setTimeout(() => deadline.abort(), BOUNDS.deadline);
       try {
         const listing = await list(source.lister, source.base, deadline.signal);
         const fetched = listing.kind === "listed" ? await fetchObjects(source.base, listing.names, deadline.signal) : [];
-        return check(prodrome, source, listing, fetched);
+        return { source, listing, fetched };
       } catch (error) {
         const why = error instanceof Error ? error.message : String(error);
-        return { kind: "refused", source, notice: { label: source.label, shown: source.shown, lines: [`the page could not load this store: ${why}`] } };
+        return { source, listing: { kind: "failed", why: `the page could not load this store: ${why}` }, fetched: [] };
       } finally {
         clearTimeout(timer);
       }
@@ -118,14 +119,14 @@ interface Tally {
  * which a later drop clears. A failure of the cache costs a fetch, never
  * the page.
  */
-async function remember(checked: Checked[]) {
+async function remember(kept: { source: Source; objects: ObjectIn[] }[]) {
   if (!("caches" in self)) return;
   try {
     let cache = await caches.open(CHECKED);
     const stored = await cache.match(TALLY);
     let tally: Tally = stored ? ((await stored.json()) as Tally) : { objects: 0, bytes: 0 };
-    for (const c of checked) {
-      if (c.kind !== "kept" || c.source.lister.kind === "site") continue;
+    for (const c of kept) {
+      if (c.source.lister.kind === "site") continue;
       for (const object of c.objects) {
         const url = new URL(`${c.source.base}objects/${object.hash}.py`, location.href).href;
         if (await cache.match(url)) continue;
@@ -274,7 +275,7 @@ async function main() {
   // The stores the page has loaded, by the stores' part of the address as
   // it was read: a change of route alone fetches nothing again.
   let loadedFor: string | null = null;
-  let checked: Checked[] = [];
+  let loaded: Loaded[] = [];
   // THE ONE READ OF THE CLOCK, as in the command line: the core has none,
   // and a host names the instant it asks about. It is read again whenever
   // the stores are fetched again.
@@ -286,22 +287,23 @@ async function main() {
     const read = parseFragment(location.hash);
     const query = printStores(storesOf(read));
     const asking = JSON.stringify(read.stores);
-    if (loadedFor !== asking) {
+    const fresh = loadedFor !== asking;
+    if (fresh) {
       const stores = asked(read);
       say(stores.length === 1 ? "fetching the objects…" : `fetching ${stores.length} stores…`);
       const fetched = await load(stores);
       if (ticket !== current) return;
-      checked = fetched;
+      loaded = fetched;
       loadedFor = asking;
-      void remember(checked);
       now = wall(new Date());
     }
     const at = read.route;
-    const { page: view, notices: found, shelves } = readStores(prodrome, checked, now, at, query);
+    const { page: view, notices: found, shelves, kept } = readStores(prodrome, loaded, now, at, query);
+    if (fresh) void remember(kept);
     home.href = `#/${query}`;
     showStores(view, shelves, at);
     showNotices([...refusals(read), ...found]);
-    const objects = checked.reduce((n, c) => n + (c.kind === "kept" ? c.objects.length : 0), 0);
+    const objects = kept.reduce((n, c) => n + c.objects.length, 0);
     const where = view.stores.length > 1 ? ` in ${view.stores.length} stores` : "";
     const readAt = `${objects} objects${where}, read ${READABLE.format(new Date(now))}`;
     const shown = within(view, at);

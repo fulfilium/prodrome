@@ -32,6 +32,32 @@ constructor's fields never change, in any release.
   DIRECTORY `groups/`; no object and no constructor changes, and a store
   that holds no record reads as before. A placement whose rename fails
   removes the temps that it did not rename, as a failed staging does.
+- **The list of several stores is the core's (issue 91, SPEC §6 item 8,
+  laws 135 to 137).** The new module `join` of `prodrome-reading`, which
+  `prodrome-core` re-exports, reads several stores as one list.
+  `join::group` puts the addresses that share a prodrome into one store,
+  refuses an address that does not hold the genesis of its pin, splits each
+  store into its prodromes, and shows no legacy chain where two stores
+  hold one. `join::list` reads the shown prodromes together, in the list
+  order of §6.7, and names each reference in force of a row as a row of
+  the list (`Loaded`), a key that a shown prodrome does not hold
+  (`Unheld`), or a store that the list does not show (`Elsewhere`). Each
+  row also names the rows that wait on it. The WebAssembly class of todos
+  has the new static method `Todos.join(addresses, at, untrusted)`, which
+  reads each address's objects, groups and lists them, and answers each
+  row's key, store and waits, each part's label and objects, and the words
+  of each notice. The viewer calls it once for a page, and keeps in
+  TypeScript only the fetch, the page and the links: the grouping, the
+  split, the keys, the resolution of a wait and the words of a notice moved
+  from `viewer/src/stores.ts` into Rust. A part's label takes the whole
+  genesis where 8 characters do not tell two labels apart, so the viewer no
+  longer refuses a store for its label. Where two stores of a link hold a
+  legacy chain, the viewer shows neither chain and says why: it showed the
+  first, so its list depended on the order of the link. The new module `waits` of
+  `prodrome-reading` is the one reader of the references in force of a
+  term (`waits::on`): `Words::waits`, the command line's `show` and the
+  list read the waits through it. No stored byte changes, and the JSON of
+  a row of `entries` and of the command line does not change.
 - **A check of objects that a DAG does not hold yet** (issue 81, law 131).
   The new method `Dag::would_find(arriving, policy)` answers the findings
   that `verify` reports of the arriving objects once the DAG holds them, of

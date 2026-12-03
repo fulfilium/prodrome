@@ -77,11 +77,11 @@ function standIn(
   definitions: { genesis: string | null; names: Record<string, string[]> }[] = [],
 ): Core {
   return {
-    Todos: class {
-      constructor() {
+    Todos: {
+      join: () => {
         throw new Error("not used");
-      }
-    } as unknown as Core["Todos"],
+      },
+    },
     entries: () =>
       JSON.stringify({ at: AT, entries, order: entries.map((entry) => entry.todo), records: {}, created: {}, definitions }),
     fold: () => JSON.stringify({ env: {}, functions, history: {}, stream: {} }),
@@ -121,7 +121,7 @@ const first = standIn(
   { a: onLoop, b: { kind: "linked", head: { standing: "unknown", nodes: ["ghost"] }, knots: [] }, c: flat },
   [],
 );
-const { view } = read(first, [], naive(AT), null, "every", "[]", null);
+const view = read(first, [], naive(AT), null, "every", "[]", null);
 check(view.explain.c !== undefined, "a closed term has its explanation");
 check(view.explain.a === undefined, "a todo on a loop has no explanation tree");
 check(view.explain.b === undefined, "a todo that does not link has no explanation tree");
@@ -185,7 +185,7 @@ const loops: { name: string; functions: Record<string, unknown>; genesis: string
 for (const { name, functions, genesis, loop } of loops) {
   const links = Object.fromEntries(Object.keys(functions).map((todo) => [todo, onLoop]));
   const core = standIn(functions, links, [row(loop.from, "absent", loop)]);
-  const { view: page } = read(core, [], naive(AT), loop.from, "focus", "[]", genesis);
+  const page = read(core, [], naive(AT), loop.from, "focus", "[]", genesis);
   const shown = page.entries.find((entry) => entry.todo === loop.from);
   check(JSON.stringify(shown?.loop) === JSON.stringify(loop), `${name}: the row keeps the path and its text`);
   check(shown?.value === "absent", `${name}: the row reads absent`);
@@ -216,21 +216,16 @@ const unexpanded = (todo: string) => ({
   head: { standing: "unknown", nodes: [], calls: [{ text: why[todo] }] },
   knots: [],
 });
-// `waiter` calls `refer`, `Ref(todo=Arg(0, entity))`, with the entity
-// `claimed`: its stored function holds no reference, and its row's `waits`
-// names what the walk of the expansion reads, so the page shows a wait on
-// `claimed`.
 const REFER = "c".repeat(64);
 const CLAIM = "8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe90265401d7e2a";
 const definitions = [{ genesis: null, names: { claim: [CLAIM], refer: [REFER] } }];
 const defined = standIn(
-  { ...calls, waiter: { args: [{ entity: "claimed" }], definition: REFER, kind: "call" } },
+  calls,
   {
     claimed: CLAIMED,
     orphan: unexpanded("orphan"),
     misfit: unexpanded("misfit"),
     huge: unexpanded("huge"),
-    waiter: CLAIMED,
   },
   [
     {
@@ -238,18 +233,12 @@ const defined = standIn(
       shown: "claim(0.7, 0.4)",
       calls: [{ definition: CLAIM, head: { kind: "name", word: "claim" }, names: ["claim"], text: "claim: 8d007a77…" }],
     },
-    {
-      ...row("waiter", CLAIM_VALUE, null),
-      shown: "refer(claimed)",
-      calls: [{ definition: REFER, head: { kind: "name", word: "refer" }, names: ["refer"], text: "refer: cccccccc…" }],
-      waits: [{ store: null, entity: "claimed" }],
-    },
     ...Object.entries(why).map(([todo, text]) => ({ ...row(todo, null, null), unlinked: text })),
   ],
   { value: CLAIM_VALUE, tree: { kind: "gate", value: CLAIM_VALUE } },
   definitions,
 );
-const { view: page, targets: refers } = read(defined, [], naive(AT), "claimed", "every", "[]", null);
+const page = read(defined, [], naive(AT), "claimed", "every", "[]", null);
 const claimed = page.entries.find((entry) => entry.todo === "claimed");
 check(claimed?.value === CLAIM_VALUE, "a call: the row shows its value");
 check(
@@ -257,11 +246,6 @@ check(
   "a call: the page explains the expanded term",
 );
 check(page.marks.claimed?.values.every((v) => v === CLAIM_VALUE) === true, "a call: its value on the trace");
-check(refers.claimed?.length === 0, "a call with numbers for arguments waits on no todo");
-check(
-  JSON.stringify(refers.waiter) === JSON.stringify([{ kind: "home", todo: "claimed" }]),
-  "a call waits on the todo that an entity argument names",
-);
 check(claimed?.shown === "claim(0.7, 0.4)", "a call: the row keeps the call by its word");
 check(JSON.stringify(page.definitions) === JSON.stringify(definitions), "the page holds the words of the store");
 for (const [todo, text] of Object.entries(why)) {
@@ -285,7 +269,7 @@ const kinds: { todo: string; state: string; begun: string; want: string }[] = [
   { todo: "far", state: "completed", begun: "2099-01-04T09:00:00", want: "later" },
 ];
 const stood = kinds.map(({ todo, state, begun }) => ({ ...row(todo, 0.5, null), state, begun }));
-const { view: standings } = read(standIn({}, {}, stood), [], naive(AT), null, "focus", "[]", null);
+const standings = read(standIn({}, {}, stood), [], naive(AT), null, "focus", "[]", null);
 for (const { todo, want } of kinds) {
   const entry = standings.entries.find((e) => e.todo === todo);
   check(entry?.standing === want, `${todo}: the row's standing is ${want} (${entry?.standing})`);

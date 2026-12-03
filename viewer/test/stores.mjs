@@ -13,8 +13,9 @@
 // whose `Created` of `a2` has one byte changed, a copy whose listing names an
 // object it does not serve, the same store under a second address, and one
 // address that holds both `alpha` and `gamma`, and two hosts that send a
-// body with no end. The app's host also serves, under `/site/`, a site whose
-// own store is `gamma`.
+// body with no end, and a host that refuses every request with HTTP 403.
+// The app's host also serves, under `/site/`, a site whose own store is
+// `gamma`, and under `/site-delta/`, a site whose own store is `delta`.
 // SHOTS, if given, is a directory for pictures of the list and of an item.
 // Needs Playwright, as smoke.mjs does; not part of `nix flake check`.
 import { createServer } from "node:http";
@@ -74,7 +75,11 @@ const served = {
   "endless-index": { objects: alpha, listed: alpha.map((o) => o.hash), endless: "index" },
   "alpha-gamma": { objects: [...alpha, ...gamma], listed: [...alpha, ...gamma].map((o) => o.hash) },
   delta: { objects: delta, listed: delta.map((o) => o.hash) },
+  refused: { objects: [], listed: [], refuses: true },
 };
+
+/** The sites that the app's host serves, each with its own store beside the app. */
+const sites = { site: siteStore, "site-delta": delta };
 
 const requests = { app: [], stores: [] };
 const storeServer = createServer((req, res) => {
@@ -83,6 +88,7 @@ const storeServer = createServer((req, res) => {
   const [, store, ...rest] = decodeURIComponent(new URL(req.url, "http://x").pathname).split("/");
   const at = served[store];
   if (at === undefined) return res.writeHead(404, headers).end();
+  if (at.refuses) return res.writeHead(403, headers).end();
   const path = rest.join("/");
   const object = /^objects\/([0-9a-f]{64})\.py$/.exec(path);
   // A body with no end and no stated length: for the listing, or for the
@@ -108,11 +114,13 @@ const storeServer = createServer((req, res) => {
 const appServer = createServer(async (req, res) => {
   requests.app.push(req.url);
   let path = decodeURIComponent(new URL(req.url, "http://x").pathname);
-  if (path.startsWith("/site/")) {
-    path = path.slice("/site".length);
-    if (path === "/index.json") return res.writeHead(200, { "content-type": TYPES[".json"] }).end(JSON.stringify(siteStore.map((o) => o.hash)));
+  const site = Object.entries(sites).find(([prefix]) => path.startsWith(`/${prefix}/`));
+  if (site !== undefined) {
+    const [prefix, own] = site;
+    path = path.slice(prefix.length + 1);
+    if (path === "/index.json") return res.writeHead(200, { "content-type": TYPES[".json"] }).end(JSON.stringify(own.map((o) => o.hash)));
     const object = /^\/objects\/([0-9a-f]{64})\.py$/.exec(path);
-    const found = object && siteStore.find((o) => o.hash === object[1]);
+    const found = object && own.find((o) => o.hash === object[1]);
     if (object) return found ? res.writeHead(200, { "content-type": TYPES[".py"] }).end(found.text) : res.writeHead(404).end();
   }
   let file = normalize(join(app, path));
@@ -142,9 +150,11 @@ const WIDTH = 420;
 const page = await browser.newPage({ viewport: { width: WIDTH, height: 900 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-// The browser logs the one 404 that case 5 asks for; every other error fails.
+// The browser logs the one 404 that case 5 asks for, and the 403s of the
+// host that refuses (case 17); every other error fails.
 const asked = `/alpha-gap/objects/${"0".repeat(64)}.py`;
-page.on("console", (m) => m.type() === "error" && !m.location().url.endsWith(asked) && errors.push(m.text()));
+const expected = (url) => url.endsWith(asked) || url.includes("/refused/");
+page.on("console", (m) => m.type() === "error" && !expected(m.location().url) && errors.push(m.text()));
 
 /** Open a fragment in a fresh load, and wait for Typst. */
 async function open(fragment) {
@@ -220,7 +230,7 @@ list = await rows();
 check(JSON.stringify(list.map((r) => r.key)) === JSON.stringify(["a1", "a2"]), `two addresses of one store are one store, holding both copies' objects (${list.map((r) => r.key)})`);
 let said = await notices();
 check(said.includes("2 addresses hold the same prodrome") && said.includes("come only from"), `the page says it joined two addresses, and what only one holds: ${said}`);
-const bar = await page.locator("#stores").textContent();
+let bar = await page.locator("#stores").textContent();
 check(bar.includes("not this site's store") && bar.includes(at("alpha-part")) && bar.includes(at("alpha-copy")), `the page names both addresses, whole: ${bar}`);
 
 // 4. One object's bytes changed: refused, the rest shown, the page says which.
@@ -391,9 +401,42 @@ check(JSON.stringify(list.map((r) => r.key)) === JSON.stringify(merged), `merged
 check(JSON.stringify(await closedKeys()) === JSON.stringify(["delta/d-format", "delta/d-release"]), "merged with alpha, delta's closed items are listed");
 if (shots) await page.screenshot({ path: `${shots}/stores-delta.png`, fullPage: true });
 
+// 17. An address with one store: its rows in the core's order, keyed by
+// their ids, and nothing left out.
+await open(`#/?alpha=${at("alpha")}`);
+list = await rows();
+check(
+  JSON.stringify(list.map((r) => `${r.key} ${r.price}`)) === JSON.stringify(["a1 40%", "a2 80%"]),
+  `one store's items are listed by price, keyed by their ids (${list.map((r) => `${r.key} ${r.price}`).join(", ")})`,
+);
+check((await notices()) === "", "nothing of alpha is left out");
+bar = await page.locator("#stores").textContent();
+check(bar.includes("alpha (not this site's store), from") && bar.includes(at("alpha")), `the page names the one store and its address: ${bar}`);
+
+// 18. A host that refuses: its store is a notice, and the other store is shown.
+await open(`#/?${at("refused")}&beta=${at("beta")}`);
+said = await notices();
+check(said.includes("HTTP 403"), `the page says that the host refused: ${said}`);
+check(JSON.stringify((await rows()).map((r) => r.key)) === JSON.stringify(["b2", "b1"]), "the store whose host answers is shown");
+
+// 19. THE SITE'S OWN STORE: a page with no store in its address lists the
+// store beside the app as case 15 lists `delta` from a link: the same rows
+// in the same order, keyed by their ids.
+await page.goto("about:blank");
+await page.goto(`${base}site-delta/#/`);
+await page.waitForSelector('body[data-state="typeset"]', { timeout: 120_000 });
+list = await rows();
+check(
+  list.length === deltaOpen.length && deltaOpen.every(([key, price], i) => list[i].key === key && list[i].price.includes(price) && list[i].href === `#/todo/${key}`),
+  `the site's own store lists its open items by price (${list.map((r) => `${r.key} ${r.price}`).join(", ")})`,
+);
+check(JSON.stringify(await closedKeys()) === JSON.stringify(["d-format", "d-release"]), "the site's own store lists its closed items");
+check(await page.locator("#stores").isHidden(), "a page of the site's own store names no stores");
+check((await notices()) === "", "nothing of the site's own store is left out");
+
 // THE ADDRESSES REACH NO HOST BUT THE STORES': the app's host is asked
 // only for the app's files, and no request carries a store's address.
-const leaked = requests.app.filter((url) => /alpha|beta|gamma|delta|127\.0\.0\.1/.test(url));
+const leaked = requests.app.filter((url) => !url.startsWith("/site-delta/") && /alpha|beta|gamma|delta|127\.0\.0\.1/.test(url));
 check(leaked.length === 0, `the viewer's host never sees a store's address (${requests.app.length} requests)`);
 check(requests.stores.every((url) => /^\/[a-z-]+\/(index\.json|objects\/[0-9a-f]{64}\.py)$/.test(url)), "the store host is asked only for listings and objects");
 

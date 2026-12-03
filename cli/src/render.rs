@@ -9,10 +9,11 @@ use prodrome::fpl::{mk_absent, Lack, Prodrome};
 use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
+use prodrome::waits::On;
 use prodrome::words::{calls, short};
 
 use crate::price::{iso, Stated};
-use crate::waits::{home_of, name, named, node_of, store_name, On, Wait, Waits};
+use crate::waits::{home_of, name, named, node_of, store_name, Wait, Waits};
 use crate::{Reading, Row};
 
 /// A price as `show` says it, for a todo read from the prodrome `home`: the

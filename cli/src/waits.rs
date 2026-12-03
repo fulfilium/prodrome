@@ -9,20 +9,21 @@
 //! on nothing. A reference that a revise replaced is in an earlier piece,
 //! and it is not in force. A qualified reference that the set of stores does
 //! not hold is a reference in force too, and the library names it
-//! ([`fpl::Lack`]): the command line reads the library's walk, and it walks
-//! no term of its own.
+//! ([`fpl::Lack`]): the command line reads the library's walk
+//! ([`waits::on`]), and it walks no term of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::{Hash, TodoEvent};
 use prodrome::fold;
-use prodrome::fpl::{self, instant_of, First, Instant, Lack, Node, Prodrome, Stores};
+use prodrome::fpl::{self, instant_of, Instant, Lack, Node, Prodrome, Stores};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::registers;
 use prodrome::term::Term;
 use prodrome::view::Price;
+use prodrome::waits::{self, On};
 use prodrome::words::Words;
 
 use crate::others::short;
@@ -75,14 +76,6 @@ impl Priced {
             note,
         })
     }
-}
-
-/// What a reference in force names: a todo that the set holds a step to,
-/// or a qualified reference that the set does not hold ([`fpl::steps`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum On {
-    Todo(Node),
-    Lacked(Lack),
 }
 
 /// One reference in force of a row: what it names, and the number of the
@@ -282,15 +275,8 @@ impl<'r> Waits<'r> {
     /// `home`, name at the reading's instant, each once, in the order of
     /// [`order`].
     fn reads(&self, term: &Term, home: &Prodrome) -> Vec<On> {
-        let mut ons: Vec<On> = fpl::steps(self.stores, term, home, self.at)
-            .into_iter()
-            .map(|first| match first {
-                First::Step(step) => On::Todo(step.to),
-                First::Lack(lack) => On::Lacked(lack),
-            })
-            .collect();
+        let mut ons = waits::on(self.stores, term, home, self.at);
         ons.sort_by_key(|on| order(on, home));
-        ons.dedup();
         ons
     }
 }

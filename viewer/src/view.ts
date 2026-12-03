@@ -13,18 +13,10 @@
 
 import { DAY, iso, naive, plus, type Naive } from "./time";
 
-/** The part of prodrome-wasm's `Todos` class this reads: one set of objects, read once. */
-export interface Replica {
-  tips(): string;
-  since(tips: string): string;
-  entries(at: string | null | undefined, untrusted: string): string;
-  prices(at: string | null | undefined, untrusted: string): string;
-  free(): void;
-}
-
 /** The part of prodrome-wasm this reads — the glue module satisfies it. */
 export interface Core {
-  Todos: new (objects: string) => Replica;
+  /** The class of todos, whose static `join` reads several stores as one list (SPEC §6.8; stores.ts). */
+  Todos: { join(addresses: string, at: string | null | undefined, untrusted: string): string };
   entries(objects: string, at: string | null | undefined, untrusted: string): string;
   fold(objects: string, at: string | null | undefined, untrusted: string): string;
   link_nodes(genesis: string | null, stores: string): string;
@@ -133,7 +125,7 @@ export type Standing = "later" | "open" | "closed";
  * list and the page cannot disagree. A row's `begun` and `at` are ISO
  * instants of one length, so their order as text is their order in time.
  */
-export function standing(entry: Entry, at: string): Standing {
+export function standing(entry: Pick<Entry, "begun" | "state">, at: string): Standing {
   if (entry.begun > at) return "later";
   return entry.state === "open" ? "open" : "closed";
 }
@@ -141,18 +133,6 @@ export function standing(entry: Entry, at: string): Standing {
 /** An §6.7 row with its standing at the instant of the reading: the row that the list and the item page read. */
 export interface Item extends Entry {
   standing: Standing;
-}
-
-/**
- * What a todo's function refers to: a todo of its own store (`Ref`), or an
- * entity of the store whose genesis is `store` (`RefIn`, SPEC §7.2).
- */
-export type Target = { kind: "home"; todo: string } | { kind: "other"; store: string; entity: string };
-
-/** One store's reading: what a page typesets of it, and what each todo's function refers to. */
-export interface Folded {
-  view: View;
-  targets: Record<string, Target[]>;
 }
 
 /**
@@ -282,21 +262,6 @@ function marksOf(core: Core, closed: string, now: Naive, env: string, history: s
 }
 
 /**
- * What a row waits on, from its `waits`: the references in force of its
- * function at the instant of the reading, as the core's walk (`fpl::steps`)
- * gives them, the reference of an entity argument of a call included. This
- * is what `prodrome show` names on its line `waits on`, so the page and the
- * command line name the same todos.
- */
-function waitsOf(entry: Entry): Target[] {
-  return (entry.waits ?? []).map((wait) =>
-    wait.store === null
-      ? { kind: "home", todo: wait.entity }
-      : { kind: "other", store: wait.store, entity: wait.entity },
-  );
-}
-
-/**
  * Which todos `read` explains. A page of the viewer shows one item, so it
  * asks for the explanation of its focus only. A program that writes the page
  * of every item asks for every explanation in one reading.
@@ -309,11 +274,11 @@ export type Explained = "focus" | "every";
  * says whose explanation the view holds: the focus's only, or every todo's.
  *
  * `stores` is the set of prodromes that a link reads (SPEC §7.2): the
- * `prices` answer of every loaded store's objects, `[{genesis, env,
+ * `prices` of `Todos.join` over every loaded store, `[{genesis, env,
  * functions}]`, this store's own member included, and `genesis` names this
  * store's member (`null` for a legacy chain). A todo that waits on an entity
- * of another loaded store reads that entity's price, as the core's `entries`
- * over all the stores prices it (law 41).
+ * of another loaded store reads that entity's price, as the row of the
+ * list prices it (law 41).
  *
  * Throws what the core throws: objects that do not hash to their names, or do
  * not form a DAG, have no honest reading (see prodrome-wasm's `Read`). The
@@ -327,7 +292,7 @@ export function read(
   explained: Explained,
   stores: string,
   genesis: string | null,
-): Folded {
+): View {
   const sent = JSON.stringify(objects);
   const at = iso(now);
   const rows = JSON.parse(core.entries(sent, at, "[]")) as {
@@ -344,7 +309,6 @@ export function read(
 
   const marks: View["marks"] = {};
   const explain: View["explain"] = {};
-  const refers: Folded["targets"] = {};
   // The link of every todo of the store, from one reading of the set: each
   // a closed term, or the schedule of its standings, which `fulfillment`,
   // `series_knots` and `explain` read. A set that the core refuses gives no
@@ -365,9 +329,7 @@ export function read(
       if (tree !== null) explain[todo] = tree;
     }
   }
-  for (const entry of rows.entries) refers[entry.todo] = waitsOf(entry);
-
-  const view = {
+  return {
     at: rows.at,
     entries: rows.entries.map((entry) => ({ ...entry, standing: standing(entry, rows.at) })),
     order: rows.order,
@@ -379,5 +341,4 @@ export function read(
     history: fold.stream,
     focus,
   };
-  return { view, targets: refers };
 }

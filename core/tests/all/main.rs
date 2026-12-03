@@ -50,6 +50,7 @@ mod frontier_reach;
 mod fuzz;
 mod group;
 mod husk;
+mod join;
 mod json_read;
 mod json_tape;
 mod kit;
