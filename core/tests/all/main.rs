@@ -48,6 +48,7 @@ mod fpl_vectors;
 mod frontier;
 mod frontier_reach;
 mod fuzz;
+mod group;
 mod husk;
 mod json_read;
 mod json_tape;

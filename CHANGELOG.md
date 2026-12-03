@@ -10,6 +10,28 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A group of objects that a store admits whole or not at all** (issue
+  83, law 134). A writer can post a unit of objects to the new method
+  `EventStore::admit(prints, unit, sender)`: one object
+  (`Unit::One(name)`), or a group (`Unit::Group(group)`) of two or more
+  objects made as one act. The store judges the unit's objects together
+  with the check of arriving objects (`Dag::would_find`), and takes all of
+  them or none. A refusal (`Admission::Refused`) holds the unit and the
+  reason, which names the object: `Missing`, `Unread`, `Unordered` or
+  `Found`. A refused unit leaves every file of the store as it was, but
+  `.writes`. Where two or more objects are new, the store first writes the
+  record of their group, `Group(members=(<names>))`, durably, as the new
+  file `groups/<name>.py`, and then the objects. A reader lists
+  `objects/` before `groups/`, and every read holds back the members of a
+  group until the store holds every member. So no reading shows part of a
+  group, also while the group is written or after a write that stopped.
+  The new type `Group` and the new method `Dag::groups` are in
+  `prodrome_dag::dag`. `Dag::excluded` and `verify` name a member of a
+  group that no object is, as `broken`. `verify` reports a file of
+  `groups/` that is no record as `garbage`. THE STORED FORMAT GAINS THE
+  DIRECTORY `groups/`; no object and no constructor changes, and a store
+  that holds no record reads as before. A placement whose rename fails
+  removes the temps that it did not rename, as a failed staging does.
 - **A check of objects that a DAG does not hold yet** (issue 81, law 131).
   The new method `Dag::would_find(arriving, policy)` answers the findings
   that `verify` reports of the arriving objects once the DAG holds them, of

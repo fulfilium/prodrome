@@ -376,6 +376,8 @@ module.
 ```
 <root>/
   objects/<sha256>.py     one object, as its canonical text
+  groups/<sha256>.py      the record of a group: objects that are read whole
+                          or not at all
   .gitattributes          written by the store if the file does not exist
   .gitignore              written by the store if the file does not exist
   .heads                  the record of the heads, derived and local

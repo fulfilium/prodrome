@@ -9,6 +9,7 @@
 //! and reads it again only when its file no longer looks as it did (the store
 //! compares stat data, not content). Every write is durable.
 
+mod admit;
 mod decision;
 mod doors;
 mod fault;
@@ -36,7 +37,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use prodrome_dag::dag::{decode, Dag, Finding, Heads, Unread};
+use prodrome_dag::dag::{decode, Dag, Finding, Group, Heads, Unread};
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::{Folded, Node};
 use prodrome_dag::spread::spread;
@@ -48,6 +49,7 @@ use prodrome_data::schema::Schema;
 
 use crate::snapshot::{attest, Attestation};
 
+pub use admit::{Admission, Refused, Unit, Why};
 pub use decision::{Decision, Stopped};
 pub use doors::Doors;
 use levelled::{Level, Levelled};
@@ -95,50 +97,78 @@ pub struct EventStore<E: Schema, Pol = Untrusted> {
     doors: Doors,
 }
 
-/// `objects/`, read once: the entries named as objects, and every other
+/// One directory of the store (`objects/` or `groups/`), read once: the
+/// entries named as `<name>.py` for a well-formed name, and every other
 /// entry's file name.
 #[derive(Debug, Default)]
-struct Listing {
-    objects: Vec<(Hash, fs::DirEntry)>,
+struct Entries {
+    named: Vec<(Hash, fs::DirEntry)>,
     garbage: Vec<String>,
 }
 
-impl Listing {
-    /// Each entry that is not named like an object, by its path within the
-    /// store, sorted: what `verify` reports as garbage.
-    fn strays(&self) -> Vec<String> {
+impl Entries {
+    /// Each entry that is not named like an object or a record, by its path
+    /// within the store (`dir/<file>`), sorted: what `verify` reports as
+    /// garbage.
+    fn strays(&self, dir: &str) -> Vec<String> {
         let mut strays: Vec<String> = self
             .garbage
             .iter()
-            .map(|file| format!("objects/{file}"))
+            .map(|file| format!("{dir}/{file}"))
             .collect();
         strays.sort();
         strays
     }
 }
 
-/// What the objects directory `dir` holds, SPLIT BY NAME: an entry named
-/// `<name>.py` for a well-formed object name is an object, and every other
-/// entry is not one — a temp an interrupted write left, or a stray somebody
-/// put there.
+/// What `objects/` and then `groups/` hold, each read once.
+///
+/// THE ORDER OF THE TWO LISTINGS IS WHAT KEEPS A GROUP WHOLE TO A READER
+/// THAT READS DURING A WRITE. A write of a group places the record of the
+/// group in `groups/`, synced, before it stages the first member (SPEC §3,
+/// "A group"). A reader lists `objects/` first, and begins the listing of
+/// `groups/` after it. So when the listing of `objects/` holds a member,
+/// the record was placed before that listing ended, and so before the
+/// listing of `groups/` began, which therefore holds the record. A listing
+/// may miss an entry that is placed while it runs, but never one that was
+/// placed before it began.
+#[derive(Debug, Default)]
+struct Listing {
+    objects: Entries,
+    groups: Entries,
+}
+
+impl Listing {
+    /// The garbage of both directories, sorted.
+    fn strays(&self) -> Vec<String> {
+        let mut strays = self.objects.strays("objects");
+        strays.extend(self.groups.strays("groups"));
+        strays
+    }
+}
+
+/// What the directory `dir` holds, SPLIT BY NAME: an entry named
+/// `<name>.py` for a well-formed name is an object (in `objects/`) or a
+/// record (in `groups/`), and every other entry is not one: a temp an
+/// interrupted write left, or a stray somebody put there.
 ///
 /// The reads take the objects and pass over the rest, so a crash that left
 /// a temp stops no read and no write; `verify` reports the rest, every
 /// entry of it, so nothing in the directory goes unsaid. In no particular
 /// order — nothing that reads it depends on one (SPEC §9.17). A store with
-/// no `objects/` yet holds nothing.
-fn list(dir: &Path) -> Result<Listing, ProdromeError> {
+/// no such directory yet holds nothing there.
+fn list(dir: &Path) -> Result<Entries, ProdromeError> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Listing::default()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Entries::default()),
         Err(error) => return Err(ProdromeError::io(dir, &error)),
     };
-    let mut listing = Listing::default();
+    let mut listing = Entries::default();
     for entry in entries {
         let entry = entry.map_err(|e| ProdromeError::io(dir, &e))?;
         let file = entry.file_name().to_string_lossy().into_owned();
         match file.strip_suffix(".py").map(Hash::new) {
-            Some(Ok(name)) => listing.objects.push((name, entry)),
+            Some(Ok(name)) => listing.named.push((name, entry)),
             _ => listing.garbage.push(file),
         }
     }
@@ -251,8 +281,8 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             }
             Doors::Shared | Doors::Alone => {
                 let listing = self.listing()?;
-                self.sweep(&listing.garbage);
-                self.level(memory, listing.objects);
+                self.sweep(&listing);
+                self.level(memory, listing);
                 Ok(())
             }
         }
@@ -286,12 +316,33 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// would had the file never been there (SPEC law 45). Refuses only where
     /// `objects/` cannot be listed.
     fn look(&self, memory: &mut Memory<E>) -> Result<(), ProdromeError> {
-        self.level(memory, self.listing()?.objects);
+        self.level(memory, self.listing()?);
         Ok(())
     }
 
-    /// [`EventStore::look`] from the objects of one listing.
-    fn level(&self, memory: &mut Memory<E>, listed: Vec<(Hash, fs::DirEntry)>) {
+    /// [`EventStore::look`] from one listing. The memory takes the records
+    /// of groups first, so that a member that the listing holds is held
+    /// back with its group as it arrives, and the history is not grown
+    /// twice. A record that the memory has not read is read once: its file
+    /// never changes, because its name is the hash of its bytes. A file of
+    /// `groups/` that is no record is passed over, and `verify` reports it.
+    fn level(&self, memory: &mut Memory<E>, listing: Listing) {
+        let groups = self.groups_dir();
+        let records = listing
+            .groups
+            .named
+            .into_iter()
+            .filter_map(|(name, _)| match memory.records().get(&name) {
+                Some(group) => Some((name, group.clone())),
+                None => {
+                    let bytes = fs::read(object_file(&groups, &name)).ok()?;
+                    let group = Group::read(&name, &bytes).ok()?;
+                    Some((name, group))
+                }
+            })
+            .collect();
+        memory.regroup(records);
+        let listed = listing.objects.named;
         let now = SystemTime::now();
         let gone: Vec<Hash> = {
             let listed: BTreeSet<&Hash> = listed.iter().map(|(name, _)| name).collect();
@@ -322,19 +373,25 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// process, or a write that failed. Each leaves no mark of the last
     /// hold, so the next hold lists, also in a store opened as alone, and
     /// removes them.
-    /// The holder removes each one in `objects/` (`garbage`, from its
-    /// listing) and in the root, with no sync: a removal that a power loss
+    /// The holder removes each one in `objects/` and `groups/` (the
+    /// garbage of its listing) and in the root, with no sync: a removal that a power loss
     /// undoes is done again by the next hold. An entry that is no temp (a
     /// stray) is the host's, and stays. An entry named like a temp that
     /// cannot be removed (a directory, an immutable file) stays too, and
     /// `verify` reports it: the hold goes on, so that no write waits on a
     /// person.
-    fn sweep(&self, garbage: &[String]) {
-        let objects = self.objects_dir();
-        let temps = garbage
-            .iter()
-            .filter(|file| is_temp(file))
-            .map(|file| objects.join(file))
+    fn sweep(&self, listing: &Listing) {
+        let in_dir = |dir: PathBuf, entries: &Entries| {
+            entries
+                .garbage
+                .iter()
+                .filter(|file| is_temp(file))
+                .map(|file| dir.join(file))
+                .collect::<Vec<PathBuf>>()
+        };
+        let temps = in_dir(self.objects_dir(), &listing.objects)
+            .into_iter()
+            .chain(in_dir(self.groups_dir(), &listing.groups))
             .chain(self.temps().into_iter().map(|file| self.root.join(file)));
         for temp in temps {
             let _ = fs::remove_file(&temp);
@@ -353,6 +410,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
 
     fn objects_dir(&self) -> PathBuf {
         self.root.join("objects")
+    }
+
+    /// The directory of the records of groups (SPEC §3, "A group").
+    fn groups_dir(&self) -> PathBuf {
+        self.root.join("groups")
     }
 
     fn object_path(&self, digest: &Hash) -> PathBuf {
@@ -418,17 +480,21 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         let mut memory = self.memory();
         self.begin_hold()?;
         let listing = self.listing()?;
-        self.sweep(&listing.garbage);
-        self.level(&mut memory, listing.objects);
+        self.sweep(&listing);
+        self.level(&mut memory, listing);
         let heads = memory.heads();
         Record::Untouched.finish(&self.root, &heads)?;
         self.end_hold(&mut memory, Level::Level);
         Ok(heads)
     }
 
-    /// What `objects/` holds, split by name ([`list`]).
+    /// What `objects/` holds and then what `groups/` holds, each split by
+    /// name ([`list`]). The listing of `groups/` begins after the listing
+    /// of `objects/` ends ([`Listing`]).
     fn listing(&self) -> Result<Listing, ProdromeError> {
-        list(&self.objects_dir())
+        let objects = list(&self.objects_dir())?;
+        let groups = list(&self.groups_dir())?;
+        Ok(Listing { objects, groups })
     }
 
     /// The store's history: the largest down-set of its objects
@@ -720,11 +786,27 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             unstage(&staged);
             return Err(why);
         }
-        for (temp, digest) in staged {
-            rename_into(&temp, &self.object_path(digest))?;
+        for (at, (temp, digest)) in staged.iter().enumerate() {
+            let renamed = fault::at(fault::Step::Rename(at))
+                .and_then(|()| rename_into(temp, &self.object_path(digest)));
+            if let Err(why) = renamed {
+                unstage(&staged[at..]);
+                return Err(why);
+            }
         }
         fault::at(fault::Step::SyncDir)?;
         sync_dir(&dir)
+    }
+
+    /// The record of `group` in `groups/`, durably: staged, synced,
+    /// renamed under its name, and the directory synced (SPEC §3, "A
+    /// group"). The record is the same bytes under the same name each time
+    /// the same group is written.
+    fn put_group(&self, group: &Group) -> Result<(), ProdromeError> {
+        put_durably(
+            &object_file(&self.groups_dir(), &group.name()),
+            group.print().as_bytes(),
+        )
     }
 
     /// `root/.gitattributes`, written once, durably, where there is none:
@@ -797,7 +879,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     fn quarantine(&self) -> Result<(), ProdromeError> {
         let _locked = self.lock()?;
         self.begin_hold()?;
-        self.sweep(&self.listing()?.garbage);
+        self.sweep(&self.listing()?);
         let read = self.cold()?;
         let tampered: Vec<(&Hash, &Hash)> = read
             .dag()
@@ -889,7 +971,20 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
                 .and_then(|listing| Ok((listing, self.cold()?)))
         });
         let (mut garbage, read) = match looked {
-            Ok((listing, read)) => (listing.strays(), read),
+            Ok((listing, read)) => {
+                let mut garbage = listing.strays();
+                // A file of `groups/` named like a record that is no
+                // record: the reads pass it over.
+                garbage.extend(
+                    listing
+                        .groups
+                        .named
+                        .iter()
+                        .filter(|(name, _)| !read.records().contains_key(name))
+                        .map(|(name, _)| format!("groups/{}.py", name.as_str())),
+                );
+                (garbage, read)
+            }
             Err(error) => return vec![Finding::Io(error)],
         };
         let dag = read.dag();
@@ -1966,17 +2061,24 @@ mod tests {
     }
 
     /// Laws 61 and 79 at each step of a placement that fails: the staging
-    /// of the second print, the sync of the batch, and the sync of the
-    /// directory. Inside the hold, right after the failure, there is no
+    /// of the second print, the sync of the batch, the rename of the second
+    /// print, and the sync of the directory. Inside the hold, right after the failure, there is no
     /// record of heads and the hold's memory reads as a fresh handle does.
     /// A staging or a sync that fails removes the temps it made and places
-    /// nothing; a failed sync of the directory leaves every print renamed.
+    /// nothing; a rename that fails removes the temps not renamed, and
+    /// leaves the prints before it renamed; a failed sync of the directory
+    /// leaves every print renamed.
     /// The hold records nothing, the store serves the derived heads, and
     /// the same run, once the fault is gone, places what it did not.
     #[test]
     fn a_fault_at_each_step_of_a_placement_keeps_laws_61_and_79() {
         use fault::{inject, Step};
-        for step in [Step::Stage(1), Step::Sync, Step::SyncDir] {
+        for (step, expected) in [
+            (Step::Stage(1), 1),
+            (Step::Sync, 1),
+            (Step::Rename(1), 2),
+            (Step::SyncDir, 4),
+        ] {
             let store = Store::new(scratch(&format!("fault-{step:?}")), roster());
             store.init("fault").expect("begins");
             let events: Vec<TodoEvent<Todo>> = (1..4)
@@ -2011,10 +2113,6 @@ mod tests {
             assert_eq!(temps, 0, "{step:?}");
             let fresh = Store::new(store.root(), roster());
             let held = fresh.dag().expect("reads").objects().len();
-            let expected = match step {
-                Step::Stage(_) | Step::Sync => 1,
-                Step::SyncDir => 4,
-            };
             assert_eq!(held, expected, "{step:?}");
             assert_eq!(
                 store.heads().expect("derives"),
@@ -2024,6 +2122,82 @@ mod tests {
             assert_eq!(findings(&store), Vec::<String>::new(), "{step:?}");
             let _ = fs::remove_dir_all(store.root());
         }
+    }
+
+    /// Law 134 at each step of the write of a group that fails: the record
+    /// of the group, the staging of a member, the sync of the batch, the
+    /// rename of each member, and the sync of the directory. The write
+    /// places the record before the first member, so after the failure the
+    /// hold's memory and a fresh handle read every member or none, and none
+    /// unless the last rename was done. The same admission, once the fault
+    /// is gone, places the rest, and the store verifies clean.
+    #[test]
+    fn a_group_cut_at_each_step_of_its_write_reads_whole_or_not_at_all() {
+        use fault::{inject, Step};
+        let source = Store::new(scratch("group-source"), roster());
+        let genesis = source.init("group").expect("begins");
+        let names: Vec<Hash> = [
+            mk_created("one", at(1), "ada", "", "").expect("valid"),
+            mk_completed("one", at(2), "ada", "done").expect("valid"),
+            mk_created("two", at(3), "ada", "", "").expect("valid"),
+        ]
+        .into_iter()
+        .map(|event| source.append(event).expect("appends"))
+        .collect();
+        let prints: BTreeMap<Hash, String> = names
+            .iter()
+            .map(|name| {
+                let bytes = fs::read(source.object_path(name)).expect("reads");
+                (name.clone(), String::from_utf8(bytes).expect("text"))
+            })
+            .collect();
+        let group = Group::new(names.iter().cloned().collect()).expect("three names");
+        for (step, shown) in [
+            (Step::Group, 0),
+            (Step::Stage(0), 0),
+            (Step::Stage(2), 0),
+            (Step::Sync, 0),
+            (Step::Rename(0), 0),
+            (Step::Rename(1), 0),
+            (Step::Rename(2), 0),
+            (Step::SyncDir, 3),
+        ] {
+            let store = Store::new(scratch(&format!("group-{step:?}")), roster());
+            store
+                .adopt(&source, &genesis, Sender::Stranger)
+                .expect("adopts");
+            let read = |dag: &Dag<TodoEvent<Todo>>| {
+                names
+                    .iter()
+                    .filter(|name| dag.objects().contains_key(*name))
+                    .count()
+            };
+            {
+                let mut decision = store.decide().expect("decides");
+                inject(Some(step));
+                let cut = decision.admit(&prints, Unit::Group(group.clone()), Sender::Stranger);
+                inject(None);
+                assert!(cut.is_err(), "{step:?}: {cut:?}");
+                let cold = Store::new(store.root(), roster());
+                let cold = cold.dag().expect("reads");
+                assert_eq!(**decision.dag(), *cold, "law 79 at {step:?}");
+                assert_eq!(read(&cold), shown, "the hold at {step:?}");
+            }
+            let fresh = Store::new(store.root(), roster());
+            assert_eq!(read(&fresh.dag().expect("reads")), shown, "{step:?}");
+            let taken = store
+                .admit(&prints, Unit::Group(group.clone()), Sender::Stranger)
+                .expect("writes");
+            let placed = if shown == 0 { names.len() } else { 0 };
+            assert!(
+                matches!(&taken, Admission::Taken(new) if new.len() == placed),
+                "{step:?}: {taken:?}"
+            );
+            assert_eq!(read(&store.dag().expect("reads")), names.len(), "{step:?}");
+            assert_eq!(findings(&store), Vec::<String>::new(), "{step:?}");
+            let _ = fs::remove_dir_all(store.root());
+        }
+        let _ = fs::remove_dir_all(source.root());
     }
 
     /// How a store opened as alone ends the lag of a door's object: a

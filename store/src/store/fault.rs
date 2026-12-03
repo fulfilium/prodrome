@@ -1,16 +1,20 @@
 //! The steps of a placement at which the unit tests inject a fault: the
-//! staging of one print, the sync of the batch, and the sync of the
-//! directory. Outside the unit tests, no step fails here.
+//! record of a group, the staging of one print, the sync of the batch, the
+//! rename of one print, and the sync of the directory. Outside the unit tests, no step fails here.
 
 use prodrome_data::literal::ProdromeError;
 
 /// A step of [`super::EventStore::place`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
+    /// The durable write of the record of a group, before its members.
+    Group,
     /// The staging of the print at this place in the batch.
     Stage(usize),
     /// The sync of every staged byte.
     Sync,
+    /// The rename of the print at this place in the batch.
+    Rename(usize),
     /// The sync of `objects/` after the renames.
     SyncDir,
 }

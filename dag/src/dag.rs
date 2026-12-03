@@ -6,6 +6,7 @@ mod below;
 mod decode;
 mod facts;
 mod finding;
+mod group;
 mod heads;
 mod history;
 mod index;
@@ -18,6 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub use decode::{decode, read_print};
 pub use finding::{Excluded, Finding, Short, Unread};
+pub use group::Group;
+use group::{Groups, Units};
 pub use heads::Heads;
 use history::History;
 use known::Known;
@@ -48,8 +51,9 @@ pub struct Prints<E> {
 /// that is not one.
 ///
 /// In a DAG from [`Dag::interior`] or from a store, the objects outside the
-/// history wait, each resting on a name that no object of the history has.
-/// In any other DAG, no object waits. [`Dag::excluded`] depends on every
+/// history wait, each resting on a name that no object of the history has,
+/// or held back with a [`Group`] that the DAG does not hold whole. In any
+/// other DAG, no object waits. [`Dag::excluded`] depends on every
 /// print held, waiting or not. A husk (SPEC §3, "A husk") reads as the object
 /// that it holds, and no print under its name hashes to the name.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,6 +62,7 @@ pub struct Dag<E> {
     waiting: BTreeMap<Hash, Envelope<E>>,
     unread: BTreeMap<Hash, Unread>,
     husks: BTreeSet<Hash>,
+    groups: Groups,
 }
 
 impl<E> FromIterator<(Hash, Envelope<E>)> for Dag<E> {
@@ -67,6 +72,7 @@ impl<E> FromIterator<(Hash, Envelope<E>)> for Dag<E> {
             waiting: BTreeMap::new(),
             unread: BTreeMap::new(),
             husks: BTreeSet::new(),
+            groups: Groups::default(),
         }
     }
 }
@@ -155,6 +161,22 @@ impl<E> Dag<E> {
         self.husks.extend(names);
     }
 
+    /// The groups that this DAG reads: each holds back its members until
+    /// the DAG holds every member ([`Dag::interior`]).
+    #[must_use]
+    pub fn groups(&self) -> &BTreeSet<Group> {
+        self.groups.all()
+    }
+
+    /// For this library's own code; no promise.
+    /// `groups`, in place of the groups held. The history is not grown
+    /// again: a caller that gives a group a member of the history, or takes
+    /// a group away, calls [`Dag::settle`] after.
+    #[doc(hidden)]
+    pub fn hold_groups(&mut self, groups: BTreeSet<Group>) {
+        self.groups = Groups::new(groups);
+    }
+
     /// For this library's own code; no promise.
     /// The object `name` of the history replaced by its husk. The husk of
     /// the object's own `Change` rests on what the object rests on, so the
@@ -187,9 +209,17 @@ impl<E> Dag<E> {
     ///
     /// Law 40: the interior is never more than the set, idempotent and
     /// monotone, so it depends on the objects alone. A cycle, which only a
-    /// hash collision makes, is in no down-set. The result keeps every print
-    /// of this DAG (the rest wait or stay unread), so [`Dag::excluded`] gives
-    /// the same answer for both.
+    /// hash collision makes, is in no down-set.
+    ///
+    /// Where the DAG holds [`Group`]s, the history holds each whole or not
+    /// at all (law 134): an object joins once everything it rests on is in
+    /// the history, and the members of a group join together, once the DAG
+    /// holds every member and everything that each member rests on outside
+    /// the group is in the history. A group that rests on a second group
+    /// that rests on it is in no history, as a cycle is in none.
+    ///
+    /// The result keeps every print of this DAG (the rest wait or stay
+    /// unread), so [`Dag::excluded`] gives the same answer for both.
     #[must_use]
     pub fn interior(&self) -> Dag<E>
     where
@@ -245,31 +275,47 @@ impl<E> Dag<E> {
 
     /// Which of `waiting`, in its order, join the history: each object
     /// that rests only on the history and on objects of `waiting` that
-    /// join. Kahn's walk over the objects' places in `waiting`, so that
-    /// an edge costs a binary search among the names and no name is
-    /// copied.
+    /// join, where the members of a group join together, and only once
+    /// every member is held. Kahn's walk over units of `waiting`: an object
+    /// that no group names is a unit, and the waiting members of groups
+    /// that share a member are one unit. A unit waits for each name outside
+    /// it that its objects rest on, and a unit with a member that neither
+    /// the history nor `waiting` holds never joins. An edge costs a binary
+    /// search among the names, and no name is copied.
     fn joining(&self, waiting: &BTreeMap<Hash, Envelope<E>>) -> Vec<bool> {
         let names: Vec<&Hash> = waiting.keys().collect();
+        let units = Units::of(&names, &self.groups, |name| {
+            self.objects().contains_key(name)
+        });
         let mut short = vec![0_usize; names.len()];
         let mut above: Vec<Vec<usize>> = vec![Vec::new(); names.len()];
         for (at, object) in waiting.values().enumerate() {
+            let unit = units.unit[at];
             for parent in rests_on(object) {
                 match names.binary_search(&parent) {
+                    Ok(under) if units.unit[under] == unit => {}
                     Ok(under) => {
-                        above[under].push(at);
-                        short[at] += 1;
+                        above[units.unit[under]].push(unit);
+                        short[unit] += 1;
                     }
                     // Missing: the object waits until it arrives.
-                    Err(_) if !self.objects().contains_key(parent) => short[at] += 1,
+                    Err(_) if !self.objects().contains_key(parent) => short[unit] += 1,
                     Err(_) => {}
                 }
             }
         }
-        let mut ready: Vec<usize> = (0..names.len()).filter(|&at| short[at] == 0).collect();
+        for &unit in &units.lacking {
+            short[unit] += 1;
+        }
+        let mut ready: Vec<usize> = (0..names.len())
+            .filter(|&at| units.unit[at] == at && short[at] == 0)
+            .collect();
         let mut joins = vec![false; names.len()];
-        while let Some(at) = ready.pop() {
-            joins[at] = true;
-            for &over in &above[at] {
+        while let Some(unit) = ready.pop() {
+            for &at in &units.members[unit] {
+                joins[at] = true;
+            }
+            for &over in &above[unit] {
                 short[over] -= 1;
                 if short[over] == 0 {
                     ready.push(over);
@@ -345,17 +391,43 @@ impl<E> Dag<E> {
         children
     }
 
-    /// Each name, in name order, that is held or rested on but is not an
-    /// object here, with the objects that rest on it.
+    /// [`Dag::children`], and each member of a group with the other
+    /// members held: an object waits for each name that it rests on, and
+    /// for each other member of its groups.
+    fn waits_on(&self) -> BTreeMap<Hash, Vec<&Hash>> {
+        let mut waits = self.children();
+        for group in self.groups.all() {
+            for member in group.members() {
+                let others = group
+                    .members()
+                    .iter()
+                    .filter(|other| *other != member)
+                    .filter_map(|other| {
+                        self.objects()
+                            .get_key_value(other)
+                            .or_else(|| self.waiting.get_key_value(other))
+                    })
+                    .map(|(held, _)| held);
+                waits.entry(member.clone()).or_default().extend(others);
+            }
+        }
+        waits
+    }
+
+    /// Each name, in name order, that is held, rested on or named by a
+    /// group, but is not an object here, with the objects that wait for it:
+    /// those that rest on it, and the other members of its groups, and
+    /// what rests on those.
     ///
-    /// A name is either an [`Unread`] print or a parent that no print has.
-    /// Apart from a cycle, [`Dag::interior`] is exactly the objects that no
-    /// `resting` set names. The answer depends only on the prints (law 40), so a DAG and its
-    /// interior give the same answer. [`Dag::verify`] reports these names,
+    /// A name is an [`Unread`] print, a parent that no print has, or a
+    /// member of a group that no print has. Apart from a cycle,
+    /// [`Dag::interior`] is exactly the objects that no `resting` set
+    /// names. The answer depends only on the prints and the groups (law
+    /// 40), so a DAG and its interior give the same answer. [`Dag::verify`] reports these names,
     /// and every reading of a replica leaves them out (laws 44 and 45).
     #[must_use]
     pub fn excluded(&self) -> Vec<Excluded> {
-        let children = self.children();
+        let children = self.waits_on();
         let lacking: BTreeSet<&Hash> = self
             .unread
             .keys()
