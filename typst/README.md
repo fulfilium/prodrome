@@ -70,7 +70,7 @@ store by the viewer's own `viewer/src/view.ts`.
 | Key       | What                                                              | From                            |
 | --------- | ----------------------------------------------------------------- | ------------------------------- |
 | `at`      | the instant everything was read at, ISO                           | `entries(..).at`                |
-| `entries` | one row per todo (SPEC §6.7); a row's `begun` is the instant of its first event of any kind, and the list shows a row only where `begun` is at or before `at`; a row on a loop holds the loop in `loop`, whose `text` its page shows | `entries(..).entries` |
+| `entries` | one row per todo (SPEC §6.7); a row's `begun` is the instant of its first event of any kind; a row on a loop holds the loop in `loop`, whose `text` its page shows; the host adds `standing` to each row (see below) | `entries(..).entries`, and `standing` from `viewer/src/view.ts` |
 | `order`   | the rows' todo ids in the core's list order                       | `entries(..).order`             |
 | `records` | the records the rows name, by object name                        | `entries(..).records`           |
 | `created` | per todo, its first `Created`'s `at` and its last one's `text`, the body of a todo with no record | `entries(..).created` |
@@ -79,6 +79,14 @@ store by the viewer's own `viewer/src/view.ts`.
 | `definitions` | for each prodrome that holds a `Defined`, `genesis` and `names`: each word with the hash of each body that it names (optional) | `entries(..).definitions` |
 | `history` | per todo, its events: `at`, `kind`, `actor`, `hash` (optional)    | `fold(..).stream`               |
 | `focus`   | the key of the todo a page is about, or `null`                    | the host                        |
+
+A row's `standing` is where the item stands at `at`: `later` where
+`begun` is after `at`, so that the item does not exist yet; else `open`
+where its `state` is `open`; else `closed`. The host computes it once, with
+the function `standing` of `viewer/src/view.ts`. The list shows the `open`
+rows and then the `closed` rows. The page of an item shows its state, or
+for a `later` row the instant at which it begins. So the list and the page
+read one standing, and they cannot disagree.
 
 A page of several stores keys each row by `<store>/<todo>`, so two stores'
 items never share a key. Then `order`, `created`, `marks`, `explain`,
@@ -95,14 +103,15 @@ its todo id:
 
 ## What it exports
 
-- `roadmap(data, title:, href:, markup:)`: the open items that exist at `at`,
-  in the core's list order (ascending value, then every item with no number,
-  ties by id: the order `prodrome list` prints), then the closed. A row on a
+- `roadmap(data, title:, href:, markup:)`: the rows whose `standing` is
+  `open`, in the core's list order (ascending value, then every item with no number,
+  ties by id: the order `prodrome list` prints), then the rows whose
+  `standing` is `closed`. A row on a
   loop says "on a loop". A row priced by a call says "priced by" and the
   call by its word (`shown`). Where `definitions` holds a word, a last
   section lists each word with its hashes.
 - `item(data, todo, markup:, objects:, back:, back-title:)`: a link back to
-  the list at `back`, which shows `back-title` (`Roadmap` by default), then body, price and state, the
+  the list at `back`, which shows `back-title` (`Roadmap` by default), then body, price and state (for a `later` row, the instant it begins), the
   thirty days, what it waits on and what waits on it, detail, the price in words ("42% now, falling from 55% to 5%
   by Sep 29, 17:00, over 3 days") with the explanation's parts beneath it,
   after the call by its word and the line of each body that it calls

@@ -67,6 +67,22 @@ constructor's fields never change, in any release.
 
 ### Fixed
 
+- **The viewer's list and an item's page read one standing (#96).** The
+  viewer decided in two places whether an item is open: the Typst list
+  (`typst/lib.typ`'s `roadmap`, with `_existed`) and the plain list that
+  `viewer/src/main.ts` shows before Typst loads. The item page did not
+  decide at all: it showed the row's state. So an item whose first event
+  is dated after the reader's clock was left out of the list, while its
+  page said "open". The new function `standing` in `viewer/src/view.ts`
+  gives each row `later`, `open` or `closed` once, and the Typst list, the
+  plain list and the item page read only that. The page of a `later` item
+  says when the item begins. `_existed` and the copy of its test in
+  `main.ts` are deleted. A row in the Typst package's data now has the key
+  `standing`, which the host gives (`typst/README.md`). The fixture store
+  `delta` gains the item `d-later`, dated in 2099. `viewer/test/stores.mjs`
+  checks over each fixture store, and `viewer/test/smoke.mjs` over the
+  site's store, that the list's open items are exactly the items whose page
+  says "open". No stored byte and no answer of the core changes.
 - **A store no longer writes an object that no reader can parse** (law
   126). An append refuses an event whose object would print nesting deeper
   than the 128 levels that the parser reads, with the nesting of the

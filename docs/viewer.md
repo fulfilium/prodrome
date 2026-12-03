@@ -127,7 +127,13 @@ your own store. If Playwright is installed, the command
 `PRODROME_NODE=<glue> node viewer/test/smoke.mjs site <todo>` opens the
 list and one item in headless Chromium and checks them. `<glue>` is the
 `nodejs/` directory of `nix build .#prodrome-wasm`. The test asks that core
-for the store's open items, and checks that the list counts as many. The
+for the store's open items, and checks that the list counts as many. It
+then opens the page of every item of the store, and checks that the list's
+open items are exactly the items whose page says "open". Run it on the site
+of the roadmap, and on a site of `viewer/test/stores/delta`, a store whose
+items are content records alone: `sh viewer/assemble.sh result-viewer
+viewer/test/stores/delta site-delta`, then the test with `site-delta
+d-parser`. The
 command `node viewer/test/stores.mjs APP viewer/test/stores` serves the four
 small stores in `viewer/test/stores/` from a second local origin, and checks
 pages of them: one list, the wait from one store to another, a changed

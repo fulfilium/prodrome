@@ -136,6 +136,7 @@
   spec: "",
   stream: (),
   begun: "2026-09-01T12:00:00",
+  standing: "open",
 )
 #let looped = (
   from: "a",

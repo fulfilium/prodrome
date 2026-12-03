@@ -10,7 +10,12 @@
 // LIST, if given, is `prodrome list`'s output on the same store: the list
 // must name the same todos in the same order. PRODROME_NODE names the
 // `nodejs/` glue of `nix build .#prodrome-wasm`: the test asks that core for
-// the site's open items, and the list must count as many (law 87). Needs
+// the site's open items, and the list must count as many (law 87). The test
+// then opens the page of every item of the store: the list's open items
+// must be exactly the items whose page says "open", and its closed items
+// exactly the items whose page gives another state. Run it on the site of
+// the roadmap, and on a site of `viewer/test/stores/delta`, a store written
+// as content records alone, with TODO `d-parser`. Needs
 // Playwright (`npm i -g playwright`, or NODE_PATH at one); not part of
 // `nix flake check`, which has no browser.
 import { createServer } from "node:http";
@@ -67,6 +72,7 @@ const typeset = () => page.waitForSelector('body[data-state="typeset"]', { timeo
 const sideways = () => page.evaluate(() => document.documentElement.scrollWidth);
 
 let start = Date.now();
+await page.evaluate(() => (document.body.dataset.state = "loading"));
 await page.goto(`${base}#/`);
 await typeset();
 const listMs = Date.now() - start;
@@ -98,6 +104,34 @@ const answer = JSON.parse(core.entries(JSON.stringify(objects), now, "[]"));
 const open = answer.entries.filter((e) => e.state === "open" && e.begun <= answer.at).length;
 const summary = (await page.locator(".typst").first().textContent()).match(/(\d+) open on/)?.[1];
 check(rows === open && summary === String(open), `the list counts ${summary} open in ${rows} rows, as the core answers ${open}`);
+// THE LIST AND THE ITEM PAGE READ ONE STANDING (view.ts's `standing`): the
+// list's open items are exactly the items whose own page says "open", the
+// closed list holds exactly the items whose page gives another state, and
+// the page of every other item of the store says when it begins.
+const closedList = await page.locator("#page a[href^='#/todo/']").evaluateAll((as) =>
+  as.filter((a) => a.closest(".roadmap") === null).map((a) => decodeURIComponent(a.getAttribute("href").slice("#/todo/".length))),
+);
+const openList = hrefs.slice(0, rows).map((h) => decodeURIComponent(h.slice("#/todo/".length)));
+const onPage = {};
+for (const { todo: id } of answer.entries) {
+  await page.evaluate(() => (document.body.dataset.state = "loading"));
+  await page.goto(`${base}#/todo/${encodeURIComponent(id)}`);
+  await page.waitForFunction((id) => document.title === `${id} — Prodrome`, id, { timeout: 60_000 });
+  await typeset();
+  const facts = (await page.locator(".facts").textContent()).replace(/\s+/g, " ");
+  onPage[id] = /\bbegins\b/.test(facts) ? "later" : /\bopen\b/.test(facts) ? "open" : "closed";
+}
+const which = (kind) => Object.keys(onPage).filter((id) => onPage[id] === kind).sort();
+const sameSet = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify(b);
+check(sameSet(openList, which("open")), `the list's ${openList.length} open items are the items whose page says open`);
+check(sameSet(closedList, which("closed")), `the closed list's ${closedList.length} items are the items whose page gives another state`);
+check(
+  sameSet([...openList, ...closedList, ...which("later")], Object.keys(onPage).sort()),
+  `the page of each of the other ${which("later").length} items says when it begins`,
+);
+await page.evaluate(() => (document.body.dataset.state = "loading"));
+await page.goto(`${base}#/`);
+await typeset();
 check((await sideways()) <= WIDTH, `the list does not scroll sideways at ${WIDTH}px`);
 const status = await page.locator("#status").textContent();
 check(!/ ms|\dT\d/.test(status), `the status line reads as a date, with no timings: ${status}`);

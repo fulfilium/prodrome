@@ -15,7 +15,8 @@
 // record with its spec, and no `Created`, and the core in the glue seals
 // each one, because the command line writes a `Created` for each item. One
 // item is revised twice, one waits on another by its `waiting_on` field, one
-// is completed, one is cancelled, and one is cancelled and reopened. A
+// is completed, one is cancelled, one is cancelled and reopened, and one,
+// `d-later`, has a record dated in 2099, so that it does not exist yet. A
 // genesis holds a random nonce, so each run makes stores with new names; each
 // store in `viewer/test/stores/` is the output of one run.
 import { execFileSync } from "node:child_process";
@@ -84,24 +85,26 @@ runAs("github-mirror", "add", "--store", gamma, "--at", "2026-11-03T11:00:00", "
 const delta = join(out, "delta");
 run("init", delta);
 const stamp = (day, hour) => `datetime(2026, 11, ${day}, ${hour}, 0, 0)`;
-const authored = (todo, day, hour, body, value, waitingOn) =>
-  `Authored(todo='${todo}', at=${stamp(day, hour)}, actor='ada', kind='todo', created=${stamp(4, 9)}, ` +
+const authored = (todo, at, body, value, waitingOn, created = stamp(4, 9)) =>
+  `Authored(todo='${todo}', at=${at}, actor='ada', kind='todo', created=${created}, ` +
   `body="${body}", spec=Flat(value=${value}), rationale=('the first reason', 'the second reason'), ` +
   `category='', waiting_on='${waitingOn}', detail='The detail of ${todo}.', source=None, subtodos=(), notes=(), note='')`;
+const later = "datetime(2099, 1, 4, 9, 0, 0)";
 const lifecycle = (kind, todo, day, hour) => `${kind}(todo='${todo}', at=${stamp(day, hour)}, actor='ada', note='')`;
 const records = [
-  authored("d-parser", 4, 9, "Write the parser", 0.55, ""),
-  authored("d-errors", 4, 10, "Tidy the errors", 0.3, ""),
-  authored("d-figures", 4, 11, "Draw the figures", 0.7, "d-parser"),
-  authored("d-release", 4, 12, "Ship the release", 0.4, ""),
-  authored("d-port", 4, 13, "Port the old tests", 0.6, ""),
-  authored("d-format", 4, 14, "Keep the old format", 0.8, ""),
-  authored("d-errors", 5, 9, "Tidy the errors and the warnings", 0.3, ""),
-  authored("d-errors", 6, 9, "Tidy every message", 0.25, ""),
+  authored("d-parser", stamp(4, 9), "Write the parser", 0.55, ""),
+  authored("d-errors", stamp(4, 10), "Tidy the errors", 0.3, ""),
+  authored("d-figures", stamp(4, 11), "Draw the figures", 0.7, "d-parser"),
+  authored("d-release", stamp(4, 12), "Ship the release", 0.4, ""),
+  authored("d-port", stamp(4, 13), "Port the old tests", 0.6, ""),
+  authored("d-format", stamp(4, 14), "Keep the old format", 0.8, ""),
+  authored("d-errors", stamp(5, 9), "Tidy the errors and the warnings", 0.3, ""),
+  authored("d-errors", stamp(6, 9), "Tidy every message", 0.25, ""),
   lifecycle("Completed", "d-release", 6, 10),
   lifecycle("Cancelled", "d-format", 6, 11),
   lifecycle("Cancelled", "d-port", 6, 12),
   lifecycle("Reopened", "d-port", 6, 13),
+  authored("d-later", later, "Plan the next century", 0.5, "", later),
 ];
 const writer = new core.Todos(JSON.stringify(objects(delta)));
 for (const record of records) {
