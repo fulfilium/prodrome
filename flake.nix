@@ -78,6 +78,7 @@
             ./reading/Cargo.toml
             ./wire/Cargo.toml
             ./derive/Cargo.toml
+            ./json/Cargo.toml
             ./github/Cargo.toml
             ./wasm/Cargo.toml
             ./wasm/exports/Cargo.toml
@@ -101,7 +102,7 @@
         # edit. Everything native below starts from its target directory.
         cargoArtifacts = craneLib.buildDepsOnly (common // {
           pname = "prodrome";
-          src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ];
+          src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ];
           doCheck = false;
           # One cargo invocation per consumer below: features unify across
           # the packages an invocation selects, so each needs its own build.
@@ -448,7 +449,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''

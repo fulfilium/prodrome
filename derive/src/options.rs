@@ -2,8 +2,9 @@
 //! place of the item deciding which options apply.
 
 use proc_macro2::Span;
-use syn::spanned::Spanned;
-use syn::{Attribute, Error, LitStr, Path, Result};
+use syn::{Attribute, LitStr, Path, Result};
+
+use crate::attribute::{self, set, Table};
 
 /// Where an attribute `#[literal(...)]` stands. Each place admits its own
 /// options.
@@ -35,8 +36,11 @@ enum Key {
     Crate,
 }
 
-impl Key {
-    const ALL: [Key; 7] = [
+impl Table for Key {
+    type Place = Place;
+
+    const ATTRIBUTE: &'static str = "literal";
+    const ALL: &'static [Key] = &[
         Key::Rename,
         Key::New,
         Key::Default,
@@ -45,6 +49,9 @@ impl Key {
         Key::Sum,
         Key::Crate,
     ];
+    const UNKNOWN: &'static str = "unknown option of #[literal]: write one of `rename = \"...\"`, \
+                                   `new = path`, `default`, `skip`, `with = path`, `sum` or \
+                                   `crate = path`";
 
     fn word(self) -> &'static str {
         match self {
@@ -58,7 +65,6 @@ impl Key {
         }
     }
 
-    /// The places where the option applies, in words, for a refusal.
     fn applies_to(self) -> &'static str {
         match self {
             Key::Rename => "a struct with named fields, a variant, or a named field",
@@ -67,12 +73,9 @@ impl Key {
             Key::Crate => "a struct or an enum",
         }
     }
-}
 
-impl Place {
-    /// The options that apply at this place.
-    fn admits(self) -> &'static [Key] {
-        match self {
+    fn admits(place: Place) -> &'static [Key] {
+        match place {
             Place::Record => &[Key::Rename, Key::New, Key::Crate],
             Place::Newtype => &[Key::New, Key::Crate],
             Place::Sum => &[Key::Crate],
@@ -82,8 +85,8 @@ impl Place {
         }
     }
 
-    fn words(self) -> &'static str {
-        match self {
+    fn place_words(place: Place) -> &'static str {
+        match place {
             Place::Record => "a struct with named fields",
             Place::Newtype => "a newtype",
             Place::Sum => "an enum",
@@ -118,47 +121,18 @@ impl Options {
     /// `place`.
     pub fn read(attrs: &[Attribute], place: Place) -> Result<Options> {
         let mut options = Options::default();
-        for attr in attrs.iter().filter(|attr| attr.path().is_ident("literal")) {
-            attr.parse_nested_meta(|meta| {
-                let key = Key::ALL
-                    .into_iter()
-                    .find(|key| meta.path.is_ident(key.word()))
-                    .ok_or_else(|| {
-                        meta.error(
-                            "unknown option of #[literal]: write one of `rename = \"...\"`, \
-                             `new = path`, `default`, `skip`, `with = path`, `sum` or \
-                             `crate = path`",
-                        )
-                    })?;
-                if !place.admits().contains(&key) {
-                    return Err(meta.error(format!(
-                        "`{}` does not apply to {}; it applies to {}",
-                        key.word(),
-                        place.words(),
-                        key.applies_to()
-                    )));
-                }
-                let span = meta.path.span();
-                let twice = || Error::new(span, format!("`{}` is given twice", key.word()));
-                match key {
-                    Key::Rename => set(&mut options.rename, meta.value()?.parse()?, twice),
-                    Key::New => set(&mut options.new, meta.value()?.parse()?, twice),
-                    Key::With => set(&mut options.with, meta.value()?.parse()?, twice),
-                    Key::Default => set(&mut options.default, span, twice),
-                    Key::Skip => set(&mut options.skip, span, twice),
-                    Key::Sum => set(&mut options.sum, span, twice),
-                    Key::Crate => set(&mut options.krate, meta.value()?.parse()?, twice),
-                }
-            })?;
-        }
+        attribute::read(attrs, place, |key: Key, span, meta| {
+            let word = key.word();
+            match key {
+                Key::Rename => set(&mut options.rename, meta.value()?.parse()?, word, span),
+                Key::New => set(&mut options.new, meta.value()?.parse()?, word, span),
+                Key::With => set(&mut options.with, meta.value()?.parse()?, word, span),
+                Key::Default => set(&mut options.default, span, word, span),
+                Key::Skip => set(&mut options.skip, span, word, span),
+                Key::Sum => set(&mut options.sum, span, word, span),
+                Key::Crate => set(&mut options.krate, meta.value()?.parse()?, word, span),
+            }
+        })?;
         Ok(options)
     }
-}
-
-fn set<T>(slot: &mut Option<T>, value: T, twice: impl FnOnce() -> Error) -> Result<()> {
-    if slot.is_some() {
-        return Err(twice());
-    }
-    *slot = Some(value);
-    Ok(())
 }

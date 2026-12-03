@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d5ec5fc20c4321e11cc9f7a6db74e2c12c6134a42a55bfe3c2a99267fb0fe157 # shrinks to rows = [Row { index: 0, text: "", at: 0.0, note: None, tags: [], weight: 7, seen: 0, maybe: None, pair: ('¡', false), nested: [], counts: {}, big: 0, small: 0, ratio: 0.0, unit: Unit, point: Point(0, 0), id: Id(0), alias: Alias { name: "", cached: 0 }, label: Label("a"), level: Level(0), kind: Plain, shape: Dot, loose: Number(0), strict: Strict { a: 0, b: None }, filled: Filled { x: 0, y: "" }, person: Person { first_name: "", type: 0 }, events: [], who: Ada }], at = Index(0), key = "maybe"

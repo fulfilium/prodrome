@@ -57,6 +57,7 @@ library or the law kit:
 | evaluates a term | `prodrome-data`, `prodrome-term` and `prodrome-fpl` |
 | reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo` and `prodrome-reading`; it reads no store |
 | prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, which depends on `prodrome-data`, `prodrome-dag`, `prodrome-fpl`, `prodrome-reading` and `prodrome-todo`; it reads no store |
+| reads JSON into typed values, in a WebAssembly module of a small size | `prodrome-json`, with `#[derive(FromJson)]` from the declaration and the `#[serde]` options of each type; of the library, it depends only on `prodrome-derive` |
 | runs the law kit, or uses most of the library | `prodrome-core`, which re-exports every module of the other crates |
 
 The root documentation of `prodrome-core` gives the size of each crate's
