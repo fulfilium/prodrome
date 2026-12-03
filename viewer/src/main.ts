@@ -166,14 +166,15 @@ function percent(value: Entry["value"]): string {
 
 /**
  * Before Typst has arrived, or if it never does: the list as plain HTML, the
- * rows `prodrome list` prints (open, and begun by now) in the core's order.
+ * rows `prodrome list` prints in the core's order. These are the rows whose
+ * standing is `open` (view.ts's `standing`), as in the typeset list.
  */
 function plain(view: Page): HTMLElement {
   const list = document.createElement("ol");
   const rows = new Map(view.entries.map((e) => [e.key, e]));
   for (const key of view.order) {
     const entry = rows.get(key);
-    if (entry === undefined || entry.state !== "open" || entry.begun > view.at) continue;
+    if (entry === undefined || entry.standing !== "open") continue;
     const li = document.createElement("li");
     const a = Object.assign(document.createElement("a"), { href: hrefOf(key, view.query) });
     a.textContent = key;

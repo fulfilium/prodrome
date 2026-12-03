@@ -25,7 +25,7 @@
 
 import { baseOf, labels, printAddress, type Address, type Pin, type Route } from "./address";
 import type { Fetched, Lister, Listing } from "./fetch";
-import { read, type Core, type Entry, type ObjectIn, type Replica, type Target, type View } from "./view";
+import { read, type Core, type Entry, type Item, type ObjectIn, type Replica, type Target, type View } from "./view";
 import { iso, type Naive } from "./time";
 
 /** One address of a store, as the page loads it. The site's own store has no address. */
@@ -124,11 +124,12 @@ export type Wait =
   | { kind: "unheld"; label: string };
 
 /**
- * An §6.7 row as a page shows it: its key in the page, its store, and its
- * waits, each linked where the page shows it. These waits replace the row's
- * `waits` of the wire, from which `read` takes them.
+ * An §6.7 row as a page shows it: its key in the page, its store, its
+ * standing (`read` gives it), and its waits, each linked where the page
+ * shows it. These waits replace the row's `waits` of the wire, from which
+ * `read` takes them.
  */
-export interface Shown extends Omit<Entry, "waits"> {
+export interface Shown extends Omit<Item, "waits"> {
   key: string;
   store: string;
   waits: Wait[];

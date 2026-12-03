@@ -18,10 +18,12 @@
 // `wire/src/entry.rs::three_loops_cross_with_their_steps_and_their_text`
 // pins. The answers of `link_nodes` and `explain` are the ones that
 // `wasm/src/reference.rs::a_node_links_to_the_json_of_its_standings` pins.
+// A store of a todo of each standing checks that `read` gives each row the
+// standing of view.ts's `standing`, which the list and the item page read.
 // `viewer/build.sh` bundles this file with esbuild and runs it with node, so
 // `nix build .#prodrome-viewer` fails when it fails.
 
-import { read, treeOf, type Core, type Entry, type ExplainAnswer, type LoopPath } from "../src/view";
+import { read, standing as standingAt, treeOf, type Core, type Entry, type ExplainAnswer, type LoopPath } from "../src/view";
 import { naive } from "../src/time";
 
 const flat = { kind: "flat", value: 0.5 };
@@ -267,6 +269,28 @@ for (const [todo, text] of Object.entries(why)) {
   check(shown?.value === null && shown.unlinked === text, `${todo}: the row keeps the library's words`);
   check(page.explain[todo] === undefined, `${todo}: no explanation tree`);
   check(page.marks[todo]?.values.every((v) => v === null) === true, `${todo}: no value on the trace`);
+}
+
+// THE STANDING OF A ROW. A todo whose first event is after the instant
+// does not exist yet, and is `later`, whatever its state; a todo that
+// exists is `open` or `closed` by its state. A todo whose first event is at
+// the instant exists (law 87). `read` gives each row the standing that
+// `standing` gives it, and the list and the item page read only that.
+const kinds: { todo: string; state: string; begun: string; want: string }[] = [
+  { todo: "o", state: "open", begun: "2026-09-01T12:00:00", want: "open" },
+  { todo: "now", state: "open", begun: AT, want: "open" },
+  { todo: "done", state: "completed", begun: "2026-09-01T12:00:00", want: "closed" },
+  { todo: "gone", state: "cancelled", begun: "2026-09-01T12:00:00", want: "closed" },
+  { todo: "soon", state: "open", begun: "2026-09-27T12:00:01", want: "later" },
+  { todo: "far", state: "completed", begun: "2099-01-04T09:00:00", want: "later" },
+];
+const stood = kinds.map(({ todo, state, begun }) => ({ ...row(todo, 0.5, null), state, begun }));
+const { view: standings } = read(standIn({}, {}, stood), [], naive(AT), null, "focus", "[]", null);
+for (const { todo, want } of kinds) {
+  const entry = standings.entries.find((e) => e.todo === todo);
+  check(entry?.standing === want, `${todo}: the row's standing is ${want} (${entry?.standing})`);
+  const wire = stood.find((e) => e.todo === todo) as Entry;
+  check(standingAt(wire, AT) === want, `${todo}: standing gives ${want}`);
 }
 
 if (failures.length > 0) throw new Error(`view: ${failures.length} checks failed`);

@@ -318,9 +318,11 @@ check(await page.locator("#stores").isHidden(), "a page of this site's own store
 // 15. A store written as content records alone: each item of `delta` is an
 // `Authored` record with its spec, and no item has a `Created`. Law 87: the
 // list shows the open items in the core's price order, alone and merged with
-// another store, and the open and closed items together are exactly the
-// items whose own page reads as an item.
-const deltaIds = [...new Set(delta.flatMap((o) => /todo='([^']+)'/.exec(o.text)?.[1] ?? []))].sort();
+// another store. The item `d-later` has a record dated in 2099, so it does
+// not exist yet: neither list shows it, and its page says when it begins.
+/** The todo ids that a store's objects name. */
+const idsOf = (objects) => [...new Set(objects.flatMap((o) => /todo='([^']+)'/.exec(o.text)?.[1] ?? []))].sort();
+const deltaIds = idsOf(delta);
 /** The keys of the rows of the "Closed" list: each item link outside the table of open items. */
 const closedKeys = () =>
   page.locator("#page a[href^='#/todo/']").evaluateAll((as) => as.filter((a) => a.closest(".roadmap") === null).map((a) => a.textContent));
@@ -334,16 +336,48 @@ check(
 check((await page.locator("#page").textContent()).includes("4 open on"), "the list says 4 open");
 const closed = await closedKeys();
 check(JSON.stringify(closed) === JSON.stringify(["d-format", "d-release"]), `the closed list holds the cancelled and the completed item (${closed})`);
-check(JSON.stringify([...list.map((r) => r.key), ...closed].sort()) === JSON.stringify(deltaIds), `the open and closed items are every item of the store (${deltaIds})`);
+check(
+  JSON.stringify([...list.map((r) => r.key), ...closed, "d-later"].sort()) === JSON.stringify(deltaIds),
+  `the open and closed items, and d-later, are every item of the store (${deltaIds})`,
+);
 check((await notices()) === "", "nothing of delta is left out");
-for (const id of deltaIds) {
-  await page.goto(`${base}#/todo/${id}?delta=${at("delta")}`);
-  await page.waitForFunction((id) => document.title.startsWith(id), id, { timeout: 60_000 });
+
+// 16. THE LIST AND THE ITEM PAGE READ ONE STANDING (view.ts's `standing`).
+// Over each store of the fixtures alone: the list's open items are exactly
+// the items whose own page says "open"; the closed list holds exactly the
+// items whose page gives another state; and every other item's page says
+// when the item begins.
+/** What the page of an item says of its standing: `open`, `closed`, or `later`, from its facts. */
+async function standingOnPage(store, id) {
+  await page.evaluate(() => (document.body.dataset.state = "loading"));
+  await page.goto(`${base}#/todo/${id}?${store}=${at(store)}`);
+  await page.waitForFunction((id) => document.title === `${id} — Prodrome`, id, { timeout: 60_000 });
   await page.waitForSelector('body[data-state="typeset"]');
-  const text = (await page.locator("#page").textContent()).replace(/\s+/g, " ");
-  const state = closed.includes(id) ? (id === "d-release" ? "completed" : "cancelled") : "open";
-  check(text.includes(state), `the page of ${id} reads it as ${state}`);
+  const facts = (await page.locator(".facts").textContent()).replace(/\s+/g, " ");
+  if (/\bbegins\b/.test(facts)) return "later";
+  if (/\bopen\b/.test(facts)) return "open";
+  return /\b(completed|cancelled)\b/.test(facts) ? "closed" : `none (${facts})`;
 }
+const sameSet = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+for (const [store, objects] of Object.entries({ alpha, beta, gamma, delta })) {
+  await open(`#/?${store}=${at(store)}`);
+  const openKeys = (await rows()).map((r) => r.key);
+  const closedList = await closedKeys();
+  const onPage = {};
+  for (const id of idsOf(objects)) onPage[id] = await standingOnPage(store, id);
+  const which = (kind) => Object.keys(onPage).filter((id) => onPage[id] === kind);
+  check(sameSet(openKeys, which("open")), `${store}: the list's open items (${openKeys}) are the items whose page says open (${which("open")})`);
+  check(sameSet(closedList, which("closed")), `${store}: the closed list (${closedList}) holds the items whose page says closed (${which("closed")})`);
+  check(
+    sameSet([...openKeys, ...closedList, ...which("later")], Object.keys(onPage)),
+    `${store}: every other item's page says when it begins (${which("later")})`,
+  );
+}
+await page.goto(`${base}#/todo/d-later?delta=${at("delta")}`);
+await page.waitForFunction(() => document.title.startsWith("d-later"), null, { timeout: 60_000 });
+await page.waitForSelector('body[data-state="typeset"]');
+const facts = (await page.locator(".facts").textContent()).replace(/\s+/g, " ");
+check(facts.includes("begins Jan 4, 2099"), `the page of d-later says when it begins (${facts})`);
 await page.goto(`${base}#/todo/d-parser?delta=${at("delta")}`);
 await page.waitForFunction(() => document.title.startsWith("d-parser"), null, { timeout: 60_000 });
 await page.waitForSelector('body[data-state="typeset"]');
