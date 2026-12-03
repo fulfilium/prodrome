@@ -485,12 +485,16 @@ string. The parse of the event builds the term with the same smart
 constructors and the same bounds as a todo's spec, so a store never holds
 a term that does not parse. The parse refuses a term that a constructor
 refuses, with the constructor's words, for example `Aimed.term: Flat.value
-must be in [0, 1], got 1.5`. A reference in the term names a todo, not an
-object, so neither an append nor `verify` checks it. The store does not
-evaluate the term, because a declared schema has no price. To read the
-term at an instant, a program gives it to `fpl::link_term` with the stores
-that its references name, and `fpl::steps` lists the todos that it reads
-and the stores that are missing. A register reads a term field only under
+must be in [0, 1], got 1.5`. A reference in the term names an entity of a
+store, not an object, so neither an append nor `verify` checks it, and
+the append never evaluates the term. A term that a register holds is the
+price of its entity, as a todo's spec is the price of the todo. So a
+program that builds a set of stores with `fold::stores` over the store
+reads each entity as a node: `fpl::lacks` names the stores and the
+entities that the set is missing, `fpl::steps` lists the entities that a
+term reads, and `fpl::loop_path` shows a loop through a term. A term field
+that no register writes is no part of a price. To read such a term at an
+instant, a program gives it to `fpl::link_term`. A register reads a term field only under
 `Discrete()`, or a list of terms under `Inclusion()`. Two terms are one
 value when their canonical prints are equal, so `Flat(value=0.0)` and
 `Flat(value=-0.0)` are two values, and two writers who state them at once

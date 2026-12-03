@@ -241,9 +241,9 @@ impl Schema for Declared {
     /// Every name in a field of a `Reference(to=…)` type, in a list or not,
     /// in the declared order of the fields. A `Reference()` field may name
     /// any object, also of another store, so it gives none. A `Term()`
-    /// field gives none: a reference in a term names an entity of a
-    /// reading, which a reader of the term links (SPEC §7.2), and not an
-    /// object of the store.
+    /// field gives none: a reference in a term names an entity and not an
+    /// object, and the link of SPEC §7.2 reads it where a register holds
+    /// the term (SPEC §6, "The price of a declared entity").
     fn references(&self) -> Vec<Reference<'_>> {
         let shape = self.schema.shape(self.event);
         let mut found = Vec::new();

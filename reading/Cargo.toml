@@ -27,6 +27,9 @@ prodrome-term.workspace = true
 prodrome-fpl.workspace = true
 # The todo schema, for its readings and its impls of this crate's traits.
 prodrome-todo.workspace = true
+# The declared schemas, for the impls of this crate's traits that price an
+# entity by the terms of its registers.
+prodrome-declared.workspace = true
 
 [dev-dependencies]
 # The unit tests write todos with the reference payload.
