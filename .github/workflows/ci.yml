@@ -93,10 +93,14 @@ jobs:
         run: scripts/check.sh long
       # THE ROADMAP IS DATA, ON ITS OWN BRANCH, AND THIS IS THE CHECK THAT THE
       # CODE STILL READS IT. The binary is built from this commit and pointed
-      # at the `roadmap-data` branch: `verify` says every object rehashes to
-      # its name and rests on a parent that exists, and `list` says the whole
-      # store still folds under this code. The branch is public and fetched
-      # read-only, so a pull request from a fork runs this with no secret.
+      # at the `roadmap-data` branch. The script verifies the store as the
+      # checkout holds it, lists it, and verifies a copy of it after one
+      # write, as the issue mirror, the pricing step and the completions
+      # do. The step fails when `verify` refuses either state, and its
+      # `::error::` line names the state. The checkout is read-only and
+      # nothing is pushed, so a pull request from a fork runs this with no
+      # secret. `cli/tests/roadmap_check.rs` runs the same script over
+      # fixture stores.
       - if: matrix.check == 'test'
         uses: actions/checkout@v4
         with:
@@ -104,29 +108,12 @@ jobs:
           path: roadmap-data
           persist-credentials: false
       # `cargo test` built the binary already: the CLI's integration tests
-      # run it. These two steps and the next stay in the workflow, not in
-      # scripts/check.sh: they need a checkout of the `roadmap-data` branch,
-      # which a contributor's clone often lacks, and they run no cargo or
-      # python command.
-      - name: Read the roadmap
+      # run it. This step stays in the workflow, not in scripts/check.sh: it
+      # needs a checkout of the `roadmap-data` branch, which a contributor's
+      # clone often lacks, and it runs no cargo or python command.
+      - name: Verify the roadmap, as checked out and after a write
         if: matrix.check == 'test'
-        run: |
-          ./target/debug/prodrome verify --store roadmap-data/roadmap
-          ./target/debug/prodrome list --store roadmap-data/roadmap
-      # THE STORE AS THE BOTS SEE IT. The issue mirror, the pricing step and
-      # the completions write before they verify, and a write leaves local
-      # files (`.writes`) that a fresh checkout lacks, so some findings of
-      # `verify` (law 81) show only after a write. This step writes one item
-      # to a copy of the store with this commit's binary, and verifies the
-      # copy. Nothing is pushed.
-      - name: Verify the roadmap after a write
-        if: matrix.check == 'test'
-        run: |
-          copy=$(mktemp -d)/roadmap
-          cp -R roadmap-data/roadmap "$copy"
-          ./target/debug/prodrome add --store "$copy" --actor ci --priority 80 \
-            --body "A write by the pull request check" ci-check-write
-          ./target/debug/prodrome verify --store "$copy"
+        run: .github/scripts/verify-roadmap.sh ./target/debug/prodrome roadmap-data/roadmap
       # Only a run that built everything above records and saves, and never
       # a pull request's: a cache main reads is one main wrote.
       - if: github.event_name != 'pull_request' && steps.target.outputs.cache-hit != 'true'
