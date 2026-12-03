@@ -1,4 +1,4 @@
-//! Law 127: a term that a register of a declared schema holds is a node's
+//! Law 133: a term that a register of a declared schema holds is a node's
 //! function in the set of stores (SPEC §6, "The price of a declared
 //! entity"), through the path that makes a todo's spec one. Law-tested over
 //! generated stores of aims, whose terms name aims of their own store, of a
@@ -286,7 +286,7 @@ fn written(pair: &Pair) -> Written {
 }
 
 /// What the walk of SPEC §7.2 reads in a set of stores, computed from the
-/// leaves alone: the oracle of law 127.
+/// leaves alone: the oracle of law 133.
 struct Graph {
     /// Each held node, with the leaves of every term of its function.
     nodes: BTreeMap<Node, Vec<Leaf>>,
@@ -412,7 +412,7 @@ fn leaves(aim: &Aim) -> Vec<Leaf> {
     }
 }
 
-/// Law 127 over the set `stores`, which holds the stores of `graph`: each
+/// Law 133 over the set `stores`, which holds the stores of `graph`: each
 /// node's loop, link and lacks at the instant of the writes are what the
 /// oracle reads from the leaves.
 fn walks(stores: &Stores, graph: &Graph) -> Result<(), TestCaseError> {
@@ -465,7 +465,7 @@ fn an_aim_event() -> impl Strategy<Value = Declared> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 127: the member of a store of aims maps each aim to the term that
+    /// Law 133: the member of a store of aims maps each aim to the term that
     /// its register holds, or `Least` over its list of terms. The walk of each
     /// node, in the set of the home store alone, of both stores, and of both
     /// stores with a store of notes, meets the loops, the nodes that the set
@@ -568,7 +568,7 @@ proptest! {
     }
 }
 
-/// Law 127: a loop through a declared record is a loop as a todo's is. A
+/// Law 133: a loop through a declared record is a loop as a todo's is. A
 /// todo of another store whose spec names an aim, and the aim whose term
 /// names the todo, are on a loop, and each reads it at the instant of the
 /// aim's term; a later term of the aim that names no todo ends the loop

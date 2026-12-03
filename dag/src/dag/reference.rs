@@ -37,38 +37,16 @@ impl<E: Schema> Dag<E> {
     /// Why the history does not meet `reference`, if it does not.
     #[must_use]
     pub fn unmet(&self, reference: &Reference<'_>) -> Option<Unmet> {
-        let Some(held) = self.get(reference.named) else {
-            return Some(Unmet::Unheld);
-        };
-        let to = reference.to;
-        let of_to = held.event().is_some_and(|event| {
-            event
-                .to_value()
-                .as_call()
-                .is_some_and(|call| call.name == to)
-        });
-        (!of_to).then(|| Unmet::Mistyped { to: to.to_owned() })
+        self.known().unmet(reference)
     }
 
     /// Every reference of an event of the history that the history does not
     /// meet, as a finding.
     pub(super) fn reference_findings(&self) -> Vec<Finding> {
-        let mut findings = Vec::new();
-        for (name, object) in self.objects() {
-            let Some(event) = object.event() else {
-                continue;
-            };
-            for reference in event.references() {
-                if let Some(why) = self.unmet(&reference) {
-                    findings.push(Finding::Unmet {
-                        object: name.clone(),
-                        field: reference.field.to_owned(),
-                        named: reference.named.clone(),
-                        why,
-                    });
-                }
-            }
-        }
-        findings
+        let known = self.known();
+        self.objects()
+            .iter()
+            .flat_map(|(name, object)| known.unmet_findings(name, object))
+            .collect()
     }
 }

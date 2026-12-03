@@ -10,6 +10,59 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A check of objects that a DAG does not hold yet** (issue 81, law 131).
+  The new method `Dag::would_find(arriving, policy)` answers the findings
+  that `verify` reports of the arriving objects once the DAG holds them, of
+  the kinds `stranger`, `crossing`, `foreign`, `redundant`, `forged`,
+  `dated`, `below` and `unmet`. It refuses an arriving object that rests on
+  a name that neither the history nor the arriving objects hold. It reads
+  the linear order and the index that the DAG keeps, so it does not build
+  a second DAG. A program that admits objects from another program calls
+  it before it stores them. The new method `Finding::object` gives the
+  name of the print that a finding reports. `verify` and the new check
+  read one copy of each rule of one object: the new types `Known` and
+  `Places` of `dag/src/dag/` replace the methods of `Dag` that read only
+  the history and the walk of `Index::beneath`. The new `arriving_cost`
+  example measures the check against a second DAG. No stored byte and no
+  finding of `verify` changes.
+- **SPEC law 132: a digest's merge ends at the low water, or where no
+  closing lowers the view (issue #104).** A new property test checks, over
+  a run of appended lines, that each arrival that puts the view over its
+  high water leaves a view that costs at most the low water, or a view
+  that no admissible closing makes cheaper. The test helper that finds the
+  closings that lower a view takes the caller's line cost. The example
+  `digest_prefix` also measures a low water of 80% of the high water. No
+  behaviour and no stored byte changes.
+- **The new crate `prodrome-json`, a JSON reader for a small WebAssembly
+  module, and `#[derive(FromJson)]` in `prodrome-derive`.** `Tape::new`
+  checks a text once and writes one node of 16 bytes for each value; the
+  trait `FromJson` reads a typed value from the tape, and the crate
+  implements it for the types of the standard library that serde reads.
+  The derive writes the read of a struct or an enum from its declaration
+  and its `#[serde(...)]` options: `rename`, `rename_all`, `tag`,
+  `content`, `untagged`, `deny_unknown_fields`, `default`, `try_from`,
+  `from`, `into`, `transparent`, `skip`, `skip_serializing_if` and
+  `flatten`. It refuses every other option of `#[serde]` when the program
+  compiles, and it refuses `with`. A read refuses a missing field, an
+  `Option` field included, a wrong shape and an unknown variant, with the
+  path of the value. No crate of the core depends on it, and no stored
+  byte changes. Laws 128 to 130 check it against `serde_json` and serde's
+  derived `Deserialize`. The reader of `#[literal(...)]` and the reader of
+  `#[serde(...)]` share one reader of an attribute's options
+  (`derive/src/attribute.rs`).
+- **The store library cuts a pull's answer into pieces between groups**
+  (law 127). The new function `store::pieces::cut` divides the list that
+  `Lacking::lacking` gives into pieces, in its order. The caller gives each
+  object a group and a size in bytes. A cut falls only where every group
+  lies wholly on one side, so a replica that applies a piece never holds
+  only the oldest objects of a group, such as a thread of messages. The
+  new type `store::pieces::Schedule` gives the size of each piece: a small
+  first size, and then each size times a whole growth, up to a ceiling.
+  An application that sends the first piece small shows its first screen
+  sooner. The new `pieces_cut` example cuts a generated DAG of 30,000
+  objects in three ways. The answer of `Frontiers::answer` and the stored
+  format do not change. SPEC section 3 describes the cut.
+
 - **A declared schema can have a field whose type is a term** (issue 136).
   The schema language has the new field type `Term()`. A field of this type
   holds a term of SPEC section 7, such as a price or a goal, in the term's
@@ -51,10 +104,38 @@ constructor's fields never change, in any release.
   `Datum::terms` and `Registers::candidate_terms`. A term field that no
   register writes is no part of a price. No stored byte, schema text,
   schema name or reading of a register changes. SPEC section 6 states the
-  rules, and law 127 checks them.
+  rules, and law 133 checks them.
 
 ### Fixed
 
+- **A test shows that the pull request check on the roadmap store fails
+  when `verify` fails (#97).** The two steps of the `cargo (test)` job
+  that read the `roadmap-data` store are now one script,
+  `.github/scripts/verify-roadmap.sh`. The script runs the binary that the
+  pull request builds. It verifies and lists the store as a fresh checkout
+  holds it, and verifies a copy of the store after one write. A failed
+  command fails the step, and the step prints one `::error::` line that
+  names the state that `verify` refused. The script writes only to a
+  temporary copy and never to the checkout. The new test
+  `cli/tests/roadmap_check.rs` runs the script over three fixture stores:
+  a store that verifies, a store whose `.gitignore` does not name
+  `/.writes`, and a store with a damaged object. No stored byte changes.
+- **The viewer's list and an item's page read one standing (#96).** The
+  viewer decided in two places whether an item is open: the Typst list
+  (`typst/lib.typ`'s `roadmap`, with `_existed`) and the plain list that
+  `viewer/src/main.ts` shows before Typst loads. The item page did not
+  decide at all: it showed the row's state. So an item whose first event
+  is dated after the reader's clock was left out of the list, while its
+  page said "open". The new function `standing` in `viewer/src/view.ts`
+  gives each row `later`, `open` or `closed` once, and the Typst list, the
+  plain list and the item page read only that. The page of a `later` item
+  says when the item begins. `_existed` and the copy of its test in
+  `main.ts` are deleted. A row in the Typst package's data now has the key
+  `standing`, which the host gives (`typst/README.md`). The fixture store
+  `delta` gains the item `d-later`, dated in 2099. `viewer/test/stores.mjs`
+  checks over each fixture store, and `viewer/test/smoke.mjs` over the
+  site's store, that the list's open items are exactly the items whose page
+  says "open". No stored byte and no answer of the core changes.
 - **A store no longer writes an object that no reader can parse** (law
   126). An append refuses an event whose object would print nesting deeper
   than the 128 levels that the parser reads, with the nesting of the

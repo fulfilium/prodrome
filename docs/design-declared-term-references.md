@@ -6,7 +6,7 @@ a node of the graph of references, as a todo's spec is. Pull request 171
 graph: no walk, no `lacks`, no fetch and no loop detection read its
 references. This note gives the answer, the design, and the cost. For what
 was implemented, see `SPEC.md` section 6, "The price of a declared entity",
-and law 127.
+and law 133.
 
 ## 1. The answer: yes
 

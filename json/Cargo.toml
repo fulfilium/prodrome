@@ -1,0 +1,20 @@
+[package]
+name = "prodrome-json"
+description = "A JSON reader that checks a text once into a tape, and reads typed values from the tape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "../README.md"
+keywords = ["json", "wasm", "derive", "parser"]
+categories = ["encoding", "parser-implementations", "wasm"]
+
+[lib]
+name = "prodrome_json"
+path = "src/lib.rs"
+
+# Each dependency is here because a module of this crate needs it.
+[dependencies]
+# `#[derive(FromJson)]`, which this crate re-exports.
+prodrome-derive.workspace = true

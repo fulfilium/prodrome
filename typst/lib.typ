@@ -163,11 +163,12 @@
   }
 }
 
-/// Whether the todo exists at the instant the data was read at: the core's
-/// `begun`, the instant of the todo's first event of any kind, is at or
-/// before it (SPEC §6.7). A row exists for every todo the store mentions,
-/// the future's included, so the list keeps only the rows that pass.
-#let _existed(data, entry) = entry.begun <= data.at
+/// What an item's page says of its standing (`entry.standing`, which the
+/// host gives each row): its state where the item exists at `data.at`, and
+/// the instant it begins where it does not exist yet. The list shows the
+/// rows whose standing is `open` or `closed`, so the list and the page read
+/// one standing and cannot disagree.
+#let _standing(entry) = if entry.standing == "later" [begins #when(entry.begun)] else { entry.state }
 
 /// The rows in the core's list order (SPEC §6.7), which `prodrome list`
 /// prints too: most urgent first, then every row with no number, by id. The
@@ -241,8 +242,8 @@
   href: todo => "#/todo/" + todo,
   markup: false,
 ) = _look({
-  let open = listed(data).filter(e => e.state == "open" and _existed(data, e))
-  let closed = data.entries.filter(e => e.state != "open" and _existed(data, e)).sorted(key: _key)
+  let open = listed(data).filter(e => e.standing == "open")
+  let closed = data.entries.filter(e => e.standing == "closed").sorted(key: _key)
 
   heading(level: 1, title)
   _rule
@@ -426,7 +427,7 @@
     _div("facts", _sep(
       price(entry.value),
       state-of(entry.value),
-      entry.state,
+      _standing(entry),
       if entry.claimed != "" [claimed #entry.claimed],
       if entry.unconfirmed [unconfirmed],
       if entry.at not in (none, "") [since #when(entry.at)],

@@ -1,9 +1,13 @@
 //! `verify`'s check that no write falls below what it rests on (SPEC §6,
 //! law 32), in one pass over each entity's stream.
 
+use std::collections::BTreeSet;
+
+use super::known::Known;
 use crate::dag::Finding;
-use crate::registers::{inflationary, Folded, Stamp};
+use crate::registers::{fold, inflationary, Folded, Stamp};
 use prodrome_data::bitset::BitSet;
+use prodrome_data::event::{Envelope, Hash};
 use prodrome_data::fold::Product;
 use prodrome_data::schema::Schema;
 
@@ -60,13 +64,34 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
     findings
 }
 
-/// The inflationary registers of `folded`'s writes, read from the product
-/// of the first write of each entity ([`Product::climbing`]).
-pub(super) fn climbing<E: Schema>(folded: &Folded<E>) -> Vec<E::Register> {
-    folded
+/// Whether a write among `objects` writes an inflationary register, so
+/// that a write among them can fall below what it rests on.
+///
+/// The product of a write says whether its register is inflationary
+/// ([`Product::climbing`]). A composed schema's writes are of two schemas,
+/// so one write of each register that a write names is asked. Where none is
+/// inflationary, no write of `objects` can fall, and a check needs no fold.
+pub(super) fn climbs<'o, E: Schema + 'o>(
+    known: &Known<'_, E>,
+    objects: impl IntoIterator<Item = (&'o Hash, &'o Envelope<E>)>,
+) -> bool {
+    let mut asked = BTreeSet::new();
+    let mut probes = Vec::new();
+    for (name, object) in objects {
+        let Some(event) = object.event() else {
+            continue;
+        };
+        let mut fresh = false;
+        for register in event.writes() {
+            fresh |= asked.insert(register);
+        }
+        if fresh {
+            probes.extend(known.node(name));
+        }
+    }
+    fold(&probes)
         .entities()
-        .flat_map(|(_, stream)| inflationary(stream))
-        .collect()
+        .any(|(_, stream)| !inflationary(stream).is_empty())
 }
 
 /// The positions in `writes` of the writes that `writes[at]` rests on and

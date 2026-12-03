@@ -46,20 +46,15 @@ impl Registers<'_> {
             .collect();
         let mut candidates = Vec::new();
         for slot in slots {
-            let now = self.reading(slot);
-            let stamps = if now.is_empty() {
-                first.reading(slot)
+            let now = self.written(slot);
+            let writes = if now.is_empty() {
+                first.written(slot)
             } else {
                 now
             };
-            for stamp in stamps {
+            for (stamp, datum) in writes {
                 let schema = stamp.event.schema();
-                if !schema.holds_terms(slot) {
-                    continue;
-                }
-                // The reading of a register holds only writes to it, so each
-                // stamp gives the register a value.
-                if let Some(datum) = stamp.event.written(slot) {
+                if schema.holds_terms(slot) {
                     let value = schema.value(slot, datum).value();
                     candidates.push(value.terms().into_iter().cloned().collect());
                 }

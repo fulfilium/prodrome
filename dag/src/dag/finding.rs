@@ -258,6 +258,40 @@ impl Finding {
     pub fn short(&self) -> Short<'_> {
         Short(self)
     }
+
+    /// The name of the one print that this finding reports: the print that
+    /// is no object, or the object that breaks a rule of the DAG. A program
+    /// that checks objects from another program reads here which of them a
+    /// finding refuses.
+    ///
+    /// `None` for a finding about a file or a step of the store (`io`,
+    /// `garbage`, `leftover`, `quarantined`, `unignored`, `stale-heads`),
+    /// for a cycle, and for a parent that no object is (`broken`): the
+    /// objects that rest on a missing parent break no rule themselves.
+    #[must_use]
+    pub fn object(&self) -> Option<&Hash> {
+        match self {
+            Finding::Unread { name, .. }
+            | Finding::Uncanonical(name)
+            | Finding::Dated { name, .. } => Some(name),
+            Finding::Stranger { object, .. }
+            | Finding::Crossing { object, .. }
+            | Finding::Unsigned { object, .. }
+            | Finding::Unmet { object, .. } => Some(object),
+            Finding::Foreign { change, .. } | Finding::Redundant { change, .. } => Some(change),
+            Finding::Incomplete { snapshot, .. } => Some(snapshot),
+            Finding::Forged { signed } => Some(signed),
+            Finding::Below { write, .. } => Some(write),
+            Finding::Io(_)
+            | Finding::Garbage(_)
+            | Finding::Leftover(_)
+            | Finding::Quarantined(_)
+            | Finding::Unignored(_)
+            | Finding::Broken { .. }
+            | Finding::Cycle(_)
+            | Finding::StaleHeads { .. } => None,
+        }
+    }
 }
 
 /// A finding printed as its kind and its names ([`Finding::short`]): the

@@ -25,6 +25,7 @@ mod twins;
 mod writes;
 
 pub mod frontier;
+pub mod pieces;
 
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet};

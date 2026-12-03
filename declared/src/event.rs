@@ -139,12 +139,17 @@ impl Declared {
             .map(|(_, field)| &self.data[*field])
     }
 
+    /// The value that this event writes to `slot`. Every caller reads an
+    /// event from the stamps of that register, and a register holds only the
+    /// writes to it.
+    fn datum(&self, slot: Slot) -> &Datum {
+        self.written(slot)
+            .expect("a write joins only the registers it writes")
+    }
+
     /// The value written to `slot` under that register's order.
     fn valued(&self, slot: Slot) -> Valued<'_> {
-        let datum = self
-            .written(slot)
-            .expect("a write joins only the registers it writes");
-        self.schema.value(slot, datum)
+        self.schema.value(slot, self.datum(slot))
     }
 }
 
@@ -326,6 +331,16 @@ impl<'a> Registers<'a> {
             let next = Slot(self.held.len());
             self.held.push(Held::of(schema, next));
         }
+    }
+
+    /// The maximal writes to the register `slot` (as [`Product::reading`]
+    /// gives them), each with the value that it writes to the register.
+    #[must_use]
+    pub fn written(&self, slot: Slot) -> Vec<(&'a Stamp<Declared>, &'a Datum)> {
+        self.reading(slot)
+            .into_iter()
+            .map(|stamp| (stamp, stamp.event.datum(slot)))
+            .collect()
     }
 
     /// The register `slot`, where it is inflationary and held.

@@ -634,6 +634,48 @@ since this grammar has tuples and no mapping.
   as the log of a build (law 111). `conformance/finding.py` holds a store
   broken in each way, with its findings; a cycle has no case, because no
   store on disk holds one without a collision of SHA-256.
+  A finding about one print names that print as its OBJECT
+  (`Finding::object`): the print that is no object, or the object that
+  breaks a rule. The object of `redundant` and `foreign` is the change, of
+  `crossing`, `stranger`, `unsigned` and `unmet` the object, of
+  `incomplete` the snapshot, of `forged` the signature, of `below` the
+  write, of `dated`, `uncanonical` and the kinds of `Unread` the name. A
+  finding about a file or a step of the store, a cycle, and `broken` have
+  no object: the objects that rest on a missing parent break no rule
+  themselves.
+- **The check of arriving objects**, `would_find(arriving, policy)` of a
+  DAG, changes nothing. It answers, for the objects of `arriving` that the
+  history does not hold, the findings whose object is one of them that
+  `verify` reports of the history with them added, of the kinds that the
+  object and what it rests on decide: `stranger`, `crossing`, `foreign`,
+  `redundant`, `forged`, `dated`, `below` and `unmet` (law 131). An object
+  of `arriving` that the history holds is passed over. A program that
+  admits objects from another program calls the check before it stores
+  them, and refuses an object that it finds, because a store never takes
+  an object back.
+  - It refuses an arriving object that rests on a name that neither the
+    history nor `arriving` holds, with the refusal of the order. So it
+    reports no `broken`, and no `incomplete`, because a snapshot attests
+    exactly what it rests on. It refuses a history that has no linear
+    order, and a cycle among the arriving objects.
+  - It reports no `unsigned`. Whether an object is `unsigned` depends on
+    objects that it does not rest on: a signature rests on the object that
+    it signs, and the key of an actor can lie anywhere in the prodrome. So
+    an arriving signature or key can also change the findings of objects
+    that the history holds. A program that needs `unsigned` calls `verify`.
+  - A reference is no edge, so `unmet` reads every object of the history
+    and of `arriving`, and not only what the object rests on. The check
+    reads the objects of the history, and not the objects that wait outside
+    it (§3, "A replica").
+  - The check reads the linear order of the history and its index, which
+    the DAG keeps (law 59), and places each arriving object after the
+    order. For each arriving object, the deps rule walks the positions
+    between its least dep and its other deps, as `verify` does, and the
+    rules of the genesis, of a signature and of a reference look up each
+    name once. The date rule walks down from an event that the policy does
+    not confirm, and the rule of an inflationary register folds the writes
+    that a write to such a register rests on. For a change, both walks
+    reach the writes to its entity beneath it and its genesis.
 - **The check of law 1 over a directory**, `verify_prints(root)`, changes
   nothing and names no schema. Each file of `root/objects/` must be named
   `<name>.py` for a well-formed name, its bytes must hash to the name, they
@@ -714,6 +756,20 @@ since this grammar has tuples and no mapping.
   it never recorded, let go or forgot, or one that names a tip it no
   longer holds, as unknown, and answers that pull as one from a replica
   that holds nothing (law 47).
+- **A pull in pieces** is an answer that a store of record sends as
+  several pieces, each a part of the list of the objects that the replica
+  lacks, in the list's order. The store library cuts the list
+  (`store::pieces::cut`). The caller gives each object a group, for
+  example the thread of messages that the object belongs to, and a size in
+  bytes. A cut falls only at a place where every group lies wholly on one
+  side, so a replica never holds only the oldest objects of a group. The
+  objects between two such places form a block. A schedule gives the size
+  of each piece: a first size, and then each size times a whole growth, up
+  to a ceiling. Each piece takes whole blocks until it holds at least its
+  size, so a block larger than its piece's size is a piece of its own, or
+  ends the piece that it starts in. Groups whose objects come between each
+  other's in the order form one block, so such groups make large pieces.
+  The cut changes neither the answer nor what a piece records (law 127).
 - **A decision is the store of record's.** A question no monotone reading
   answers ("is it still standing, so I may perform?") is asked of a store on
   disk under its lock, and the record of its answer appended and synced
@@ -1178,7 +1234,7 @@ schema (`fold::stores`) holds a member whose functions are these prices,
 with `Absent` for an entity with none. A `Ref(x)` in a term of the store
 names the entity `x` of the store, and a `RefIn(store, x)` in a term of
 any member names the entity `x` of that store. Every reader of a link then
-reads the references of the terms as it reads a todo's (law 127). The walk
+reads the references of the terms as it reads a todo's (law 133). The walk
 steps to each node that a term names. `lacks` names each qualified
 reference to a store or an entity that the set does not hold, and a reader
 that fetches that store and builds the set again steps into it. An
@@ -3704,7 +3760,8 @@ replay above law 46), over the generated logs, summaries and costs of
 law 46. They say what a reader that keeps the view's text as a cached prefix
 may rely on. An appended line is one that has seen every line, so it
 comes last in the tree's order. A MERGE, seen from outside, is an arrival
-after which a part other than the new line differs.
+after which a part other than the new line differs. Law 132 says where
+a merge ends.
 
 88. **Equal waters are one budget.** Under `Waters::at(b)`, the view is
     the view that, after each arrival, closes while it costs more than
@@ -4473,11 +4530,139 @@ Law 126 is the append's bound on the nesting of an object (§3,
     `declared_term.rs::a_term_field_is_written_as_deep_as_a_reader_parses`,
     `declared_term.rs::the_term_vectors_read_as_frozen`.
 
-Law 127 is the price of a declared entity (§6, "The price of a declared
+Law 127 is a pull that a store of record answers in several pieces (§3,
+"A pull in pieces"), over generated DAGs of todo events where each object
+rests on none, one or two earlier objects, over generated groupings and
+over generated schedules. A grouping gives each object the entity of its
+event, a digit of its name, a run of places in the order, the object
+itself, or one group for every object. A pull starts from nothing, or from
+the frontier of a piece that sent a drawn number of objects. The law is
+over sequences, so it runs at 20,000 cases before a change to the cut.
+
+127. **A pull in pieces is cut only between groups.** The cut of a list of
+    lacking objects by a grouping and a schedule gives pieces with these
+    properties. (a) The pieces, joined in order, are the list that the
+    answer lacks, in its order, and no piece is empty. (b) No group has an
+    object on each side of a cut. (c) Each piece but the last holds at
+    least its size of the schedule, and each piece without its last block
+    holds less than its size. (d) A replica that applies the pieces in
+    order holds the parents of each object before it takes the object, and
+    after the last piece it holds every object of the store. A schedule
+    refuses a ceiling below its first size, and its sizes grow by the
+    growth up to the ceiling.
+    `pieces.rs::a_pull_in_pieces_is_cut_between_groups`,
+    `pieces.rs::a_schedule_grows_to_its_ceiling`.
+Laws 128 to 130 are about the crate `prodrome-json`, a reader of JSON
+for a program, such as a WebAssembly module, that reads the answers of a
+server into typed values. The reader reads no store, and no stored byte
+depends on it. It reads a text in two steps. The first step checks the
+text once and writes a tape, which is a list of one node for each value
+of the text. The second step, `FromJson::read`, reads a typed value from
+the tape. `#[derive(FromJson)]` writes the second step for a struct or an
+enum from its declaration and its `#[serde(...)]` options, and it refuses
+an option that it does not read when the program compiles. The oracle of
+the laws is `serde_json`, with the feature `float_roundtrip`, so that both
+readers round each number to the nearest `f64`.
+
+128. **The tape reads JSON as `serde_json` does.** The tape accepts a
+    text exactly where `serde_json` reads the text as a
+    `serde_json::Value`, and it reads each accepted text as that value:
+    the same strings, the same members with the last value of a key that
+    an object gives twice, and the same numbers, where an integer in the
+    range of `u64` or of `i64` is an integer, and any other number is the
+    nearest `f64`. The texts are generated: valid texts with escapes,
+    surrogate pairs and lone surrogates, characters of several bytes,
+    numbers beyond the ranges of `u64` and of `f64`, and whitespace; the
+    same texts after up to three changes to their bytes; texts at the
+    bound of 127 levels of nesting; and texts at the edges of the grammar.
+    `json_tape.rs::the_tape_reads_a_text_as_serde_json_reads_it`,
+    `json_tape.rs::the_tape_refuses_a_changed_text_as_serde_json_refuses_it`,
+    `json_tape.rs::the_tape_nests_as_deep_as_serde_json`,
+    `json_tape.rs::the_tape_agrees_with_serde_json_at_the_edges`.
+
+129. **A derived read reads what serde prints.** For generated values of
+    types that derive serde's `Serialize` and `Deserialize` and
+    `FromJson`, and that together use each option of `#[serde]` that the
+    derive reads, the read of the text that `serde_json` prints for a
+    value, compact or pretty, gives the value, and the value that serde's
+    `Deserialize` gives. A key that the type does not declare is passed
+    over, except in a type marked `deny_unknown_fields`. Such a type sees
+    the keys that serde's read gives it. A flattened struct, and a
+    flattened enum that serde tags beside its content, see only the keys
+    that they declare. A flattened enum that serde tags inside its object
+    sees the keys that the outer struct and the earlier flattened fields
+    do not take. The content of a variant that serde tags inside its
+    object does not hold the tag.
+    `json_read.rs::a_derived_read_reads_what_serde_prints`,
+    `json_read.rs::a_derived_read_passes_over_an_unknown_key`,
+    `json_read.rs::a_flattened_field_sees_the_keys_that_remain`,
+    `json_read.rs::a_derived_type_reads_inside_a_hand_written_read`.
+
+130. **A derived read refuses with the path of the value.** A read
+    refuses an object that lacks a required field, with the path of the
+    object and the name of the field. A field of type `Option` is
+    required, and only a field marked `default` or `skip_serializing_if`,
+    or a field of a struct marked `default`, may be missing. A read
+    refuses a value of a wrong shape and an integer outside the range of
+    its type with the path of the value, as in `[0].text: expected a
+    string, found an integer`. It refuses a name that no variant of an
+    enum has, where serde writes the name outside the content, inside it
+    or beside it, with the path of the name; it refuses a variant marked
+    `skip`; it refuses an unknown key under `deny_unknown_fields`, in a
+    struct, in the content of a newtype variant and in a flattened enum,
+    and a key given twice for one field; and it refuses a value that the
+    conversion of `try_from` refuses, with the conversion's message.
+    serde refuses each of these values too, except the missing `Option`
+    field, which serde reads as `None`.
+    `json_read.rs::a_missing_field_is_refused_with_its_path`,
+    `json_read.rs::a_wrong_shape_is_refused_with_its_path`,
+    `json_read.rs::an_unknown_arm_is_refused_with_its_path`,
+    `json_read.rs::a_skipped_variant_and_a_refused_conversion_are_refused`,
+    `json_read.rs::a_field_given_twice_is_refused`.
+
+Law 131 is §3's check of arriving objects, over generated histories at a
+declared schema with an inflationary register and a checked reference.
+A history holds several geneses, changes that name any object as their
+genesis and any objects as their deps, events dated in any order under a
+policy that confirms one of two actors, signatures that verify and
+signatures that do not, keys, levels that can fall, and citations that
+name any object or a name that no object has. Each object is named by the
+hash of its print. A cut splits the history: the DAG holds the objects
+before it, and the objects after it arrive, with some objects before it
+that arrive again. The law is over sequences, so it runs at 20,000 cases
+before a change to the check.
+
+131. **The check of arriving objects is `verify` of the union.** For every
+    history and every cut, the findings of `would_find` are, as a
+    multiset, the findings of `verify` of the history with the arriving
+    objects added whose object is an arriving object that the history does
+    not hold, apart from `unsigned`. Where an object that arriving objects
+    rest on does not arrive, `would_find` refuses exactly when `verify` of
+    the history with the arriving objects added finds a `broken` parent.
+    `arriving.rs::the_check_of_arrivals_is_verify_of_the_union`,
+    `arriving.rs::the_check_refuses_an_arrival_whose_parent_is_missing`.
+
+132. **A merge ends at the low water, or where no closing lowers the
+    view.** This law is about a digest's view under two waters, as laws
+    88 to 91 are, over the same generated logs, summaries, line costs and
+    waters. When an appended line that costs `c` arrives at a view that
+    costs `v`, and `v + c > high`, the new view costs at most the low
+    water, or no closing that the new view may still make lowers its
+    cost. A closing lowers the cost when all its nodes have a summary and
+    each leftward prefix of it costs less than the parts that it replaces
+    (law 46). So a reader may rely on this: after a merge, the view stays
+    over the low water only when a summary is missing, or when no summary
+    is shorter than what it replaces. With law 89, the law gives a reader
+    the whole cycle of the view: an arrival that does not pass the high
+    water adds a part at the end, and an arrival that passes it brings
+    the view down to the low water, as far as the summaries allow.
+    `digest_waters.rs::a_merge_ends_at_the_low_water_unless_no_closing_lowers`.
+
+Law 133 is the price of a declared entity (§6, "The price of a declared
 entity"), which makes each entity of a declared schema a node of a set of
 stores (§7.2).
 
-127. **A term of a register is an edge of the graph of references.** For
+133. **A term of a register is an edge of the graph of references.** For
     generated stores of aims, whose terms name aims of their own store, of
     a second store and of a store that no set holds, as a term or in a
     list: the member of each store maps each aim to the term that its

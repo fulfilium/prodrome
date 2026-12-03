@@ -6,6 +6,7 @@
 mod common;
 
 mod append_basis;
+mod arriving;
 mod axis_vectors;
 mod bodies;
 mod both;
@@ -48,6 +49,8 @@ mod frontier;
 mod frontier_reach;
 mod fuzz;
 mod husk;
+mod json_read;
+mod json_tape;
 mod kit;
 mod link_laws;
 mod link_vectors;
@@ -66,6 +69,7 @@ mod nest_histories;
 mod note;
 mod observe;
 mod order_laws;
+mod pieces;
 mod policy;
 mod printable;
 mod readable;

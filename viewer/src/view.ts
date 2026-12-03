@@ -116,6 +116,34 @@ export interface Entry {
 }
 
 /**
+ * Where an item stands at the instant of a reading:
+ *
+ * - `later`: no event of the item is dated at or before the instant, so the
+ *   item does not exist yet (SPEC §6.7, law 87);
+ * - `open`: the item exists, and its state is `open`;
+ * - `closed`: the item exists, and its state is another state, such as
+ *   `completed` or `cancelled`.
+ */
+export type Standing = "later" | "open" | "closed";
+
+/**
+ * The standing of a row at `at`. This is the one place where the viewer
+ * decides whether an item is open. The list shows the `open` rows and the
+ * `closed` rows, and the page of an item shows the same standing, so the
+ * list and the page cannot disagree. A row's `begun` and `at` are ISO
+ * instants of one length, so their order as text is their order in time.
+ */
+export function standing(entry: Entry, at: string): Standing {
+  if (entry.begun > at) return "later";
+  return entry.state === "open" ? "open" : "closed";
+}
+
+/** An §6.7 row with its standing at the instant of the reading: the row that the list and the item page read. */
+export interface Item extends Entry {
+  standing: Standing;
+}
+
+/**
  * What a todo's function refers to: a todo of its own store (`Ref`), or an
  * entity of the store whose genesis is `store` (`RefIn`, SPEC §7.2).
  */
@@ -173,7 +201,7 @@ export interface Marks {
 /** What `typst/lib.typ` reads — see typst/README.md. */
 export interface View {
   at: string;
-  entries: Entry[];
+  entries: Item[];
   /** The rows' todo ids in the core's list order (SPEC §6.7). */
   order: string[];
   records: Record<string, Record<string, unknown>>;
@@ -341,7 +369,7 @@ export function read(
 
   const view = {
     at: rows.at,
-    entries: rows.entries,
+    entries: rows.entries.map((entry) => ({ ...entry, standing: standing(entry, rows.at) })),
     order: rows.order,
     records: rows.records,
     created: rows.created,

@@ -1,6 +1,6 @@
 [package]
 name = "prodrome-derive"
-description = "The derive macro of the literal codec of prodrome-data and prodrome-core"
+description = "The derive macros of the literal codec of prodrome-data and prodrome-core, and of the JSON reader of prodrome-json"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -28,3 +28,5 @@ syn = "2"
 [dev-dependencies]
 # The examples on the derive's page use the core's codec.
 prodrome-core = { path = "../core" }
+# The examples of `FromJson` read JSON.
+prodrome-json = { path = "../json" }
