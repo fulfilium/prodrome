@@ -47,6 +47,8 @@ mod frontier;
 mod frontier_reach;
 mod fuzz;
 mod husk;
+mod json_read;
+mod json_tape;
 mod kit;
 mod link_laws;
 mod link_vectors;

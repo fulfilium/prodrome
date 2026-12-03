@@ -10,6 +10,24 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The new crate `prodrome-json`, a JSON reader for a small WebAssembly
+  module, and `#[derive(FromJson)]` in `prodrome-derive`.** `Tape::new`
+  checks a text once and writes one node of 16 bytes for each value; the
+  trait `FromJson` reads a typed value from the tape, and the crate
+  implements it for the types of the standard library that serde reads.
+  The derive writes the read of a struct or an enum from its declaration
+  and its `#[serde(...)]` options: `rename`, `rename_all`, `tag`,
+  `content`, `untagged`, `deny_unknown_fields`, `default`, `try_from`,
+  `from`, `into`, `transparent`, `skip`, `skip_serializing_if` and
+  `flatten`. It refuses every other option of `#[serde]` when the program
+  compiles, and it refuses `with`. A read refuses a missing field, an
+  `Option` field included, a wrong shape and an unknown variant, with the
+  path of the value. No crate of the core depends on it, and no stored
+  byte changes. Laws 127 to 129 check it against `serde_json` and serde's
+  derived `Deserialize`. The reader of `#[literal(...)]` and the reader of
+  `#[serde(...)]` share one reader of an attribute's options
+  (`derive/src/attribute.rs`).
+
 - **A declared schema can have a field whose type is a term** (issue 136).
   The schema language has the new field type `Term()`. A field of this type
   holds a term of SPEC section 7, such as a price or a goal, in the term's

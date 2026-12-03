@@ -1,4 +1,6 @@
 //! `#[derive(Literal)]`: the stored form of a type, written from the type.
+//! `#[derive(FromJson)]`: the read of a type from JSON, written from the
+//! type and its `#[serde(...)]` options.
 //!
 //! A type that a store holds needs a `Literal` impl
 //! (`prodrome::literal::codec::Literal`): its constructors with their field
@@ -12,7 +14,9 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::pedantic)]
 
+mod attribute;
 mod expand;
+mod json;
 mod options;
 mod shape;
 
@@ -293,6 +297,115 @@ pub fn derive_literal(input: TokenStream) -> TokenStream {
     shape::Derived::parse(&input)
         .map_or_else(syn::Error::into_compile_error, |derived| {
             expand::expand(&derived)
+        })
+        .into()
+}
+
+/// Writes `prodrome_json::FromJson` for a struct or an enum, from the
+/// declaration and its `#[serde(...)]` options, so that a read accepts the
+/// text that serde's `Serialize` prints for the type.
+///
+/// `prodrome-json` re-exports the derive, so a program writes
+/// `#[derive(prodrome_json::FromJson)]`. The code that the derive writes
+/// calls `::prodrome_json`.
+///
+/// # The forms
+///
+/// - A struct with named fields reads from an object. The derive also
+///   writes `FromMembers`, the read from the members of an object, so that
+///   another struct can hold the struct in a field marked `flatten`.
+/// - A struct with one unnamed field reads as its field. A struct with two
+///   or more unnamed fields reads from an array of its fields, and a unit
+///   struct reads from `null`.
+/// - An enum reads as serde tags it: by default a string for a unit
+///   variant, or an object of one member whose key names the variant;
+///   with `tag`, the member `tag` of the variant's object, and the derive
+///   also writes `FromMembers`; with `tag` and `content`, the member `tag`
+///   beside the member `content`, and the derive also writes
+///   `FromMembers`; with `untagged`, the first variant that reads the value.
+///
+/// # The rules of a read
+///
+/// - A read refuses a value of a wrong shape, with its path, as in
+///   `[0].text: expected a string, found a number`.
+/// - A read refuses a missing field, an `Option` field included. A field
+///   marked `default` or `skip_serializing_if` may be missing, and reads as
+///   its default; under `default` on the struct, every field may be
+///   missing.
+/// - A read passes over an unknown key, except under
+///   `deny_unknown_fields`, where it refuses the key as serde does. It
+///   refuses a key given twice for one field.
+/// - A read refuses a name that no variant has.
+///
+/// # The options
+///
+/// The derive reads `rename`, `rename_all`, `tag`, `content`, `untagged`,
+/// `deny_unknown_fields`, `default`, `try_from`, `from`, `into` (with
+/// `from` or `try_from` of the same type), `transparent`, `skip`,
+/// `skip_serializing_if` and `flatten`. It refuses every other option of
+/// `#[serde]` when the program compiles, because an option that it does
+/// not read could change what serde prints. It refuses `with`: give such a
+/// field a type with a hand-written `FromJson`. It refuses a generic type.
+///
+/// ```compile_fail
+/// #[derive(prodrome_json::FromJson)]
+/// struct Row {
+///     #[serde(alias = "name")]
+///     who: String,
+/// }
+/// ```
+///
+/// ```compile_fail
+/// #[derive(prodrome_json::FromJson)]
+/// struct Row {
+///     #[serde(with = "a_module")]
+///     who: String,
+/// }
+/// ```
+///
+/// # An example
+///
+/// ```
+/// use prodrome_json::{from_str, FromJson};
+///
+/// /// Who said a line.
+/// #[derive(Debug, PartialEq, FromJson)]
+/// #[serde(tag = "who", rename_all = "lowercase")]
+/// enum Speaker {
+///     Ada,
+///     Guest { name: String },
+/// }
+///
+/// /// A line of a page.
+/// #[derive(Debug, PartialEq, FromJson)]
+/// struct Row {
+///     index: u32,
+///     text: String,
+///     #[serde(default, skip_serializing_if = "Option::is_none")]
+///     at: Option<f64>,
+///     #[serde(flatten)]
+///     who: Speaker,
+/// }
+///
+/// let rows: Vec<Row> = from_str(
+///     r#"[{"index": 0, "text": "hi", "who": "ada"},
+///         {"index": 1, "text": "yo", "at": 1.5, "who": "guest", "name": "cy"}]"#,
+/// )
+/// .expect("two rows");
+/// assert_eq!(rows[1].who, Speaker::Guest { name: "cy".to_owned() });
+///
+/// let refused = from_str::<Vec<Row>>(r#"[{"index": 0, "text": 1, "who": "ada"}]"#);
+/// assert_eq!(
+///     refused.map_err(|refused| refused.to_string()),
+///     Err("[0].text: expected a string, found an integer".to_owned())
+/// );
+/// ```
+#[proc_macro_derive(FromJson, attributes(serde))]
+pub fn derive_from_json(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    json::Derived::parse(&input)
+        .map_or_else(syn::Error::into_compile_error, |derived| {
+            json::expand(&derived)
         })
         .into()
 }

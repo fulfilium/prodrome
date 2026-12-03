@@ -88,6 +88,13 @@ prodrome-core = { path = ".", features = ["laws"] }
 # The evaluator with the definition of a standing (`fpl::standing`), which
 # the laws of `docs/design-loops-heal.md` use as their oracle.
 prodrome-fpl = { workspace = true, features = ["oracle"] }
+# Laws 127 to 129 check the JSON reader of `prodrome-json` against
+# `serde_json` and serde's derived `Deserialize`. `float_roundtrip` makes
+# `serde_json` read each float as the nearest `f64`, as the tape does, so
+# that the laws compare two exact readers.
+prodrome-json.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
 # The tests compare the printable set of SPEC section 2, which is a table in
 # this crate, with the General_Category data of Unicode 16.0.0 that version
 # 1.1.0 of this dependency holds. The version is exact: a version with the

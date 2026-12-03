@@ -4438,6 +4438,66 @@ Law 126 is the append's bound on the nesting of an object (§3,
     `declared_term.rs::a_term_field_is_written_as_deep_as_a_reader_parses`,
     `declared_term.rs::the_term_vectors_read_as_frozen`.
 
+Laws 127 to 129 are about the crate `prodrome-json`, a reader of JSON
+for a program, such as a WebAssembly module, that reads the answers of a
+server into typed values. The reader reads no store, and no stored byte
+depends on it. It reads a text in two steps. The first step checks the
+text once and writes a tape, which is a list of one node for each value
+of the text. The second step, `FromJson::read`, reads a typed value from
+the tape. `#[derive(FromJson)]` writes the second step for a struct or an
+enum from its declaration and its `#[serde(...)]` options, and it refuses
+an option that it does not read when the program compiles. The oracle of
+the laws is `serde_json`, with the feature `float_roundtrip`, so that both
+readers round each number to the nearest `f64`.
+
+127. **The tape reads JSON as `serde_json` does.** The tape accepts a
+    text exactly where `serde_json` reads the text as a
+    `serde_json::Value`, and it reads each accepted text as that value:
+    the same strings, the same members with the last value of a key that
+    an object gives twice, and the same numbers, where an integer in the
+    range of `u64` or of `i64` is an integer, and any other number is the
+    nearest `f64`. The texts are generated: valid texts with escapes,
+    surrogate pairs and lone surrogates, characters of several bytes,
+    numbers beyond the ranges of `u64` and of `f64`, and whitespace; the
+    same texts after up to three changes to their bytes; texts at the
+    bound of 127 levels of nesting; and texts at the edges of the grammar.
+    `json_tape.rs::the_tape_reads_a_text_as_serde_json_reads_it`,
+    `json_tape.rs::the_tape_refuses_a_changed_text_as_serde_json_refuses_it`,
+    `json_tape.rs::the_tape_nests_as_deep_as_serde_json`,
+    `json_tape.rs::the_tape_agrees_with_serde_json_at_the_edges`.
+
+128. **A derived read reads what serde prints.** For generated values of
+    types that derive serde's `Serialize` and `Deserialize` and
+    `FromJson`, and that together use each option of `#[serde]` that the
+    derive reads, the read of the text that `serde_json` prints for a
+    value, compact or pretty, gives the value, and the value that serde's
+    `Deserialize` gives. A key that the type does not declare is passed
+    over, except in a type marked `deny_unknown_fields`.
+    `json_read.rs::a_derived_read_reads_what_serde_prints`,
+    `json_read.rs::a_derived_read_passes_over_an_unknown_key`,
+    `json_read.rs::a_derived_type_reads_inside_a_hand_written_read`.
+
+129. **A derived read refuses with the path of the value.** A read
+    refuses an object that lacks a required field, with the path of the
+    object and the name of the field. A field of type `Option` is
+    required, and only a field marked `default` or `skip_serializing_if`,
+    or a field of a struct marked `default`, may be missing. A read
+    refuses a value of a wrong shape and an integer outside the range of
+    its type with the path of the value, as in `[0].text: expected a
+    string, found an integer`. It refuses a name that no variant of an
+    enum has, where serde writes the name outside the content, inside it
+    or beside it, with the path of the name; it refuses a variant marked
+    `skip`; it refuses an unknown key under `deny_unknown_fields`, and a
+    key given twice for one field; and it refuses a value that the
+    conversion of `try_from` refuses, with the conversion's message.
+    serde refuses each of these values too, except the missing `Option`
+    field, which serde reads as `None`.
+    `json_read.rs::a_missing_field_is_refused_with_its_path`,
+    `json_read.rs::a_wrong_shape_is_refused_with_its_path`,
+    `json_read.rs::an_unknown_arm_is_refused_with_its_path`,
+    `json_read.rs::a_skipped_variant_and_a_refused_conversion_are_refused`,
+    `json_read.rs::a_field_given_twice_is_refused`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

@@ -497,6 +497,7 @@ dependencies = [
  "prodrome-declared",
  "prodrome-digest",
  "prodrome-fpl",
+ "prodrome-json",
  "prodrome-memo",
  "prodrome-nest",
  "prodrome-reading",
@@ -505,6 +506,8 @@ dependencies = [
  "prodrome-term",
  "prodrome-todo",
  "proptest",
+ "serde",
+ "serde_json",
  "sha2",
  "thiserror",
  "unicode-general-category",
@@ -546,6 +549,7 @@ version = "0.12.0"
 dependencies = [
  "proc-macro2",
  "prodrome-core",
+ "prodrome-json",
  "quote",
  "syn 2.0.119",
 ]
@@ -577,6 +581,13 @@ dependencies = [
  "prodrome-core",
  "proptest",
  "serde_json",
+]
+
+[[package]]
+name = "prodrome-json"
+version = "0.12.0"
+dependencies = [
+ "prodrome-derive",
 ]
 
 [[package]]
