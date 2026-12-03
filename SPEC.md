@@ -634,6 +634,48 @@ since this grammar has tuples and no mapping.
   as the log of a build (law 111). `conformance/finding.py` holds a store
   broken in each way, with its findings; a cycle has no case, because no
   store on disk holds one without a collision of SHA-256.
+  A finding about one print names that print as its OBJECT
+  (`Finding::object`): the print that is no object, or the object that
+  breaks a rule. The object of `redundant` and `foreign` is the change, of
+  `crossing`, `stranger`, `unsigned` and `unmet` the object, of
+  `incomplete` the snapshot, of `forged` the signature, of `below` the
+  write, of `dated`, `uncanonical` and the kinds of `Unread` the name. A
+  finding about a file or a step of the store, a cycle, and `broken` have
+  no object: the objects that rest on a missing parent break no rule
+  themselves.
+- **The check of arriving objects**, `would_find(arriving, policy)` of a
+  DAG, changes nothing. It answers, for the objects of `arriving` that the
+  history does not hold, the findings whose object is one of them that
+  `verify` reports of the history with them added, of the kinds that the
+  object and what it rests on decide: `stranger`, `crossing`, `foreign`,
+  `redundant`, `forged`, `dated`, `below` and `unmet` (law 131). An object
+  of `arriving` that the history holds is passed over. A program that
+  admits objects from another program calls the check before it stores
+  them, and refuses an object that it finds, because a store never takes
+  an object back.
+  - It refuses an arriving object that rests on a name that neither the
+    history nor `arriving` holds, with the refusal of the order. So it
+    reports no `broken`, and no `incomplete`, because a snapshot attests
+    exactly what it rests on. It refuses a history that has no linear
+    order, and a cycle among the arriving objects.
+  - It reports no `unsigned`. Whether an object is `unsigned` depends on
+    objects that it does not rest on: a signature rests on the object that
+    it signs, and the key of an actor can lie anywhere in the prodrome. So
+    an arriving signature or key can also change the findings of objects
+    that the history holds. A program that needs `unsigned` calls `verify`.
+  - A reference is no edge, so `unmet` reads every object of the history
+    and of `arriving`, and not only what the object rests on. The check
+    reads the objects of the history, and not the objects that wait outside
+    it (§3, "A replica").
+  - The check reads the linear order of the history and its index, which
+    the DAG keeps (law 59), and places each arriving object after the
+    order. For each arriving object, the deps rule walks the positions
+    between its least dep and its other deps, as `verify` does, and the
+    rules of the genesis, of a signature and of a reference look up each
+    name once. The date rule walks down from an event that the policy does
+    not confirm, and the rule of an inflationary register folds the writes
+    that a write to such a register rests on. For a change, both walks
+    reach the writes to its entity beneath it and its genesis.
 - **The check of law 1 over a directory**, `verify_prints(root)`, changes
   nothing and names no schema. Each file of `root/objects/` must be named
   `<name>.py` for a well-formed name, its bytes must hash to the name, they
@@ -4541,6 +4583,28 @@ readers round each number to the nearest `f64`.
     `json_read.rs::an_unknown_arm_is_refused_with_its_path`,
     `json_read.rs::a_skipped_variant_and_a_refused_conversion_are_refused`,
     `json_read.rs::a_field_given_twice_is_refused`.
+
+Law 131 is §3's check of arriving objects, over generated histories at a
+declared schema with an inflationary register and a checked reference.
+A history holds several geneses, changes that name any object as their
+genesis and any objects as their deps, events dated in any order under a
+policy that confirms one of two actors, signatures that verify and
+signatures that do not, keys, levels that can fall, and citations that
+name any object or a name that no object has. Each object is named by the
+hash of its print. A cut splits the history: the DAG holds the objects
+before it, and the objects after it arrive, with some objects before it
+that arrive again. The law is over sequences, so it runs at 20,000 cases
+before a change to the check.
+
+131. **The check of arriving objects is `verify` of the union.** For every
+    history and every cut, the findings of `would_find` are, as a
+    multiset, the findings of `verify` of the history with the arriving
+    objects added whose object is an arriving object that the history does
+    not hold, apart from `unsigned`. Where an object that arriving objects
+    rest on does not arrive, `would_find` refuses exactly when `verify` of
+    the history with the arriving objects added finds a `broken` parent.
+    `arriving.rs::the_check_of_arrivals_is_verify_of_the_union`,
+    `arriving.rs::the_check_refuses_an_arrival_whose_parent_is_missing`.
 
 ## 10. Non-goals
 

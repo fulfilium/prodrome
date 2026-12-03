@@ -1,6 +1,7 @@
 //! The DAG as a value, with no files (SPEC §3). The module `store` of
 //! `prodrome-core` keeps the files around a DAG.
 
+mod arriving;
 mod below;
 mod decode;
 mod facts;
@@ -8,6 +9,8 @@ mod finding;
 mod heads;
 mod history;
 mod index;
+mod known;
+mod places;
 mod reach;
 mod reference;
 
@@ -17,7 +20,8 @@ pub use decode::{decode, read_print};
 pub use finding::{Excluded, Finding, Short, Unread};
 pub use heads::Heads;
 use history::History;
-use index::Index;
+use known::Known;
+use places::Places;
 pub use reach::Reach;
 pub use reference::Unmet;
 
@@ -25,7 +29,6 @@ use crate::policy::Policy;
 use crate::registers::{fold, Genesis, Node};
 use crate::sign::{Proof, Proved, Registrar};
 use crate::spread::spread;
-use prodrome_data::change::Change;
 use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
 use prodrome_data::husk::{Form, HuskObject, Sender, Stored};
 use prodrome_data::literal::{Datetime, ProdromeError};
@@ -319,15 +322,7 @@ impl<E> Dag<E> {
     /// `seeds` and everything they rest on. A name that this DAG lacks is in
     /// the result, and the walk stops there.
     pub fn closure(&self, seeds: impl IntoIterator<Item = Hash>) -> BTreeSet<Hash> {
-        let mut found = BTreeSet::new();
-        let mut pending: Vec<Hash> = seeds.into_iter().collect();
-        while let Some(name) = pending.pop() {
-            if let Some(object) = self.objects().get(&name).filter(|_| !found.contains(&name)) {
-                pending.extend(parents_of(object));
-            }
-            found.insert(name);
-        }
-        found
+        self.known().closure(seeds)
     }
 
     /// `seeds` and every object that rests on them, the dual of
@@ -417,10 +412,7 @@ impl<E> Dag<E> {
     /// Is `name` a legacy root, a `Sealed` with no `prev`?
     #[doc(hidden)]
     pub fn is_root(&self, name: &Hash) -> bool {
-        matches!(
-            self.objects().get(name),
-            Some(Envelope::Sealed { prev: None, .. })
-        )
+        self.known().is_root(name)
     }
 
     /// The genesis of every prodrome: each `Genesis`, and the least legacy
@@ -442,20 +434,17 @@ impl<E> Dag<E> {
     /// The registers' key for the prodrome that `genesis` starts: `None` for
     /// a legacy root.
     pub fn key(&self, genesis: &Hash) -> Genesis {
-        (!self.is_root(genesis)).then(|| genesis.clone())
+        self.known().key(genesis)
     }
 
     /// The prodrome `object` is in: a signature's is what it signs'.
     pub(crate) fn prodrome(&self, name: &Hash, object: &Envelope<E>) -> Genesis {
-        match object {
-            Envelope::Sealed { .. } | Envelope::Woven { .. } => None,
-            Envelope::Genesis(_) => self.key(name),
-            Envelope::Signed(signed) => self
-                .objects()
-                .get_key_value(&signed.object)
-                .and_then(|(name, object)| self.prodrome(name, object)),
-            other => other.genesis().and_then(|genesis| self.key(genesis)),
-        }
+        self.known().prodrome(name, object)
+    }
+
+    /// The objects of the history, with no object arriving.
+    fn known(&self) -> Known<'_, E> {
+        Known::new(self.objects(), &[])
     }
 
     /// The genesis of the prodrome of the object `name` (SPEC §3); for the
@@ -560,12 +549,7 @@ impl<E: Schema> Dag<E> {
     /// One object as the registers read it, in this DAG's prodromes.
     #[doc(hidden)]
     pub fn node(&self, name: &Hash) -> Option<Node<E>> {
-        let (name, object) = self.objects().get_key_value(name)?;
-        Some(Node::placed(
-            name.clone(),
-            object,
-            self.prodrome(name, object),
-        ))
+        self.known().node(name)
     }
 
     /// The findings of SPEC §3, "`verify`": every print that is not an
@@ -610,12 +594,16 @@ impl<E: Schema> Dag<E> {
         }
         findings.extend(broken);
         findings.extend(self.signature_findings());
-        let ordered = self.history.indexed();
+        let known = self.known();
+        let places = self
+            .history
+            .indexed()
+            .map(|(order, index)| Places::of(order, index));
         for (name, object) in self.objects() {
-            findings.extend(self.genesis_findings(name, object));
+            findings.extend(known.genesis_findings(name, object));
             match object {
                 Envelope::Change(change) => {
-                    findings.extend(self.deps_findings(name, change, &ordered));
+                    findings.extend(known.deps_findings(name, change, places.as_ref()));
                 }
                 Envelope::Snapshot(_) => findings.extend(
                     self.closure(parents_of(object))
@@ -639,25 +627,7 @@ impl<E: Schema> Dag<E> {
     /// ([`below::findings`]). Of a DAG with no history (a cycle), it finds
     /// nothing.
     fn below_findings(&self) -> Vec<Finding> {
-        // The product of a write says whether its register is inflationary.
-        // A composed schema's writes are of two schemas, so one write of each
-        // register that a write names is asked. Where none is inflationary,
-        // no write can fall, and there is no fold.
-        let mut asked = BTreeSet::new();
-        let mut probes = Vec::new();
-        for (name, object) in self.objects() {
-            let Some(event) = object.event() else {
-                continue;
-            };
-            let mut fresh = false;
-            for register in event.writes() {
-                fresh |= asked.insert(register);
-            }
-            if fresh {
-                probes.extend(self.node(name));
-            }
-        }
-        if below::climbing(&fold(&probes)).is_empty() {
+        if !below::climbs(&self.known(), self.objects()) {
             return Vec::new();
         }
         match self.nodes().or_else(|_| self.interior().nodes()) {
@@ -673,11 +643,7 @@ impl<E: Schema> Dag<E> {
         let proof = Proof::of(self, &Registrar::Anyone);
         let mut findings = Vec::new();
         for (name, object) in self.objects() {
-            if matches!(object, Envelope::Signed(signed) if !signed.verifies()) {
-                findings.push(Finding::Forged {
-                    signed: name.clone(),
-                });
-            }
+            findings.extend(Known::forged(name, object));
             if let Some(event) = object.event() {
                 match proof.standing(name) {
                     Proved::Proven | Proved::Vouched => {}
@@ -693,125 +659,6 @@ impl<E: Schema> Dag<E> {
             }
         }
         findings
-    }
-
-    /// §3: an object names a genesis the store holds, and rests on
-    /// nothing of another. The edge to a stranger is that finding alone.
-    fn genesis_findings(&self, name: &Hash, object: &Envelope<E>) -> Vec<Finding> {
-        let stranger = object.genesis().filter(|genesis| {
-            !self.is_root(genesis)
-                && !matches!(self.objects().get(*genesis), Some(Envelope::Genesis(_)))
-        });
-        let prodrome = self.prodrome(name, object);
-        let crossings = parents_of(object).into_iter().filter(|parent| {
-            Some(parent) != stranger
-                && self
-                    .objects()
-                    .get(parent)
-                    .is_some_and(|held| self.prodrome(parent, held) != prodrome)
-        });
-        stranger
-            .map(|genesis| Finding::Stranger {
-                object: name.clone(),
-                genesis: genesis.clone(),
-            })
-            .into_iter()
-            .chain(crossings.map(|parent| Finding::Crossing {
-                object: name.clone(),
-                parent,
-            }))
-            .collect()
-    }
-
-    /// §3: each dep is a write to the change's entity, and no dep rests on
-    /// another. `ordered` is the DAG's linear order and its index, or the
-    /// refusal of the order.
-    fn deps_findings(
-        &self,
-        name: &Hash,
-        change: &Change<E>,
-        ordered: &Result<(&[Hash], &Index), ProdromeError>,
-    ) -> Vec<Finding> {
-        let above = self.deps_above(&change.deps, ordered);
-        let mut findings = Vec::new();
-        for dep in &change.deps {
-            let held = self.objects().get(dep);
-            if held.is_some_and(|held| held.event().map(Schema::key) != Some(change.event.key())) {
-                findings.push(Finding::Foreign {
-                    change: name.clone(),
-                    dep: dep.clone(),
-                });
-            }
-            for &other in above.get(dep).into_iter().flatten() {
-                findings.push(Finding::Redundant {
-                    change: name.clone(),
-                    dep: dep.clone(),
-                    beneath: other.clone(),
-                });
-            }
-        }
-        findings
-    }
-
-    /// For each of `deps`, the deps that it lies beneath, in the order of
-    /// `deps`. A dep lies beneath `other` when it is in the closure of the
-    /// parents of `other` ([`Dag::closure`]).
-    ///
-    /// Where the DAG has a linear order, it has no cycle, so no dep lies
-    /// beneath itself, and a change with fewer than two deps has no pair to
-    /// find. For more deps, one walk over the positions of the
-    /// order answers for all of them ([`Index::beneath`]), and it reaches
-    /// only the objects between the least dep and the others. Where the DAG
-    /// has no linear order, because a parent is missing or the objects make
-    /// a cycle, the closure of each dep's parents answers. In a cycle, a dep
-    /// can lie beneath itself, and this answer keeps that pair.
-    fn deps_above<'c>(
-        &self,
-        deps: &'c [Hash],
-        ordered: &Result<(&[Hash], &Index), ProdromeError>,
-    ) -> BTreeMap<&'c Hash, Vec<&'c Hash>> {
-        match (ordered, deps) {
-            (Ok(_), [] | [_]) => BTreeMap::new(),
-            (Ok((order, index)), _) => {
-                // The order holds every parent, so each dep has a position.
-                let placed: Vec<(&Hash, usize)> = deps
-                    .iter()
-                    .filter_map(|dep| index.position(order, dep).map(|at| (dep, at)))
-                    .collect();
-                let tops: Vec<usize> = placed.iter().map(|&(_, at)| at).collect();
-                placed
-                    .iter()
-                    .zip(index.beneath(&tops))
-                    .map(|(&(dep, _), above)| {
-                        (dep, above.iter().map(|top| placed[top].0).collect())
-                    })
-                    .collect()
-            }
-            (Err(_), _) => {
-                let below: Vec<BTreeSet<Hash>> = deps
-                    .iter()
-                    .map(|other| {
-                        let parents = self
-                            .objects()
-                            .get(other)
-                            .map(parents_of)
-                            .unwrap_or_default();
-                        self.closure(parents)
-                    })
-                    .collect();
-                deps.iter()
-                    .map(|dep| {
-                        let above: Vec<&Hash> = deps
-                            .iter()
-                            .zip(&below)
-                            .filter(|(_, below)| below.contains(dep))
-                            .map(|(other, _)| other)
-                            .collect();
-                        (dep, above)
-                    })
-                    .collect()
-            }
-        }
     }
 
     /// An event the policy does not confirm, dated before the latest stamp
@@ -830,13 +677,7 @@ impl<E: Schema> Dag<E> {
                 .max();
             let event = object.event();
             if let (Some(event), Some(behind)) = (event, behind) {
-                if !policy.confirms(name, event) && event.at() < behind {
-                    findings.push(Finding::Dated {
-                        name: name.clone(),
-                        at: event.at(),
-                        behind,
-                    });
-                }
+                findings.extend(backdated(name, event, behind, policy));
             }
             if let Some(stamp) = behind.into_iter().chain(event.map(Schema::at)).max() {
                 high.insert(name, stamp);
@@ -844,6 +685,22 @@ impl<E: Schema> Dag<E> {
         }
         findings
     }
+}
+
+/// §3: `event`, of the object `name`, that the policy does not confirm,
+/// dated before `behind`, the latest stamp anywhere beneath it: a forced
+/// clock that ran backwards.
+fn backdated<E: Schema>(
+    name: &Hash,
+    event: &E,
+    behind: Datetime,
+    policy: &impl Policy<E>,
+) -> Option<Finding> {
+    (!policy.confirms(name, event) && event.at() < behind).then(|| Finding::Dated {
+        name: name.clone(),
+        at: event.at(),
+        behind,
+    })
 }
 
 /// The tips of a graph given as each name with the parents it names: the

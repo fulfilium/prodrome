@@ -60,13 +60,9 @@ fn ordered(graph: &Graph<'_>) -> Result<Ordered, ProdromeError> {
             named
                 .iter()
                 .map(|parent| {
-                    names.binary_search(parent).map_err(|_| {
-                        ProdromeError::Store(format!(
-                            "missing object {}, named as a parent by {}",
-                            parent.as_str(),
-                            name.as_str()
-                        ))
-                    })
+                    names
+                        .binary_search(parent)
+                        .map_err(|_| missing(parent, name))
                 })
                 .collect()
         })
@@ -97,7 +93,17 @@ pub(super) fn linear(rests_on: &BTreeMap<&Hash, Vec<&Hash>>) -> Result<Vec<Hash>
     }
 }
 
+/// The refusal of an order in which `name` rests on `parent`, and no
+/// object of the order is `parent`.
+pub(super) fn missing(parent: &Hash, name: &Hash) -> ProdromeError {
+    ProdromeError::Store(format!(
+        "missing object {}, named as a parent by {}",
+        parent.as_str(),
+        name.as_str()
+    ))
+}
+
 /// The refusal of a cycle, named by the least name it leaves unplaced.
-fn cycle(stuck: &Hash) -> ProdromeError {
+pub(super) fn cycle(stuck: &Hash) -> ProdromeError {
     ProdromeError::Store(format!("cycle in the object graph at {}", stuck.as_str()))
 }
