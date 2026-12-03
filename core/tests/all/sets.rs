@@ -188,14 +188,14 @@ proptest! {
 // --- The set: a nest keyed by genesis -----------------------------------------
 
 /// Member `n`'s label, so its genesis is its own.
-fn label(n: usize) -> String {
+pub(crate) fn label(n: usize) -> String {
     format!("member-{n}")
 }
 
 /// A replica of member `n`'s prodrome holding `log`, written in order: two
 /// replicas of one member, one holding a prefix of the other's log, hold a
 /// down-set of the other's objects.
-fn member(n: usize, log: &[Event]) -> Sub<Event> {
+pub(crate) fn member(n: usize, log: &[Event]) -> Sub<Event> {
     let member = sub::<Event>(TodoVocabulary::default(), &label(n));
     for event in log {
         member
@@ -211,7 +211,7 @@ fn folded(replica: &impl Replica<Event>) -> std::sync::Arc<prodrome::registers::
     replica.held().expect("reads").folded
 }
 
-fn genesis(member: &Sub<Event>) -> String {
+pub(crate) fn genesis(member: &Sub<Event>) -> String {
     let dag = dag(&member.store);
     let geneses = dag.geneses();
     assert_eq!(geneses.len(), 1, "a member is one prodrome");
@@ -641,13 +641,13 @@ proptest! {
 /// copy that holds it. Two copies that hold different later events diverged
 /// and were not synced.
 #[derive(Debug, Clone)]
-struct Copies {
-    log: Vec<Event>,
-    shared: usize,
-    sides: Vec<bool>,
+pub(crate) struct Copies {
+    pub(crate) log: Vec<Event>,
+    pub(crate) shared: usize,
+    pub(crate) sides: Vec<bool>,
 }
 
-fn copies() -> impl Strategy<Value = Copies> {
+pub(crate) fn copies() -> impl Strategy<Value = Copies> {
     common::a_log_with_loops().prop_flat_map(|log| {
         let len = log.len();
         (
@@ -663,17 +663,17 @@ fn copies() -> impl Strategy<Value = Copies> {
 /// `to`: the qualified reference alone, or the most urgent of it and a todo
 /// of `from`'s own. Store 0 is the store whose rows are read.
 #[derive(Debug, Clone)]
-struct Across {
-    from: usize,
-    todo: &'static str,
-    to: usize,
-    theirs: &'static str,
-    own: Option<&'static str>,
-    at: i64,
-    side: bool,
+pub(crate) struct Across {
+    pub(crate) from: usize,
+    pub(crate) todo: &'static str,
+    pub(crate) to: usize,
+    pub(crate) theirs: &'static str,
+    pub(crate) own: Option<&'static str>,
+    pub(crate) at: i64,
+    pub(crate) side: bool,
 }
 
-fn an_across(stores: usize) -> impl Strategy<Value = Across> {
+pub(crate) fn an_across(stores: usize) -> impl Strategy<Value = Across> {
     let todo = || prop::sample::select(TODOS.to_vec());
     (
         0..stores,
@@ -713,7 +713,7 @@ fn a_reading_across() -> impl Strategy<Value = (Vec<Event>, Vec<Copies>, Vec<Acr
 }
 
 /// The event of `across`, in a store whose geneses are `geneses`.
-fn revise_across(across: &Across, geneses: &[String]) -> Event {
+pub(crate) fn revise_across(across: &Across, geneses: &[String]) -> Event {
     let theirs = ok(fpl::mk_ref_in(
         geneses[across.to].clone(),
         across.theirs.to_owned(),
@@ -734,7 +734,12 @@ fn revise_across(across: &Across, geneses: &[String]) -> Event {
 /// Two copies of the store `n`: each holds the shared prefix of `copies`'
 /// log, then the later events on its own side, then the revises across
 /// stores of `n` on its own side.
-fn two_copies(n: usize, copies: &Copies, across: &[Event], sides: &[bool]) -> [Sub<Event>; 2] {
+pub(crate) fn two_copies(
+    n: usize,
+    copies: &Copies,
+    across: &[Event],
+    sides: &[bool],
+) -> [Sub<Event>; 2] {
     let one = member(n, &copies.log[..copies.shared]);
     let two = sub::<Event>(TodoVocabulary::default(), &label(n));
     sync(&one.store, &two.store, Sender::Stranger).expect("syncs");

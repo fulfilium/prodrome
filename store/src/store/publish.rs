@@ -14,7 +14,7 @@
 //!
 //! A stop between two steps leaves temp files and the names renamed so
 //! far. Each of these names has the whole content, because step 2 ended
-//! before step 3 began. SPEC law 135 states this and tests it at each step.
+//! before step 3 began. SPEC law 138 states this and tests it at each step.
 //!
 //! Two files of the store are not written here. The record of heads
 //! (`.heads`) and the mark of the last hold (`.writes`) hold no name of a
@@ -245,7 +245,7 @@ pub(super) fn rename_into(from: &Path, to: &Path) -> Result<(), ProdromeError> {
 
 #[cfg(test)]
 mod tests {
-    //! SPEC law 135, at each step of the writes of generated histories.
+    //! SPEC law 138, at each step of the writes of generated histories.
 
     use std::cell::RefCell;
     use std::collections::BTreeMap;
@@ -472,7 +472,7 @@ mod tests {
     proptest! {
         #![proptest_config(crate::cases::cases(64))]
 
-        /// Law 135: a reader learns a name only where its content is whole.
+        /// Law 138: a reader learns a name only where its content is whole.
         /// A script of appends, runs, adoptions and groups is written to a
         /// store of files, each write cut by a fault at a step or not. At
         /// each step of each write, and after it, a fresh handle and a

@@ -1,7 +1,7 @@
 # Design: a name appears after its content
 
 This note was written before the change was made. For what was
-implemented, see `SPEC.md` (law 135) and `CHANGELOG.md`. Line numbers
+implemented, see `SPEC.md` (law 138) and `CHANGELOG.md`. Line numbers
 refer to `store/src/store.rs` and its modules at commit `1f62218`, before
 the change.
 
@@ -79,7 +79,7 @@ and tests it.
 
 ## 4. The law
 
-Law 135 states the rule and a property test checks it. The test draws a
+Law 138 states the rule and a property test checks it. The test draws a
 script of writes: an append, a run of appends, an adoption of objects from
 another store, and a group of two to four objects. A fault cuts some
 writes at a step. Before each step of each write, and after the write, the

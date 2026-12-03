@@ -23,10 +23,11 @@ use std::fmt;
 
 use prodrome_data::event::Hash;
 use prodrome_data::literal::{print_literal, Value};
-use prodrome_fpl::fpl::{self, First, Instant, Lack, Node, Prodrome, Stores};
+use prodrome_fpl::fpl::{self, Instant, Lack, Node, Prodrome, Stores};
 use prodrome_term::term::{Bodies, Term, TermF, Unexpanded};
 
 use crate::names::{Head, Named, Reads};
+use crate::waits::{self, On};
 
 /// The prefix of the words of a reference to a todo of the term's own
 /// prodrome whose id reads as a number: `todo:12` writes `Ref(todo='12')`
@@ -421,17 +422,16 @@ impl<'a> Words<'a> {
 
     /// The references in force of `term`, a function of the prodrome, at
     /// `at`: each node that the walk of the function steps to first, and
-    /// each qualified reference that the set does not hold ([`fpl::steps`]),
+    /// each qualified reference that the set does not hold ([`waits::on`]),
     /// each once, in the walk's order. A reference inside a call is the one
     /// of its expansion, so a todo that an entity argument names is a wait.
     #[must_use]
     pub fn waits(&self, term: &Term, at: Instant) -> Vec<Wait> {
         let mut waits: Vec<Wait> = Vec::new();
-        for first in fpl::steps(self.stores, term, &self.home, at) {
-            let wait = match first {
-                First::Step(step) => self.of_node(step.to),
-                First::Lack(Lack::Entity(node)) => self.of_node(node),
-                First::Lack(Lack::Store { store, entity }) => Some((Some(store), entity)),
+        for on in waits::on(self.stores, term, &self.home, at) {
+            let wait = match on {
+                On::Todo(node) | On::Lacked(Lack::Entity(node)) => self.of_node(node),
+                On::Lacked(Lack::Store { store, entity }) => Some((Some(store), entity)),
             };
             if let Some(wait) = wait {
                 if !waits.contains(&wait) {
