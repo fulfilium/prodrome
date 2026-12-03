@@ -3,6 +3,7 @@
 
 mod arriving;
 mod below;
+mod canonical;
 mod decode;
 mod facts;
 mod finding;

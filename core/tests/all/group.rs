@@ -70,15 +70,17 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 /// takes one of them away; the prints that the post holds; and what the
 /// check of arriving objects answers of the unit's objects that the
 /// history lacks. `Drop::Print` keeps the object in the unit and takes its
-/// print away; `Drop::Member` takes the object and its print away, so the
+/// print away; `Drop::Garble` puts bytes that are no object in place of
+/// its print; `Drop::Member` takes the object and its print away, so the
 /// rest can rest on it.
 struct Posted {
     /// The objects before the cut, which the store holds.
     history: Vec<(Hash, Envelope<Declared>)>,
     unit: Unit,
     prints: BTreeMap<Hash, String>,
-    /// Whether the post holds a print for every object of the unit, and
-    /// the check refuses and finds nothing of them.
+    /// Whether the post holds a readable print for every object of the
+    /// unit that the history lacks, and the check refuses and finds nothing
+    /// of them.
     sound: bool,
 }
 
@@ -86,6 +88,7 @@ struct Posted {
 enum Drop {
     Nothing,
     Print(usize),
+    Garble(usize),
     Member(usize),
 }
 
@@ -93,6 +96,7 @@ fn a_drop() -> impl Strategy<Value = Drop> {
     prop_oneof![
         4 => Just(Drop::Nothing),
         1 => (0usize..64).prop_map(Drop::Print),
+        1 => (0usize..64).prop_map(Drop::Garble),
         1 => (0usize..64).prop_map(Drop::Member),
     ]
 }
@@ -108,13 +112,19 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
         arriving.keys().nth(at % arriving.len().max(1)).cloned()
     };
     let history: Dag<Declared> = objects[..at].iter().cloned().collect();
-    let mut missing = false;
+    let mut unreadable = false;
     match drop {
         Drop::Nothing => {}
         Drop::Print(at) => {
             if let Some(name) = pick(at, &arriving) {
                 prints.remove(&name);
-                missing = !history.objects().contains_key(&name);
+                unreadable = !history.objects().contains_key(&name);
+            }
+        }
+        Drop::Garble(at) => {
+            if let Some(name) = pick(at, &arriving) {
+                prints.insert(name.clone(), "Garbled()".to_owned());
+                unreadable = !history.objects().contains_key(&name);
             }
         }
         Drop::Member(at) => {
@@ -134,7 +144,7 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
         .filter(|(name, _)| !history.objects().contains_key(name))
         .filter(|(name, _)| prints.contains_key(name))
         .collect();
-    let sound = !missing
+    let sound = !unreadable
         && history
             .would_find(&new, &policy())
             .is_ok_and(|found| found.is_empty());
