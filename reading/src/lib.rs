@@ -7,7 +7,9 @@
 //!   [`schema::History`], [`schema::Bind`] and [`schema::Row`].
 //! - Price: [`fold::price`], [`fold::flatten`], [`fold::env`] and
 //!   [`fold::link_specs`].
-//! - List: [`view::entries`] and [`view::list_order`].
+//! - List: [`view::entries`] and [`view::list_order`]; the one list of
+//!   several stores, [`join::group`] and [`join::list`]; what a todo waits
+//!   on, [`waits::on`].
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
 //!   under a policy, and [`words`] prints a call by its name, for the
 //!   command line, the wire and the viewer.
@@ -19,9 +21,11 @@
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
 pub mod fold;
+pub mod join;
 pub mod names;
 pub mod schema;
 pub mod sides;
 pub mod todo;
 pub mod view;
+pub mod waits;
 pub mod words;
