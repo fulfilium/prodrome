@@ -5,11 +5,12 @@ use std::fs::{self, File};
 use std::sync::{Arc, MutexGuard};
 use std::time::SystemTime;
 
+use super::fault::{self, Step};
 use super::levelled::Levelled;
 use super::memory::{Printed, Seen};
 use super::record::{Record, Removal};
 use super::{replace, sync_dir, EventStore};
-use prodrome_dag::dag::Dag;
+use prodrome_dag::dag::{Dag, Group};
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Folded;
 use prodrome_data::event::{Envelope, Hash};
@@ -357,6 +358,15 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
     }
 }
 
+/// The objects of one admitted unit ([`Decision::admit`]), as they are
+/// placed.
+pub(super) enum Placement<E> {
+    /// No object, or one: placed as a run places it.
+    Loose(Vec<Printed<E>>),
+    /// Two or more objects, placed after the record of their group.
+    Grouped(Group, Vec<Printed<E>>),
+}
+
 /// What a run of appends places: nothing yet, or, once the record of heads
 /// is removed, the print of each change decided, in order.
 enum Run {
@@ -388,6 +398,41 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
     /// admitted.
     pub(super) fn place(&mut self, taken: Vec<Printed<E>>) -> Result<(), ProdromeError> {
         let mut run = Run::Nothing;
+        for printed in taken {
+            if let Err(why) = self.take(&mut run, printed) {
+                self.give_up(run);
+                return Err(why);
+            }
+        }
+        self.place_run(run)
+    }
+
+    /// The objects of `placement` onto disk and into the memory. A group's
+    /// record goes first, after the record of heads is removed: it is
+    /// placed durably, in `groups/`, and the memory takes it, so that each
+    /// member waits as it is admitted until the last one is. Then the
+    /// members are placed as a run places them, in name order: the record
+    /// holds back every member until the last is placed, so the order among
+    /// them does not change what a reader reads. A stop at any step leaves
+    /// the record and some members, which every reading holds back (SPEC
+    /// §3, "A group", law 134).
+    pub(super) fn place_unit(&mut self, placement: Placement<E>) -> Result<(), ProdromeError> {
+        let (group, taken) = match placement {
+            Placement::Loose(taken) => return self.place(taken),
+            Placement::Grouped(group, taken) => (group, taken),
+        };
+        let removal = self.record.remove(&self.store.root)?;
+        self.record = removal.placing();
+        if let Err(why) = fault::at(Step::Group).and_then(|()| self.store.put_group(&group)) {
+            // A temp, or the record, can be left: the hold keeps no mark,
+            // so the next read lists.
+            self.level = super::Level::Behind;
+            return Err(why);
+        }
+        let mut records = self.memory.records().clone();
+        records.insert(group.name(), group);
+        self.memory.regroup(records);
+        let mut run = Run::Placing(removal, Vec::new());
         for printed in taken {
             if let Err(why) = self.take(&mut run, printed) {
                 self.give_up(run);
