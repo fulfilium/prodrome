@@ -39,7 +39,8 @@ pub enum Finding {
     /// `.writes`), which the store's `.gitignore` does not name, so that
     /// git can track it.
     Unignored(&'static str),
-    /// A parent that no readable object is: absent, or unread for `why`.
+    /// A parent, or a member of a group that holds back other members,
+    /// that no readable object is: absent, or unread for `why`.
     Broken { at: Hash, why: Option<Unread> },
     /// A cycle among the objects, which only a collision of SHA-256 makes.
     /// The error names an object of the cycle.

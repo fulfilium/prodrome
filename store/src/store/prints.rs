@@ -33,7 +33,7 @@ pub fn verify_prints(root: &Path) -> Vec<Finding> {
         Ok(listing) => listing,
         Err(error) => return vec![Finding::Io(error)],
     };
-    let mut names: Vec<_> = listing.objects.iter().map(|(name, _)| name).collect();
+    let mut names: Vec<_> = listing.named.iter().map(|(name, _)| name).collect();
     names.sort();
     let mut findings: Vec<Finding> = spread(names, |name| {
         let bytes = match read_object(&dir, name) {
@@ -57,6 +57,6 @@ pub fn verify_prints(root: &Path) -> Vec<Finding> {
     .into_iter()
     .flatten()
     .collect();
-    findings.extend(listing.strays().into_iter().map(Finding::Garbage));
+    findings.extend(listing.strays("objects").into_iter().map(Finding::Garbage));
     findings
 }

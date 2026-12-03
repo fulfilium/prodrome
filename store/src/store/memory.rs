@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use super::twins::Twins;
 use crate::store::{Form, HuskObject, Sender};
-use prodrome_dag::dag::{decode, lacked_among, Dag, Heads, Prints, Unmet, Unread};
+use prodrome_dag::dag::{decode, lacked_among, Dag, Group, Heads, Prints, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
 use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
@@ -59,6 +59,9 @@ pub struct Memory<E: Schema> {
     twins: Twins<E>,
     /// Each held `Genesis`, and the least legacy root: [`Dag::geneses`].
     geneses: BTreeSet<Hash>,
+    /// Each record of `groups/` that it read, by its name: the groups that
+    /// its DAG reads ([`Dag::groups`]).
+    records: BTreeMap<Hash, Group>,
 }
 
 /// An object with the print it is named by: what a replica places, sends
@@ -180,6 +183,7 @@ impl<E: Schema> Memory<E> {
             files: BTreeMap::new(),
             twins: Twins::new(),
             geneses: BTreeSet::new(),
+            records: BTreeMap::new(),
         }
     }
 
@@ -193,6 +197,7 @@ impl<E: Schema> Memory<E> {
             files: dag.held().map(|(name, _)| (name.clone(), None)).collect(),
             twins: Twins::of(&dag),
             folded: Some(folded),
+            records: BTreeMap::new(),
             dag,
         }
     }
@@ -332,6 +337,37 @@ impl<E: Schema> Memory<E> {
     /// The held names, each with its file as it was seen.
     pub fn files(&self) -> &BTreeMap<Hash, Option<Seen>> {
         &self.files
+    }
+
+    /// The records of groups that it read, by name.
+    pub fn records(&self) -> &BTreeMap<Hash, Group> {
+        &self.records
+    }
+
+    /// The groups of `records`, in place of the groups held. Where every
+    /// group held stays, and no member of a new group is in the history,
+    /// the history stays as it is: each new group only holds back objects
+    /// that have not joined. Otherwise the history is grown again from
+    /// nothing, as after an object gone ([`Memory::admit`]).
+    pub fn regroup(&mut self, records: BTreeMap<Hash, Group>) {
+        if records == self.records {
+            return;
+        }
+        let kept = self.records.keys().all(|name| records.contains_key(name))
+            && records
+                .iter()
+                .filter(|(name, _)| !self.records.contains_key(*name))
+                .all(|(_, group)| group.members().iter().all(|member| !self.holds(member)));
+        let dag = Arc::make_mut(&mut self.dag);
+        dag.hold_groups(records.values().cloned().collect());
+        self.records = records;
+        if !kept {
+            dag.settle();
+            self.folded = None;
+            self.tips = dag.tips();
+            self.geneses = dag.geneses();
+            self.wanted = wanted(dag);
+        }
     }
 
     /// A held object's file, read again and found to hold its bytes, as it

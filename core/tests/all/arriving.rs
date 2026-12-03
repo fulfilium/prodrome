@@ -11,6 +11,8 @@
 //! object or a name that no object has. Each object is named by the hash
 //! of its print, as in a store. The history is cut in two: the DAG holds
 //! the objects before the cut, and the objects after it arrive.
+//!
+//! Law 134 (`group.rs`) draws its histories and its groups here too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,14 +37,14 @@ Field(name='actor', type=Text()), Field(name='level', type=Integer())))), \
 registers=(Register(name='level', order=Total(least=0), inflationary=True, \
 writes=(Write(event='Measured', field='level'),)),))";
 
-fn probes() -> Declaration {
+pub(crate) fn probes() -> Declaration {
     Declaration::admit(PROBES).expect("the schema of probes is lawful")
 }
 
 /// What one drawn object is. A pick selects an earlier object by its
 /// place, modulo the number of objects drawn before it.
 #[derive(Debug, Clone)]
-enum Drawn {
+pub(crate) enum Drawn {
     /// A genesis with the nonce of this number.
     Genesis(u8),
     /// A change: its event, the pick of its genesis (a genesis held, or
@@ -61,7 +63,7 @@ enum Drawn {
 
 /// Which object a change names as its genesis.
 #[derive(Debug, Clone, Copy)]
-enum Pick {
+pub(crate) enum Pick {
     /// The genesis of this place among the geneses drawn before.
     Genesis(usize),
     /// The object of this place among all the objects drawn before.
@@ -70,7 +72,7 @@ enum Pick {
 
 /// The event of a change: who writes it, about which probe, and when.
 #[derive(Debug, Clone)]
-struct Said {
+pub(crate) struct Said {
     probe: u8,
     minute: u8,
     actor: &'static str,
@@ -78,7 +80,7 @@ struct Said {
 }
 
 #[derive(Debug, Clone)]
-enum Says {
+pub(crate) enum Says {
     Measured(u8),
     /// The picks of the sources, and whether the citation also names a
     /// name that no object has.
@@ -118,9 +120,9 @@ fn a_drawn() -> impl Strategy<Value = Drawn> {
 
 /// A history drawn, the place of its cut, and the places of the objects
 /// before the cut that arrive again.
-type Draw = (Vec<Drawn>, usize, Vec<usize>);
+pub(crate) type Draw = (Vec<Drawn>, usize, Vec<usize>);
 
-fn a_draw() -> impl Strategy<Value = Draw> {
+pub(crate) fn a_draw() -> impl Strategy<Value = Draw> {
     (
         prop::collection::vec(a_drawn(), 1..16),
         0usize..64,
@@ -222,7 +224,7 @@ fn realise(schema: &Declaration, drawn: &[Drawn]) -> Vec<(Hash, Envelope<Declare
 
 /// The policy of the laws: `bob`'s events are not the host's own word, so
 /// they can be dated before what they rest on.
-fn policy() -> Untrusted {
+pub(crate) fn policy() -> Untrusted {
     Untrusted::of([Actor::new("bob").expect("an actor")])
 }
 
@@ -236,7 +238,7 @@ fn sorted(findings: impl IntoIterator<Item = Finding>) -> Vec<String> {
 
 /// The objects of a history in the order drawn, the place of its cut, and
 /// the objects that arrive.
-type Cut = (
+pub(crate) type Cut = (
     Vec<(Hash, Envelope<Declared>)>,
     usize,
     BTreeMap<Hash, Envelope<Declared>>,
@@ -244,7 +246,7 @@ type Cut = (
 
 /// The history of `draw`, cut: the objects after the cut arrive, with the
 /// objects before the cut that arrive again.
-fn cut(schema: &Declaration, (drawn, at, again): &Draw) -> Cut {
+pub(crate) fn cut(schema: &Declaration, (drawn, at, again): &Draw) -> Cut {
     let objects = realise(schema, drawn);
     let at = 1 + at % objects.len();
     let mut arriving: BTreeMap<Hash, Envelope<Declared>> = objects[at..].iter().cloned().collect();

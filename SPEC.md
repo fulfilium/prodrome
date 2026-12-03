@@ -227,7 +227,9 @@ since this grammar has tuples and no mapping.
   until what it rests on arrives, and then it joins as any arrival does.
   The interior is never more than the objects, idempotent and monotone, so
   it is a function of the object set (law 40); of a store closed under
-  parents it is the store.
+  parents it is the store. A store that holds the record of a group also
+  holds back the members of the group until it holds every member (see "A
+  group" below, law 134).
 - **A husk** is a stored form of a `Change` whose event holds SEALED
   PARTS: parts that a schema seals under named keys, so that only a holder
   of the key opens one. The husk is the canonical print of the change with
@@ -360,10 +362,11 @@ since this grammar has tuples and no mapping.
 - **Tips are derived.** `tips()` is the set of objects of the history no
   object names as a parent: a function of the object set alone, in any
   order it is listed. A
-  store on disk is its `objects/` and nothing else, for every value that a
+  store on disk is its `objects/` and its `groups/` (the records of
+  groups, "A group" below) and nothing else, for every value that a
   decision or `tips()` reads (the record of heads below is derived from
-  it), so two copies that each
-  only added objects are merged by uniting the files — a `git merge` of two
+  them), so two copies that each
+  only added objects and records are merged by uniting the files — a `git merge` of two
   clones is this union and cannot conflict. A store under git needs
   `objects/** -text -diff` in the `.gitattributes` that governs it, so that
   no line-ending conversion or text merge rewrites the bytes a name is the
@@ -610,7 +613,7 @@ since this grammar has tuples and no mapping.
   | `leftover` | `HEAD` or `refs/` | nothing |
   | `quarantined` | the file in `quarantine/` | nothing |
   | `unignored` | `.heads` or `.writes` | nothing |
-  | `broken` | the parent that no object is | why the parent is unread, which can quote a field's value |
+  | `broken` | the parent, or the member of a group, that no object is | why the name is unread, which can quote a field's value |
   | `cycle` | nothing | the refusal of the order, which names an object |
   | `dated` | the object | the two instants |
   | `stranger` | the object and the genesis that it names | nothing |
@@ -676,6 +679,73 @@ since this grammar has tuples and no mapping.
     not confirm, and the rule of an inflationary register folds the writes
     that a write to such a register rests on. For a change, both walks
     reach the writes to its entity beneath it and its genesis.
+- **A group** is a set of two or more objects that a writer made as one
+  act, such as a second object that rests on the first. A store admits a
+  group whole or not at all, and no reading of the store shows part of
+  one (law 134). A group is no new kind of object, and no object carries
+  a mark: it is a RECORD beside the objects.
+  - THE RECORD. The record of a group is the canonical print (§2)
+    `Group(members=(<names>))`, with two or more names in name order and
+    no newline after it. The store keeps it as the file
+    `groups/<name>.py`, where the name is the SHA-256 of the print, so the
+    same group has the same record in every store, and two stores that
+    hold records are merged by uniting the files, as their objects are.
+    The print holds no line end, so a conversion of line ends by version
+    control leaves it as it is. A file of `groups/` that is no record (it
+    fails its hash, or does not parse as a canonical `Group` of two or
+    more names) is passed over by every read, and `verify` reports it as
+    `garbage`, as it reports an entry of `groups/` that is not named like
+    a record.
+  - THE READING. A history holds each group whole or not at all. An
+    object joins the history once everything that it rests on is in the
+    history, and the members of a group join it together, once the store
+    holds every member and everything that each member rests on outside
+    the group is in the history. Where no group rests on a second group
+    that rests on it, this history is the largest down-set of the objects
+    that holds, of each group, every member or none. A member outside the
+    history waits, as an object
+    whose parent is missing waits. `Dag::excluded` names each member of a
+    group that no object is, with the members that it holds back and the
+    objects that rest on them, and `verify` reports that name as `broken`.
+    Two groups that share a member are held as one. A group whose members
+    rest on a second group whose members rest on the first is in no
+    history, as a cycle is in none. Law 40 is the case of a store that
+    holds no record.
+  - ADMISSION. `admit(prints, unit, sender)` of a store takes a UNIT that a
+    writer posts: one object (`Unit::One(name)`), or a group
+    (`Unit::Group(group)`), with the prints of its objects. It takes the
+    lock, and passes over each object of the unit that the history holds.
+    It refuses the whole unit, and writes nothing, where a print of
+    another object of the unit is missing or is no object at the store's
+    schema, where the check of arriving objects (law 131) refuses these
+    objects together, or where it finds anything of them. The refusal
+    (`Refused`) holds the unit and the reason, and the reason names the
+    object: `Missing`, `Unread`, `Unordered` (the refusal of the check,
+    which names the object) and `Found` (the findings, each with its
+    object, `Finding::object`). The policy of the check is the store's at
+    its history, as `verify` asks it. Otherwise the store places the
+    objects that the history lacks, and answers their names (`Taken`). A
+    unit of one object is judged and placed as one object.
+  - THE ORDER OF THE WRITE. Where two or more objects of a unit are new,
+    the store writes the record of those objects as a group first: after
+    the removal of the record of heads, the record of the group is staged,
+    synced, renamed into `groups/`, and the directory synced. Then the
+    store places the objects as a run places them, in name order. A
+    reader lists `objects/` first, and begins its listing of `groups/`
+    after that listing ends. A listing can miss an entry that is placed
+    while it runs, but never one that was placed before it began. So a
+    reader that finds a member also finds the record, and a reading,
+    during the write or after a stop at any step of it, holds every member
+    or none. After a stop, the record and the members placed before the
+    stop stay, held back, and the same admission later places the rest.
+    A unit of one new object needs no record: one rename places it whole.
+  - A refused unit leaves every file of the store as it was, byte for
+    byte, but the mark of the last hold (`.writes`), which every hold of
+    the lock writes afresh.
+  - Only a store on disk reads records. A replica that is handed prints,
+    a store in memory, and `verify_prints` read no record: `sync` sends a
+    store's history, which holds each group whole, and the receiving
+    replica places the objects as one receipt.
 - **The check of law 1 over a directory**, `verify_prints(root)`, changes
   nothing and names no schema. Each file of `root/objects/` must be named
   `<name>.py` for a well-formed name, its bytes must hash to the name, they
@@ -4724,6 +4794,35 @@ stores (§7.2).
     each.
     `declared_links.rs::a_term_of_a_register_is_a_node_of_the_set`,
     `declared_links.rs::a_loop_through_a_declared_record_heals_as_a_todos`.
+
+Law 134 is a group (§3, "A group"), over the generated histories and
+arriving objects of law 131, put as the files of a store on disk at a
+declared schema. The arriving objects are posted as one unit: a group
+where they are two or more. A post can lack the print of one object, or
+lack one object and its print, so that the rest rest on a missing name.
+The law is over sequences, so it runs at 20,000 cases before a change to
+admission or to the reading of a group.
+
+134. **A group is admitted whole, and read whole, or not at all.** A
+    store takes every object of a unit or none. It takes the unit exactly
+    when the post holds a print of each object that the history lacks,
+    and the check of arriving objects refuses and finds nothing of them;
+    then a fresh handle reads every object of the unit in the history.
+    Each refusal names an object of the unit. A refused unit leaves every
+    file of the store byte for byte as it was, but `.writes`. A store
+    whose files hold the history, the record of a group and any of its
+    members reads, by a fresh handle and by a handle that read the
+    history before, every member in the history or none, and every member
+    only where all are there; the same admission later completes the
+    group. A write of a group that fails at each of its steps (the
+    record, the staging of a member, the sync of the batch, the rename of
+    a member, the sync of the directory) leaves a store whose hold and
+    fresh handles read every member or none, and none before the last
+    rename.
+    `group.rs::a_unit_is_taken_whole_or_refused_whole`,
+    `group.rs::a_refused_unit_leaves_the_store_byte_identical`,
+    `group.rs::a_reading_shows_no_part_of_a_group`,
+    `store/src/store.rs::a_group_cut_at_each_step_of_its_write_reads_whole_or_not_at_all`.
 
 Laws 134 to 136 are the list of several stores (§6, item 8). They are over
 generated stores whose todos share keys, each served by one or two copies
