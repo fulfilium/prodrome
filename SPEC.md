@@ -714,6 +714,20 @@ since this grammar has tuples and no mapping.
   it never recorded, let go or forgot, or one that names a tip it no
   longer holds, as unknown, and answers that pull as one from a replica
   that holds nothing (law 47).
+- **A pull in pieces** is an answer that a store of record sends as
+  several pieces, each a part of the list of the objects that the replica
+  lacks, in the list's order. The store library cuts the list
+  (`store::pieces::cut`). The caller gives each object a group, for
+  example the thread of messages that the object belongs to, and a size in
+  bytes. A cut falls only at a place where every group lies wholly on one
+  side, so a replica never holds only the oldest objects of a group. The
+  objects between two such places form a block. A schedule gives the size
+  of each piece: a first size, and then each size times a whole growth, up
+  to a ceiling. Each piece takes whole blocks until it holds at least its
+  size, so a block larger than its piece's size is a piece of its own, or
+  ends the piece that it starts in. Groups whose objects come between each
+  other's in the order form one block, so such groups make large pieces.
+  The cut changes neither the answer nor what a piece records (law 127).
 - **A decision is the store of record's.** A question no monotone reading
   answers ("is it still standing, so I may perform?") is asked of a store on
   disk under its lock, and the record of its answer appended and synced
@@ -4437,6 +4451,29 @@ Law 126 is the append's bound on the nesting of an object (§3,
     `readable.rs::a_store_writes_only_an_object_that_a_reader_parses`,
     `declared_term.rs::a_term_field_is_written_as_deep_as_a_reader_parses`,
     `declared_term.rs::the_term_vectors_read_as_frozen`.
+
+Law 127 is a pull that a store of record answers in several pieces (§3,
+"A pull in pieces"), over generated DAGs of todo events where each object
+rests on none, one or two earlier objects, over generated groupings and
+over generated schedules. A grouping gives each object the entity of its
+event, a digit of its name, a run of places in the order, the object
+itself, or one group for every object. A pull starts from nothing, or from
+the frontier of a piece that sent a drawn number of objects. The law is
+over sequences, so it runs at 20,000 cases before a change to the cut.
+
+127. **A pull in pieces is cut only between groups.** The cut of a list of
+    lacking objects by a grouping and a schedule gives pieces with these
+    properties. (a) The pieces, joined in order, are the list that the
+    answer lacks, in its order, and no piece is empty. (b) No group has an
+    object on each side of a cut. (c) Each piece but the last holds at
+    least its size of the schedule, and each piece without its last block
+    holds less than its size. (d) A replica that applies the pieces in
+    order holds the parents of each object before it takes the object, and
+    after the last piece it holds every object of the store. A schedule
+    refuses a ceiling below its first size, and its sizes grow by the
+    growth up to the ceiling.
+    `pieces.rs::a_pull_in_pieces_is_cut_between_groups`,
+    `pieces.rs::a_schedule_grows_to_its_ceiling`.
 
 ## 10. Non-goals
 

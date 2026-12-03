@@ -10,6 +10,19 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The store library cuts a pull's answer into pieces between groups**
+  (law 127). The new function `store::pieces::cut` divides the list that
+  `Lacking::lacking` gives into pieces, in its order. The caller gives each
+  object a group and a size in bytes. A cut falls only where every group
+  lies wholly on one side, so a replica that applies a piece never holds
+  only the oldest objects of a group, such as a thread of messages. The
+  new type `store::pieces::Schedule` gives the size of each piece: a small
+  first size, and then each size times a whole growth, up to a ceiling.
+  An application that sends the first piece small shows its first screen
+  sooner. The new `pieces_cut` example cuts a generated DAG of 30,000
+  objects in three ways. The answer of `Frontiers::answer` and the stored
+  format do not change. SPEC section 3 describes the cut.
+
 - **A declared schema can have a field whose type is a term** (issue 136).
   The schema language has the new field type `Term()`. A field of this type
   holds a term of SPEC section 7, such as a price or a goal, in the term's
