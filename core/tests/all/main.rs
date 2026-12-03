@@ -22,6 +22,7 @@ mod dag;
 mod dag_steps;
 mod declared;
 mod declared_least;
+mod declared_links;
 mod declared_real;
 mod declared_reference;
 mod declared_term;

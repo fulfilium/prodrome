@@ -3,10 +3,13 @@
 //! `docs/design-register-types.md` §5, §6.0).
 //!
 //! [`Declared`], an event of a declared schema, implements `Schema` by
-//! interpreting its [`Declaration`]. A declared schema has no price (design
-//! §4). A field of the type `Term()` holds a term of SPEC §7 as a value
-//! ([`TermDatum`]): the schema's reading compares the term and does not
-//! evaluate it.
+//! interpreting its [`Declaration`]. A field of the type `Term()` holds a
+//! term of SPEC §7 as a value ([`TermDatum`]): a register's reading
+//! compares the term by its print and does not evaluate it. The terms that
+//! a register holds are its entity's price (SPEC §6, "The price of a
+//! declared entity"): [`Registers::candidate_terms`] gives them, and the
+//! crate `prodrome-reading` prices the entity with them, so that the entity
+//! is a node of a set of stores.
 //!
 //! The text form is the literal grammar of SPEC §2 under the closed
 //! vocabulary [`Form`], so that objects and schemas share one parser, one
@@ -18,6 +21,7 @@ mod event;
 mod language;
 mod nested;
 mod order;
+mod priced;
 mod real;
 mod term;
 
@@ -113,6 +117,19 @@ impl Declaration {
     #[must_use]
     pub fn inflationary(&self, slot: Slot) -> bool {
         self.reg(slot).inflationary
+    }
+
+    /// Whether the values of the register `slot` hold terms: whether its
+    /// type is `Term()`, or a list of terms at any depth. The candidates of
+    /// such a register are the price of their entity (SPEC §6, "The price
+    /// of a declared entity").
+    ///
+    /// # Panics
+    ///
+    /// As [`Declaration::register_name`].
+    #[must_use]
+    pub fn holds_terms(&self, slot: Slot) -> bool {
+        matches!(admit::leaf(&self.reg(slot).ty), Type::Term)
     }
 
     /// `datum` under the order of the register `slot`, as the register's

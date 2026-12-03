@@ -114,6 +114,24 @@ constructor's fields never change, in any release.
   checks them, and `conformance/declared_term.py` holds hand-written
   vectors.
 
+- **The terms of a declared entity are nodes of a set of stores** (issue
+  174). A register of a declared schema whose type is `Term()`, or a list
+  of terms, holds the price of its entity. The entity prices as `Least`
+  over the terms of the candidates of these registers, and a list prices
+  as `Least` over its terms, or as `Absent` where it is empty. A program
+  that builds a set of stores with `fold::stores` over a store at a
+  declared schema now reads each entity of the store as a node, as it
+  reads a todo. So `fpl::lacks` names a store or an entity that a term
+  names and the set does not hold, `fpl::steps` and the link step to the
+  entities that a term names, and `fpl::loop_path` finds a loop through a
+  term. `Declared` implements `schema::Price`, `schema::History` and
+  `schema::Bind`, and the crate `prodrome-reading` now depends on
+  `prodrome-declared`. The new methods are `Declaration::holds_terms`,
+  `Datum::terms` and `Registers::candidate_terms`. A term field that no
+  register writes is no part of a price. No stored byte, schema text,
+  schema name or reading of a register changes. SPEC section 6 states the
+  rules, and law 133 checks them.
+
 ### Fixed
 
 - **A test shows that the pull request check on the roadmap store fails

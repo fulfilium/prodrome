@@ -18,8 +18,13 @@
 //!   nodes and the bodies of each prodrome.
 //!
 //! [`todo`](mod@todo) implements the four traits for the todo schema.
+//! The private module `declared` implements [`schema::Price`],
+//! [`schema::History`] and [`schema::Bind`] for an event of a declared
+//! schema, so that an entity whose registers hold terms is a node of the
+//! set of stores that a link reads.
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
+mod declared;
 pub mod fold;
 pub mod join;
 pub mod names;

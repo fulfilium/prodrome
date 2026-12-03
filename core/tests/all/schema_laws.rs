@@ -69,7 +69,7 @@ fn value(term: &Term, t: Datetime) -> Option<f64> {
 /// with one is priced as it, written as it; and a conflict's price is, at
 /// every instant, the least of its candidates' values, `∅` the top: below
 /// each, and attained.
-fn least<E: Price>(draw: &Draw<E>) -> Result<(), TestCaseError> {
+pub(crate) fn least<E: Price>(draw: &Draw<E>) -> Result<(), TestCaseError> {
     let state = entities(draw);
     for (key, stream) in state.entities() {
         let registers = read(stream, None, &Everything);
@@ -95,7 +95,7 @@ fn least<E: Price>(draw: &Draw<E>) -> Result<(), TestCaseError> {
 
 /// A moment of a history with nothing first written and no head is the
 /// reading itself.
-fn historied<E: History>(draw: &Draw<E>) -> Result<(), TestCaseError> {
+pub(crate) fn historied<E: History>(draw: &Draw<E>) -> Result<(), TestCaseError> {
     let state = entities(draw);
     for (key, stream) in state.entities() {
         let registers = read(stream, None, &Everything);

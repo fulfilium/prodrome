@@ -118,6 +118,8 @@ pub(crate) struct Shape {
 #[derive(Debug)]
 pub(crate) struct Reg {
     pub(crate) name: String,
+    /// The type of the fields that write the register.
+    pub(crate) ty: Type,
     pub(crate) order: Interpreted,
     pub(crate) inflationary: bool,
 }
@@ -498,6 +500,7 @@ fn ordered(form: &Form, types: &[Type]) -> Result<Vec<Reg>, Refusal> {
             }
             Ok(Reg {
                 name: register.name.clone(),
+                ty: ty.clone(),
                 order,
                 inflationary: register.inflationary,
             })
