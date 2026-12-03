@@ -4508,9 +4508,16 @@ readers round each number to the nearest `f64`.
     derive reads, the read of the text that `serde_json` prints for a
     value, compact or pretty, gives the value, and the value that serde's
     `Deserialize` gives. A key that the type does not declare is passed
-    over, except in a type marked `deny_unknown_fields`.
+    over, except in a type marked `deny_unknown_fields`. Such a type sees
+    the keys that serde's read gives it. A flattened struct, and a
+    flattened enum that serde tags beside its content, see only the keys
+    that they declare. A flattened enum that serde tags inside its object
+    sees the keys that the outer struct and the earlier flattened fields
+    do not take. The content of a variant that serde tags inside its
+    object does not hold the tag.
     `json_read.rs::a_derived_read_reads_what_serde_prints`,
     `json_read.rs::a_derived_read_passes_over_an_unknown_key`,
+    `json_read.rs::a_flattened_field_sees_the_keys_that_remain`,
     `json_read.rs::a_derived_type_reads_inside_a_hand_written_read`.
 
 130. **A derived read refuses with the path of the value.** A read
@@ -4523,8 +4530,9 @@ readers round each number to the nearest `f64`.
     string, found an integer`. It refuses a name that no variant of an
     enum has, where serde writes the name outside the content, inside it
     or beside it, with the path of the name; it refuses a variant marked
-    `skip`; it refuses an unknown key under `deny_unknown_fields`, and a
-    key given twice for one field; and it refuses a value that the
+    `skip`; it refuses an unknown key under `deny_unknown_fields`, in a
+    struct, in the content of a newtype variant and in a flattened enum,
+    and a key given twice for one field; and it refuses a value that the
     conversion of `try_from` refuses, with the conversion's message.
     serde refuses each of these values too, except the missing `Option`
     field, which serde reads as `None`.

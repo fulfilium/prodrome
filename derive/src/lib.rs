@@ -335,6 +335,13 @@ pub fn derive_literal(input: TokenStream) -> TokenStream {
 /// - A read passes over an unknown key, except under
 ///   `deny_unknown_fields`, where it refuses the key as serde does. It
 ///   refuses a key given twice for one field.
+/// - A type under `deny_unknown_fields` sees the keys that serde's read
+///   gives it. A flattened struct, and a flattened enum with `tag` and
+///   `content`, see only their own keys. A flattened enum with `tag` alone
+///   sees the keys that the outer struct and the earlier flattened fields
+///   do not take, so the order of the flattened fields matters. The
+///   content of a variant of an enum with `tag` alone does not hold the
+///   tag.
 /// - A read refuses a name that no variant has.
 ///
 /// # The options

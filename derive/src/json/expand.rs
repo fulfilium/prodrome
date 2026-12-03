@@ -23,7 +23,11 @@ pub fn expand(derived: &Derived) -> TokenStream {
     let j = krate();
     let ident = &derived.ident;
     match &derived.read {
-        Read::Members(members) => from_members(ident, &members_body(members, &quote!(Self), None)),
+        Read::Members(members) => from_members(
+            ident,
+            &claims(members),
+            &members_body(members, &quote!(Self), &quote!(__view)),
+        ),
         Read::Tuple(types) => from_json(ident, &tuple_body(types, &quote!(Self))),
         Read::Unit => from_json(ident, &quote!(__at.null().map(|()| Self))),
         Read::Wrapper(wrapper) => from_json(ident, &wrapper_body(wrapper)),
@@ -58,22 +62,48 @@ fn from_json(ident: &Ident, body: &TokenStream) -> TokenStream {
     }
 }
 
-/// `impl FromMembers` with `body`, statements over `__o`, and an
-/// `impl FromJson` that reads an object by it.
-fn from_members(ident: &Ident, body: &TokenStream) -> TokenStream {
+/// `impl FromMembers` with the keys `claims` and `body`, statements over
+/// `__o` and `__view`, and an `impl FromJson` that reads a whole object by
+/// it.
+fn from_members(ident: &Ident, claims: &[String], body: &TokenStream) -> TokenStream {
     let j = krate();
     let read = from_json(
         ident,
-        &quote!(<Self as #j::FromMembers>::read_in(__at.object()?)),
+        &quote! {
+            <Self as #j::FromMembers>::read_in(
+                __at.object()?,
+                #j::View::Whole(#j::Claimed::Empty),
+            )
+        },
     );
     quote! {
         #read
         impl #j::FromMembers for #ident {
-            fn read_in(__o: #j::Obj<'_>) -> ::core::result::Result<Self, #j::Refused> {
+            const CLAIMS: &'static [&'static str] = &[#(#claims),*];
+
+            fn read_in(
+                __o: #j::Obj<'_>,
+                __view: #j::View<'_>,
+            ) -> ::core::result::Result<Self, #j::Refused> {
                 #body
             }
         }
     }
+}
+
+/// The keys that serde's read of a struct as a flattened field takes: the
+/// names of its members where it has no flattened field, and no key where it
+/// has one.
+fn claims(members: &Members) -> Vec<String> {
+    let mut names = Vec::new();
+    for Field { source, .. } in &members.fields {
+        match source {
+            Source::Member { name, .. } => names.push(name.clone()),
+            Source::Skipped(_) => {}
+            Source::Flattened => return Vec::new(),
+        }
+    }
+    names
 }
 
 fn unknown(unknown: Unknown) -> TokenStream {
@@ -114,13 +144,16 @@ fn fallback(fallback: &Fallback) -> TokenStream {
     }
 }
 
-/// Statements over the object `__o` that end in `Ok(ctor { fields })`. Where
-/// `tag` is the member of an enum's tag and the read refuses unknown keys,
-/// the tag is a known key.
-fn members_body(members: &Members, ctor: &TokenStream, tag: Option<&str>) -> TokenStream {
+/// Statements over the object `__o`, seen as the expression `view` says,
+/// that end in `Ok(ctor { fields })`. The flattened field `k` sees the
+/// object as `View::Flattened(__f{k})`: the keys that `view` claims, the
+/// names of the members, and the keys that the flattened fields before it
+/// take, as serde's read gives each flattened field the members that remain.
+fn members_body(members: &Members, ctor: &TokenStream, view: &TokenStream) -> TokenStream {
     let j = krate();
     let mut names: Vec<&str> = Vec::new();
     let mut inits = Vec::new();
+    let mut flattened: Vec<&Type> = Vec::new();
     for Field { ident, ty, source } in &members.fields {
         let init = match source {
             Source::Member { name, absent: how } => {
@@ -135,21 +168,42 @@ fn members_body(members: &Members, ctor: &TokenStream, tag: Option<&str>) -> Tok
                 }
             }
             Source::Skipped(origin) => value(ident, origin),
-            Source::Flattened => quote!(<#ty as #j::FromMembers>::read_in(__o)?),
+            Source::Flattened => {
+                let claimed = format_ident!("__f{}", flattened.len());
+                flattened.push(ty);
+                quote!(<#ty as #j::FromMembers>::read_in(__o, #j::View::Flattened(#claimed))?)
+            }
         };
         inits.push(quote!(#ident: #init));
-    }
-    if let (Some(tag), Unknown::Refuse) = (tag, members.unknown) {
-        names.push(tag);
     }
     let count = names.len();
     let unknown = unknown(members.unknown);
     let fallback = fallback(&members.fallback);
+    // `__f0` claims the names of the members, and `__f{k}` adds the keys of
+    // the flattened field `k - 1`.
+    let claimed = (0..flattened.len()).map(|k| {
+        let this = format_ident!("__f{k}");
+        if k == 0 {
+            quote!(let #this = #j::Claimed::Also(&[#(#names),*], &__claimed);)
+        } else {
+            let before = flattened[k - 1];
+            let last = format_ident!("__f{}", k - 1);
+            quote!(let #this = #j::Claimed::Also(<#before as #j::FromMembers>::CLAIMS, &#last);)
+        }
+    });
+    let claimed: Vec<TokenStream> = claimed.collect();
+    let outer = if flattened.is_empty() {
+        quote!()
+    } else {
+        quote!(let __claimed = #view.claimed();)
+    };
     quote! {
         let mut __s: [::core::option::Option<#j::At<'_>>; #count] =
             [::core::option::Option::None; #count];
-        __o.slots(&[#(#names),*], &mut __s, #unknown)?;
+        __o.slots(&[#(#names),*], &mut __s, #unknown, #view)?;
         #fallback
+        #outer
+        #(#claimed)*
         ::core::result::Result::Ok(#ctor { #(#inits),* })
     }
 }
@@ -223,9 +277,10 @@ fn sum_impls(ident: &Ident, sum: &Sum) -> TokenStream {
             let unknown = self::unknown(*unknown);
             from_members(
                 ident,
+                &[tag.clone(), content.clone()],
                 &quote! {
                     #(#fns)*
-                    let __arm = __o.arm(&[#tag, #content], #unknown)?;
+                    let __arm = __o.arm(&[#tag, #content], #unknown, __view)?;
                     match __arm.name() {
                         #(#arms)*
                         _ => ::core::result::Result::Err(__arm.unknown(&[#(#names),*])),
@@ -233,33 +288,7 @@ fn sum_impls(ident: &Ident, sum: &Sum) -> TokenStream {
                 },
             )
         }
-        Sum::Internal { tag, variants } => {
-            let names = names(variants);
-            let arms = variants.iter().map(|Variant { ident, name, form }| {
-                let read = match form {
-                    Inside::Unit => quote!(::core::result::Result::Ok(Self::#ident)),
-                    Inside::Newtype(ty) => {
-                        quote!(<#ty as #j::FromMembers>::read_in(__o).map(Self::#ident))
-                    }
-                    Inside::Struct(members) => {
-                        let body = members_body(members, &quote!(Self::#ident), Some(tag));
-                        quote!({ #body })
-                    }
-                };
-                quote!(#name => #read,)
-            });
-            from_members(
-                ident,
-                &quote! {
-                    match __o.tag(#tag)? {
-                        #(#arms)*
-                        __other => ::core::result::Result::Err(
-                            #j::Obj::unknown_tag(#tag, __other, &[#(#names),*]),
-                        ),
-                    }
-                },
-            )
-        }
+        Sum::Internal { tag, variants } => internal_impls(ident, tag, variants),
         Sum::Untagged(variants) => {
             let fns = variants
                 .iter()
@@ -284,6 +313,51 @@ fn sum_impls(ident: &Ident, sum: &Sum) -> TokenStream {
             )
         }
     }
+}
+
+/// The impls of an enum that serde tags inside its object, under the tag
+/// `tag`.
+fn internal_impls(ident: &Ident, tag: &str, variants: &[Variant<Inside>]) -> TokenStream {
+    let j = krate();
+    let names = names(variants);
+    // serde reads the content of a variant from the members that
+    // remain without the tag, as a whole object.
+    let content = quote!(#j::View::Whole(__content));
+    let arms = variants.iter().map(|Variant { ident, name, form }| {
+        let read = match form {
+            Inside::Unit => quote!(::core::result::Result::Ok(Self::#ident)),
+            Inside::Newtype(ty) => quote! {
+                <#ty as #j::FromMembers>::read_in(__o, #content).map(Self::#ident)
+            },
+            Inside::Struct(members) => {
+                let body = members_body(members, &quote!(Self::#ident), &content);
+                quote!({ #body })
+            }
+        };
+        quote!(#name => #read,)
+    });
+    let without_tag = if variants
+        .iter()
+        .all(|variant| matches!(variant.form, Inside::Unit))
+    {
+        quote!()
+    } else {
+        quote!(let __content = #j::Claimed::Also(&[#tag], &__claimed);)
+    };
+    from_members(
+        ident,
+        &[],
+        &quote! {
+            let __claimed = __view.claimed();
+            #without_tag
+            match __o.tag(#tag, __claimed)? {
+                #(#arms)*
+                __other => ::core::result::Result::Err(
+                    #j::Obj::unknown_tag(#tag, __other, &[#(#names),*]),
+                ),
+            }
+        },
+    )
 }
 
 /// The names that a text gives the variants.
@@ -341,7 +415,7 @@ fn variant_fn(
         Form::Inside(Inside::Newtype(ty)) => quote!(<#ty as #j::FromJson>::read(__at).map(#ctor)),
         Form::Tuple(types) => tuple_body(types, &ctor),
         Form::Inside(Inside::Struct(members)) => {
-            let body = members_body(members, &ctor, None);
+            let body = members_body(members, &ctor, &quote!(#j::View::Whole(#j::Claimed::Empty)));
             quote! {
                 let __o = __at.object()?;
                 #body

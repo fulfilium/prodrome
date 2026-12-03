@@ -50,6 +50,8 @@ struct Row {
     filled: Filled,
     person: Person,
     events: Vec<Event>,
+    logged: Logged,
+    voice: Voice,
     #[serde(flatten)]
     who: Speaker,
 }
@@ -204,6 +206,59 @@ enum Event {
     Hidden,
 }
 
+/// An entry of a log: three flattened fields that refuse unknown keys. serde
+/// gives the struct `Place` and the enum `Act` only their own keys, and
+/// `Event` the keys that remain after them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+struct Logged {
+    seq: u32,
+    #[serde(flatten)]
+    place: Place,
+    #[serde(flatten)]
+    act: Act,
+    #[serde(flatten)]
+    event: Event,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+#[serde(deny_unknown_fields)]
+struct Place {
+    room: String,
+}
+
+/// An enum that serde tags beside its content, and that refuses unknown keys.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+#[serde(tag = "op", content = "arg", deny_unknown_fields)]
+enum Act {
+    Stop,
+    Move(i8),
+}
+
+/// An enum tagged inside its object, with a newtype variant over a struct
+/// that refuses unknown keys: serde reads the struct without the tag.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+#[serde(tag = "via")]
+enum Voice {
+    Human,
+    Machine(Machine),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+#[serde(deny_unknown_fields)]
+struct Machine {
+    model: String,
+}
+
+/// `Logged` with its flattened fields in the other order: `Event` reads
+/// first, so it sees the keys of `Place` and `Act`, and serde refuses them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, FromJson)]
+struct Reversed {
+    #[serde(flatten)]
+    event: Event,
+    #[serde(flatten)]
+    place: Place,
+}
+
 // --- generators ---------------------------------------------------------------
 
 fn a_text() -> impl Strategy<Value = String> {
@@ -271,6 +326,28 @@ fn an_event() -> impl Strategy<Value = Event> {
     ]
 }
 
+fn a_logged() -> impl Strategy<Value = Logged> {
+    (
+        any::<u32>(),
+        a_text(),
+        prop_oneof![Just(Act::Stop), any::<i8>().prop_map(Act::Move)],
+        an_event(),
+    )
+        .prop_map(|(seq, room, act, event)| Logged {
+            seq,
+            place: Place { room },
+            act,
+            event,
+        })
+}
+
+fn a_voice() -> impl Strategy<Value = Voice> {
+    prop_oneof![
+        Just(Voice::Human),
+        a_text().prop_map(|model| Voice::Machine(Machine { model })),
+    ]
+}
+
 prop_compose! {
     fn a_head()(
         index in any::<u32>(),
@@ -300,8 +377,8 @@ prop_compose! {
 
 prop_compose! {
     fn a_row()(
-        head in a_head(),
-        body in a_body(),
+        head in a_head().boxed(),
+        body in a_body().boxed(),
         point in (any::<i16>(), any::<i16>()),
         id in any::<u32>(),
         alias in a_text(),
@@ -314,8 +391,10 @@ prop_compose! {
         filled in (any::<u32>(), a_text()),
         person in (a_text(), any::<u8>()),
         events in prop::collection::vec(an_event(), 0..3),
+        tail in (a_logged(), a_voice()).boxed(),
         who in a_speaker(),
     ) -> Row {
+        let (logged, voice) = tail;
         let (index, text, at, note, tags, weight) = head;
         let (maybe, pair, nested, counts, big, small, ratio) = body;
         Row {
@@ -346,6 +425,8 @@ prop_compose! {
             filled: Filled { x: filled.0, y: filled.1 },
             person: Person { first_name: person.0, r#type: person.1 },
             events,
+            logged,
+            voice,
             who,
         }
     }
@@ -366,10 +447,10 @@ fn reads_as_serde(rows: &[Row], text: &str) {
 }
 
 /// The keys of a row's object that a read requires.
-const REQUIRED: [&str; 24] = [
+const REQUIRED: [&str; 26] = [
     "index", "text", "when", "maybe", "pair", "nested", "counts", "big", "small", "ratio", "unit",
     "point", "id", "alias", "label", "level", "kind", "shape", "loose", "strict", "filled",
-    "person", "events", "who",
+    "person", "events", "logged", "voice", "who",
 ];
 
 /// The value of a row's object at `key` in the printed rows.
@@ -474,7 +555,9 @@ proptest! {
 
     /// Law 130: a read refuses a name that no variant has, with the path of
     /// the name, wherever serde writes the name; and a read refuses an
-    /// unknown key under `deny_unknown_fields`.
+    /// unknown key under `deny_unknown_fields`, in a struct, in the content
+    /// of a newtype variant, and in a flattened enum tagged inside its
+    /// object.
     #[test]
     fn an_unknown_arm_is_refused_with_its_path(rows in some_rows(), at in any::<prop::sample::Index>()) {
         let value = serde_json::to_value(&rows).expect("serde prints rows");
@@ -494,12 +577,28 @@ proptest! {
             prop_assert_eq!(path(&refused), expected);
             prop_assert!(matches!(refused.problem(), Problem::Arm { arm, .. } if arm == "nope"), "{}", refused);
         }
-        let mut changed = value;
+        let mut changed = value.clone();
         changed[row]["strict"]["c"] = Value::from(1);
         let refused = refusal(&changed);
         prop_assert_eq!(
             refused.to_string(),
             format!("[{row}].strict: unknown field `c`, expected one of `a`, `b`")
+        );
+        let mut changed = value.clone();
+        changed[row]["voice"] = serde_json::json!({"via": "Machine", "model": "m", "extra": 1});
+        let refused = refusal(&changed);
+        prop_assert_eq!(
+            refused.to_string(),
+            format!("[{row}].voice: unknown field `extra`, expected `model`")
+        );
+        let mut changed = value;
+        changed[row]["logged"]["extra"] = Value::from(1);
+        changed[row]["logged"]["kind"] = Value::from("OPENED");
+        changed[row]["logged"]["by"] = Value::from("ada");
+        let refused = refusal(&changed);
+        prop_assert_eq!(
+            refused.to_string(),
+            format!("[{row}].logged: unknown field `extra`, expected `by`")
         );
     }
 }
@@ -517,6 +616,27 @@ fn a_skipped_variant_and_a_refused_conversion_are_refused() {
     assert!(serde_json::from_str::<Event>(r#"{"kind": "HIDDEN"}"#).is_err());
     let empty = from_str::<Label>(r#""""#).map_err(|refused| refused.to_string());
     assert_eq!(empty, Err("a label is not empty".to_owned()));
+}
+
+/// Law 129: a flattened field that reads every key that remains refuses the
+/// keys of a later flattened field under `deny_unknown_fields`, as serde
+/// refuses them; the earlier fields of `Logged` take their keys first.
+#[test]
+fn a_flattened_field_sees_the_keys_that_remain() {
+    let text = r#"{"seq": 1, "room": "a", "op": "Stop", "kind": "OPENED", "by": "ada"}"#;
+    let theirs: Logged = serde_json::from_str(text).expect("serde reads the entry");
+    assert_eq!(
+        from_str::<Logged>(text).map_err(|refused| refused.to_string()),
+        Ok(theirs)
+    );
+    // serde's read of a unit variant passes over the other keys, so the
+    // text names a struct variant.
+    let text = r#"{"kind": "OPENED", "by": "ada", "room": "a"}"#;
+    assert!(serde_json::from_str::<Reversed>(text).is_err());
+    assert_eq!(
+        from_str::<Reversed>(text).map_err(|refused| refused.to_string()),
+        Err("unknown field `room`, expected `by`".to_owned())
+    );
 }
 
 /// Law 130: a key given twice for one field is refused, as serde refuses it.

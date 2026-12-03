@@ -2,6 +2,7 @@
 
 use crate::arm::{Arm, Holder};
 use crate::at::At;
+use crate::claimed::{Claimed, View};
 use crate::refused::{Problem, Refused, Step};
 use crate::FromJson;
 
@@ -80,20 +81,31 @@ impl<'t> Obj<'t> {
 
     /// Finds the members whose keys are `names`, in one pass over the
     /// members: the value of the member whose key is `names[i]` goes to
-    /// `slots[i]`. A slot stays `None` where no key is the name.
+    /// `slots[i]`. A slot stays `None` where no key is the name. The pass
+    /// skips each member whose key `view` claims. Under [`View::Flattened`]
+    /// the pass passes over every key that is none of the names, whatever
+    /// `unknown` is.
     ///
     /// # Errors
     ///
-    /// A key given twice for one name, and under [`Unknown::Refuse`] a key
-    /// that is none of the names.
+    /// A key given twice for one name, and under [`Unknown::Refuse`] and
+    /// [`View::Whole`] a key that is none of the names.
     pub fn slots(
         self,
         names: &'static [&'static str],
         slots: &mut [Option<At<'t>>],
         unknown: Unknown,
+        view: View<'_>,
     ) -> Result<(), Refused> {
+        let (claimed, unknown) = match view {
+            View::Whole(claimed) => (claimed, unknown),
+            View::Flattened(claimed) => (claimed, Unknown::Pass),
+        };
         for (key, value) in self.members() {
             let key = key.str()?;
+            if claimed.holds(key) {
+                continue;
+            }
             match (names.iter().position(|name| *name == key), unknown) {
                 (Some(found), Unknown::Pass | Unknown::Refuse) => {
                     if slots[found].is_some() {
@@ -144,16 +156,17 @@ impl<'t> Obj<'t> {
     }
 
     /// The tag of an enum that serde tags inside the object: the string of
-    /// the member whose key is `key`.
+    /// the member whose key is `key`. The read skips a member whose key
+    /// `claimed` holds.
     ///
     /// # Errors
     ///
     /// A missing member, a member given twice, or a value that is not a
     /// string.
-    pub fn tag(self, key: &'static str) -> Result<&'t str, Refused> {
+    pub fn tag(self, key: &'static str, claimed: Claimed<'_>) -> Result<&'t str, Refused> {
         let mut found = None;
         for (name, value) in self.members() {
-            if name.str()? == key {
+            if name.str()? == key && !claimed.holds(key) {
                 if found.is_some() {
                     return Err(Refused::new(Problem::Duplicate(key)));
                 }
@@ -185,15 +198,16 @@ impl<'t> Obj<'t> {
     /// # Errors
     ///
     /// A missing tag, a member given twice, a tag that is not a string, and
-    /// under [`Unknown::Refuse`] a member that is neither.
+    /// what [`Obj::slots`] refuses.
     pub fn arm(
         self,
         names: &'static [&'static str; 2],
         unknown: Unknown,
+        view: View<'_>,
     ) -> Result<Arm<'t>, Refused> {
         let [tag, content] = *names;
         let mut slots = [None; 2];
-        self.slots(names, &mut slots, unknown)?;
+        self.slots(names, &mut slots, unknown, view)?;
         let name = slots[0]
             .ok_or_else(|| Refused::new(Problem::Missing(tag)))?
             .str()
