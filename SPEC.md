@@ -714,6 +714,20 @@ since this grammar has tuples and no mapping.
   it never recorded, let go or forgot, or one that names a tip it no
   longer holds, as unknown, and answers that pull as one from a replica
   that holds nothing (law 47).
+- **A pull in pieces** is an answer that a store of record sends as
+  several pieces, each a part of the list of the objects that the replica
+  lacks, in the list's order. The store library cuts the list
+  (`store::pieces::cut`). The caller gives each object a group, for
+  example the thread of messages that the object belongs to, and a size in
+  bytes. A cut falls only at a place where every group lies wholly on one
+  side, so a replica never holds only the oldest objects of a group. The
+  objects between two such places form a block. A schedule gives the size
+  of each piece: a first size, and then each size times a whole growth, up
+  to a ceiling. Each piece takes whole blocks until it holds at least its
+  size, so a block larger than its piece's size is a piece of its own, or
+  ends the piece that it starts in. Groups whose objects come between each
+  other's in the order form one block, so such groups make large pieces.
+  The cut changes neither the answer nor what a piece records (law 127).
 - **A decision is the store of record's.** A question no monotone reading
   answers ("is it still standing, so I may perform?") is asked of a store on
   disk under its lock, and the record of its answer appended and synced
@@ -4438,7 +4452,29 @@ Law 126 is the append's bound on the nesting of an object (§3,
     `declared_term.rs::a_term_field_is_written_as_deep_as_a_reader_parses`,
     `declared_term.rs::the_term_vectors_read_as_frozen`.
 
-Laws 127 to 129 are about the crate `prodrome-json`, a reader of JSON
+Law 127 is a pull that a store of record answers in several pieces (§3,
+"A pull in pieces"), over generated DAGs of todo events where each object
+rests on none, one or two earlier objects, over generated groupings and
+over generated schedules. A grouping gives each object the entity of its
+event, a digit of its name, a run of places in the order, the object
+itself, or one group for every object. A pull starts from nothing, or from
+the frontier of a piece that sent a drawn number of objects. The law is
+over sequences, so it runs at 20,000 cases before a change to the cut.
+
+127. **A pull in pieces is cut only between groups.** The cut of a list of
+    lacking objects by a grouping and a schedule gives pieces with these
+    properties. (a) The pieces, joined in order, are the list that the
+    answer lacks, in its order, and no piece is empty. (b) No group has an
+    object on each side of a cut. (c) Each piece but the last holds at
+    least its size of the schedule, and each piece without its last block
+    holds less than its size. (d) A replica that applies the pieces in
+    order holds the parents of each object before it takes the object, and
+    after the last piece it holds every object of the store. A schedule
+    refuses a ceiling below its first size, and its sizes grow by the
+    growth up to the ceiling.
+    `pieces.rs::a_pull_in_pieces_is_cut_between_groups`,
+    `pieces.rs::a_schedule_grows_to_its_ceiling`.
+Laws 128 to 130 are about the crate `prodrome-json`, a reader of JSON
 for a program, such as a WebAssembly module, that reads the answers of a
 server into typed values. The reader reads no store, and no stored byte
 depends on it. It reads a text in two steps. The first step checks the
@@ -4450,7 +4486,7 @@ an option that it does not read when the program compiles. The oracle of
 the laws is `serde_json`, with the feature `float_roundtrip`, so that both
 readers round each number to the nearest `f64`.
 
-127. **The tape reads JSON as `serde_json` does.** The tape accepts a
+128. **The tape reads JSON as `serde_json` does.** The tape accepts a
     text exactly where `serde_json` reads the text as a
     `serde_json::Value`, and it reads each accepted text as that value:
     the same strings, the same members with the last value of a key that
@@ -4466,7 +4502,7 @@ readers round each number to the nearest `f64`.
     `json_tape.rs::the_tape_nests_as_deep_as_serde_json`,
     `json_tape.rs::the_tape_agrees_with_serde_json_at_the_edges`.
 
-128. **A derived read reads what serde prints.** For generated values of
+129. **A derived read reads what serde prints.** For generated values of
     types that derive serde's `Serialize` and `Deserialize` and
     `FromJson`, and that together use each option of `#[serde]` that the
     derive reads, the read of the text that `serde_json` prints for a
@@ -4477,7 +4513,7 @@ readers round each number to the nearest `f64`.
     `json_read.rs::a_derived_read_passes_over_an_unknown_key`,
     `json_read.rs::a_derived_type_reads_inside_a_hand_written_read`.
 
-129. **A derived read refuses with the path of the value.** A read
+130. **A derived read refuses with the path of the value.** A read
     refuses an object that lacks a required field, with the path of the
     object and the name of the field. A field of type `Option` is
     required, and only a field marked `default` or `skip_serializing_if`,

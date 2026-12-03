@@ -67,6 +67,7 @@ mod nest_histories;
 mod note;
 mod observe;
 mod order_laws;
+mod pieces;
 mod policy;
 mod printable;
 mod readable;

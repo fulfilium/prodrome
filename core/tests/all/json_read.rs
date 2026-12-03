@@ -1,4 +1,4 @@
-//! Laws 128 and 129: `#[derive(FromJson)]` reads the text that serde prints
+//! Laws 129 and 130: `#[derive(FromJson)]` reads the text that serde prints
 //! for a type as the value that serde printed, and as the value that serde's
 //! derived `Deserialize` reads; and it refuses a missing field, a wrong
 //! shape and an unknown variant with the path of the value.
@@ -357,7 +357,7 @@ fn some_rows() -> impl Strategy<Value = Vec<Row>> {
 
 // --- the laws -----------------------------------------------------------------
 
-/// Checks law 128 on `text`, which serde printed for `rows`.
+/// Checks law 129 on `text`, which serde printed for `rows`.
 fn reads_as_serde(rows: &[Row], text: &str) {
     let ours: Vec<Row> = from_str(text).unwrap_or_else(|refused| panic!("{refused}: {text}"));
     let theirs: Vec<Row> = serde_json::from_str(text).expect("serde reads what it prints");
@@ -403,7 +403,7 @@ fn path(refused: &Refused) -> Vec<Step> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 128: the read of the text that serde prints for a value, compact
+    /// Law 129: the read of the text that serde prints for a value, compact
     /// or pretty, gives the value, and the value that serde's `Deserialize`
     /// gives.
     #[test]
@@ -412,7 +412,7 @@ proptest! {
         reads_as_serde(&rows, &serde_json::to_string_pretty(&rows).expect("serde prints rows"));
     }
 
-    /// Law 128: a key that no field declares is passed over, outside a
+    /// Law 129: a key that no field declares is passed over, outside a
     /// struct that refuses unknown keys.
     #[test]
     fn a_derived_read_passes_over_an_unknown_key(rows in some_rows(), at in any::<prop::sample::Index>()) {
@@ -423,7 +423,7 @@ proptest! {
         reads_as_serde(&rows, &value.to_string());
     }
 
-    /// Law 129: a read refuses a row that lacks a required field, an
+    /// Law 130: a read refuses a row that lacks a required field, an
     /// `Option` field and the tag of a flattened enum among them, with the
     /// path of the row and the name of the field.
     #[test]
@@ -443,7 +443,7 @@ proptest! {
         prop_assert_eq!(refused.to_string(), format!("[{row}]: missing field `{key}`"));
     }
 
-    /// Law 129: a read refuses a value of a wrong shape with its path.
+    /// Law 130: a read refuses a value of a wrong shape with its path.
     #[test]
     fn a_wrong_shape_is_refused_with_its_path(rows in some_rows(), at in any::<prop::sample::Index>()) {
         let mut value = serde_json::to_value(&rows).expect("serde prints rows");
@@ -472,7 +472,7 @@ proptest! {
         prop_assert_eq!(refused.to_string(), format!("[{row}].small: expected an integer in the range of i8"));
     }
 
-    /// Law 129: a read refuses a name that no variant has, with the path of
+    /// Law 130: a read refuses a name that no variant has, with the path of
     /// the name, wherever serde writes the name; and a read refuses an
     /// unknown key under `deny_unknown_fields`.
     #[test]
@@ -504,7 +504,7 @@ proptest! {
     }
 }
 
-/// Law 129 for a hidden variant and a conversion: serde never reads a
+/// Law 130 for a hidden variant and a conversion: serde never reads a
 /// variant marked `skip`, and a read refuses a value that `try_from`
 /// refuses, with the message of the conversion.
 #[test]
@@ -519,7 +519,7 @@ fn a_skipped_variant_and_a_refused_conversion_are_refused() {
     assert_eq!(empty, Err("a label is not empty".to_owned()));
 }
 
-/// Law 129: a key given twice for one field is refused, as serde refuses it.
+/// Law 130: a key given twice for one field is refused, as serde refuses it.
 #[test]
 fn a_field_given_twice_is_refused() {
     let text = r#"{"a": 1, "a": 2, "b": null}"#;
@@ -530,7 +530,7 @@ fn a_field_given_twice_is_refused() {
     );
 }
 
-/// Law 128: a derived type reads as any other `FromJson` type inside a
+/// Law 129: a derived type reads as any other `FromJson` type inside a
 /// hand-written read.
 #[test]
 fn a_derived_type_reads_inside_a_hand_written_read() {

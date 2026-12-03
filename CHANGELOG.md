@@ -23,10 +23,22 @@ constructor's fields never change, in any release.
   compiles, and it refuses `with`. A read refuses a missing field, an
   `Option` field included, a wrong shape and an unknown variant, with the
   path of the value. No crate of the core depends on it, and no stored
-  byte changes. Laws 127 to 129 check it against `serde_json` and serde's
+  byte changes. Laws 128 to 130 check it against `serde_json` and serde's
   derived `Deserialize`. The reader of `#[literal(...)]` and the reader of
   `#[serde(...)]` share one reader of an attribute's options
   (`derive/src/attribute.rs`).
+- **The store library cuts a pull's answer into pieces between groups**
+  (law 127). The new function `store::pieces::cut` divides the list that
+  `Lacking::lacking` gives into pieces, in its order. The caller gives each
+  object a group and a size in bytes. A cut falls only where every group
+  lies wholly on one side, so a replica that applies a piece never holds
+  only the oldest objects of a group, such as a thread of messages. The
+  new type `store::pieces::Schedule` gives the size of each piece: a small
+  first size, and then each size times a whole growth, up to a ceiling.
+  An application that sends the first piece small shows its first screen
+  sooner. The new `pieces_cut` example cuts a generated DAG of 30,000
+  objects in three ways. The answer of `Frontiers::answer` and the stored
+  format do not change. SPEC section 3 describes the cut.
 
 - **A declared schema can have a field whose type is a term** (issue 136).
   The schema language has the new field type `Term()`. A field of this type

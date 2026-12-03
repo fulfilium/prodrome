@@ -10,7 +10,7 @@
 //! keeps the arrays and the objects that are open on a stack of fixed size.
 //!
 //! The pass accepts exactly the texts that `serde_json::from_str` reads as a
-//! `serde_json::Value` (law 127): the grammar of RFC 8259, with at most
+//! `serde_json::Value` (law 128): the grammar of RFC 8259, with at most
 //! [`DEPTH`] levels of nesting, and with each number finite as an `f64`.
 
 use crate::at::At;

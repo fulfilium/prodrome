@@ -1,4 +1,4 @@
-//! Law 127: the tape of `prodrome-json` accepts exactly the texts that
+//! Law 128: the tape of `prodrome-json` accepts exactly the texts that
 //! `serde_json` reads as a `serde_json::Value`, and it reads each accepted
 //! text as the value that `serde_json` reads.
 
@@ -78,7 +78,7 @@ fn of_serde(value: &Value) -> Json {
     }
 }
 
-/// Checks law 127 on `bytes`: both readers accept the bytes or both refuse
+/// Checks law 128 on `bytes`: both readers accept the bytes or both refuse
 /// them, and where both accept them, both read one value.
 fn agree(bytes: &[u8]) {
     let ours = Tape::from_bytes(bytes).and_then(|tape| Json::read(tape.root()));
@@ -247,7 +247,7 @@ fn mutate(text: &str, mutations: &[Mutation]) -> Vec<u8> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(2048))]
 
-    /// Law 127, on texts that a generator writes: valid texts with escapes,
+    /// Law 128, on texts that a generator writes: valid texts with escapes,
     /// surrogate pairs and lone surrogates, numbers beyond `u64` and beyond
     /// `f64`, and whitespace.
     #[test]
@@ -255,7 +255,7 @@ proptest! {
         agree(text.as_bytes());
     }
 
-    /// Law 127, on the texts of the generator after up to three changes to
+    /// Law 128, on the texts of the generator after up to three changes to
     /// their bytes.
     #[test]
     fn the_tape_refuses_a_changed_text_as_serde_json_refuses_it(
@@ -266,7 +266,7 @@ proptest! {
     }
 }
 
-/// Law 127 at the bound on nesting: `DEPTH` levels of arrays or of objects
+/// Law 128 at the bound on nesting: `DEPTH` levels of arrays or of objects
 /// read, and one level more is refused, in both readers.
 #[test]
 fn the_tape_nests_as_deep_as_serde_json() {
@@ -279,7 +279,7 @@ fn the_tape_nests_as_deep_as_serde_json() {
     assert!(Tape::new(&("[".repeat(DEPTH + 1) + &"]".repeat(DEPTH + 1))).is_err());
 }
 
-/// Law 127 on texts at the edges of the grammar.
+/// Law 128 on texts at the edges of the grammar.
 #[test]
 fn the_tape_agrees_with_serde_json_at_the_edges() {
     for text in [

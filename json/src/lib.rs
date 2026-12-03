@@ -13,10 +13,10 @@
 //! the options and the rules of a read.
 //!
 //! The tape accepts exactly the texts that `serde_json` reads as a value
-//! (law 127). A read of a derived type gives the value that serde printed,
-//! and that serde's derived `Deserialize` gives (law 128). A read refuses a
+//! (law 128). A read of a derived type gives the value that serde printed,
+//! and that serde's derived `Deserialize` gives (law 129). A read refuses a
 //! missing field, a wrong shape and an unknown variant with the path of the
-//! value (law 129).
+//! value (law 130).
 //!
 //! ```
 //! use prodrome_json::{from_str, FromJson};
