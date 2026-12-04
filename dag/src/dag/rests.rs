@@ -206,23 +206,6 @@ impl<K: Ord + Clone> Rests<K> {
     pub fn awaited(&self, name: &Hash) -> bool {
         !self.held.contains_key(name) && self.resting.contains_key(name)
     }
-
-    /// The held objects that rest on a name of `names`, directly or through
-    /// other held objects. A name of `names` is in the answer only where it
-    /// is held and rests on a name of `names`, or on an object of the answer.
-    #[must_use]
-    pub fn above<'a>(&self, names: impl IntoIterator<Item = &'a Hash>) -> BTreeSet<Hash> {
-        let mut found = BTreeSet::new();
-        let mut pending: Vec<&Hash> = names.into_iter().collect();
-        while let Some(name) = pending.pop() {
-            for child in self.resting.get(name).into_iter().flatten() {
-                if found.insert(child.clone()) {
-                    pending.push(child);
-                }
-            }
-        }
-        found
-    }
 }
 
 /// Removes the entry of `entity` where it keeps nothing, so that an entity

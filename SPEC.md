@@ -4942,15 +4942,16 @@ before a change to `Rests`.
     frontier computed from the set of held objects alone, by the definition
     in §3. The tips that it gives are the held objects that no held object
     rests on. A name is awaited exactly when a held object rests on it and
-    it is not held. The objects above a set of names are exactly the held
-    objects that reach a name of the set through the names that held
-    objects rest on. Two orders of the same holds give the same frontiers.
+    it is not held. Two orders of the same holds give the same frontiers.
     A store's memory, after any looks, admissions and forgettings of its
     files, has the tips of its history (`core/tests/all/memory.rs`,
-    `core/tests/all/tips.rs`).
+    `core/tests/all/tips.rs`). That holds where a file is gone from a group
+    of two objects that rest on neither: the history then holds neither
+    member, and the memory's tips are those of a fresh handle.
     `rests.rs::the_kept_frontier_is_the_frontier_of_what_is_held`,
     `rests.rs::the_order_of_the_holds_does_not_show`,
-    `rests.rs::a_missing_name_turns_the_heads_into_what_the_entity_lacks`.
+    `rests.rs::a_missing_name_turns_the_heads_into_what_the_entity_lacks`,
+    `memory.rs::a_gone_member_takes_its_group_out_of_the_tips`.
 
 ## 10. Non-goals
 

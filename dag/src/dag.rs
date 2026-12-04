@@ -237,11 +237,19 @@ impl<E> Dag<E> {
 
     /// For this library's own code; no promise.
     /// Make the history the interior of every object held: each one waits,
-    /// and [`Dag::grow`] takes back in what rests only on the rest.
+    /// and [`Dag::grow`] takes back in what rests only on the rest. The
+    /// answer is the objects that were in the history and are not now: those
+    /// that rest on a name that is not held, and the members of a group that
+    /// the DAG does not hold whole.
     #[doc(hidden)]
-    pub fn settle(&mut self) {
+    pub fn settle(&mut self) -> Vec<Hash> {
         let held = std::mem::take(self.history.edit());
-        self.grow(held);
+        let before: Vec<Hash> = held.keys().cloned().collect();
+        let after: BTreeSet<Hash> = self.grow(held).into_iter().collect();
+        before
+            .into_iter()
+            .filter(|name| !after.contains(name))
+            .collect()
     }
 
     /// For this library's own code; no promise.

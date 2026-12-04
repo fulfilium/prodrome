@@ -461,9 +461,7 @@ impl<E: Schema> Memory<E> {
                 .iter()
                 .all(|(verified, _)| !self.rests.awaited(&verified.name));
         let dag = Arc::make_mut(&mut self.dag);
-        // What rests on a gone object leaves the history with it.
-        let leaving = self.rests.above(gone);
-        for name in leaving.iter().chain(gone) {
+        for name in gone {
             self.rests.forget(name);
         }
         for name in gone {
@@ -488,8 +486,11 @@ impl<E: Schema> Memory<E> {
         let names = dag.grow(arrived);
         dag.hold_husks(husks);
         if !gone.is_empty() {
-            // What rested on a gone object leaves the history with it.
-            dag.settle();
+            // What rested on a gone object, and the members of a group that
+            // the history no longer holds whole, leave the history.
+            for name in dag.settle() {
+                self.rests.forget(&name);
+            }
         }
         for name in &names {
             if let Some(object) = dag.get(name) {

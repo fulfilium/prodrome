@@ -19,7 +19,9 @@ constructor's fields never change, in any release.
   objects that moved and no other object of the entity. The store's memory
   keeps its tips with `Rests`, and no longer takes its tips again from the
   whole history when an object leaves it. `Memory::tips` returns an owned
-  set. `Dag::prodrome` is public but hidden. The function `lacked_among`
+  set. `Dag::settle` answers the names that left the history, and the
+  memory forgets exactly those, also the members of a group that the
+  history no longer holds whole. `Dag::prodrome` is public but hidden. The function `lacked_among`
   of the crate `prodrome-dag` is removed: it was marked as for the
   library's own code. No stored byte changes. The design note is
   `docs/design-frontier-index.md`.

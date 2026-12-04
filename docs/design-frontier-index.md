@@ -71,7 +71,6 @@ of held objects that rest on it.
 | `frontier(&entity)` | The sum of section 1. | the size of the frontier |
 | `tips()` | The held objects that no held object rests on. | the number of tips |
 | `awaited(&name)` | A held object rests on the name, and the name is not held. | one search |
-| `above(names)` | The held objects that rest on `names`, directly or through other held objects. | the size of the answer |
 
 Neither `hold` nor `forget` reads another object of the entity. A hold of a
 name that is held changes nothing, because a name is the hash of an object.
@@ -84,8 +83,8 @@ For 30,000 objects with two parents each, that is about 8 MB.
 
 Law 139 holds the index to the definition. The test computes the frontier of
 each entity from the set of held objects, with no index, after each step of
-a generated script of holds and forgets. The test also compares the tips,
-`awaited` and `above`. The names of a world include names that no object
+a generated script of holds and forgets. The test also compares the tips
+and `awaited`. The names of a world include names that no object
 has, the name of the object itself, and names that make a cycle, because
 `Rests` takes any names. The law is over sequences, so it ran once at
 20,000 cases.
@@ -94,9 +93,12 @@ has, the name of the object itself, and names that make a cycle, because
 
 `Memory` keeps a `Rests<Genesis>` over the objects of its history, with the
 prodrome as the entity. It holds each object that joins the history. When an
-object is gone, it forgets that object and each object that rests on it
-(`above`), which are the objects that leave the history. It does not take
-the tips again from the whole history. `Memory::tips` reads them from the
+object is gone, `Dag::settle` takes the history again and answers the objects
+that left it: those that rest on the gone object, and the members of a group
+that the DAG no longer holds whole. `Memory` forgets exactly those names. The
+history is the one owner of the question of what left it, so the index
+follows the group rule and any later rule of the history. `Memory` does not
+take the tips again from the whole history. `Memory::tips` reads them from the
 index. `store.merge` reads the frontier of the legacy prodrome from
 `Memory::frontier`, and refuses where the frontier is `Lacks`. The
 `wanted` set of `Memory` is `awaited`. `lacked_among` is removed.

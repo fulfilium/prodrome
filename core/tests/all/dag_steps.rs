@@ -88,7 +88,15 @@ proptest! {
                 Step::Forget(at) => {
                     dag.forget(&pick(&at).0);
                 }
-                Step::Settle => dag.settle(),
+                Step::Settle => {
+                    let before: Vec<Hash> = dag.objects().keys().cloned().collect();
+                    let left = dag.settle();
+                    let expected: Vec<Hash> = before
+                        .into_iter()
+                        .filter(|name| !dag.objects().contains_key(name))
+                        .collect();
+                    prop_assert_eq!(left, expected);
+                }
                 Step::Interior => dag = dag.interior(),
             }
             let fresh: Dag<TodoEvent<Todo>> = dag.objects().clone().into_iter().collect();
