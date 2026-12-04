@@ -10,10 +10,10 @@ use std::time::{Duration, SystemTime};
 
 use super::twins::Twins;
 use crate::store::{Form, HuskObject, Sender};
-use prodrome_dag::dag::{decode, lacked_among, Dag, Group, Heads, Prints, Unmet, Unread};
+use prodrome_dag::dag::{decode, Dag, Frontier, Group, Heads, Prints, Rests, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
 use prodrome_data::change::mk_change;
-use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
+use prodrome_data::event::{parents_of, Envelope, Hash};
 use prodrome_data::literal::{print_literal, readable, ProdromeError};
 use prodrome_data::schema::Schema;
 
@@ -44,13 +44,16 @@ use prodrome_data::schema::Schema;
 /// memory is what one fresh look at the same files makes, its DAG the
 /// files' `interior()`, its fold `fold(&dag.nodes()?)`, its tips
 /// `dag.tips()` and its geneses `dag.geneses()` (`core/tests/all/memory.rs`).
+/// Its tips are kept by [`Rests`], by the objects that join and leave the
+/// history, and equal what the history's tips are (law 139).
 pub struct Memory<E: Schema> {
     /// Every print held: the history, and the objects waiting outside it.
     dag: Arc<Dag<E>>,
     folded: Option<Arc<Folded<E>>>,
-    tips: BTreeSet<Hash>,
-    /// What a held object names (a parent, a genesis) that is not held.
-    wanted: BTreeSet<Hash>,
+    /// What the objects of the history rest on, and each prodrome's
+    /// frontier: the tips of the history, and each name that a held object
+    /// rests on (a parent, a genesis) that the history does not hold.
+    rests: Rests<Genesis>,
     /// Each held object's file as it was seen, `None` while a look could
     /// not tell a change from none.
     files: BTreeMap<Hash, Option<Seen>>,
@@ -178,8 +181,7 @@ impl<E: Schema> Memory<E> {
         Memory {
             dag: Arc::new(Dag::from_iter([])),
             folded: None,
-            tips: BTreeSet::new(),
-            wanted: BTreeSet::new(),
+            rests: Rests::new(),
             files: BTreeMap::new(),
             twins: Twins::new(),
             geneses: BTreeSet::new(),
@@ -191,9 +193,8 @@ impl<E: Schema> Memory<E> {
     /// shared, and copied only when this one is extended.
     pub fn over(dag: Arc<Dag<E>>, folded: Arc<Folded<E>>) -> Memory<E> {
         Memory {
-            tips: dag.tips(),
+            rests: rests_of(&dag),
             geneses: dag.geneses(),
-            wanted: wanted(&dag),
             files: dag.held().map(|(name, _)| (name.clone(), None)).collect(),
             twins: Twins::of(&dag),
             folded: Some(folded),
@@ -320,13 +321,19 @@ impl<E: Schema> Memory<E> {
             .collect()
     }
 
-    pub fn tips(&self) -> &BTreeSet<Hash> {
-        &self.tips
+    pub fn tips(&self) -> BTreeSet<Hash> {
+        self.rests.tips()
+    }
+
+    /// The frontier of the prodrome `prodrome`: where the history holds
+    /// everything that its objects rest on, its tips.
+    pub fn frontier(&self, prodrome: &Genesis) -> Frontier {
+        self.rests.frontier(prodrome)
     }
 
     /// The tips of the history and the count of its objects.
     pub fn heads(&self) -> Heads {
-        Heads::new(self.tips.clone(), self.dag.objects().len())
+        Heads::new(self.tips(), self.dag.objects().len())
     }
 
     /// Every prodrome's genesis, as [`Dag::geneses`] answers it.
@@ -364,9 +371,8 @@ impl<E: Schema> Memory<E> {
         if !kept {
             dag.settle();
             self.folded = None;
-            self.tips = dag.tips();
+            self.rests = rests_of(dag);
             self.geneses = dag.geneses();
-            self.wanted = wanted(dag);
         }
     }
 
@@ -438,9 +444,10 @@ impl<E: Schema> Memory<E> {
     /// the history. The tips, the geneses and the fold follow, each joining
     /// object in turn, parents first: the fold by [`Folded::insert`]. Where
     /// that cannot say (an object gone, one a held object names, one resting
-    /// on another scope), the history is grown again from nothing, the tips
-    /// and the geneses taken again from it, and the fold set aside until it
-    /// is asked for.
+    /// on another scope), the history is grown again from nothing, the
+    /// geneses taken again from it, and the fold set aside until it is asked
+    /// for. The tips follow every object that joins or leaves the history,
+    /// in any order ([`Rests`]).
     pub fn admit(&mut self, gone: &[Hash], fresh: Vec<(Verified<E>, Option<Seen>)>) {
         if gone.is_empty() && fresh.is_empty() {
             return;
@@ -452,8 +459,13 @@ impl<E: Schema> Memory<E> {
             && self.dag.held().next().is_some()
             && fresh
                 .iter()
-                .all(|(verified, _)| !self.wanted.contains(&verified.name));
+                .all(|(verified, _)| !self.rests.awaited(&verified.name));
         let dag = Arc::make_mut(&mut self.dag);
+        // What rests on a gone object leaves the history with it.
+        let leaving = self.rests.above(gone);
+        for name in leaving.iter().chain(gone) {
+            self.rests.forget(name);
+        }
         for name in gone {
             let object = dag.forget(name);
             if let Some(event) = object.as_ref().and_then(Envelope::event) {
@@ -479,6 +491,12 @@ impl<E: Schema> Memory<E> {
             // What rested on a gone object leaves the history with it.
             dag.settle();
         }
+        for name in &names {
+            if let Some(object) = dag.get(name) {
+                self.rests
+                    .hold(dag.prodrome(name, object), name.clone(), parents_of(object));
+            }
+        }
         let placed = if extends {
             dag.order_among(&names.iter().collect()).ok()
         } else {
@@ -488,23 +506,12 @@ impl<E: Schema> Memory<E> {
             Some(order) => order,
             None => {
                 self.folded = None;
-                self.tips = dag.tips();
                 self.geneses = dag.geneses();
-                self.wanted = wanted(dag);
                 return;
             }
         };
         for name in &order {
             let object = dag.get(name).expect("admitted above");
-            for parent in parents_of(object) {
-                self.tips.remove(&parent);
-            }
-            self.tips.insert(name.clone());
-            self.wanted.extend(
-                parents_of(object)
-                    .into_iter()
-                    .filter(|parent| dag.get(parent).is_none()),
-            );
             match object {
                 Envelope::Genesis(_) => {
                     self.geneses.insert(name.clone());
@@ -560,14 +567,13 @@ impl<E: Schema> Memory<E> {
     }
 }
 
-/// What an object of the history of `dag` names (a parent, a genesis)
-/// that the history does not hold.
-fn wanted<E>(dag: &Dag<E>) -> BTreeSet<Hash> {
-    lacked_among(
-        dag.objects()
-            .iter()
-            .map(|(name, object)| (name, rests_on(object))),
-    )
+/// What the objects of the history of `dag` rest on, held by prodrome.
+fn rests_of<E>(dag: &Dag<E>) -> Rests<Genesis> {
+    let mut rests = Rests::new();
+    for (name, object) in dag.objects() {
+        rests.hold(dag.prodrome(name, object), name.clone(), parents_of(object));
+    }
+    rests
 }
 
 /// WHAT A REPLICA LACKS of what `seeds` rest on, VERIFIED ON RECEIPT: a
@@ -631,7 +637,7 @@ impl<E: Schema> fmt::Debug for Memory<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Memory")
             .field("objects", &self.files.len())
-            .field("tips", &self.tips.len())
+            .field("tips", &self.rests.tips().len())
             .finish_non_exhaustive()
     }
 }

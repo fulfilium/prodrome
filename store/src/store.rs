@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use prodrome_dag::dag::{decode, Dag, Finding, Group, Heads, Unread};
+use prodrome_dag::dag::{decode, Dag, Finding, Frontier, Group, Heads, Unread};
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::{Folded, Node};
 use prodrome_dag::spread::spread;
@@ -430,7 +430,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     pub fn tips(&self) -> Result<BTreeSet<Hash>, ProdromeError> {
         let mut memory = self.memory();
         self.refresh(&mut memory)?;
-        Ok(memory.tips().clone())
+        Ok(memory.tips())
     }
 
     /// The heads of the store's history and the count of its objects, read
@@ -656,7 +656,15 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         let mut decision = self.decision()?;
         let on: Vec<Hash> = match parents {
             Some(named) => named.to_vec(),
-            None => decision.memory.dag().tips_in(&None).into_iter().collect(),
+            None => match decision.memory.frontier(&None) {
+                Frontier::Heads(tips) => tips.into_iter().collect(),
+                Frontier::Lacks(lacks) => {
+                    return Err(ProdromeError::Store(format!(
+                        "the legacy prodrome rests on {} names that the store does not hold",
+                        lacks.len()
+                    )))
+                }
+            },
         };
         self.require_present(&on)?;
         decision.write(Verified::sealed(mk_woven(on, event)?)?)
@@ -1084,7 +1092,7 @@ impl<E: Schema, Pol: Policy<E>> Replica<E> for EventStore<E, Pol> {
         Ok(Held {
             dag: memory.dag().clone(),
             folded,
-            tips: memory.tips().clone(),
+            tips: memory.tips(),
         })
     }
 

@@ -454,6 +454,25 @@ since this grammar has tuples and no mapping.
     listing, while `tips()` and the other reads of a warm handle still read
     what the handle read. So after such a door a host calls
     `record_heads()`.
+- **The frontier of an entity.** A program labels each object that it
+  holds with an entity, for example the prodrome that the object is in.
+  `Rests` is an index of what rests on what. A program calls
+  `hold(entity, name, rests_on)` for an object that it holds, and
+  `forget(name)` for an object that it no longer holds. `Rests` keeps, for
+  each entity, a `Frontier`. Let `H` be the names held under any entity.
+  The frontier of an entity is `Lacks` of the names that a held object of
+  the entity rests on and that are not in `H`, where there are any. Where
+  there are none, it is `Heads` of the held objects of the entity that no
+  object of `H` rests on. An entity that holds no object has `Heads` with
+  no name. So an entity has heads only where everything that its held
+  objects rest on is held, and a program that reads a frontier cannot
+  take heads that stand on a missing name. `hold` and `forget` read the
+  names that the one object rests on and the held objects that rest on it,
+  and no other object of the entity. A name that is held is held once.
+  The frontier depends only on the objects held, and not on the order of
+  the holds and forgets (law 139). The tips of a store's memory are the
+  heads that `Rests` keeps over the objects of its history, and they equal
+  `Dag::tips()` of the history.
 - **The mark of the last hold.** A store on disk also keeps
   `root/.writes`, a file local to one machine that holds a mark: 32
   lowercase hex digits of fresh random bits, with no newline. Every hold
@@ -4909,6 +4928,29 @@ write.
     a file its name before its bytes are whole, breaks the law.
     `store/src/store/publish.rs::tests::a_name_appears_only_where_its_content_is_whole`,
     `store/src/store/publish.rs::tests::the_order_refuses_a_name_before_its_bytes_are_synced`.
+
+Law 139 is the frontier of an entity (§3, "The frontier of an entity"),
+over generated worlds and scripts. A world is a pool of objects, each with
+an entity and the names that it rests on. A name can be a name that no
+object has, the name of the object itself, or a name that makes a cycle. A
+script is a list of holds and forgets of the objects of the pool, in any
+order, with repeats. The law is over sequences, so it runs at 20,000 cases
+before a change to `Rests`.
+
+139. **The kept frontier is the frontier of what is held.** After each step
+    of a script, for each entity, the frontier that `Rests` gives is the
+    frontier computed from the set of held objects alone, by the definition
+    in §3. The tips that it gives are the held objects that no held object
+    rests on. A name is awaited exactly when a held object rests on it and
+    it is not held. The objects above a set of names are exactly the held
+    objects that reach a name of the set through the names that held
+    objects rest on. Two orders of the same holds give the same frontiers.
+    A store's memory, after any looks, admissions and forgettings of its
+    files, has the tips of its history (`core/tests/all/memory.rs`,
+    `core/tests/all/tips.rs`).
+    `rests.rs::the_kept_frontier_is_the_frontier_of_what_is_held`,
+    `rests.rs::the_order_of_the_holds_does_not_show`,
+    `rests.rs::a_missing_name_turns_the_heads_into_what_the_entity_lacks`.
 
 ## 10. Non-goals
 

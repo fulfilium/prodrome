@@ -77,12 +77,12 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
         Ok(Held {
             dag: objects.memory.dag().clone(),
             folded,
-            tips: objects.memory.tips().clone(),
+            tips: objects.memory.tips(),
         })
     }
 
     fn tips(&self) -> Result<BTreeSet<Hash>, ProdromeError> {
-        Ok(self.objects().memory.tips().clone())
+        Ok(self.objects().memory.tips())
     }
 
     fn kept(&self, name: &Hash) -> Option<Vec<u8>> {

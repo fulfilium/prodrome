@@ -78,6 +78,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   each place where a reader of a store's files learns a name, states the
   order in which the store writes each name after its content, and puts the
   order in one function with a law that tests it.
+- [`design-frontier-index.md`](design-frontier-index.md): a design for an
+  index of what rests on what, which keeps the heads of each entity, or the
+  names that the entity lacks, as objects are held and forgotten.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.

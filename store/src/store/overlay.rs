@@ -129,12 +129,12 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
         Ok(Held {
             dag: layer.union.dag().clone(),
             folded,
-            tips: layer.union.tips().clone(),
+            tips: layer.union.tips(),
         })
     }
 
     fn tips(&self) -> Result<BTreeSet<Hash>, ProdromeError> {
-        Ok(self.layer()?.union.tips().clone())
+        Ok(self.layer()?.union.tips())
     }
 
     /// The print the union reads under `name`. Where the base keeps a

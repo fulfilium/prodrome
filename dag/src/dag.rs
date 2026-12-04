@@ -7,6 +7,7 @@ mod canonical;
 mod decode;
 mod facts;
 mod finding;
+mod frontier;
 mod group;
 mod heads;
 mod history;
@@ -15,11 +16,13 @@ mod known;
 mod places;
 mod reach;
 mod reference;
+mod rests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use decode::{decode, read_print};
 pub use finding::{Excluded, Finding, Short, Unread};
+pub use frontier::Frontier;
 pub use group::Group;
 use group::{Groups, Units};
 pub use heads::Heads;
@@ -28,6 +31,7 @@ use known::Known;
 use places::Places;
 pub use reach::Reach;
 pub use reference::Unmet;
+pub use rests::Rests;
 
 use crate::policy::Policy;
 use crate::registers::{fold, Genesis, Node};
@@ -510,8 +514,11 @@ impl<E> Dag<E> {
         self.known().key(genesis)
     }
 
-    /// The prodrome `object` is in: a signature's is what it signs'.
-    pub(crate) fn prodrome(&self, name: &Hash, object: &Envelope<E>) -> Genesis {
+    /// For this library's own code; no promise.
+    /// The prodrome `object`, held under `name`, is in: a signature's is
+    /// what it signs'.
+    #[doc(hidden)]
+    pub fn prodrome(&self, name: &Hash, object: &Envelope<E>) -> Genesis {
         self.known().prodrome(name, object)
     }
 
@@ -777,29 +784,11 @@ fn backdated<E: Schema>(
 }
 
 /// The tips of a graph given as each name with the parents it names: the
-/// names no parent list names.
+/// names no parent list names. Both lists of names are sorted and merged
+/// once, so a parent costs no lookup.
 pub(crate) fn tips_among<'a>(
     graph: impl IntoIterator<Item = (&'a Hash, Vec<&'a Hash>)>,
 ) -> BTreeSet<Hash> {
-    apart(graph).0.into_iter().cloned().collect()
-}
-
-/// For this library's own code; no promise.
-/// What a graph given as each name with the parents it names lacks: the
-/// names a parent list names that are not names of the graph.
-#[doc(hidden)]
-pub fn lacked_among<'a>(
-    graph: impl IntoIterator<Item = (&'a Hash, Vec<&'a Hash>)>,
-) -> BTreeSet<Hash> {
-    apart(graph).1.into_iter().cloned().collect()
-}
-
-/// The names of a graph that no parent list names, and the names the
-/// parent lists name that are not names of the graph, each in order. Both
-/// lists of names are sorted and merged once, so a parent costs no lookup.
-fn apart<'a>(
-    graph: impl IntoIterator<Item = (&'a Hash, Vec<&'a Hash>)>,
-) -> (Vec<&'a Hash>, Vec<&'a Hash>) {
     let mut names: Vec<&Hash> = Vec::new();
     let mut named: Vec<&Hash> = Vec::new();
     for (name, parents) in graph {
@@ -810,27 +799,15 @@ fn apart<'a>(
         list.sort_unstable();
         list.dedup();
     }
-    let (mut unnamed, mut lacked) = (Vec::new(), Vec::new());
-    let (mut at, mut on) = (0, 0);
-    while let (Some(&name), Some(&parent)) = (names.get(at), named.get(on)) {
-        match name.cmp(parent) {
-            std::cmp::Ordering::Less => {
-                unnamed.push(name);
-                at += 1;
-            }
-            std::cmp::Ordering::Greater => {
-                lacked.push(parent);
-                on += 1;
-            }
-            std::cmp::Ordering::Equal => {
-                at += 1;
-                on += 1;
-            }
-        }
-    }
-    unnamed.extend(&names[at..]);
-    lacked.extend(&named[on..]);
-    (unnamed, lacked)
+    let mut named = named.into_iter().peekable();
+    names
+        .into_iter()
+        .filter(|name| {
+            while named.next_if(|parent| parent < name).is_some() {}
+            named.next_if_eq(name).is_none()
+        })
+        .cloned()
+        .collect()
 }
 
 /// `seeds` and everything above them, through each name's `children`.

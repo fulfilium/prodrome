@@ -79,6 +79,7 @@ mod recur_vectors;
 mod redundant_deps;
 mod registers;
 mod replica;
+mod rests;
 mod rests_on;
 mod review;
 mod schedule;
