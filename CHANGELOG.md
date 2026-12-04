@@ -10,6 +10,22 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The frontier of an entity, kept as objects come and go** (issue 83,
+  law 139). The new type `dag::Rests` is an index of what rests on what.
+  A program calls `hold(entity, name, rests_on)` and `forget(name)`, and
+  reads `frontier(&entity)`. The answer is the new type `dag::Frontier`:
+  `Heads` of the entity where everything its held objects rest on is held,
+  and otherwise `Lacks` of the names that are missing. Each call reads the
+  objects that moved and no other object of the entity. The store's memory
+  keeps its tips with `Rests`, and no longer takes its tips again from the
+  whole history when an object leaves it. `Memory::tips` returns an owned
+  set. `Dag::settle` answers the names that left the history, and the
+  memory forgets exactly those, also the members of a group that the
+  history no longer holds whole. `Dag::prodrome` is public but hidden. The function `lacked_among`
+  of the crate `prodrome-dag` is removed: it was marked as for the
+  library's own code. No stored byte changes. The design note is
+  `docs/design-frontier-index.md`.
+
 - **The order in which the store gives a file its name** (issue 83, law
   138). A reader of a store's files learns a name from a directory
   listing or from the record of heads. Every writer of a name in

@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc c1cf86636c68b3ddc84d71fd201fe000c155991118e79b4f8f5d48ec51c509b4
+cc cc5a7de0b416b667e539aef1dfd70ce2b16be955a0dadd5ba149297a43890bed # shrinks to logs = ([], [Cancelled(Lifecycle { todo: TodoId("alpha"), at: Datetime { year: 2026, month: 11, day: 27, hour: 7, minute: 9, second: 46, microsecond: 0 }, actor: Actor("ada"), note: "mine" }), Created(Created { todo: TodoId("beta"), at: Datetime { year: 2026, month: 12, day: 18, hour: 10, minute: 14, second: 40, microsecond: 0 }, actor: Actor("ada"), text: "t733", note: "mine" })], []), gone = 1

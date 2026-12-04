@@ -21,7 +21,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use prodrome::dag::Excluded;
+use prodrome::dag::{Excluded, Group};
 use prodrome::event::{Actor, Hash, TodoEvent, TodoId};
 use prodrome::fold::{self as folds, Kind, Product};
 use prodrome::policy::Untrusted;
@@ -435,5 +435,42 @@ proptest! {
         let cold = twin.append(event[0].clone()).map_err(|e| e.to_string());
         prop_assert_eq!(here.append(event[0].clone()).map_err(|e| e.to_string()), cold);
         prop_assert_eq!(read(&here), read(&scratch.store("here")));
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(32))]
+
+    /// Law 139: a handle that has read keeps the tips of its history after
+    /// a member of a group is gone. The history holds a group whole or not
+    /// at all (law 134), so the members that stay leave the history with the
+    /// member that is gone, also where they do not rest on it. Two writers'
+    /// tips are two objects that rest on neither; the group names both, a
+    /// door takes the file of one away, and the handle's tips are those of a
+    /// fresh handle.
+    #[test]
+    fn a_gone_member_takes_its_group_out_of_the_tips(
+        logs in two_writers(),
+        gone in 0..2_usize,
+    ) {
+        let scratch = Scratch::new("grouped");
+        let here = changes(&scratch, &logs);
+        let tips: Vec<Hash> = here.tips().expect("the tips derive").into_iter().collect();
+        prop_assume!(tips.len() == 2);
+        let group = Group::new(tips.iter().cloned().collect()).expect("two members");
+        let root = scratch.0.join("here");
+        fs::create_dir_all(root.join("groups")).expect("groups/ is made");
+        fs::write(
+            root.join("groups").join(format!("{}.py", group.name().as_str())),
+            group.print(),
+        )
+        .expect("the record is placed");
+        prop_assert_eq!(here.tips().expect("the tips derive"), tips.iter().cloned().collect());
+        fs::remove_file(root.join("objects").join(format!("{}.py", tips[gone].as_str())))
+            .expect("the file is taken away");
+        here.record_heads().expect("a hold lists the files");
+        let fresh = scratch.store("here").tips().expect("the tips derive");
+        prop_assert!(!fresh.contains(&tips[1 - gone]));
+        prop_assert_eq!(here.tips().expect("the tips derive"), fresh);
     }
 }
