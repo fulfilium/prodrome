@@ -102,7 +102,7 @@ and a program that depends on the facade names `prodrome::event::Hash`.
 The library needs Rust 1.85 or later. The command-line tool is called
 `prodrome`, and it is in the crate `prodrome-cli`. Install the release with
 cargo, or the newest commit with cargo or nix. This README describes the
-newest commit, which can do more than the release (`CHANGELOG.md` says
+newest commit, which can do more than the release (`CHANGELOG.md` lists
 what):
 
 ```console
@@ -165,11 +165,11 @@ most urgent first. The key `records` holds the content records that the rows
 name, and the key `created` holds the text and the first instant of each
 todo's `Created` event. A row's `value` is a number, the string `"absent"`
 where the todo has no price or is on a loop of references, or `null` where
-the price does not link, and then `unlinked` says why. Where the todo is on
+the price does not link, and then `unlinked` holds the reason. Where the todo is on
 a loop, `loop` holds the path of the loop and its `text`, and otherwise
 `loop` is `null`. A row's `shown` is its spec with each call written by
 its word, `calls` lists the bodies that its spec calls, `unexpanded` holds
-the finding of a call that keeps the row from linking (or `null`), and
+the finding of a call that stops the row from linking (or `null`), and
 `waits` lists the todos that the price reads at the instant. The key
 `definitions` holds the words of each store that defines words, and
 `priced_by` (in `show --json`) holds the writes that name the price. `list
@@ -182,7 +182,7 @@ A program can rely on these exit statuses, and on no other:
 |---|---|
 | 0 | The answer is on the standard output. |
 | 1 | `verify` or `fsck` found a problem in the store. |
-| 2 | The command refused, for example for a bad argument. With `--json`, it also refuses a todo id that two prodromes of the store hold, because the answer cannot tell the two rows apart. Nothing is on the standard output. |
+| 2 | The command refused, for example for a bad argument. With `--json`, it also refuses a todo id that two prodromes of the store hold, because a reader of the answer cannot tell the two rows apart. Nothing is on the standard output. |
 | 3 | The store holds no todo with the id that the command names. |
 | 4 | With `--json` only: the store does not verify, which means that `prodrome verify` reports a finding. Nothing is printed, and the standard error names the findings. Without `--json`, the text is printed, and the status is 0. |
 
@@ -196,10 +196,10 @@ documentation lists the forms and the options.
 
 ## Where to go next
 
-- [The guide](docs/guide.md) explains the model first. Then it explains the
+- [The guide](docs/guide.md) describes the model first. Then it describes the
   Rust API, the files on disk, and WebAssembly.
 - [A store you can share later](docs/guide-a-store-you-can-share-later.md)
-  explains the choices that cannot change after a store's first object: the
+  describes the choices that cannot change after a store's first object: the
   genesis, the actor names, one store for each audience, the schema and the
   signatures. Read it before you keep the items of your own assistant in a
   store that you may share with another person's program.

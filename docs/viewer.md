@@ -53,7 +53,7 @@ rest on a genesis, and a listing can leave objects out.
 
 The page shows every item's text as written, and runs no item's text as
 Typst: a store's text comes from whoever can write to it, and no store can
-say yet who may write markup. Above the list, the page names every store
+record yet who may write markup. Above the list, the page names every store
 and the whole address it was loaded from.
 
 The page needs the names of the store's objects. It reads them from
@@ -145,7 +145,7 @@ list and one item in headless Chromium and checks them. `<glue>` is the
 `nodejs/` directory of `nix build .#prodrome-wasm`. The test asks that core
 for the store's open items, and checks that the list counts as many. It
 then opens the page of every item of the store, and checks that the list's
-open items are exactly the items whose page says "open". Run it on the site
+open items are exactly the items whose page shows "open". Run it on the site
 of the roadmap, and on a site of `viewer/test/stores/delta`, a store whose
 items are content records alone: `sh viewer/assemble.sh result-viewer
 viewer/test/stores/delta site-delta result-cli/bin/prodrome`, then the test

@@ -5,10 +5,10 @@ specification.
 
 ## For users
 
-- [`guide.md`](guide.md) explains the model, how to price work, the Rust
+- [`guide.md`](guide.md) describes the model, how to price work, the Rust
   API, the files on disk, and WebAssembly.
 - [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
-  explains the choices that cannot change after a store's first object,
+  describes the choices that cannot change after a store's first object,
   for a program that keeps a store alone today and may share it later.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
@@ -16,17 +16,18 @@ specification.
 
 ## For contributors
 
-- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) explains the workflow for a
-  change, and the rules for written English.
-- [`../AGENTS.md`](../AGENTS.md) gives instructions to coding agents.
-- [`development.md`](development.md) explains the tests, the CI, the
+- [`../CONTRIBUTING.md`](../CONTRIBUTING.md) describes the workflow for a
+  change.
+- [`../AGENTS.md`](../AGENTS.md) gives instructions to coding agents, and the
+  rules for written English.
+- [`development.md`](development.md) describes the tests, the CI, the
   conformance vectors, and the layout of the repository.
-- [`roadmap.md`](roadmap.md) explains the roadmap branch, how issues become
+- [`roadmap.md`](roadmap.md) describes the roadmap branch, how issues become
   roadmap items, and how to add items.
-- [`viewer.md`](viewer.md) explains the browser viewer and GitHub Pages.
-- [`script-law.md`](script-law.md) explains how to run the script law
+- [`viewer.md`](viewer.md) describes the browser viewer and GitHub Pages.
+- [`script-law.md`](script-law.md) describes how to run the script law
   (SPEC law 68) over an application's own schema.
-- [`github-agent.md`](github-agent.md) explains the issue mirror and the
+- [`github-agent.md`](github-agent.md) describes the issue mirror and the
   pricing bot, and the limits of trust in them.
 
 ## Design notes
@@ -36,8 +37,8 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 
 - [`design-empty-term.md`](design-empty-term.md): a design for `Absent`, a
   term that has no value, and for the two layers of the store.
-- [`design-change-identity.md`](design-change-identity.md): a design that
-  names each change by its event and by the writes that it replaces.
+- [`design-change-identity.md`](design-change-identity.md): a design in which
+  a change is named by its event and by the writes that it replaces.
 - [`design-register-types.md`](design-register-types.md): a design for typed
   registers. Events are stored without a schema, and a program applies a
   schema when it reads the events.
@@ -47,7 +48,7 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-literal-derive.md`](design-literal-derive.md): the design of
   `#[derive(Literal)]`, the routes that were weighed, and the measurements.
 - [`design-inflationary-reading.md`](design-inflationary-reading.md): why
-  an inflationary register reads the greatest of all its writes, how other
+  the reading of an inflationary register is the greatest of all its writes, how other
   CRDT libraries define such a register, and what the change costs.
 - [`design-core-face.md`](design-core-face.md): a measure of what a
   program reads to use the core, and a plan in stages to make it smaller:
@@ -58,7 +59,7 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-cli-references.md`](design-cli-references.md): a design for
   the words with which the command line prices a todo by another todo, in
   its own store or in another store, and for how `list` and `show` read
-  such a todo when the other store is or is not given. The note finds that
+  such a todo when the other store is or is not given. We found that
   the design is not ready to build until the core can repair a loop of
   references.
 - [`design-loops-heal.md`](design-loops-heal.md): a design in which a loop
@@ -67,19 +68,19 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   readings and the frozen vectors that change in release 0.11.0.
 - [`design-kernel-definitions.md`](design-kernel-definitions.md): a design
   for the hash of a term, for definitions that events give a name and a
-  body, and for calls that hold the hash of a body. It measures the places
-  that match on the term type, reports a prototype of constructs as their
-  own types, and orders the work in stages.
+  body, and for calls that hold the hash of a body. In it, we measure the places
+  that match on the term type, report a prototype of constructs as their
+  own types, and order the work in stages.
 - [`design-declared-term-references.md`](design-declared-term-references.md):
-  a design that makes the terms of a declared schema's registers the price
+  a design in which the terms of a declared schema's registers are the price
   of their entity, so that the walk, `lacks` and the loops of a set of
   stores read their references as they read a todo's spec.
-- [`design-publish-order.md`](design-publish-order.md): a design that lists
-  each place where a reader of a store's files learns a name, states the
-  order in which the store writes each name after its content, and puts the
+- [`design-publish-order.md`](design-publish-order.md): a design in which we list
+  each place where a reader of a store's files learns a name, state the
+  order in which the store writes each name after its content, and put the
   order in one function with a law that tests it.
 - [`design-frontier-index.md`](design-frontier-index.md): a design for an
-  index of what rests on what, which keeps the heads of each entity, or the
+  index of what rests on what. The index holds the heads of each entity, or the
   names that the entity lacks, as objects are held and forgotten.
 - [`design-sealed-slots.md`](design-sealed-slots.md): a design for content
   sealed under a key of its own, the key's lifetime, a reseal under a new

@@ -53,7 +53,7 @@ The workflows are `.github/workflows/mirror.yml` and `price.yml`. Both run
 one binary, `prodrome-github`, which is deterministic and works offline. The
 binary is in its own crate, `github/`. It is an optional part, like the
 viewer: no code in `core/` or `cli/` knows about GitHub.
-[`github-agent.md`](github-agent.md) explains the workflow and the limits
+[`github-agent.md`](github-agent.md) describes the workflow and the limits
 of trust in it.
 
 ## Merged pull requests complete items
@@ -69,7 +69,7 @@ A check refuses a line that names an item that the roadmap does not hold.
 When the pull request merges, a workflow records each item as completed by
 `github-mirror`, at the instant of the merge, with a note that names the
 pull request. So the list of completed items is the history of the merged
-work. [`github-agent.md`](github-agent.md) explains the workflow,
+work. [`github-agent.md`](github-agent.md) describes the workflow,
 `.github/workflows/completes.yml`.
 
 The rule has a limit. The author of a merged pull request can still edit its
@@ -86,7 +86,7 @@ To add or change roadmap items, open a pull request against the
 `roadmap-data` branch, in the same way as for a change to the code. The
 store has no policy, because the program that reads a store supplies the
 policy (SPEC section 5), and a directory of objects is not a program.
-Instead, the review process protects the roadmap:
+Instead, reviewers protect the roadmap:
 
 - The name of every object is the hash of its bytes.
 - No one changes or deletes an object.

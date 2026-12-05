@@ -1,9 +1,9 @@
 # The Prodrome guide
 
-This guide explains Prodrome in the order that a new reader needs it. Part I
-explains the model: what a store contains, and how Prodrome computes an
-answer from it. Part II explains how to give a todo a price. Part III
-explains the Rust API, the files on disk, and WebAssembly.
+This guide describes Prodrome in the order that a new reader needs it. Part I
+describes the model: what a store contains, and how Prodrome computes an
+answer from it. Part II describes how to give a todo a price. Part III
+describes the Rust API, the files on disk, and WebAssembly.
 [`SPEC.md`](../SPEC.md) is the specification. If this guide and the SPEC
 disagree, the SPEC is correct. Each section of this guide names the SPEC
 section that it follows.
@@ -30,8 +30,8 @@ read : History × Time × Policy → State
   `at`, which is the time that its writer stamped on it. A read at `t` uses
   only the events whose `at` is at or before `t`.
 - The policy is a rule that your program supplies. For each event, the
-  policy says whether the event takes effect or is only a suggestion.
-  Section 4 explains policies.
+  policy answers whether the event takes effect or is only a suggestion.
+  Section 4 describes policies.
 - The state gives, for each todo, its status (open, completed or
   cancelled), its content, and its spec.
 
@@ -48,7 +48,7 @@ todo's urgency. The value `∅` means "no value". A note or a proposal that
 needs no attention has the value `∅`.
 
 All other parts of Prodrome are operations on these two functions. The SPEC
-states three consequences of the model as laws, in section 9:
+lists three consequences of the model as laws, in section 9:
 
 - **A read of the past does not change.** An event that is dated after `t`
   does not change the result of a read at `t` (law 2). So you can ask what
@@ -368,7 +368,7 @@ documentation of `prodrome-core` for the sets). It does these steps:
 
 Run `cargo doc --open` in the crates that your program depends on, to read
 the documentation of their modules. The root documentation of `prodrome-core`
-says which crate holds which module, and gives the SPEC section of each
+lists which crate holds which module, and gives the SPEC section of each
 module.
 
 ### 12. The store on disk
@@ -399,7 +399,7 @@ merge cannot conflict.
 The file `.heads` records the heads and the count of objects, so that
 `EventStore::heads` can answer without a listing of `objects/`. The store
 writes it when a program releases the store's lock, and the store's own
-`.gitignore` keeps it out of git. No decision reads it. If you change
+`.gitignore` lists it, so git does not track it. No decision reads it. If you change
 `objects/` without the store, for example with `git merge`, `git checkout`
 or a copy of files, call `EventStore::record_heads` or delete `.heads`.
 Until you do, `heads()` answers the older heads, and `prodrome verify`
@@ -441,7 +441,7 @@ core uses its own grammar. A record uses the field names of its payload in
 JSON. The module also has `Todos`, which gives the same exports for any
 schema. If your program has its own schemas, build one module for all of
 them with the macro `prodrome_wasm_exports::schema!`. Each schema becomes
-its own class. The header of `wasm/exports/src/lib.rs` explains how.
+its own class. The header of `wasm/exports/src/lib.rs` describes how.
 
 ### 14. Before you upgrade from 0.11.0 to 0.12.0
 

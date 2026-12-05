@@ -3,7 +3,7 @@
 This guide is for a person, or the coding agent that works for them, who
 builds their own assistant and keeps its items in a Prodrome store. Today
 the person uses the store alone. Later, the person may want to share some
-of the items with another person's program. This guide explains how to set
+of the items with another person's program. This guide describes how to set
 up the store today so that the later sharing needs no migration.
 
 A store holds OBJECTS. An object is one file, and the name of the file is
@@ -11,7 +11,7 @@ the SHA-256 hash of its bytes (SPEC §3). A program adds objects and never
 changes or deletes them. Each object also names the first object of its
 store, so an object cannot move to another store. For these reasons, some
 choices that you make on the first day cannot be changed later. This guide
-names those choices, says what to choose, and gives the SPEC section or the
+names those choices, states what to choose, and gives the SPEC section or the
 law that makes each one fixed. [`SPEC.md`](../SPEC.md) is the
 specification. If this guide and the SPEC disagree, the SPEC is correct.
 For the model itself, read [the guide](guide.md) first.
@@ -21,13 +21,13 @@ and compares each output that the guide shows. `cargo test` also runs
 every Rust sample in this guide, as a documentation test of `prodrome-core`.
 The samples use the paths of the facade crate (`prodrome::…`). A program
 that depends on the smaller crates names the same items under their own
-crates, as the README's section "Installation" explains.
+crates, as the README's section "Installation" describes.
 
 ## 1. What "the same store" means
 
 A store on disk is a directory. Its directory `objects/` holds one file for
 each object, and the file holds the canonical print of the object (SPEC
-§2). Nothing else in the directory decides a reading. The tips, the record
+§2). No other file in the directory affects a reading. The tips, the record
 of heads (`.heads`) and the mark of the last hold (`.writes`) are derived
 from `objects/` or are local to one machine (SPEC §3, "Tips are derived").
 
@@ -46,8 +46,8 @@ Two programs that implement the same SPEC read the same objects alike:
 
 Today, three programs read a store, and all three run the same Rust core:
 
-- **The Rust crates.** The README's section "Installation" says which
-  crates a program needs.
+- **The Rust crates.** The README's section "Installation" lists the
+  crates that a program needs.
 - **The WebAssembly module `prodrome-wasm`.** It is the core compiled to
   WebAssembly. `nix build .#prodrome-wasm` writes two builds:
   `result/web/`, for a page, and `result/nodejs/`, for a Node script. The
@@ -119,7 +119,7 @@ Every event has a field `actor`, and the writer of the event sets it. An
 actor name matches `^[a-z][a-z0-9_-]*$`. The store does not check who
 wrote an event. It stores the name that the writer gave.
 
-A reader decides whom to trust with a POLICY: a function that says, for
+A reader decides whom to trust with a POLICY: a function that answers, for
 each event, whether the event BINDS (takes effect) or only CLAIMS (is shown
 as a suggestion) (SPEC §5). The reference policy is a set of untrusted
 actor names. Under the todo schema, a lifecycle event (`Completed`,
@@ -199,7 +199,7 @@ A todo's spec can depend on another todo:
   genesis is `store` (SPEC §7.2).
 
 The price of the referring todo is computed from the price of the item that
-it refers to. Law 41 states that each store reads in a set of stores as it
+it refers to. Under law 41, each store reads in a set of stores as it
 reads alone, and that a qualified reference reads what its item reads in
 its own store. A reference to a store that the reader does not hold reads
 `∅`, no value, so it does not change the price of anything that it is
@@ -378,7 +378,7 @@ the price of `x` as it stands: the command reads the price of `x` over all
 of time, at the instant of the write, and stores it as one term with no
 reference and no call (SPEC §7.2, "A snapshot"). A later write to `x`, a
 later `define` and a reader that does not hold the other store change
-nothing that the snapshot reads. The note of the write says where the term
+nothing that the snapshot reads. The note of the write records where the term
 came from:
 
 ```console
@@ -447,7 +447,7 @@ schema is text in the grammar of SPEC §2, under its own small vocabulary
 canonical print, so its name is the hash of its text. Another program
 admits the same text with `Declaration::admit` in Rust or `new
 Declared(schema, objects)` in WebAssembly, and reads your store without
-your code. Law 112, "A declared schema is its interpretation", states that a
+your code. Under law 112, "A declared schema is its interpretation", a
 declared schema reads every history as its twin in Rust does. A declared
 schema has no price.
 
@@ -545,7 +545,7 @@ This example declares a reading list. The key of each event is `book`.
 The register `stage` is INFLATIONARY: each write must be at or above the
 current reading, so a book moves from `unread` to `reading` to `finished`
 and never back (SPEC §6; laws 32 and 70). The order of `stage` is a
-`Machine`: each pair `(lower, upper)` in `covers` says that `upper` comes
+`Machine`: each pair `(lower, upper)` in `covers` means that `upper` comes
 after `lower`.
 
 ```rust
@@ -764,7 +764,7 @@ key, and no holder can read those parts again. The limits are these:
 So never put these into a store that you may share: secrets and
 credentials, another person's private data, and any text that you may be
 asked to delete. Keep such data in the private store, or outside Prodrome,
-and refer to it by a key that tells nothing.
+and refer to it by a key that carries no information.
 
 ## 7. Following and merging today
 
@@ -861,7 +861,7 @@ open, and this repository has no design for them yet:
   repository, or a page that reads public stores.
 - **A policy for a store with two owners.** The reference policy is one
   reader's set of untrusted names, and `Proven` uses one reader's root
-  keys. No object of a store says who owns it, or whose word binds for
+  keys. No object of a store records who owns it, or whose word binds for
   each owner.
 
 ## 8. Stability
@@ -874,7 +874,7 @@ open, and this repository has no design for them yet:
   before.
 - **The Rust API follows Semantic Versioning, and the version is below
   1.0.** Below 1.0, a new minor version (for example 0.10 after 0.9) may
-  change the API. `CHANGELOG.md` lists each change, and says which changes
+  change the API. `CHANGELOG.md` lists each change, and names the changes that
   affect the stored format.
 - **Pin one version.** The crates are on crates.io from version 0.10.1 (`prodrome-wire` from 0.10.2).
   Depend on each crate at one exact version, and give every crate the same

@@ -1,7 +1,7 @@
 # Contributing to Prodrome
 
 Thank you for your interest in Prodrome. Issues and pull requests are
-welcome. This page explains the workflow for a change: how to set up the
+welcome. This page describes the workflow for a change: how to set up the
 project, how to test a change, how to open a pull request, and how to add
 roadmap items. [`docs/development.md`](docs/development.md) gives more
 detail about the tests, the CI, and the layout of the repository.
@@ -54,7 +54,7 @@ your change needs a preparatory refactor, open the refactor as its own pull
 request first.
 
 Describe the change in two or three plain sentences, as you would explain
-it to a colleague. Add one line that says how you tested it. The template
+it to a colleague. Add one line about how you tested it. The template
 `.github/pull_request_template.md` gives this form. The commits give the
 details.
 
@@ -85,7 +85,7 @@ The workflow `.github/workflows/completes.yml` reads these lines:
 
 If your work completes only part of an item, do not name it. Change the
 item's text in a pull request against `roadmap-data` instead, as the section
-"Roadmap items arrive by pull request" explains.
+"Roadmap items arrive by pull request" describes.
 
 ## A change to semantics needs the SPEC and a test
 
@@ -109,7 +109,7 @@ the hash of its bytes. To store new data, add a new constructor.
 ## Roadmap items arrive by pull request
 
 The roadmap is a Prodrome store on the branch `roadmap-data`.
-[`docs/roadmap.md`](docs/roadmap.md) explains it. To add or change an item,
+[`docs/roadmap.md`](docs/roadmap.md) describes it. To add or change an item,
 write the objects with the `prodrome` CLI, and open a pull request against
 `roadmap-data`. Do not edit or delete an existing object. Each object is
 named by the hash of its bytes, so the diff of the pull request contains
