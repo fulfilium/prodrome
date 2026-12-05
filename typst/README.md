@@ -128,7 +128,7 @@ its todo id:
   and `percent`.
 
 `markup: true` reads an item's body and detail as Typst markup; the default
-shows them verbatim, because nothing promises a store's text is Typst. In HTML
+shows them verbatim, because a store gives no assurance that its text is Typst. In HTML
 export each piece carries a class (`roadmap`, `price`, `price unpriced`, `marks`,
 `explanation`, …) for a stylesheet to find.
 

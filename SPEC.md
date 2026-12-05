@@ -5,7 +5,7 @@ DAG, folds that turn them into belief at a moment, and FPL, a fuzzy temporal
 logic whose terms are a todo's fulfillment as a function of time. This
 document is the contract; the crates in this repository are its reference
 implementation. §9 lists the laws every implementation must pass, bit for bit
-where this text says so and to 1e-9 where it says so, and `conformance/*.py`
+where this text requires it and to 1e-9 where this text gives that bound, and `conformance/*.py`
 holds the vectors they are checked against.
 
 ## 1. Principles
@@ -17,7 +17,7 @@ holds the vectors they are checked against.
 - **One evaluator.** Fulfillment is computed in one place, and every consumer
   reads numbers it produced.
 - **Order is causal, time is data.** Events are ordered by the DAG. The `at` a
-  writer stamped is read by the folds as data and never decides a merge.
+  writer stamped is read by the folds as data and never affects a merge.
 - **Decoration, not evaluation.** An explanation or a rendering is an
   annotation of the core's structures, the same shape with a value at each
   node, never a second reading of the semantics.
@@ -214,8 +214,8 @@ since this grammar has tuples and no mapping.
   82). A directory the store makes (the root, `objects/`,
   `quarantine/`) is synced into its parent before anything is written into
   it, and a move into `quarantine/` syncs both directories. So a crash
-  leaves either no file or the whole one, never an empty file under a name
-  that promises content, and at worst temps that `verify` reports until
+  leaves either no file or the whole one, never an empty file under the name
+  of an object, and at worst temps that `verify` reports until
   the next hold.
 - **A name appears after its content.** A reader of a store's files
   learns a name by listing `objects/`, `groups/` or the root, or by reading
@@ -259,7 +259,7 @@ since this grammar has tuples and no mapping.
   each sealed part replaced by its DROPPED form, which names the key and
   holds nothing a key opens. The store keeps the husk under the name of
   the whole change, and the husk does not hash to that name. A schema has
-  husks when it says so (`Husking`, and `Schema::husk`); at every other
+  husks when it declares them (`Husking`, and `Schema::husk`); at every other
   schema a print that does not hash to its name is tampered, as above.
   - A loader hashes the bytes once. Bytes that hash to the name are the
     whole. Other bytes are read as a husk at the schema's husk vocabulary,
@@ -857,7 +857,7 @@ since this grammar has tuples and no mapping.
   derivation: a tip already contained changes nothing; a tip containing every
   tip fast-forwards; otherwise it is a second tip. The source may be another
   store or a map of prints that arrived over a wire (`adopt_objects`); only
-  where the bytes are read from differs. A change's bytes say nothing of
+  where the bytes are read from differs. A change's bytes do not show
   which store holds it, so moving its file between two stores of one genesis
   changes no name (law 29).
 - **`merge(parents)`** writes a `Woven` over them, every legacy tip by
@@ -916,8 +916,8 @@ since this grammar has tuples and no mapping.
   no decision is asked of one; monotone writes need no lock, and every
   replica appends them.
 - **A history held in a register** is held by its heads: an event field of
-  names, printed as a tuple sorted and distinct, whose register's type says
-  which schema's objects they name (design §6.3). THE OBJECT MODEL GAINS
+  names, printed as a tuple sorted and distinct, whose register's type gives
+  the schema of the objects that they name (design §6.3). THE OBJECT MODEL GAINS
   NOTHING: no constructor and no field of an envelope is new, the inner
   objects are objects of their own schema in a replica of it, and their
   names are global. A NEST of such histories flattens into one history
@@ -936,7 +936,7 @@ policy is asked about (§5). A schema is the STORE'S type and no object
 carries it, so `Genesis(label, nonce)` is frozen as it was; a stored print
 is parsed against the envelopes' vocabulary (§3) and then the schema's, and
 an event the schema does not name is refused at that boundary. Every event
-says about what, when its writer thought it was (data, §1) and who.
+records what it is about, when its writer thought it happened (data, §1), and who wrote it.
 
 The REFERENCE schema is the **todo schema**, below: every conformance vector
 was taken at it, and every legacy envelope (`Sealed`, `Woven`) belongs to
@@ -1171,7 +1171,7 @@ the order the objects arrived in (law 42).
 So a revocation keeps exactly the signatures its writer stood behind, those
 beneath its deps, and takes away every other signature by its key: one made
 after it, beside it, or before it and unseen by its writer. Nothing but the
-objects says which came first, and a revocation that named nothing takes
+objects shows which came first, and a revocation that named nothing takes
 every signature away. A key revoked stays revoked, since adding it again
 writes the same `KeyAdded`. A signature need not come after its key's
 registration: a device signs offline and is registered when next seen. A
@@ -1441,7 +1441,7 @@ FPL, below. A content record joins whoever wrote it.
    function changes meaning. The head extends to −∞: a todo's function is
    total over time, and before anything was recorded about a half its unit
    is the earliest recorded demand of that half. A completion recorded
-   before its record therefore stands against the demand the record says it
+   before its record therefore stands against the demand that the record shows it
    had. Consequence: the prefix law (§9.2) is exact for every moment after a
    todo's first spec and first checklist are recorded; a late first half
    re-heads the curve before it. Absent when there was never a spec or a
@@ -1559,7 +1559,7 @@ FPL, below. A content record joins whoever wrote it.
    the prodrome and the hashes of the bodies that its register reads under
    the policy, sorted, none for a word that the policy binds no `Defined`
    of. A program that reads 0.11.0's keys reads this JSON.
-   `confidence` says whether the
+   `confidence` shows whether the
    answer is the confirmed reading whole: a claim refused, a candidate
    content record the policy does not `confirm`, or both. Checked against `conformance/view/*.py` — SEEDED, not
    taken from the reference like the rest of `conformance/`: random logs
@@ -1569,7 +1569,7 @@ FPL, below. A content record joins whoever wrote it.
    policies. Their `untrusted` fields are read through the reference policy;
    the stored bytes and every expected answer are unchanged.
    No program writes these files. A row changes by hand, as
-   `conformance/README.md` says.
+   `conformance/README.md` describes.
 8. **The list of several stores** (`join::group`, `join::list`). A host
    loads each store from an ADDRESS, a place that serves the store's
    objects, such as a URL. The host reads the objects of each address on
@@ -1844,7 +1844,7 @@ lowers anything it is composed with.
   years. Each smart constructor refuses the rest, so a stored term needs no
   check when it is read. Law 92.
 - **Depth.** A reader of a term reads each layer by one call of its own, so
-  the depth of a term decides the stack that the reader needs. The DEPTH of
+  the stack that the reader needs depends on the depth of a term. The DEPTH of
   a layer with no child is 0. The depth of any other layer is the depth of
   its deepest child plus 1, and the depth of a `Piecewise` is the depth of
   its deepest piece. A reference and the leaf of a call that did not expand
@@ -1908,7 +1908,7 @@ take no environment, and that is the whole claim: a compiled term cannot
 consult one, because the constructors that would have been compiled away.
 
 **Per link.** With `After(e, anchor, term, pending, needs)` and what the
-snapshot says about `e`:
+snapshot holds about `e`:
 
 - UNBOUND — `compile(pending)`. `bound` answers `None` at every instant, so
   the link is its pending branch and nothing else.
@@ -1955,7 +1955,7 @@ compiled term — `pending`; `completed` with its slippage and its `ready`;
 `moot`. §7's "a Cancelled upstream prices as moot and MUST be surfaced by
 reporting" is a requirement on the REPORTING, and compiling is where it is
 cheapest to honour: a 1.0 from a cancellation is indistinguishable from a 1.0
-from a demand met, and the note is the only thing that tells them apart.
+from a demand met, and only the note shows which of the two it is.
 
 **Cycles are a value.** A single term is a tree and cannot cycle.
 `compile_chain` is handed a MAP of todo to function whose links draw a graph
@@ -2270,7 +2270,7 @@ on depth.
 
 The command line writes a snapshot with `--snapshot-of TODO` or
 `--snapshot-of DIR/TODO`, at the write's instant, and the note of the write
-says where the term came from: `snapshot of TODO as read at ISO`, with the
+records where the term came from: `snapshot of TODO as read at ISO`, with the
 whole genesis of a todo of another store. The note is the place for it,
 because the term holds no reference, a note is no part of any reading,
 and every program that holds the object reads it. The words of the term
@@ -2759,7 +2759,7 @@ Against `conformance/*.py` and on generated inputs:
 
 Laws 10–12 QUANTIFY OVER THE POLICY (§5). They are what makes "the host
 decides" honest: the database is a two-reading fold with a parameter, and these
-say the parameter cannot do anything but select.
+show that the parameter can do nothing but select.
 
 10. **The two readings are one under the policy that binds everything.** With
     every event binding, the claimed reading and the confirmed reading are
@@ -3938,10 +3938,10 @@ Law 87 is §6.7's existence of a todo, read by every list.
 
 Laws 88 to 91 are a digest's view under two waters (design §6.5, the
 replay above law 46), over the generated logs, summaries and costs of
-law 46. They say what a reader that keeps the view's text as a cached prefix
+law 46. They list what a reader that keeps the view's text as a cached prefix
 may rely on. An appended line is one that has seen every line, so it
 comes last in the tree's order. A MERGE, seen from outside, is an arrival
-after which a part other than the new line differs. Law 132 says where
+after which a part other than the new line differs. Law 132 gives where
 a merge ends.
 
 88. **Equal waters are one budget.** Under `Waters::at(b)`, the view is

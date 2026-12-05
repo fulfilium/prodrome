@@ -1,6 +1,6 @@
 # Development
 
-This page explains how to build and test Prodrome, what the CI runs, what
+This page describes how to build and test Prodrome, what the CI runs, what
 the conformance vectors are, and where each part of the repository is. If
 you change the semantics, change [`SPEC.md`](../SPEC.md) in the same pull
 request, and add a law or a vector that tests the change.
@@ -16,7 +16,7 @@ $ PRODROME_MAX_CASES=32 nix develop -c cargo test   # each law runs at most 32 c
 
 A law is a property that the code must satisfy for all inputs. A property
 test checks a law on many generated inputs, called cases. Each property law
-states its full number of cases. The variable `PRODROME_MAX_CASES` limits
+has a full number of cases. The variable `PRODROME_MAX_CASES` limits
 each law to that number of cases. Every law still runs, with fewer cases.
 One function, in `core/tests/common/cases.rs`, applies this limit, and the
 configuration of every law calls it.
@@ -66,7 +66,7 @@ replicas.
 
 The vectors are written in the crate's own literal grammar (SPEC section
 2). The crate's own parser reads them, with a second closed vocabulary. If
-the vectors used a second format, such as JSON, the project would have to
+the vectors used a second format, such as JSON, we would have to
 keep two formats consistent. Each stored object, event and term in a vector
 is a string that contains its canonical text, because the vector tests
 exactly those bytes.

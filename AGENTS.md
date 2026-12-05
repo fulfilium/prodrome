@@ -47,7 +47,7 @@ in a pull request against `roadmap-data`.
   code, or report the failure.
 - Never regenerate a vector in `conformance/` or `wasm/conformance/` to make
   a test pass. These files are fixed.
-  A row changes only by hand, as `conformance/README.md` says.
+  A row changes only by hand, as `conformance/README.md` describes.
 - Never change the fields of a stored constructor that a release contains.
   To store new data, add a new constructor.
 - Never edit or delete an object in a store. On the `roadmap-data` branch,
@@ -244,8 +244,8 @@ outside this repository can call a public item with any value of its types.
 That interface is the boundary, and its types carry what a caller must
 respect.
 
-A function's signature is its contract: the types say what it takes and
-what it gives, and the name says its job. Where a piece must be modular,
+A function's signature is its contract: the types show what it takes and
+what it gives, and the name describes its job. Where a piece must be modular,
 make it a function with a precise signature and a plain name, and trust the
 signature in place of a check.
 
@@ -263,8 +263,8 @@ that keeps an invariant only to save lines.
 
 ### 12. Comments describe the code, not its history
 
-A comment says what the code does and why. The commit message gives the
-history. Do not write "used to", "now", "since 0.3", or "moved from" in a
+In a comment, write what the code does and why. Put the history in the
+commit message. Do not write "used to", "now", "since 0.3", or "moved from" in a
 comment. A comment can describe stored data from an earlier version, such
 as a store from before version 0.9 that has a `HEAD` file, because the code
 still reads that data.
@@ -281,8 +281,11 @@ understand each sentence on the first read.
 
 1. Give each sentence a concrete subject, a plain verb, and an explicit
    object. Say who does what to what.
-2. Make only people and programs act. Do not write that data, bytes,
-   documents or notes "promise", "say", "plan", "name" or "keep" something.
+2. Make only people and programs act. A document, a plan, a file, a law, a
+   design or an idea does not write, decide, promise, keep, say, want, know
+   or learn. A text may describe, list, name, show or hold what is in it.
+   Wrong: "The plan moves the readers to the library." Right: "We move the
+   readers to the library (stage 3)."
 3. Do not write riddles, wordplay or slogans. State the fact plainly.
 4. Use common words. Define each term of art (for example fold, register,
    policy, head, claim, binds) in one plain sentence where it first

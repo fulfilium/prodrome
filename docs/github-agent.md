@@ -1,13 +1,13 @@
 # Issues and pull requests on the roadmap: the mirror and the pricing bot
 
-This repository keeps its roadmap as a Prodrome store on the `roadmap-data`
+We keep the roadmap of this repository as a Prodrome store on the `roadmap-data`
 branch. Three workflows keep GitHub issues, merged pull requests and that
 store in step:
 
 - **`mirror.yml`** turns what happens to an issue into events in the store.
 - **`price.yml`** asks Claude to suggest a price for a new or edited issue,
-  and records the suggestion as a *claim*: something the store keeps and
-  shows, but does not believe until a maintainer says so.
+  and records the suggestion as a *claim*: something the store holds and
+  shows, but does not count as confirmed until a maintainer accepts it.
 - **`completes.yml`** completes the items that a merged pull request names
   in its `Completes:` lines.
 
