@@ -97,6 +97,39 @@ pub enum Command {
         stamp: Stamp,
     },
 
+    /// Append a content record on a todo that the store holds: its body, its
+    /// detail and a note.
+    ///
+    /// A todo that two copies of a store added under one id, with different
+    /// bodies, reads with `conflict:content` after the copies are joined.
+    /// `restate` settles it. Its record has seen every content record that
+    /// the store holds for the todo, so `show` prints its body and no
+    /// `conflict:content`. A reader that has seen only one of the two bodies
+    /// should first read both with `show`.
+    ///
+    /// The record replaces the whole content of the todo: a detail that is
+    /// not given is empty after `restate`. `restate` writes no price and does
+    /// not change the text of the `Created` event.
+    ///
+    /// Exit status:
+    ///   0  the name of the object written is on the standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
+    Restate {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// What the todo asks for now. Stored as the record's body.
+        #[arg(long, value_name = "TEXT")]
+        body: String,
+        /// Longer content, stored on the record.
+        #[arg(long, default_value = "", value_name = "TEXT")]
+        detail: String,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
     /// Append a `Completed`.
     ///
     /// Exit status:

@@ -10,6 +10,19 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The verb `restate`** (issue 187, law 140). `prodrome restate ID --body
+  TEXT [--detail TEXT] [--note TEXT]` appends a content record to a todo
+  that the store holds. The store gives the record every head of the todo as
+  its deps, as it does for each write, so the record has seen every content
+  record that the store holds. It settles a `conflict:content`, which two
+  copies of a store cause when each adds a todo under one id with different
+  bodies. Until now no verb could settle it, because `add` refuses an id
+  that the store holds. The record replaces the whole content of the todo,
+  and a detail that the command does not give is empty. `restate` writes no
+  price, so `revise` still settles a `conflict:spec`. `add` and `restate`
+  build their record with one function. No stored byte of an existing store
+  changes, and no constructor changes.
+
 - **The frontier of an entity, kept as objects come and go** (issue 83,
   law 139). The new type `dag::Rests` is an index of what rests on what.
   A program calls `hold(entity, name, rests_on)` and `forget(name)`, and

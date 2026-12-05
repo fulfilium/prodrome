@@ -838,6 +838,19 @@ $ prodrome verify --store shared
 ok: 8 objects, 1 head
 ```
 
+A content conflict arises in the same way, when two copies each add a todo
+under one id with a `--detail`, and the copies are united. The command
+`restate` settles it. It writes a content record that has seen every content
+record that the store holds, with the body that the writer chooses. The
+record replaces the whole content, so a detail that the writer does not give
+is empty:
+
+```console
+$ prodrome restate --store shared --actor ada plan-the-picnic \
+    --body "plan the picnic for Saturday" --detail "bring bread" \
+    --note "settles the two bodies"
+```
+
 **What does not exist yet.** Two parts of sharing between two owners are
 open, and this repository has no design for them yet:
 

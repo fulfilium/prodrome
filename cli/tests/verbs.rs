@@ -20,6 +20,9 @@ use prodrome_cli::{run, Outcome};
 
 use clap::Parser;
 
+#[path = "../../core/tests/common/cases.rs"]
+mod cases;
+
 /// A program that writes a store of todos at the todo schema alone. The
 /// command line opens each directory that it writes at the todo schema
 /// composed with definitions, and a directory that holds no `Defined` reads
@@ -3334,4 +3337,215 @@ fn a_call_too_deep_is_refused_and_shown_with_its_word() {
     let show = shown(&root, "deep", 3);
     assert_eq!(field(&show, "price"), format!("does not link: {words}"));
     assert_eq!(field(&show, "spec"), "b100(0.5)");
+}
+
+// --- restate ------------------------------------------------------------------
+
+/// Copy every object file of the store `from` into the store `to`. This is
+/// the union of two copies of a store (SPEC §3, "Tips are derived").
+fn join_objects(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from.join("objects")).expect("the store has objects") {
+        let path = entry.expect("an entry").path();
+        let file = path.file_name().expect("a file name").to_owned();
+        std::fs::copy(&path, to.join("objects").join(file)).expect("copies");
+    }
+}
+
+/// The reading of `id` on day `n`: its lines `conflict:content`, `body`
+/// and `detail`.
+struct Content {
+    conflict: Vec<String>,
+    body: String,
+    detail: Option<String>,
+    records: usize,
+}
+
+fn content_of(root: &Path, id: &str, n: u32) -> Content {
+    let show = shown(root, id, n);
+    let line = |name: &str| {
+        show.lines()
+            .find_map(|line| line.strip_prefix(&format!("{name:<10} ")))
+            .map(str::to_owned)
+    };
+    Content {
+        conflict: line("conflict:content")
+            .map(|hashes| hashes.split(' ').map(str::to_owned).collect())
+            .unwrap_or_default(),
+        body: line("body").unwrap_or_default(),
+        detail: line("detail"),
+        records: line("content").map_or(0, |hashes| hashes.split(' ').count()),
+    }
+}
+
+/// Two copies of one store that each add the todo `t` under one id, with
+/// the bodies `first` and `second` and a detail each, and with different
+/// prices, then are joined into the store that this answers: `first`'s
+/// copy takes `second`'s objects, or `second`'s takes `first`'s.
+fn two_copies_that_added_one_id(first: &str, second: &str, into_first: bool) -> PathBuf {
+    let (one, two) = (a_store(), a_store());
+    said(&one, &["init", &one.display().to_string()]);
+    std::fs::create_dir_all(two.join("objects")).expect("creates");
+    join_objects(&one, &two);
+    for (root, actor, body, price) in [(&one, "ada", first, "30"), (&two, "lin", second, "40")] {
+        said(
+            root,
+            &[
+                "add",
+                "t",
+                "--body",
+                body,
+                "--detail",
+                "a detail of the first",
+                "--priority",
+                price,
+                "--actor",
+                actor,
+                "--at",
+                &day(2),
+            ],
+        );
+    }
+    let (kept, other) = if into_first { (one, two) } else { (two, one) };
+    join_objects(&other, &kept);
+    let _ = std::fs::remove_dir_all(&other);
+    kept
+}
+
+/// Law 140: two copies add one id with different bodies and are joined, and
+/// the todo reads `conflict:content` and `conflict:spec`. `restate` then
+/// leaves one content record, with the body that it was given and no
+/// `conflict:content`, whichever copy took the other's objects. It writes
+/// no price, so `conflict:spec` stays until a `revise` settles it. The
+/// store verifies, with one head.
+fn restate_settles_a_content_conflict(first: &str, second: &str, into_first: bool, body: &str) {
+    let root = two_copies_that_added_one_id(first, second, into_first);
+    let before = content_of(&root, "t", 3);
+    assert_eq!(before.conflict.len(), 2, "two writers, two candidates");
+    assert_eq!(before.records, 2);
+    assert!(shown(&root, "t", 3).contains("conflict:spec"));
+
+    write(
+        &root,
+        &["restate", "t", "--body", body, "--note", "both read"],
+        4,
+    );
+    let after = content_of(&root, "t", 5);
+    assert_eq!(after.conflict, Vec::<String>::new());
+    assert_eq!(after.records, 1);
+    assert_eq!(after.body, body);
+    assert_eq!(after.detail, None, "a detail that is not given is empty");
+    assert!(shown(&root, "t", 5).contains("conflict:spec"));
+    let verified = said(&root, &["verify"]);
+    assert!(verified.ends_with("1 head"), "{verified}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn restate_settles_the_content_conflict_of_two_copies_that_added_one_id() {
+    for into_first in [true, false] {
+        restate_settles_a_content_conflict(
+            "write it one way",
+            "write it another",
+            into_first,
+            "settled",
+        );
+    }
+}
+
+/// Law 140 over generated bodies and both directions of the join.
+mod law_140 {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn text() -> impl Strategy<Value = String> {
+        "[a-z]{1,8}( [a-z]{1,8}){0,2}"
+    }
+
+    fn property(
+        first: &str,
+        second: &str,
+        into_first: bool,
+        body: &str,
+    ) -> Result<(), TestCaseError> {
+        prop_assume!(first != second);
+        restate_settles_a_content_conflict(first, second, into_first, body);
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(cases::cases(64))]
+
+        #[test]
+        fn restate_settles_a_content_conflict_for_any_bodies(
+            first in text(), second in text(), into_first in any::<bool>(), body in text()
+        ) {
+            property(&first, &second, into_first, &body)?;
+        }
+    }
+
+    /// Law 140 over 20,000 pairs of copies, run once before a change to the
+    /// content register is ready: `cargo test --release -p prodrome-cli
+    /// --test verbs -- --ignored restate`.
+    #[test]
+    #[ignore = "run once before a change to the content register is ready"]
+    fn a_long_run_of_restates() {
+        let mut runner = proptest::test_runner::TestRunner::new(cases::cases(20_000));
+        let draws = (text(), text(), any::<bool>(), text());
+        if let Err(failure) = runner.run(&draws, |(a, b, into_first, body)| {
+            property(&a, &b, into_first, &body)
+        }) {
+            panic!("{failure}");
+        }
+    }
+}
+
+/// Law 140: on a todo with no conflict, `restate` changes the text like an
+/// edit: the body and the detail read as given, and the todo reads no
+/// conflict. Its record is dated and attributed as any write is.
+#[test]
+fn restate_edits_the_text_of_a_todo_with_no_conflict() {
+    let root = store_of(&["t"]);
+    write(
+        &root,
+        &[
+            "restate",
+            "t",
+            "--body",
+            "a better body",
+            "--detail",
+            "more",
+        ],
+        3,
+    );
+    let now = content_of(&root, "t", 4);
+    assert_eq!(now.body, "a better body");
+    assert_eq!(now.detail.as_deref(), Some("more"));
+    assert_eq!(now.conflict, Vec::<String>::new());
+    assert_eq!(now.records, 1);
+    // An earlier reading is unchanged: the record is dated by `--at`.
+    assert_eq!(content_of(&root, "t", 2).records, 0);
+
+    write(&root, &["restate", "t", "--body", "the last body"], 5);
+    let last = content_of(&root, "t", 6);
+    assert_eq!(last.body, "the last body");
+    assert_eq!(last.detail, None);
+    assert_eq!(last.records, 1);
+    assert!(said(&root, &["verify"]).starts_with("ok:"));
+}
+
+/// Law 140: `restate` is refused on an id that the store does not hold, with
+/// exit status 3, and on an empty body, with exit status 2. Neither writes
+/// an object.
+#[test]
+fn restate_is_refused_on_an_unknown_id_and_on_an_empty_body() {
+    let root = store_of(&["t"]);
+    let before = objects(&root);
+    let (message, status) = refused(&root, &["restate", "ghost", "--body", "x"], 3);
+    assert_eq!(
+        (status, message.as_str()),
+        (3, "no todo \"ghost\" in this store")
+    );
+    let (_, status) = refused(&root, &["restate", "t", "--body", "  "], 3);
+    assert_eq!(status, 2);
+    assert_eq!(objects(&root), before);
 }
