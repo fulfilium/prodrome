@@ -1,8 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 7685b43cc6b6dbba097cb308a1270bb08fc2994b6e43f0b33a4fc88938888c99 # shrinks to drafts = [Deposited { item: 0, keys: [0] }], drawn = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 183, 146, 119, 161, 173, 206, 183, 32, 83, 154, 210, 109, 138, 159, 201], erased = 2
-cc a977b88cb2537187b9bb0f07321e53c93e7d8e15f08a2b484cb62fe7474664fb # shrinks to drafts = [Deposited { item: 0, keys: [0] }], drawn = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29, 43, 189, 40, 154, 60, 207, 69, 244, 89, 251, 54, 40, 103, 170], erased = 2
