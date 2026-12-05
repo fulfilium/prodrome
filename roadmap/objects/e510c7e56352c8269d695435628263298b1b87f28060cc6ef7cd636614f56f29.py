@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=(), event=Created(todo='gh-187', at=datetime(2026, 12, 5, 12, 46, 27), actor='github-mirror', text="cli: no verb settles a conflict in a todo's content", note=''))
