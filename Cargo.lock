@@ -628,6 +628,7 @@ dependencies = [
  "prodrome-core",
  "prodrome-dag",
  "prodrome-data",
+ "prodrome-json",
  "proptest",
  "rustix",
  "thiserror",

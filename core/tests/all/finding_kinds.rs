@@ -18,7 +18,7 @@ use proptest::prelude::*;
 use crate::common::vectors::{each, field, maybe_text, text, text_at, vectors};
 
 /// Every kind that a short form begins with.
-const KINDS: [&str; 23] = [
+const KINDS: [&str; 26] = [
     "below",
     "broken",
     "crossing",
@@ -30,6 +30,7 @@ const KINDS: [&str; 23] = [
     "incomplete",
     "io",
     "leftover",
+    "manifest",
     "not-text",
     "quarantined",
     "redundant",
@@ -37,7 +38,9 @@ const KINDS: [&str; 23] = [
     "stranger",
     "tampered",
     "uncanonical",
+    "unheld",
     "unignored",
+    "unlisted",
     "unmet",
     "unparsed",
     "unread-io",
@@ -281,6 +284,9 @@ fn broken(m: &Markers) -> Vec<Finding> {
     )
     .expect("writes");
     fs::write(root.join(".heads"), "Heads(count=0, tips=())").expect("writes");
+    // Unheld, and unlisted for each object that `objects/` holds: a
+    // manifest that lists one name, which the store lacks.
+    fs::write(root.join("index.json"), format!("[\"{absent}\"]\n")).expect("writes");
 
     let store = Store::at(&root, Untrusted::none(), schema.clone());
     let mut found = store.verify();
@@ -309,6 +315,8 @@ fn broken(m: &Markers) -> Vec<Finding> {
         wrote(&note, 1, &bob)
     ));
     let policy = Untrusted::of([Actor::new(bob.clone()).expect("an actor")]);
+    // Manifest: an `index.json` that is no array of object names.
+    fs::write(root.join("index.json"), m.of("manifest")).expect("writes");
     found.extend(Store::at(&root, policy, schema.clone()).verify());
     fs::remove_dir_all(&root).expect("removes the store");
 
@@ -379,7 +387,7 @@ proptest! {
     #[test]
     fn the_short_form_holds_no_content(m in markers()) {
         let found = broken(&m);
-        let files: BTreeSet<&str> = ["objects/stray.tmp", "HEAD", "refs/", ".heads"].into();
+        let files: BTreeSet<&str> = ["objects/stray.tmp", "HEAD", "refs/", ".heads", "index.json"].into();
         let mut kinds = BTreeSet::new();
         for finding in &found {
             let short = finding.short().to_string();

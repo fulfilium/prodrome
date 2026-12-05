@@ -2,8 +2,8 @@
 // cannot list a directory, so the page first reads a LISTING, the names of
 // the objects, and then fetches each object by its name:
 //
-// 1. `<base>index.json`, a JSON array of the names, as `viewer/assemble.sh`
-//    writes it beside a published copy of a store;
+// 1. `<base>index.json`, a JSON array of the names, as `prodrome manifest`
+//    writes it (SPEC §3, "The manifest");
 // 2. for a repository on GitHub with no such file, the host's tree listing
 //    (one request to api.github.com, which limits a visitor who is not
 //    signed in; see docs/design-viewer-stores.md).
@@ -95,7 +95,7 @@ export type Fetched = { kind: "held"; object: ObjectIn } | { kind: "missing"; ha
 export type Lister = { kind: "site" } | { kind: "where"; where: Where };
 
 /** The JSON array of an `index.json`, its names kept and the rest counted. */
-function names(json: unknown, from: string): Listing {
+export function names(json: unknown, from: string): Listing {
   if (!Array.isArray(json)) return { kind: "failed", why: `${from} is not a JSON array of names` };
   if (json.length > BOUNDS.objects) return { kind: "failed", why: `${from} lists ${json.length} objects, and the page reads at most ${BOUNDS.objects}` };
   const kept = json.filter((name): name is string => typeof name === "string" && NAME.test(name));

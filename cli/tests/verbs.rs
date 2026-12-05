@@ -425,6 +425,87 @@ fn verify_fails_a_tampered_object() {
     assert!(outcome.text.contains("does not hash"), "{}", outcome.text);
 }
 
+/// The names of the files in `objects/`, sorted.
+fn object_names(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(root.join("objects"))
+        .expect("the store has objects")
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            file.strip_suffix(".py").map(str::to_owned)
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// Law 141: the verb writes the sorted names of `objects/`, and `verify`
+/// accepts the file.
+#[test]
+fn manifest_writes_the_sorted_names_of_the_objects() {
+    let root = seeded();
+    let names = object_names(&root);
+    let outcome = prodrome(&root, &["manifest"]).expect("manifest answers");
+    assert!(outcome.ok, "{}", outcome.text);
+    assert_eq!(outcome.text, format!("index.json: {} names", names.len()));
+    let quoted: Vec<String> = names.iter().map(|name| format!("\"{name}\"")).collect();
+    assert_eq!(
+        std::fs::read_to_string(root.join("index.json")).expect("the manifest is there"),
+        format!("[{}]\n", quoted.join(","))
+    );
+    let verified = prodrome(&root, &["verify"]).expect("verify answers");
+    assert!(verified.ok, "{}", verified.text);
+}
+
+/// Law 141: after the manifest, an object that a later write adds is not
+/// listed, and `verify` names it.
+#[test]
+fn verify_refuses_an_object_that_the_manifest_does_not_list() {
+    let root = seeded();
+    said(&root, &["manifest"]);
+    let before = object_names(&root);
+    said(
+        &root,
+        &["add", "later", "--body", "a later todo", "--actor", "ada"],
+    );
+    let added: Vec<String> = object_names(&root)
+        .into_iter()
+        .filter(|name| !before.contains(name))
+        .collect();
+    assert_eq!(added.len(), 1);
+    let outcome = prodrome(&root, &["verify"]).expect("verify answers with findings");
+    assert!(!outcome.ok, "{}", outcome.text);
+    assert!(
+        outcome
+            .text
+            .contains(&format!("object {} is not listed in index.json", added[0])),
+        "{}",
+        outcome.text
+    );
+    said(&root, &["manifest"]);
+    assert!(prodrome(&root, &["verify"]).expect("verify answers").ok);
+}
+
+/// Law 141: a name that the manifest lists and the store lacks.
+#[test]
+fn verify_refuses_a_name_that_the_manifest_lists_and_the_store_lacks() {
+    let root = seeded();
+    said(&root, &["manifest"]);
+    let lacking = "ab".repeat(32);
+    let file = root.join("index.json");
+    let text = std::fs::read_to_string(&file).expect("the manifest is there");
+    std::fs::write(&file, text.replacen('[', &format!("[\"{lacking}\","), 1)).expect("writes");
+    let outcome = prodrome(&root, &["verify"]).expect("verify answers with findings");
+    assert!(!outcome.ok, "{}", outcome.text);
+    assert!(
+        outcome.text.contains(&format!(
+            "index.json lists {lacking}, and objects/ does not hold it"
+        )),
+        "{}",
+        outcome.text
+    );
+}
+
 /// A damaged tip stops every write until `fsck` sets it aside; then the store
 /// writes again, and `verify` fails on the receipt alone. A healthy store's
 /// `fsck` moves nothing and passes.

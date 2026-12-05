@@ -20,6 +20,8 @@ path = "src/lib.rs"
 prodrome-data.workspace = true
 # The DAG that a store reads, its fold, and the trait `Policy`.
 prodrome-dag.workspace = true
+# The reader of the manifest `index.json` (`store/manifest.rs`).
+prodrome-json.workspace = true
 # The errors of a frontier.
 thiserror = "2"
 

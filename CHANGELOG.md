@@ -10,6 +10,25 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The verb `manifest`, and a check of `index.json` by `verify`** (issue
+  91, law 141). `prodrome manifest` writes `index.json` in the store's
+  directory: a JSON array of the name of every file in `objects/` that is
+  named like an object, sorted, with no space, and a newline. A host that
+  cannot list a directory serves the file, and the viewer reads it. The
+  library method is `EventStore::manifest`. When `index.json` is in the
+  store, `verify` reports three new kinds of finding: `unlisted` for an
+  object that the file does not list, `unheld` for a name that the file
+  lists and `objects/` does not hold, and `manifest` for a file that is not
+  a JSON array of object names. The new variants of `Finding` are
+  `Unlisted`, `Unheld` and `Manifest`. A store with no `index.json`
+  verifies as before. Because a reading with `--json` refuses a store that
+  does not verify, it also refuses a store whose `index.json` is out of
+  date. `viewer/assemble.sh` takes the command as its fourth argument and
+  runs it, in place of the shell pipeline that wrote the file. The crate
+  `prodrome-store` depends on `prodrome-json` to read the file. The design
+  note `docs/design-viewer-stores.md` marks this stage as built. No stored
+  byte of an object changes, and no constructor changes.
+
 - **The verb `restate`** (issue 187, law 140). `prodrome restate ID --body
   TEXT [--detail TEXT] [--note TEXT]` appends a content record to a todo
   that the store holds. The store gives the record every head of the todo as
