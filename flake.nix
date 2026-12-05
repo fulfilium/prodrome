@@ -138,7 +138,7 @@
         # time, and pinning only one of them would make that failure a
         # `nix flake update` away.
         wasmArgs = profile: common // {
-          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./wasm/src ./wasm/exports/src ];
+          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./wasm/src ./wasm/exports/src ];
           nativeBuildInputs = [ pkgs.lld ];
           doCheck = false;
           buildPhaseCargoCommand = ''
@@ -397,7 +397,7 @@
         # and the mirror compiles only its own crate.
         cliArtifacts = craneLib.cargoBuild (common // {
           pname = "prodrome-cli";
-          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./cli/src ];
+          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./cli/src ];
           inherit cargoArtifacts;
           cargoExtraArgs = "--locked -p prodrome-cli";
           doCheck = false;
@@ -407,7 +407,7 @@
         # roadmap. Its tests ran in `prodrome-workspace`, not again here.
         prodrome-cli = craneLib.buildPackage (common // {
           pname = "prodrome-cli";
-          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./cli/src ];
+          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./cli/src ];
           cargoArtifacts = cliArtifacts;
           cargoExtraArgs = "--locked -p prodrome-cli";
           doCheck = false;
@@ -423,7 +423,7 @@
         # `prodrome-workspace`.
         prodrome-github = craneLib.buildPackage (common // {
           pname = "prodrome-github";
-          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./cli/src ./github/src ];
+          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./cli/src ./github/src ];
           cargoArtifacts = cliArtifacts;
           cargoExtraArgs = "--locked -p prodrome-github";
           doCheck = false;
