@@ -37,7 +37,7 @@ the most urgent todo first.
 ## Installation
 
 The crates are on [crates.io](https://crates.io/crates/prodrome-core). Add
-each crate that the program needs at one version. The library has seventeen
+each crate that the program needs at one version. The library has eighteen
 crates there, and a program rarely needs all of them. Depend on the crates
 in this table, and
 not on the facade `prodrome-core`, unless the program uses most of the
@@ -50,6 +50,7 @@ library or the law kit:
 | opens a store, appends to it and reads it under a policy | the three crates above, and `prodrome-store` (the store on disk and in memory, replicas, doors, frontiers) |
 | adds a second backend for a replica | the same four crates; the backend implements `store::Replica` |
 | admits schemas declared as text | `prodrome-data` and `prodrome-declared` |
+| seals content under a key of its own, and erases it by destroying the key | the four crates of a store, and `prodrome-slot` |
 | keeps tag sets or histories held in registers | `prodrome-tags` or `prodrome-nest`, each with `prodrome-data`, `prodrome-memo` and `prodrome-dag` |
 | keeps a summary tree over a log | `prodrome-digest`, with `prodrome-data` and `prodrome-memo` |
 | builds, prints and parses FPL terms | `prodrome-data` and `prodrome-term` |

@@ -358,6 +358,52 @@ since this grammar has tuples and no mapping.
     it. A print that holds a sealed part, or no
     dropped part, under a name that it does not hash to, is tampered, and
     `fsck` sets it aside.
+- **A sealed slot** is a part of an event that holds content sealed under
+  one key (the crate `prodrome-slot`). A schema puts slots in its events,
+  and is a schema with husks (above) whose sealed parts are its slots and
+  whose `Seal` is the name of a key. `docs/design-sealed-slots.md` gives
+  the reasons for each choice below.
+  - A slot prints as `SealedSlot(key, nonce, box)` or as
+    `DroppedSlot(key)`. `key` is the name of the key, 64 lowercase hex.
+    `nonce` is 24 bytes, and `box` is the cipher text and its tag of 16
+    bytes, each as lowercase hex. A schema's vocabulary for wholes admits
+    `SealedSlot`, and its vocabulary for husks admits `DroppedSlot`. A
+    husk drops each sealed slot to `DroppedSlot` with the same key.
+  - A KEY is 32 bytes, its SECRET, that the host draws. Its name is
+    `sha256("prodrome slot name " || secret)`, and its cipher key is
+    `sha256("prodrome slot cipher " || secret)`. The cipher is
+    XChaCha20-Poly1305 with the nonce of the slot and the associated data
+    `"prodrome slot " || name`. The host draws a nonce for each seal. The
+    core draws no random bits, and reads no clock.
+  - A KEYRING is the set of keys that one holder keeps, each with its end,
+    an instant that the host gives. A key that the keyring holds is in one
+    of three states at an instant `at`: LIVE where `at` is before its end,
+    EXPIRED at or after its end, and DESTROYED after `destroy`. A live key
+    seals and opens. An expired key opens and seals nothing. A destroyed
+    key has no secret and opens nothing. The keyring refuses to keep a
+    name that it holds or destroyed, so a destroyed key never comes back
+    (law 143).
+  - A READ of a slot answers its content where the keyring keeps its key,
+    live or expired, and the slot is sealed. It answers the name of the key
+    where the key is destroyed, where the keyring never held it, or where
+    the slot is dropped, as a holder with no key reads a husk (law 71). A
+    box that does not authenticate under a kept key is an error (law 142).
+  - A RESEAL opens a slot with one key and seals its content under a live
+    key, with a new nonce. A program writes the resealed slot in a new
+    change. The change that holds the old slot stays, under its name, and
+    its slot stays sealed under the old key until an erasure (law 144).
+  - An ERASURE of a key (`erase`) destroys the key in the keyring first.
+    Then it husks each change that the history holds whole, that holds a
+    slot sealed under the key, and whose every slot is sealed under a key
+    that the keyring does not keep, as `husk(names)` does. A change with a
+    slot under a kept key stays whole, because a husk drops every sealed
+    part. The history keeps every name, and `verify` stays clean (law 143).
+    A register reads the key of a slot and not its content, so the store
+    folds as it folded before the erasure (law 145).
+  - An erasure is the holder's own. Each replica keeps its own copy of a
+    box, and a box is unreadable on every replica exactly when every holder
+    of its key has destroyed the key. The library moves no key between
+    holders.
 - **A run of appends** (`append_all`) decides each event as an append does,
   over one look and over the changes decided before it, and places every
   new object at the end, with one directory sync. A run writes the objects
@@ -2708,6 +2754,10 @@ DAG makes, since an object's prodrome is a function of the set it is in;
 `Folded`; `Replica`, what every store is (§3), and `sync`, generic over
 two of them; `Decision`, the store of record locked, the only value a
 coordinated decision is asked of and one only a store on disk makes;
+`Slot = Sealed | Dropped`, a part of an event under a key, whose sealed
+form only a seal and a parse make, and `KeyState = Live | Expired |
+Destroyed`, a key of a keyring at an instant, of which only a live key
+seals (§3, "A sealed slot");
 `Breaks`; `Entry`
 (§6.7) over a schema with a valuation, keyed by genesis and key, whose
 reading is the schema's (a todo's outcome is a candidate set), whose
@@ -5024,6 +5074,46 @@ objects are written, removed and damaged between the writes of the manifest.
     `verbs.rs::verify_refuses_a_name_that_the_manifest_lists_and_the_store_lacks`,
     `finding_kinds.rs::the_finding_vectors_read_as_frozen`,
     `viewer/test/manifest.test.ts`.
+
+Laws 142 to 145 are the sealed slots (§3, "A sealed slot"), over the
+deposit schema of the tests, whose events hold slots. Laws 143 and 145 run
+over generated histories, and ran at 20,000 cases before the change was
+ready.
+
+142. **An open after a seal is the identity while the key is kept.** For
+    any secret, nonce and content, a slot that a live key seals opens to the
+    content under the same key, live or expired, also after a print and a
+    parse of the slot, and a read of the keyring answers the content. The
+    key is live exactly before its end. Another key does not open the slot,
+    and a box with one byte changed does not authenticate. A fixed secret,
+    nonce and content print one fixed slot, which a second implementation
+    of the cipher computes.
+    `slot.rs::an_open_after_a_seal_is_the_identity_while_the_key_is_kept`,
+    `slot.rs::a_fixed_seal_prints_its_fixed_box`.
+
+143. **After an erasure, no reading recovers the content.** For any history
+    of slots sealed under three keys, and any of the keys, `erase` husks
+    exactly the changes whose every slot is under that key. After it, a
+    read of each slot under the key answers the name of the key, in the
+    handle and in a fresh one, and each other slot opens. A husked file
+    holds no box of the key, and no file holds a content in the clear. The
+    keyring reads the key as destroyed and refuses to keep it again. Every
+    name, the tips and the linear order stay, `verify` is clean, and a
+    second `erase` husks nothing.
+    `slot.rs::after_an_erasure_no_reading_recovers_the_content`.
+
+144. **A reseal changes the sealed bytes and not the content.** For any two
+    keys, a slot that the first seals and the second reseals prints
+    differently, names the second key, and opens to the same content,
+    whether the first key is live or expired.
+    `slot.rs::a_reseal_changes_the_sealed_bytes_and_not_the_content`.
+
+145. **A husk and its sealed slots fold to the same state.** For any
+    history of slots and any key, the store after the erasure of the key
+    folds as the store with every change whole: the same registers by
+    object name and the same tips, in the handle that erased and in a fresh
+    one.
+    `slot.rs::a_husk_and_its_sealed_slots_fold_to_the_same_state`.
 
 ## 10. Non-goals
 

@@ -55,17 +55,26 @@ impl Signature {
 /// For this library's own code; no promise. `text` as `N` bytes, where it is `2N` lowercase hex.
 #[doc(hidden)]
 pub fn bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
-    if !lower_hex(text, 2 * N) {
-        return None;
-    }
-    let mut out = [0; N];
-    for (byte, pair) in out.iter_mut().zip(text.as_bytes().chunks(2)) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-    }
-    Some(out)
+    unhex(text)?.try_into().ok()
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// For this library's own code; no promise. The bytes that `text` spells, where it is lowercase
+/// hex of an even length.
+#[doc(hidden)]
+pub fn unhex(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 || !lower_hex(text, text.len()) {
+        return None;
+    }
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
+}
+
+/// For this library's own code; no promise. `bytes` as lowercase hex, which [`unhex`] reads.
+#[doc(hidden)]
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");

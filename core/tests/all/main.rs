@@ -91,6 +91,7 @@ mod sets;
 mod shown;
 mod sign;
 mod signatures;
+mod slot;
 mod snapshot;
 mod snapshot_vectors;
 mod standing_cases;

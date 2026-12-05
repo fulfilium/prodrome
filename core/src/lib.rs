@@ -10,7 +10,7 @@
 //!
 //! # Which crate to depend on
 //!
-//! This crate re-exports the twelve other crates of the library at the paths
+//! This crate re-exports the thirteen other crates of the library at the paths
 //! of its modules, and it holds the law kit (feature `laws`). A program that
 //! needs only some of the library depends on those crates and not on this
 //! one. A crate's "tokens" are the size of its public API as an agent reads
@@ -23,6 +23,7 @@
 //! | `prodrome-memo` | caches and the cached fold | 7,363 |
 //! | `prodrome-dag` | the DAG of a store's objects, its fold, policies, the proof of signatures | 14,239 |
 //! | `prodrome-store` | the store on disk and in memory, replicas, doors, frontiers | 21,067 |
+//! | `prodrome-slot` | content sealed under a key of its own, the key's lifetime, a reseal, an erasure | 2,638 |
 //! | `prodrome-declared` | schemas declared as text | 4,003 |
 //! | `prodrome-tags`, `prodrome-nest`, `prodrome-digest` | tag sets; histories held in registers; a summary tree over a log | 3,990, 3,926, 4,196 |
 //! | `prodrome-term` | FPL terms: build, print, parse; schedules | 7,226 |
@@ -40,7 +41,8 @@
 //! | the same, and folds its events under a policy | data, memo, dag | 41,641 |
 //! | the same, and keeps them in a store | data, memo, dag, store | 62,708 |
 //! | adds a second backend for a replica: implements `store::Replica` | data, memo, dag, store | 62,708 |
-//! | uses the whole library, or the law kit | this crate | 113,827 |
+//! | the same as a store, and seals content in slots that it can erase | data, memo, dag, store, slot | 65,346 |
+//! | uses the whole library, or the law kit | this crate | 116,491 |
 //!
 //! `prodrome-dag` depends on `prodrome-memo`, so a program that reads a DAG
 //! reads both. `prodrome-store` also holds the files of a store on disk.
@@ -148,6 +150,7 @@
 //! - `sign`: signatures, keys and their proof (§3, §5)
 //! - `dag`: the DAG as a value (§3)
 //! - `store`: the files around a DAG, and replicas (§3)
+//! - `slot`: content sealed under a key of its own, and its erasure (§3)
 //! - `topo`: the one causal order (§3)
 //! - `memo`: caches (design §6.2)
 //! - `digest`: a summary tree over a log (design §6.5)
@@ -211,10 +214,12 @@ pub use prodrome_memo as memo;
 pub use prodrome_dag::{dag, policy, registers, sign};
 
 // The store and the attestation of a snapshot, from `prodrome-store`; the
+// sealed slots, from `prodrome-slot`; the
 // histories held in registers, from `prodrome-nest`; the tag sets, from
 // `prodrome-tags`; and the summary tree, from `prodrome-digest`. Each is at
 // the path that a program has always named.
 pub use prodrome_digest as digest;
 pub use prodrome_nest as nest;
+pub use prodrome_slot as slot;
 pub use prodrome_store::{snapshot, store};
 pub use prodrome_tags as tags;

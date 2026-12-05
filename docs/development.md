@@ -113,6 +113,9 @@ dag/          prodrome-dag, the readings of a store: the DAG of its objects,
 store/        prodrome-store, the store on disk and in memory, its replicas,
               doors and frontiers, and the attestation of a snapshot, on the
               data and dag crates. The core re-exports each module.
+slot/         prodrome-slot, content sealed under a key of its own, the
+              key's lifetime, a reseal, and an erasure, on the data, dag and
+              store crates. The core re-exports it as `prodrome::slot`.
 nest/         prodrome-nest, histories held in registers, on the data, memo
               and dag crates. The core re-exports it as `prodrome::nest`.
 tags/         prodrome-tags, mergeable tag sets, on the data and dag crates.
