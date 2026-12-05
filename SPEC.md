@@ -4953,6 +4953,28 @@ before a change to `Rests`.
     `rests.rs::a_missing_name_turns_the_heads_into_what_the_entity_lacks`,
     `memory.rs::a_gone_member_takes_its_group_out_of_the_tips`.
 
+Law 140 is the command line's `restate` (§6, item 6), over generated bodies
+and both directions of a join. The law runs at 20,000 cases before a change
+to the content register is ready.
+
+140. **A restate settles the content register.** Two copies of a store each
+    add the todo `x` with a content record, under one id and with different
+    bodies, and one copy takes the objects of the other. The todo reads
+    `conflict:content`. `restate x --body B` appends one content record. The
+    store gives it the deps that it gives each write (§3): every head of
+    `x`. So the record descends from both records, and the register holds
+    only it (item 6). The todo then reads the body `B`, and no
+    `conflict:content`. The record writes no spec and no state, so a
+    `conflict:spec` stays until a `revise` settles it. On a todo with no
+    conflict, a `restate` changes the body and the detail as an edit does,
+    and the detail that it does not give is empty. A `restate` of an id that
+    the store does not hold, and a `restate` with an empty body, write no
+    object.
+    `verbs.rs::restate_settles_the_content_conflict_of_two_copies_that_added_one_id`,
+    `verbs.rs::law_140::restate_settles_a_content_conflict_for_any_bodies`,
+    `verbs.rs::restate_edits_the_text_of_a_todo_with_no_conflict`,
+    `verbs.rs::restate_is_refused_on_an_unknown_id_and_on_an_empty_body`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

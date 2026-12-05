@@ -102,6 +102,8 @@ distinct events in a register are its CANDIDATES. If a register has one
 candidate, that candidate is the value. If a register has more than one
 candidate, there is a CONFLICT. Prodrome shows the conflict to the caller.
 The next write that descends from all the candidates settles the conflict.
+The command `revise` settles a conflict of the spec, and the command
+`restate` settles a conflict of the content.
 
 A FOLD is a function that walks the history and computes one part of the
 state at a time `t`. Each fold reads the registers at `t`:

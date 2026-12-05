@@ -768,6 +768,13 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             stamp,
         } => define::define(&store, name, body, *start_definitions, stamp),
 
+        Command::Restate {
+            id,
+            body,
+            detail,
+            stamp,
+        } => restate(&store, id, body, detail, stamp),
+
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),
         Command::Reopen { id, stamp } => lifecycle(&store, id, stamp, mk_reopened),
@@ -922,9 +929,7 @@ fn add(
             "todo {id:?} is already in this store"
         )));
     }
-    if body.trim().is_empty() {
-        return Err(Error::usage("--body cannot be empty"));
-    }
+    require_body(body)?;
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
@@ -952,23 +957,7 @@ fn add(
         written.push(store.append(of_todos(priced))?);
     }
     if !detail.is_empty() {
-        let record = mk_authored(
-            id,
-            at,
-            &actor,
-            "todo",
-            at,
-            body,
-            None,
-            Vec::new(),
-            "",
-            "",
-            detail,
-            None,
-            Vec::new(),
-            Vec::new(),
-            "",
-        )?;
+        let record = content_record(id, at, &actor, body, detail, "")?;
         written.push(store.append(of_todos(record))?);
     }
     Ok(Outcome::said(
@@ -979,6 +968,65 @@ fn add(
             .join("\n"),
     )
     .warning(warnings))
+}
+
+/// `restate`: a content record on a todo that the store holds. The store
+/// gives the record the heads of the todo as its deps, as it does for each
+/// write (SPEC §3), so the record has seen every content record that the
+/// store holds, and it settles a conflict of the content register (SPEC §6,
+/// item 6).
+fn restate(
+    store: &Store,
+    id: &str,
+    body: &str,
+    detail: &str,
+    stamp: &Stamp,
+) -> Result<Outcome, Error> {
+    let todo = TodoId::new(id)?;
+    let at = price::instant(stamp.at.as_deref())?;
+    require_known(store, &todo, at)?;
+    require_body(body)?;
+    let actor = actor_of(stamp)?;
+    let record = content_record(id, at, &actor, body, detail, &stamp.note)?;
+    let digest = store.append(of_todos(record))?;
+    Ok(Outcome::said(digest.as_str()))
+}
+
+/// The refusal of a `--body` that holds no text.
+fn require_body(body: &str) -> Result<(), Error> {
+    if body.trim().is_empty() {
+        return Err(Error::usage("--body cannot be empty"));
+    }
+    Ok(())
+}
+
+/// The content record of todo `id`: a body and a detail, and no spec,
+/// category, checklist or notes. `add` and `restate` write it.
+fn content_record(
+    id: &str,
+    at: Datetime,
+    actor: &str,
+    body: &str,
+    detail: &str,
+    note: &str,
+) -> Result<TodoEvent<Todo>, ProdromeError> {
+    mk_authored(
+        id,
+        at,
+        actor,
+        "todo",
+        at,
+        body,
+        None,
+        Vec::new(),
+        "",
+        "",
+        detail,
+        None,
+        Vec::new(),
+        Vec::new(),
+        note,
+    )
 }
 
 /// The stores of `--with`, beside `store`, each opened once
