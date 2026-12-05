@@ -846,6 +846,11 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
 
         Command::Snapshot => Ok(Outcome::said(store.snapshot()?.as_str())),
 
+        Command::Manifest => {
+            let names = store.manifest()?;
+            Ok(Outcome::said(format!("index.json: {names} names")))
+        }
+
         Command::Weave => {
             let heads = store.dag()?.tips_in(&None);
             if heads.len() < 2 {

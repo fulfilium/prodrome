@@ -64,6 +64,11 @@ tsc -p "$here/tsconfig.sw.json"
 esbuild "$here/test/address.test.ts" --bundle --platform=node --format=esm --define:__LOOPBACK__=true \
   --outfile="$here/vendor/address.test.mjs" --log-level=warning
 node "$here/vendor/address.test.mjs"
+# THE MANIFEST THAT `prodrome manifest` WRITES (test/manifest.test.ts): the
+# page's reader lists exactly the objects of each fixture store.
+esbuild "$here/test/manifest.test.ts" --bundle --platform=node --format=esm --define:__LOOPBACK__=true \
+  --outfile="$here/vendor/manifest.test.mjs" --log-level=warning
+node "$here/vendor/manifest.test.mjs" "$here/test/stores"
 # THE PAGES OF A LOOP, OF A TODO THAT DOES NOT LINK AND OF A CALL
 # (test/view.test.ts): `read` gives an explanation tree only for a term.
 esbuild "$here/test/view.test.ts" --bundle --platform=node --format=esm \

@@ -14,6 +14,7 @@ mod decision;
 mod doors;
 mod fault;
 mod levelled;
+mod manifest;
 mod memory;
 mod memory_store;
 mod overlay;
@@ -53,6 +54,7 @@ pub use admit::{Admission, Refused, Unit, Why};
 pub use decision::{Decision, Stopped};
 pub use doors::Doors;
 use levelled::{Level, Levelled};
+use manifest::Manifest;
 use memory::{Memory, Seen, Verified};
 pub use memory_store::MemoryStore;
 pub use overlay::Overlay;
@@ -140,6 +142,15 @@ struct Listing {
 }
 
 impl Listing {
+    /// The names of the objects that `objects/` holds.
+    fn held(&self) -> BTreeSet<Hash> {
+        self.objects
+            .named
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// The garbage of both directories, sorted.
     fn strays(&self) -> Vec<String> {
         let mut strays = self.objects.strays("objects");
@@ -487,6 +498,24 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         Record::Untouched.finish(&self.root, &heads)?;
         self.end_hold(&mut memory, Level::Level);
         Ok(heads)
+    }
+
+    /// Write the manifest `index.json` under the store's lock: the names of
+    /// the files of `objects/`, sorted (SPEC §3, "The manifest"). Answers
+    /// the number of names. A file that is there is replaced as one
+    /// durable write, so a reader finds the old manifest or the new one.
+    ///
+    /// # Errors
+    ///
+    /// The lock not taken, `objects/` not listed, or the file not written.
+    pub fn manifest(&self) -> Result<usize, ProdromeError> {
+        let _locked = self.lock()?;
+        let held = self.listing()?.held();
+        put_durably(
+            &self.root.join(manifest::FILE),
+            manifest::print(&held).as_bytes(),
+        )?;
+        Ok(held.len())
     }
 
     /// What `objects/` holds and then what `groups/` holds, each split by
@@ -958,7 +987,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             self.listing()
                 .and_then(|listing| Ok((listing, self.cold()?)))
         });
-        let (mut garbage, read) = match looked {
+        let (mut garbage, read, held) = match looked {
             Ok((listing, read)) => {
                 let mut garbage = listing.strays();
                 // A file of `groups/` named like a record that is no
@@ -971,7 +1000,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
                         .filter(|(name, _)| !read.records().contains_key(name))
                         .map(|(name, _)| format!("groups/{}.py", name.as_str())),
                 );
-                (garbage, read)
+                (garbage, read, listing.held())
             }
             Err(error) => return vec![Finding::Io(error)],
         };
@@ -1011,6 +1040,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         findings.extend(graph.into_iter().filter(|finding| {
             !matches!(finding, Finding::Broken { at, .. } if receipts.contains(at.as_str()))
         }));
+        findings.extend(Manifest::read(&self.root).findings(&held));
         let derived = read.heads();
         findings.extend(
             recorded

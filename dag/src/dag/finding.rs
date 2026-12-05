@@ -95,6 +95,14 @@ pub enum Finding {
     /// A `.heads` file that parses and differs from the heads that the store
     /// derives (SPEC §3, "The record of heads").
     StaleHeads { recorded: Heads, derived: Heads },
+    /// The manifest `index.json` is in the store's root, and it is not a
+    /// JSON array of object names (SPEC §3, "The manifest"). The error says
+    /// why.
+    Manifest(ProdromeError),
+    /// An object that `objects/` holds and the manifest does not list.
+    Unlisted(Hash),
+    /// A name that the manifest lists and `objects/` does not hold.
+    Unheld(Hash),
 }
 
 /// A name that the history of a set of prints lacks
@@ -232,6 +240,21 @@ impl fmt::Display for Finding {
                 named,
                 why,
             } => write!(f, "object {object}: {} (SPEC §3)", why.explain(field, named)),
+            Finding::Manifest(error) => write!(
+                f,
+                "index.json is no manifest of the store's objects ({error}) (SPEC §3): \
+                 write it again with `prodrome manifest`"
+            ),
+            Finding::Unlisted(name) => write!(
+                f,
+                "object {name} is not listed in index.json (SPEC §3): write the manifest again \
+                 with `prodrome manifest`"
+            ),
+            Finding::Unheld(name) => write!(
+                f,
+                "index.json lists {name}, and objects/ does not hold it (SPEC §3): write the \
+                 manifest again with `prodrome manifest`"
+            ),
             Finding::StaleHeads { recorded, derived } => write!(
                 f,
                 ".heads records (objects: {}, tips: {}), and the store derives (objects: {}, \
@@ -266,7 +289,8 @@ impl Finding {
     /// finding refuses.
     ///
     /// `None` for a finding about a file or a step of the store (`io`,
-    /// `garbage`, `leftover`, `quarantined`, `unignored`, `stale-heads`),
+    /// `garbage`, `leftover`, `quarantined`, `unignored`, `stale-heads`,
+    /// `manifest`, `unlisted`, `unheld`),
     /// for a cycle, and for a parent that no object is (`broken`): the
     /// objects that rest on a missing parent break no rule themselves.
     #[must_use]
@@ -290,7 +314,10 @@ impl Finding {
             | Finding::Unignored(_)
             | Finding::Broken { .. }
             | Finding::Cycle(_)
-            | Finding::StaleHeads { .. } => None,
+            | Finding::StaleHeads { .. }
+            | Finding::Manifest(_)
+            | Finding::Unlisted(_)
+            | Finding::Unheld(_) => None,
         }
     }
 }
@@ -337,6 +364,9 @@ impl fmt::Display for Short<'_> {
             Finding::Below { write, .. } => write!(f, "below {write}"),
             Finding::Unmet { object, named, .. } => write!(f, "unmet {object} {named}"),
             Finding::StaleHeads { .. } => f.write_str("stale-heads .heads"),
+            Finding::Manifest(_) => f.write_str("manifest index.json"),
+            Finding::Unlisted(name) => write!(f, "unlisted {name}"),
+            Finding::Unheld(name) => write!(f, "unheld {name}"),
         }
     }
 }

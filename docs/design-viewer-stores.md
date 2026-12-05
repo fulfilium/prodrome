@@ -1,8 +1,9 @@
 # Design: one viewer for every public store
 
 This note was written before stage 1 was built, and stage 1 was built to
-it in the same pull request. Section 8 was written before stage 2 was
-built, in the same way. For how to use the viewer, see
+it in the same pull request. Section 8 was written before its change was
+built, in the same way. The manifest of section 2 was built after section
+8. For how to use the viewer, see
 [`viewer.md`](viewer.md). For the semantics, see `SPEC.md`, §6 item 8.
 
 ## The problem
@@ -178,17 +179,23 @@ whole. Stage 1 fetches all objects by an index.
 3. For a base URL with no `index.json`, the page says that a plain host
    cannot list `objects/`, and links to how to write one.
 
-**Stage 2: a manifest written by the command line.** A verb such as
-`prodrome manifest` would write `index.json` (all names, sorted) into the
-store's directory, where the store is published. The file would be
-committed beside `objects/`. Today `verify` does not read a file beside
-`objects/`, so it accepts such a file and does not check it. Stage 2 would
-change `verify` and SPEC §3 in the same pull request: `verify` would read
-the manifest and report a name that it lists and the store lacks, and an
-object that it does not list. Until then, a person writes the file with
-the command in `viewer.md`. A manifest that is out of date costs a reader the objects it does
-not list. It never makes the page show a wrong object, because the core
-checks every object that the page fetches. Stage 1 does not write to the
+**Stage 2: a manifest written by the command line (built).** The verb
+`prodrome manifest` writes `index.json` (all names, sorted) into the
+store's directory, where the store is published. A person commits the file
+beside `objects/` and writes it again after each change to the store. The
+bytes are the ones that the page reads: one JSON array of the names, with
+no space, and a newline. SPEC §3 ("The manifest") says what the file
+means, and law 141 says what it checks. When the file is there, `verify`
+reports each name that the file lists and `objects/` does not hold
+(`unheld`), each object that the file does not list (`unlisted`), and a
+file that is not an array of object names (`manifest`). A store with no
+`index.json` verifies as before. `viewer/assemble.sh` runs the verb for the
+site that it makes, so no command to write the file is left in the
+documentation. A manifest that is out of date costs a reader the objects it
+does not list. It never makes the page show a wrong object, because the
+core checks every object that the page fetches. A command that reads with
+`--json` refuses a store that does not verify, so it refuses a store whose
+committed manifest is out of date. Stage 1 does not write to the
 `roadmap-data` branch.
 
 ## 3. Trust

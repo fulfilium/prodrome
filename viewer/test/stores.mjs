@@ -8,8 +8,8 @@
 // (`viewer/test/stores/`).
 // The test serves the app on one local origin and the stores on another,
 // which sends `Access-Control-Allow-Origin: *` as GitHub's raw host does. The
-// store host writes each store's `index.json` from its `objects/`, and serves
-// altered copies of `alpha`: a copy with the objects of `a2` left out, a copy
+// store host serves the `index.json` that `prodrome manifest` wrote in each
+// of the four stores, and serves altered copies of `alpha`: a copy with the objects of `a2` left out, a copy
 // whose `Created` of `a2` has one byte changed, a copy whose listing names an
 // object it does not serve, the same store under a second address, and one
 // address that holds both `alpha` and `gamma`, and two hosts that send a
@@ -44,6 +44,11 @@ async function objectsOf(store) {
   return Promise.all(names.map(async (hash) => ({ hash, text: await readFile(join(dir, `${hash}.py`), "utf8") })));
 }
 
+/** The names that the store's own `index.json` lists: the file that `prodrome manifest` wrote. */
+async function listedBy(store) {
+  return JSON.parse(await readFile(join(stores, store, "index.json"), "utf8"));
+}
+
 const alpha = await objectsOf("alpha");
 const beta = await objectsOf("beta");
 const gamma = await objectsOf("gamma");
@@ -60,8 +65,8 @@ const absent = "0".repeat(64);
 
 /** Each path the store host serves: its objects, and what its listing names. */
 const served = {
-  alpha: { objects: alpha, listed: alpha.map((o) => o.hash) },
-  beta: { objects: beta, listed: beta.map((o) => o.hash) },
+  alpha: { objects: alpha, listed: await listedBy("alpha") },
+  beta: { objects: beta, listed: await listedBy("beta") },
   "alpha-copy": { objects: alpha, listed: alpha.map((o) => o.hash) },
   "alpha-part": { objects: alpha, listed: alpha.filter((o) => !ofA2.includes(o)).map((o) => o.hash) },
   "alpha-bad": {
@@ -69,12 +74,12 @@ const served = {
     listed: alpha.map((o) => o.hash),
   },
   "alpha-gap": { objects: alpha, listed: [...alpha.map((o) => o.hash), absent] },
-  gamma: { objects: gamma, listed: gamma.map((o) => o.hash) },
+  gamma: { objects: gamma, listed: await listedBy("gamma") },
   "gamma-typst": { objects: runnable, listed: runnable.map((o) => o.hash) },
   "endless-object": { objects: alpha, listed: alpha.map((o) => o.hash), endless: "object" },
   "endless-index": { objects: alpha, listed: alpha.map((o) => o.hash), endless: "index" },
   "alpha-gamma": { objects: [...alpha, ...gamma], listed: [...alpha, ...gamma].map((o) => o.hash) },
-  delta: { objects: delta, listed: delta.map((o) => o.hash) },
+  delta: { objects: delta, listed: await listedBy("delta") },
   refused: { objects: [], listed: [], refuses: true },
 };
 

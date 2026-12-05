@@ -115,6 +115,8 @@ for (const record of records) {
 writer.free();
 for (const store of [alpha, beta, gamma, delta]) {
   rmSync(join(store, ".heads"), { force: true });
+  // `verify` then checks that the manifest lists exactly the objects.
+  run("manifest", "--store", store);
   run("verify", "--store", store);
 }
 // The test reads the geneses to know how the core breaks a tie.

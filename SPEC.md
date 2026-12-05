@@ -473,6 +473,24 @@ since this grammar has tuples and no mapping.
   the holds and forgets (law 139). The tips of a store's memory are the
   heads that `Rests` keeps over the objects of its history, and they equal
   `Dag::tips()` of the history.
+- **The manifest.** A store on disk can keep `root/index.json`, a file
+  that lists the name of every object that `objects/` holds. A host that
+  cannot list a directory, such as a static file host, serves the file, so
+  that a program that reads the store from the host knows which files to
+  fetch. The file is one JSON array of strings. Each string is the name of
+  an object: 64 lowercase hex digits. The array is sorted in the order of
+  the names and holds each name once. `manifest()` (the command `prodrome
+  manifest`) writes the file, under the store's lock, as the array with no
+  space, then a newline: `["<name>","<name>"]`, or `[]` for a store with no
+  object. It lists exactly the files of `objects/` that are named
+  `<name>.py` for a well-formed name, whether or not their bytes hash to
+  their name, because the host serves each such file. It writes the file as
+  one durable write, so a reader finds the old file or the new one. No
+  write of the store changes the file, so it lists the objects that
+  `objects/` held when `manifest()` last ran. A reader reads the names as a
+  set, and the order and the repeats of the array carry no meaning. The
+  manifest is no object and no read depends on it: a store with no manifest
+  reads and verifies as it does without this paragraph (law 141).
 - **The mark of the last hold.** A store on disk also keeps
   `root/.writes`, a file local to one machine that holds a mark: 32
   lowercase hex digits of fresh random bits, with no newline. Every hold
@@ -610,7 +628,11 @@ since this grammar has tuples and no mapping.
   81), every entry of `objects/` that is not named `<name>.py` for a
   well-formed name (a temp an interrupted write left, or a stray) and every
   temp in the root as garbage, each by name — the reads pass over such an
-  entry, and only `verify` speaks of it — a receipt for
+  entry, and only `verify` speaks of it — a manifest (above) that is no JSON
+  array of object names (`manifest`), an object that `objects/` holds and the
+  manifest does not list (`unlisted`), and a name that the manifest lists
+  and `objects/` does not hold (`unheld`), and nothing of a store with no
+  `index.json` — a receipt for
   each file in `quarantine/`, which stands in for the missing parent that
   object would otherwise be reported as, and an event the
   policy does not `confirm` (§5) dated before any of its ancestors — a writer
@@ -668,6 +690,9 @@ since this grammar has tuples and no mapping.
   | `below` | the write | the refusal of the append, which can quote the values of the register |
   | `unmet` | the object and the name that its field holds | the field, and the constructor that it requires |
   | `stale-heads` | `.heads` | the counts of the record and of the store |
+  | `manifest` | `index.json` | why the file is no array of object names |
+  | `unlisted` | the object | nothing |
+  | `unheld` | the name that the manifest lists | nothing |
 
   The variants of `Unread` give the kinds `unread-io`, `tampered`,
   `not-text` and `unparsed`. A host matches on the variant to learn what
@@ -687,7 +712,8 @@ since this grammar has tuples and no mapping.
   write, of `dated`, `uncanonical` and the kinds of `Unread` the name. A
   finding about a file or a step of the store, a cycle, and `broken` have
   no object: the objects that rest on a missing parent break no rule
-  themselves.
+  themselves. The kinds `manifest`, `unlisted` and `unheld` have no object
+  either: each is about the file `index.json`.
 - **The check of arriving objects**, `would_find(arriving, policy)` of a
   DAG, changes nothing. It answers, for the objects of `arriving` that the
   history does not hold, the findings whose object is one of them that
@@ -4974,6 +5000,30 @@ to the content register is ready.
     `verbs.rs::law_140::restate_settles_a_content_conflict_for_any_bodies`,
     `verbs.rs::restate_edits_the_text_of_a_todo_with_no_conflict`,
     `verbs.rs::restate_is_refused_on_an_unknown_id_and_on_an_empty_body`.
+
+Law 141 is the manifest (§3, "The manifest"), over generated stores whose
+objects are written, removed and damaged between the writes of the manifest.
+
+141. **The manifest and `verify` agree on the files of `objects/`.** For every
+    store on disk, `manifest()` writes `index.json` as the sorted array of
+    the names of the files of `objects/` that are named like an object, and
+    the file is byte for byte `["<name>","<name>"]` and a newline. Then
+    `verify` reports no manifest finding. After a file of `objects/` is
+    added, `verify` reports `unlisted` for each added name and nothing else
+    of the manifest. After a file is removed, `verify` reports `unheld` for
+    each removed name and nothing else of the manifest. A file that is not
+    an array of object names gives one `manifest` finding and no other
+    finding of the manifest. A store with no `index.json` has no finding of
+    the manifest, and `manifest()` changes no file of `objects/` and no
+    finding of any other kind. The viewer's reader of `index.json` reads
+    the file as exactly the names that `objects/` held when it was written.
+    `manifest.rs::law_141_the_manifest_and_verify_agree_on_the_files_of_objects`,
+    `manifest.rs::a_store_with_no_manifest_verifies_as_before`,
+    `verbs.rs::manifest_writes_the_sorted_names_of_the_objects`,
+    `verbs.rs::verify_refuses_an_object_that_the_manifest_does_not_list`,
+    `verbs.rs::verify_refuses_a_name_that_the_manifest_lists_and_the_store_lacks`,
+    `finding_kinds.rs::the_finding_vectors_read_as_frozen`,
+    `viewer/test/manifest.test.ts`.
 
 ## 10. Non-goals
 
