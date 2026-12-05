@@ -1,7 +1,7 @@
 # Design: sealed slots
 
 This note describes the design of the change. For what was implemented, see
-`SPEC.md` (section 3, "A sealed slot", and laws 141 to 144).
+`SPEC.md` (section 3, "A sealed slot", and laws 142 to 145).
 
 ## The problem
 
@@ -202,15 +202,15 @@ space of the cipher text.
 
 ## 7. The laws
 
-- Law 141: an open after a seal answers the content, while the key is
+- Law 142: an open after a seal answers the content, while the key is
   kept, live or expired. A print and a parse of the slot, and a store's
   append and read, keep the slot.
-- Law 142: after an erasure, no reading of the holder recovers the content,
+- Law 143: after an erasure, no reading of the holder recovers the content,
   no file of the store holds the content, the keyring refuses to keep the
   key again, and `verify` is clean.
-- Law 143: a reseal changes the slot's print, and the content that it
+- Law 144: a reseal changes the slot's print, and the content that it
   opens to stays the same.
-- Law 144: a store with the erased changes husked folds as the store with
+- Law 145: a store with the erased changes husked folds as the store with
   them whole: the same registers by object name and the same tips.
 
 ## 8. The case against

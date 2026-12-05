@@ -1,6 +1,6 @@
 //! The DEPOSIT schema, beside the tests rather than in one: an item whose
 //! content is held in sealed slots (`prodrome::slot`), for the laws of
-//! sealed slots (SPEC §3, laws 141 to 144). A deposit holds a tuple of
+//! sealed slots (SPEC §3, laws 142 to 145). A deposit holds a tuple of
 //! slots, each sealed under one key. A label is clear text. A husk drops
 //! each slot to the name of its key.
 //!

@@ -60,18 +60,22 @@ The page needs the names of the store's objects. It reads them from
 `index.json` beside `objects/`, a JSON array of the names. For a store on
 GitHub with no `index.json`, the page asks GitHub's API for a listing.
 GitHub allows a visitor who is not signed in a small number of these
-listings an hour. To avoid the limit, publish an `index.json`: the command
-`sh viewer/assemble.sh` writes one, and so does
+listings an hour. To avoid the limit, publish an `index.json`. The command
+`prodrome manifest` writes the file in the store's directory, with the
+names of all objects, sorted:
 
 ```console
-$ (cd roadmap/objects && ls *.py | sed 's/\.py$//' | sort) \
-    | jq -R . | jq -sc . > roadmap/index.json
+$ prodrome manifest --store roadmap
+index.json: 276 names
 ```
 
-Commit `index.json` again after each change to the store. A name that the
-file lacks is an object that the page does not show. `prodrome verify`
-does not read `index.json`, so it does not report a file that is out of
-date.
+Commit `index.json` beside `objects/`, and run the command again after each
+change to the store. A name that the file lacks is an object that the page
+does not show. When the store has an `index.json`, `prodrome verify`
+reports each object that the file does not list (`unlisted`), and each name
+that the file lists and the store does not hold (`unheld`). A store with no
+`index.json` verifies as before. The script `viewer/assemble.sh` runs the
+same command when it makes a site.
 
 The page sends no address and no object to the viewer's own host: the
 addresses are in the part of the link after `#`, which a browser does not
@@ -128,8 +132,9 @@ Run these commands with a checkout of `roadmap-data`:
 
 ```console
 $ nix build .#prodrome-viewer -o result-viewer
+$ nix build .#prodrome-cli -o result-cli
 $ git worktree add ../roadmap-data roadmap-data
-$ sh viewer/assemble.sh result-viewer ../roadmap-data/roadmap site
+$ sh viewer/assemble.sh result-viewer ../roadmap-data/roadmap site result-cli/bin/prodrome
 $ python3 -m http.server -d site 8000     # then open http://localhost:8000/
 ```
 
@@ -143,9 +148,8 @@ then opens the page of every item of the store, and checks that the list's
 open items are exactly the items whose page says "open". Run it on the site
 of the roadmap, and on a site of `viewer/test/stores/delta`, a store whose
 items are content records alone: `sh viewer/assemble.sh result-viewer
-viewer/test/stores/delta site-delta`, then the test with `site-delta
-d-parser`. The
-command `node viewer/test/stores.mjs APP viewer/test/stores` serves the four
+viewer/test/stores/delta site-delta result-cli/bin/prodrome`, then the test
+with `site-delta d-parser`. The command `node viewer/test/stores.mjs APP viewer/test/stores` serves the four
 small stores in `viewer/test/stores/` from a second local origin, and checks
 pages of them: one list, the wait from one store to another, a changed
 object, an object that the host does not serve, a pinned genesis, joined

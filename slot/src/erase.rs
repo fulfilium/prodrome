@@ -14,7 +14,7 @@ use crate::keyring::Keyring;
 ///
 /// The key is destroyed first. So a stop after the first step leaves cipher text that no key of
 /// this holder opens, and a second `erase` husks it. A stop in the second step leaves each file
-/// whole or husked (law 75). The history keeps every name, and `verify` stays clean (law 142).
+/// whole or husked (law 75). The history keeps every name, and `verify` stays clean (law 143).
 ///
 /// # Errors
 ///

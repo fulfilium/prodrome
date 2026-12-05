@@ -421,6 +421,20 @@ pub enum Command {
     #[command(verbatim_doc_comment)]
     Snapshot,
 
+    /// Write `index.json` in the store's directory: a JSON array of the
+    /// names of every object that `objects/` holds, sorted (§3). A host
+    /// that cannot list a directory serves the file, and `verify` reports
+    /// the file when it differs from `objects/`. Run it again after each
+    /// change to the store, and commit the file beside `objects/`.
+    ///
+    /// Exit status:
+    ///   0  the file is written, and the number of its names is on the
+    ///      standard output
+    ///   2  the command refused: a bad argument, or a store that cannot be
+    ///      read or written
+    #[command(verbatim_doc_comment)]
+    Manifest,
+
     /// Join a legacy store's heads into one `Woven` carrying no event. A
     /// store of changes has nothing to weave.
     ///

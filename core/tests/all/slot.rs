@@ -1,8 +1,8 @@
-//! SPEC §3's sealed slots and laws 141 to 144, over the deposit schema
+//! SPEC §3's sealed slots and laws 142 to 145, over the deposit schema
 //! (`../schemas/deposit.rs`), whose events hold slots sealed under keys of
 //! a keyring.
 //!
-//! Laws 141 and 143 read one slot. Laws 142 and 144 append a history of
+//! Laws 142 and 144 read one slot. Laws 143 and 145 append a history of
 //! deposits to a store on disk, erase one key, and compare the store with a
 //! copy of it that holds every change whole.
 
@@ -76,7 +76,7 @@ fn reprinted(slot: &Slot) -> Slot {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 141: an open after a seal answers the content while the key is
+    /// Law 142: an open after a seal answers the content while the key is
     /// kept, live or expired, also after a print and a parse of the slot.
     /// The key is live exactly before its end. Another key does not open
     /// the slot, and a box with one byte changed does not authenticate.
@@ -121,7 +121,7 @@ proptest! {
         prop_assert_eq!(keyring.read(&changed), Err(NotOpened::Forged(name)));
     }
 
-    /// Law 143: a reseal under a new key changes the print of the slot, and
+    /// Law 144: a reseal under a new key changes the print of the slot, and
     /// the slot opens to the same content, whether the old key is live or
     /// expired.
     #[test]
@@ -284,7 +284,7 @@ fn files(store: &Store) -> Vec<(Hash, Vec<u8>)> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(32))]
 
-    /// Law 142: after an erasure of a key, no reading of the holder
+    /// Law 143: after an erasure of a key, no reading of the holder
     /// recovers what the key sealed, and every other slot still opens. The
     /// erasure husks exactly the changes whose every slot is under the
     /// erased key, the husked files hold none of its boxes, and no file
@@ -360,7 +360,7 @@ proptest! {
         prop_assert_eq!(erase(&store, &mut keys.keyring, &name).expect("erases"), Vec::<Hash>::new());
     }
 
-    /// Law 144: a store whose changes an erasure husked folds as the store
+    /// Law 145: a store whose changes an erasure husked folds as the store
     /// with them whole: the same registers by object name and the same
     /// tips, in the handle that erased and in a fresh one.
     #[test]

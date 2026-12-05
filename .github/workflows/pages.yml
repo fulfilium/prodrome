@@ -73,7 +73,7 @@ jobs:
       # Verify before publishing, with the binary built from the same main.
       - run: nix build .#prodrome-cli -o result-cli --print-build-logs
       - run: ./result-cli/bin/prodrome verify --store roadmap-data/roadmap
-      - run: sh viewer/assemble.sh result-viewer roadmap-data/roadmap site
+      - run: sh viewer/assemble.sh result-viewer roadmap-data/roadmap site result-cli/bin/prodrome
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
