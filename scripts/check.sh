@@ -30,7 +30,7 @@ cd "$(dirname "$0")/.."
 
 # The crates whose source directory must not name the facade crate
 # `prodrome` (see scripts/edges.py). This is the one list of them.
-EDGE_CRATES=(data memo declared dag store nest tags digest term fpl todo reading)
+EDGE_CRATES=(data memo declared dag store slot nest tags digest term fpl todo reading)
 
 lint() {
   cargo fmt --all --check

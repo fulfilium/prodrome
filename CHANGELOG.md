@@ -10,6 +10,25 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **Sealed slots** (issue 83, laws 141 to 144). The new crate
+  `prodrome-slot`, which the core re-exports as `prodrome::slot`, seals
+  content under a key of its own. A schema puts a `Slot` in its events and
+  names the constructors `SEALED` and `DROPPED` in its vocabularies for
+  wholes and for husks. A `SlotKey` is 32 bytes that the host draws. The
+  cipher is XChaCha20-Poly1305, from the new dependency `chacha20poly1305`,
+  with a nonce that the host draws for each seal. A `Keyring` keeps each
+  key with its end, and answers the key's state at an instant as one sum,
+  `KeyState`: `Live` seals and opens, `Expired` only opens, and `Destroyed`
+  opens nothing. The keyring refuses a key that it destroyed. `Live::reseal`
+  seals the content of a slot under a new key. `erase` destroys a key and
+  then husks each change whose every slot is under a key that the keyring
+  does not keep, so the history keeps every name and `verify` stays clean.
+  THE STORED FORMAT GAINS TWO CONSTRUCTORS FOR A SCHEMA THAT USES SLOTS,
+  `SealedSlot(key, nonce, box)` and `DroppedSlot(key)`. No existing stored
+  constructor changes. The hidden functions `sign::hex` and `sign::unhex` of
+  `prodrome-data` give the hex of bytes, and `sign::bytes` reads through
+  `unhex`. The design note is `docs/design-sealed-slots.md`.
+
 - **The verb `restate`** (issue 187, law 140). `prodrome restate ID --body
   TEXT [--detail TEXT] [--note TEXT]` appends a content record to a todo
   that the store holds. The store gives the record every head of the todo as

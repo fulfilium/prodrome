@@ -59,6 +59,8 @@ prodrome-nest.workspace = true
 # The store and the attestation of a snapshot, which this crate re-exports
 # at `prodrome::store` and `prodrome::snapshot`.
 prodrome-store.workspace = true
+# Sealed slots, which this crate re-exports as `prodrome::slot`.
+prodrome-slot.workspace = true
 # Mergeable tag sets, which this crate re-exports as `prodrome::tags`.
 prodrome-tags.workspace = true
 # The terms of FPL, which this crate re-exports at `prodrome::term`,

@@ -1,0 +1,36 @@
+[package]
+name = "prodrome-slot"
+description = "Content sealed under a key of its own, the key's lifetime, a reseal, and an erasure that destroys the key"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+readme = "../README.md"
+keywords = ["event-sourcing", "encryption", "erasure"]
+categories = ["cryptography", "database-implementations"]
+
+[lib]
+name = "prodrome_slot"
+path = "src/lib.rs"
+
+# Each dependency is here because a module of this crate needs it.
+[dependencies]
+# The cipher of a slot: XChaCha20-Poly1305 (docs/design-sealed-slots.md,
+# section 2). Pure Rust, so the browser's build needs no C toolchain. No
+# `getrandom`: the host draws every key and every nonce.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+# The literal codec of a slot, the hex of its bytes, `Hash` for the name of
+# a key, `Datetime` for its end, and the trait `Husking`.
+prodrome-data.workspace = true
+# `Keyring::erasable` reads the objects of a `Dag`.
+prodrome-dag.workspace = true
+# `erase` husks the changes of a store.
+prodrome-store.workspace = true
+# The name of a key and its cipher key are SHA-256 of its secret.
+sha2 = "0.10"
+# The errors of a seal, an open and a keep.
+thiserror = "2"
+# A key's secret and its cipher key are overwritten with zeros when they
+# are dropped.
+zeroize = "1"
