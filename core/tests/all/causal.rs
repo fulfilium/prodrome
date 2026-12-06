@@ -277,7 +277,7 @@ fn an_add_then_a_complete_stream_in_the_order_written() {
     let added = mk_authored(
         "alpha",
         moment(10),
-        "bassel",
+        "bob",
         "todo",
         moment(10),
         "write it",
@@ -292,7 +292,7 @@ fn an_add_then_a_complete_stream_in_the_order_written() {
         "",
     )
     .expect("valid");
-    let completed = mk_completed("alpha", moment(9), "bassel", "").expect("valid");
+    let completed = mk_completed("alpha", moment(9), "bob", "").expect("valid");
     let add = replica.append(added.clone()).expect("appends");
     let complete = replica.append(completed).expect("appends");
 

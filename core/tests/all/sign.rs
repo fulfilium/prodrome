@@ -34,7 +34,7 @@ fn a_seed_derives_rfc_8032s_key() {
 fn each_object_prints_and_parses_back() {
     let secret = Secret::new(SEED).expect("a seed");
     let key = secret.public();
-    let actor = Actor::new("bassel").expect("an actor");
+    let actor = Actor::new("bob").expect("an actor");
     round_trips(&Envelope::Signed(secret.sign(&name("a change"))));
     round_trips(&Envelope::KeyAdded(KeyAdded {
         genesis: name("a genesis"),
@@ -96,7 +96,7 @@ fn a_key_is_a_point_and_a_signature_is_hex() {
 #[test]
 fn a_revocation_names_each_dep_once() {
     let key = PublicKey::new(PUBLIC).expect("a key");
-    let actor = Actor::new("bassel").expect("an actor");
+    let actor = Actor::new("bob").expect("an actor");
     assert!(mk_key_revoked(name("g"), vec![name("a"), name("a")], actor, key).is_err());
 }
 
@@ -172,10 +172,10 @@ fn secret(byte: char) -> Secret {
 fn a_registered_key_proves_what_it_signs_for_its_actor_only() {
     let (phone, other) = (secret('1'), secret('2'));
     let mut history = History::new();
-    let mine = history.write("bassel", "a");
+    let mine = history.write("bob", "a");
     let theirs = history.write("triage", "b");
-    let unsigned = history.write("bassel", "c");
-    history.add("bassel", &phone);
+    let unsigned = history.write("bob", "c");
+    history.add("bob", &phone);
     history.sign(&phone, &mine);
     history.sign(&phone, &theirs);
     history.sign(&other, &unsigned);
@@ -183,14 +183,14 @@ fn a_registered_key_proves_what_it_signs_for_its_actor_only() {
     assert!(proof.proves(&mine));
     assert!(
         !proof.proves(&theirs),
-        "the key is bassel's, the object triage's"
+        "the key is bob's, the object triage's"
     );
     assert!(
         !proof.proves(&unsigned),
         "a key registered to nobody proves nothing"
     );
     let genesis = Some(history.genesis.clone());
-    assert!(proof.keyed(&genesis, &Actor::new("bassel").expect("an actor")));
+    assert!(proof.keyed(&genesis, &Actor::new("bob").expect("an actor")));
     assert!(!proof.keyed(&genesis, &Actor::new("triage").expect("an actor")));
 }
 
@@ -198,9 +198,9 @@ fn a_registered_key_proves_what_it_signs_for_its_actor_only() {
 fn a_forged_signature_proves_nothing() {
     let phone = secret('1');
     let mut history = History::new();
-    let mine = history.write("bassel", "a");
-    let other = history.write("bassel", "b");
-    history.add("bassel", &phone);
+    let mine = history.write("bob", "a");
+    let other = history.write("bob", "b");
+    history.add("bob", &phone);
     history.put(Envelope::Signed(Signed {
         object: mine.clone(),
         ..phone.sign(&other)
@@ -220,12 +220,12 @@ fn a_forged_signature_proves_nothing() {
 fn a_revocation_keeps_exactly_what_it_rests_on() {
     let phone = secret('1');
     let mut history = History::new();
-    history.add("bassel", &phone);
-    let (kept, dropped) = (history.write("bassel", "a"), history.write("bassel", "b"));
+    history.add("bob", &phone);
+    let (kept, dropped) = (history.write("bob", "a"), history.write("bob", "b"));
     let kept_signature = history.sign(&phone, &kept);
     history.sign(&phone, &dropped);
-    history.revoke("bassel", &phone, vec![kept_signature]);
-    let later = history.write("bassel", "c");
+    history.revoke("bob", &phone, vec![kept_signature]);
+    let later = history.write("bob", "c");
     history.sign(&phone, &later);
     let proof = history.proof(&Registrar::Anyone);
     assert!(proof.proves(&kept));
@@ -234,7 +234,7 @@ fn a_revocation_keeps_exactly_what_it_rests_on() {
         !proof.proves(&later),
         "signed beside or after the revocation"
     );
-    history.revoke("bassel", &phone, vec![]);
+    history.revoke("bob", &phone, vec![]);
     assert!(
         !history.proof(&Registrar::Anyone).proves(&kept),
         "every revocation must keep it"
@@ -245,9 +245,9 @@ fn a_revocation_keeps_exactly_what_it_rests_on() {
 fn under_roots_a_key_counts_where_a_root_signed_it() {
     let (root, phone) = (secret('9'), secret('1'));
     let mut history = History::new();
-    let mine = history.write("bassel", "a");
+    let mine = history.write("bob", "a");
     history.sign(&phone, &mine);
-    let added = history.add("bassel", &phone);
+    let added = history.add("bob", &phone);
     let roots = Registrar::Roots([root.public()].into());
     assert!(history.proof(&Registrar::Anyone).proves(&mine));
     assert!(
@@ -261,7 +261,7 @@ fn under_roots_a_key_counts_where_a_root_signed_it() {
     );
     history.sign(&root, &added);
     assert!(history.proof(&roots).proves(&mine));
-    let revoked = history.revoke("bassel", &phone, vec![]);
+    let revoked = history.revoke("bob", &phone, vec![]);
     assert!(
         history.proof(&roots).proves(&mine),
         "a revocation no root signed is not one"

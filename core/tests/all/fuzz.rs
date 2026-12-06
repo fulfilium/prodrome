@@ -23,7 +23,7 @@ const OBJECTS: [&str; 3] = [
     "Genesis(label='home', nonce='9f2c9f2c9f2c9f2c9f2c9f2c9f2c9f2c')",
     "Change(genesis='0000000000000000000000000000000000000000000000000000000000000000', \
      deps=('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',), \
-     event=Completed(todo='a', at=datetime(2026, 9, 1, 0, 0, 0), actor='bassel', note=''))",
+     event=Completed(todo='a', at=datetime(2026, 9, 1, 0, 0, 0), actor='bob', note=''))",
     "Snapshot(genesis='0000000000000000000000000000000000000000000000000000000000000000', \
      tips=('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',), previous='')",
 ];

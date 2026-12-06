@@ -60,7 +60,7 @@ fn realise(drawn: &[Vec<usize>]) -> (Vec<Hash>, Objects) {
         } else {
             picks.iter().map(|pick| names[pick % i].clone()).collect()
         };
-        let event = mk_created(&format!("t{i}"), at, "bassel", "", "").expect("valid");
+        let event = mk_created(&format!("t{i}"), at, "bob", "", "").expect("valid");
         let object = if parents.len() > 1 {
             mk_woven(parents.into_iter().collect(), Some(event)).expect("distinct parents")
         } else {

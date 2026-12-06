@@ -73,8 +73,8 @@ fn created(prev: Option<&str>, actor: &str, day: u32) -> Envelope<TodoEvent<Todo
 #[test]
 fn a_healthy_store_has_no_finding() {
     let root = scratch("healthy");
-    let genesis = write(&root, &created(None, "bassel", 1));
-    let done = mk_completed("alpha", at(2), "bassel", "").expect("valid");
+    let genesis = write(&root, &created(None, "bob", 1));
+    let done = mk_completed("alpha", at(2), "bob", "").expect("valid");
     write(
         &root,
         &mk_sealed(Some(Hash::new(genesis).expect("a name")), done),
@@ -85,7 +85,7 @@ fn a_healthy_store_has_no_finding() {
 #[test]
 fn every_object_finding() {
     let root = scratch("objects");
-    let genesis = write(&root, &created(None, "bassel", 1));
+    let genesis = write(&root, &created(None, "bob", 1));
     let tampered = name_of(b"the bytes it was named for");
     put(&root, &tampered, b"other bytes");
     let binary = b"\xff\xfe not text";
@@ -144,14 +144,14 @@ fn every_object_finding() {
 fn every_graph_finding() {
     let root = scratch("graph");
     let absent = name_of(b"never written");
-    write(&root, &created(Some(&absent), "bassel", 1));
+    write(&root, &created(Some(&absent), "bob", 1));
     let tampered = name_of(b"what it was");
     put(&root, &tampered, b"what it is");
-    write(&root, &created(Some(&tampered), "bassel", 2));
+    write(&root, &created(Some(&tampered), "bob", 2));
     let aside = name_of(b"set aside");
     fs::create_dir_all(root.join("quarantine")).expect("mkdir");
     fs::write(root.join("quarantine").join(format!("{aside}.py")), "x").expect("writes");
-    write(&root, &created(Some(&aside), "bassel", 3));
+    write(&root, &created(Some(&aside), "bob", 3));
 
     let found = findings(&root);
     let graph: Vec<&String> = found
@@ -174,7 +174,7 @@ fn every_graph_finding() {
 #[test]
 fn the_dating_finding() {
     let root = scratch("dating");
-    let genesis = write(&root, &created(None, "bassel", 5));
+    let genesis = write(&root, &created(None, "bob", 5));
     let behind = write(&root, &created(Some(&genesis), "triage", 3));
     assert_eq!(
         findings(&root),
@@ -227,7 +227,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[],
-            mk_completed("alpha", at(1), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(1), "bob", "").expect("valid"),
         ),
     );
     let dropped = write(
@@ -235,7 +235,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[],
-            mk_cancelled("alpha", at(2), "bassel", "").expect("valid"),
+            mk_cancelled("alpha", at(2), "bob", "").expect("valid"),
         ),
     );
     let reopened = write(
@@ -243,7 +243,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[&done],
-            mk_reopened("alpha", at(3), "bassel", "").expect("valid"),
+            mk_reopened("alpha", at(3), "bob", "").expect("valid"),
         ),
     );
     // A dep may be any write to the change's entity, in any register: this
@@ -253,7 +253,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[&reopened],
-            mk_created("alpha", at(5), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(5), "bob", "", "").expect("valid"),
         ),
     );
     let absent = name_of(b"never written");
@@ -263,7 +263,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[&done, &reopened],
-            mk_completed("alpha", at(4), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(4), "bob", "").expect("valid"),
         ),
     );
     let other_todo = write(
@@ -271,7 +271,7 @@ fn every_change_identity_finding() {
         &change(
             &mine,
             &[&done],
-            mk_completed("beta", at(4), "bassel", "").expect("valid"),
+            mk_completed("beta", at(4), "bob", "").expect("valid"),
         ),
     );
     let crossing = write(
@@ -279,7 +279,7 @@ fn every_change_identity_finding() {
         &change(
             &theirs,
             &[&dropped],
-            mk_reopened("alpha", at(4), "bassel", "").expect("valid"),
+            mk_reopened("alpha", at(4), "bob", "").expect("valid"),
         ),
     );
     let stranger = write(
@@ -287,7 +287,7 @@ fn every_change_identity_finding() {
         &change(
             &done,
             &[],
-            mk_created("gamma", at(4), "bassel", "", "").expect("valid"),
+            mk_created("gamma", at(4), "bob", "", "").expect("valid"),
         ),
     );
     let snapshot = mk_snapshot(

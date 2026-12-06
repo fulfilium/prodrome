@@ -317,8 +317,8 @@ fn an_append_answers_the_first_twin() {
         for tip in here.tips().expect("derives") {
             there.adopt(&here, &tip, Sender::Stranger).expect("adopts");
         }
-        let twin = prodrome::event::mk_completed("alpha", at(2), "bassel", "").expect("valid");
-        here.append(prodrome::event::mk_reopened("alpha", at(1), "bassel", "").expect("valid"))
+        let twin = prodrome::event::mk_completed("alpha", at(2), "bob", "").expect("valid");
+        here.append(prodrome::event::mk_reopened("alpha", at(1), "bob", "").expect("valid"))
             .expect("appends");
         here.append(twin.clone()).expect("appends");
         there.append(twin.clone()).expect("appends");
@@ -367,7 +367,7 @@ fn writers_at_once_write_each_event_once() {
     first.init("threads").expect("begins");
     let at =
         |hour| prodrome::literal::Datetime::new(2026, 9, 1, hour, 0, 0, 0).expect("an instant");
-    let shared = prodrome::event::mk_created("shared", at(1), "bassel", "", "").expect("valid");
+    let shared = prodrome::event::mk_created("shared", at(1), "bob", "", "").expect("valid");
     let writers = [
         first.clone(),
         first.clone(),
@@ -380,8 +380,8 @@ fn writers_at_once_write_each_event_once() {
             threads.spawn(move || {
                 for hour in 0..6 {
                     let todo = format!("todo-{n}");
-                    let event = prodrome::event::mk_completed(&todo, at(hour), "bassel", "")
-                        .expect("valid");
+                    let event =
+                        prodrome::event::mk_completed(&todo, at(hour), "bob", "").expect("valid");
                     writer.append(event).expect("appends");
                     writer.append(shared.clone()).expect("appends");
                 }

@@ -459,7 +459,7 @@ proptest! {
     ) {
         let policy = roster();
         let mut tended = log.clone();
-        tended.push(mk_tended(todo, moment(when), "bassel", "").expect("valid"));
+        tended.push(mk_tended(todo, moment(when), "bob", "").expect("valid"));
         let (before, after) = (chain_of(&log), chain_of(&tended));
         let id = TodoId::new(todo).expect("valid");
         for seconds in asked.into_iter().chain([when, WINDOW]) {
@@ -537,7 +537,7 @@ fn a_late_first_half_of_the_head_re_heads_the_curve() {
     let checklist_only = mk_authored(
         "gamma",
         start,
-        "bassel",
+        "bob",
         "todo",
         start,
         "body",
@@ -558,7 +558,7 @@ fn a_late_first_half_of_the_head_re_heads_the_curve() {
     let first_price = mk_authored(
         "gamma",
         tau,
-        "bassel",
+        "bob",
         "todo",
         tau,
         "body",
@@ -600,7 +600,7 @@ fn a_late_first_half_of_the_head_re_heads_the_curve() {
     let priced = mk_spec_revised(
         "beta",
         start,
-        "bassel",
+        "bob",
         fpl::mk_flat(0.5).expect("in [0, 1]"),
         "",
     )
@@ -608,7 +608,7 @@ fn a_late_first_half_of_the_head_re_heads_the_curve() {
     let first_checklist = mk_authored(
         "beta",
         tau,
-        "bassel",
+        "bob",
         "todo",
         tau,
         "body",
@@ -785,7 +785,7 @@ fn a_single_write() -> impl Strategy<Value = (Draft, i64)> {
     ((a_draft(), 3u8..7), 0i64..WINDOW).prop_map(|((draft, roll), at)| {
         (
             Draft {
-                actor: "bassel",
+                actor: "bob",
                 roll,
                 ..draft
             },
@@ -850,7 +850,7 @@ proptest! {
                 expected.clone(),
                 "a merge carries no write and settles nothing"
             );
-            let settle = mk_completed("alpha", far(), "bassel", "settled").expect("valid");
+            let settle = mk_completed("alpha", far(), "bob", "settled").expect("valid");
             seal(&store, settle);
             let alpha = TodoId::new("alpha").expect("valid");
             let mut left = expected;
@@ -1080,7 +1080,7 @@ proptest! {
 fn tendings(drawn: &[(&'static str, i64)], note: &str) -> Vec<Event> {
     drawn
         .iter()
-        .map(|(todo, at)| mk_tended(todo, moment(*at), "bassel", note).expect("valid"))
+        .map(|(todo, at)| mk_tended(todo, moment(*at), "bob", note).expect("valid"))
         .collect()
 }
 
@@ -1203,7 +1203,7 @@ proptest! {
         prop_assert_eq!(unioned.verify(), adopted.verify());
 
         if unioned.tips().expect("derives").len() > 1 {
-            let settle = mk_completed("alpha", far(), "bassel", "settled").expect("valid");
+            let settle = mk_completed("alpha", far(), "bob", "settled").expect("valid");
             let woven = seal(&unioned, settle.clone());
             prop_assert_eq!(unioned.tips().expect("derives"), [woven.clone()].into_iter().collect());
             let named: Vec<prodrome::event::Hash> =

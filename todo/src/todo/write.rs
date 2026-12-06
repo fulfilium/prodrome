@@ -76,9 +76,9 @@ mod tests {
     #[test]
     fn a_created_event_writes_no_register() {
         let at = Datetime::new(2026, 9, 6, 0, 0, 0, 0).expect("a real instant");
-        let created: TodoEvent<Todo> = mk_created("alpha", at, "bassel", "", "").expect("valid");
+        let created: TodoEvent<Todo> = mk_created("alpha", at, "bob", "", "").expect("valid");
         assert_eq!(Write::of(&created).count(), 0);
-        let completed: TodoEvent<Todo> = mk_completed("alpha", at, "bassel", "").expect("valid");
+        let completed: TodoEvent<Todo> = mk_completed("alpha", at, "bob", "").expect("valid");
         let kinds: Vec<Option<Kind>> = Write::of(&completed).map(|w| w.kind()).collect();
         assert_eq!(kinds, [Some(Kind::State)]);
     }

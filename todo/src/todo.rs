@@ -190,9 +190,9 @@ mod tests {
 
     #[test]
     fn a_todo_event_writes_the_registers_its_kind_routes_it_to() {
-        let created: TodoEvent<Todo> = mk_created("alpha", at(), "bassel", "", "").expect("valid");
-        let done: TodoEvent<Todo> = mk_completed("alpha", at(), "bassel", "").expect("valid");
-        let tended: TodoEvent<Todo> = mk_tended("alpha", at(), "bassel", "").expect("valid");
+        let created: TodoEvent<Todo> = mk_created("alpha", at(), "bob", "", "").expect("valid");
+        let done: TodoEvent<Todo> = mk_completed("alpha", at(), "bob", "").expect("valid");
+        let tended: TodoEvent<Todo> = mk_tended("alpha", at(), "bob", "").expect("valid");
         let record: TodoEvent<Todo> = mk_authored(
             "alpha",
             at(),

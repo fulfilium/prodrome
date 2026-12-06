@@ -70,7 +70,7 @@ fn seeded() -> PathBuf {
             "--priority",
             "70",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-08T09:00:00",
         ],
@@ -87,7 +87,7 @@ fn seeded() -> PathBuf {
             "--priority",
             "35",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-09T09:00:00",
         ],
@@ -98,7 +98,7 @@ fn seeded() -> PathBuf {
             "done",
             "ship-the-cli",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-10T09:00:00",
         ],
@@ -157,7 +157,7 @@ fn reopen_brings_it_back() {
             "reopen",
             "ship-the-cli",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-10T10:00:00",
         ],
@@ -175,7 +175,7 @@ fn cancel_closes_a_todo_too() {
             "cancel",
             "publish",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-10T10:00:00",
         ],
@@ -195,7 +195,7 @@ fn revise_reprices_from_its_instant_on() {
             "--priority",
             "20",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-10T09:00:00",
         ],
@@ -209,7 +209,7 @@ fn revise_reprices_from_its_instant_on() {
 #[test]
 fn revise_without_a_price_is_a_refusal() {
     let root = seeded();
-    assert!(prodrome(&root, &["revise", "publish", "--actor", "bassel"]).is_err());
+    assert!(prodrome(&root, &["revise", "publish", "--actor", "bob"]).is_err());
 }
 
 #[test]
@@ -223,7 +223,7 @@ fn an_unpriced_todo_reads_absent_and_lists_after_every_priced_one() {
             "--body",
             "no claim on attention",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-08T08:00:00",
         ],
@@ -242,11 +242,11 @@ fn an_unpriced_todo_reads_absent_and_lists_after_every_priced_one() {
 #[test]
 fn a_verb_refuses_an_id_the_store_does_not_hold() {
     let root = seeded();
-    assert!(prodrome(&root, &["done", "nope", "--actor", "bassel"]).is_err());
+    assert!(prodrome(&root, &["done", "nope", "--actor", "bob"]).is_err());
     assert!(prodrome(&root, &["show", "nope"]).is_err());
     assert!(prodrome(
         &root,
-        &["add", "publish", "--body", "again", "--actor", "bassel"]
+        &["add", "publish", "--body", "again", "--actor", "bob"]
     )
     .is_err());
 }
@@ -384,15 +384,9 @@ fn an_untrusted_writer_claims_and_the_row_says_so() {
     let root = seeded();
     let text = said(
         &root,
-        &[
-            "list",
-            "--at",
-            "2026-09-10T12:00:00",
-            "--untrusted",
-            "bassel",
-        ],
+        &["list", "--at", "2026-09-10T12:00:00", "--untrusted", "bob"],
     );
-    assert!(text.contains("untrusted: bassel"), "{text}");
+    assert!(text.contains("untrusted: bob"), "{text}");
     // The completion only CLAIMS, so the confirmed reading still has it open,
     // and the row carries the claim rather than hiding it.
     assert!(text.contains("ship-the-cli"), "{text}");
@@ -532,7 +526,7 @@ fn fsck_sets_a_damaged_object_aside_and_the_store_writes_again() {
     let victim = root.join("objects").join(format!("{}.py", tip.as_str()));
     std::fs::write(&victim, "Sealed(prev=None, event=None)").expect("damages");
 
-    let done = ["done", "publish", "--actor", "bassel"];
+    let done = ["done", "publish", "--actor", "bob"];
     let refusal = prodrome(&root, &done).expect_err("no honest tips");
     assert!(refusal.to_string().contains("prodrome fsck"), "{refusal}");
 
@@ -572,7 +566,7 @@ fn snapshot_attests_the_store_and_chains() {
             "reopen",
             "ship-the-cli",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-11T09:00:00",
         ],
@@ -600,13 +594,13 @@ fn weave_settles_a_legacy_store_s_two_heads_and_is_a_no_op_on_changes() {
         prodrome::event::TodoEvent<prodrome::reference::Todo>,
     > = mk_sealed(
         None,
-        mk_created("publish", at(9), "bassel", "publish the crate", "").expect("an event"),
+        mk_created("publish", at(9), "bob", "publish the crate", "").expect("an event"),
     );
     let elder = seal_hash(&root_object);
     let branches = ["a-first-branch", "a-second-branch"].map(|todo| {
         mk_sealed(
             Some(elder.clone()),
-            mk_created(todo, at(11), "bassel", "written elsewhere", "").expect("an event"),
+            mk_created(todo, at(11), "bob", "written elsewhere", "").expect("an event"),
         )
     });
     for object in [&root_object].into_iter().chain(&branches) {
@@ -673,7 +667,7 @@ fn a_reading_says_what_it_left_out() {
         assert!(line.contains("does not hash to its filename"), "{line}");
         assert!(line.contains("0 objects resting on it"), "{line}");
     }
-    let refusal = prodrome(&root, &["done", "publish", "--actor", "bassel"])
+    let refusal = prodrome(&root, &["done", "publish", "--actor", "bob"])
         .expect_err("a write does not guess")
         .to_string();
     assert!(refusal.contains(&name), "{refusal}");
@@ -693,7 +687,7 @@ fn seeded_with_a_note() -> PathBuf {
             "--body",
             "write it down",
             "--actor",
-            "bassel",
+            "bob",
             "--at",
             "2026-09-09T10:00:00",
         ],
@@ -914,11 +908,11 @@ fn json_composes_with_at() {
 fn json_composes_with_untrusted() {
     let root = seeded_with_a_note();
     let at = "2026-09-10T12:00:00";
-    let text = said(&root, &["list", "--at", at, "--untrusted", "bassel"]);
+    let text = said(&root, &["list", "--at", at, "--untrusted", "bob"]);
     let trusting = json(&root, &["show", "ship-the-cli", "--at", at]);
     let answer = json(
         &root,
-        &["show", "ship-the-cli", "--at", at, "--untrusted", "bassel"],
+        &["show", "ship-the-cli", "--at", at, "--untrusted", "bob"],
     );
     let row = &answer["entries"][0];
     assert_eq!(row["state"], "open");

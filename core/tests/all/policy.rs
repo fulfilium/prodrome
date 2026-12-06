@@ -55,7 +55,7 @@ fn a_named_actors_lifecycle_event_claims_and_its_record_binds() {
     assert_eq!(
         policy.standing(
             &object(),
-            &mk_completed::<Todo>("alpha", at(), "bassel", "").expect("valid")
+            &mk_completed::<Todo>("alpha", at(), "bob", "").expect("valid")
         ),
         Standing::Binds
     );
@@ -69,7 +69,7 @@ fn a_record_that_binds_can_still_not_be_the_hosts_own_word() {
         !policy.confirms(&object(), &record("triage")),
         "it binds, and it is still the agent's"
     );
-    assert!(policy.confirms(&object(), &record("bassel")));
+    assert!(policy.confirms(&object(), &record("bob")));
 }
 
 #[test]
