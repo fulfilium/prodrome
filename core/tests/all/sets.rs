@@ -486,7 +486,7 @@ proptest! {
             let event = common::ok(prodrome::event::mk_spec_revised(
                 todo,
                 common::moment(n),
-                "bassel",
+                "bob",
                 spec,
                 "",
             ));
@@ -550,7 +550,7 @@ fn proposal(proposal: &str, n: i64, says: Says) -> Inbox {
     Inbox {
         proposal: Id(proposal.to_owned()),
         at: common::moment(n * 3600),
-        actor: prodrome::event::Actor::new("bassel").expect("an actor"),
+        actor: prodrome::event::Actor::new("bob").expect("an actor"),
         says,
     }
 }

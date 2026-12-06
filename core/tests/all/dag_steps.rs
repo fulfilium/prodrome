@@ -109,7 +109,7 @@ proptest! {
 #[test]
 fn linearise_refuses_a_missing_parent() {
     let at = Datetime::new(2026, 9, 1, 12, 0, 0, 0).expect("a real instant");
-    let event = mk_created("alpha", at, "bassel", "", "").expect("valid");
+    let event = mk_created("alpha", at, "bob", "", "").expect("valid");
     let absent = Hash::new("a".repeat(64)).expect("hex");
     let orphaned: Envelope<TodoEvent<Todo>> = mk_sealed(Some(absent.clone()), event);
     let name = seal_hash(&orphaned);
@@ -134,11 +134,11 @@ fn excluded_names_an_unread_print_and_what_rests_on_it() {
     let unread = Hash::of_bytes(&junk);
     let first: Envelope<TodoEvent<Todo>> = mk_sealed(
         Some(unread.clone()),
-        mk_created("alpha", at, "bassel", "", "").expect("valid"),
+        mk_created("alpha", at, "bob", "", "").expect("valid"),
     );
     let second: Envelope<TodoEvent<Todo>> = mk_sealed(
         Some(seal_hash(&first)),
-        mk_created("beta", at, "bassel", "", "").expect("valid"),
+        mk_created("beta", at, "bob", "", "").expect("valid"),
     );
     let print = |object: &Envelope<TodoEvent<Todo>>| {
         (

@@ -177,7 +177,7 @@ proptest! {
         let proposal = Draft { actor: "triage", roll: proposed, ..draft.clone() }
             .at_with_note(moment(at), "proposed");
         let rejection = Draft {
-            actor: "bassel",
+            actor: "bob",
             roll: if proposed == 3 { 3 } else { overriding },
             ..draft
         }
@@ -304,7 +304,7 @@ proptest! {
             let at = pick.index(moved.len());
             moved[at] = Draft {
                 todo: "alpha",
-                actor: "bassel",
+                actor: "bob",
                 roll: 4,
                 spec: None,
                 items: 0,
@@ -421,7 +421,7 @@ proptest! {
 
         prop_assert_eq!(own.append(proposal.clone()).expect("re-proposes"), receipt.0.clone());
 
-        let meanwhile = Draft { actor: "bassel", roll, ..draft }
+        let meanwhile = Draft { actor: "bob", roll, ..draft }
             .at_with_note(moment(at.max(later)), "meanwhile");
         base.append(meanwhile).expect("the base moves on");
         let moved = scratch.union("moved", &[&base]);

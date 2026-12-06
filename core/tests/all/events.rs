@@ -153,7 +153,7 @@ fn the_corpus_uses_the_closed_vocabulary_and_every_spec_it_carries_evaluates() {
 fn a_name_outside_spec_4_is_refused_at_the_envelope() {
     for text in [
         "Sealed(prev='', event=Invented(todo='t', at=datetime(2026, 1, 1, 0, 0, 0)))",
-        "Created(todo='t', at=datetime(2026, 1, 1, 0, 0, 0), actor='bassel', text='x', note='')",
+        "Created(todo='t', at=datetime(2026, 1, 1, 0, 0, 0), actor='bob', text='x', note='')",
         "Sealed(prev='', event=Completed(todo='t', at=datetime(2026, 1, 1, 0, 0, 0)))",
         "Sealed(prev='not a hash', event=None)",
         "Woven(parents=('a',), event=None)",
@@ -163,8 +163,8 @@ fn a_name_outside_spec_4_is_refused_at_the_envelope() {
         "Change(genesis='', deps=(), event=None)",
         "Snapshot(genesis='', tips=(), previous='')",
         "Signed(object='', key='', signature='')",
-        "KeyAdded(genesis='', actor='bassel', key='')",
-        "KeyRevoked(genesis='', deps=(), actor='Bassel', key='')",
+        "KeyAdded(genesis='', actor='bob', key='')",
+        "KeyRevoked(genesis='', deps=(), actor='Bob', key='')",
     ] {
         assert!(
             parse_envelope::<TodoEvent<Todo>>(&Default::default(), text).is_err(),

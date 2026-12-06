@@ -137,8 +137,8 @@ fn a_review(n: usize, pick: u8) -> Review {
     let pr = ["r1", "r2"][usize::from(pick) % 2];
     let at = common::moment(i64::try_from(n).expect("small") * 60);
     match usize::from(pick / 2) % 5 {
-        0 => opened(pr, at, "bassel", "a review"),
-        phase => moved(pr, at, "bassel", PHASES[phase - 1]),
+        0 => opened(pr, at, "bob", "a review"),
+        phase => moved(pr, at, "bob", PHASES[phase - 1]),
     }
 }
 
@@ -147,9 +147,9 @@ fn a_todo(n: usize, pick: u8) -> TodoEvent<Todo> {
     let todo = ["t1", "t2"][usize::from(pick) % 2];
     let at = common::moment(i64::try_from(n).expect("small") * 60);
     if pick % 4 < 2 {
-        mk_created(todo, at, "bassel", "a todo", "").expect("an event")
+        mk_created(todo, at, "bob", "a todo", "").expect("an event")
     } else {
-        mk_tended(todo, at, "bassel", "").expect("an event")
+        mk_tended(todo, at, "bob", "").expect("an event")
     }
 }
 
@@ -166,7 +166,7 @@ fn point<I: Schema>(
     let at = common::moment(i64::try_from(n).expect("small") * 60);
     let name = outer
         .store
-        .append(placed(shelf, at, "bassel", heads.clone()))
+        .append(placed(shelf, at, "bob", heads.clone()))
         .expect("a pointer is written");
     seen.insert(name, heads);
 }

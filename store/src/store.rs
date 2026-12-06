@@ -1319,15 +1319,15 @@ mod tests {
     #[test]
     fn an_append_writes_a_change_over_what_it_supersedes() {
         let store = Store::new(scratch("chain"), roster());
-        let created = mk_created("alpha", at(1), "bassel", "", "").expect("valid");
+        let created = mk_created("alpha", at(1), "bob", "", "").expect("valid");
         assert!(store.append(created.clone()).is_err(), "no genesis yet");
         let genesis = store.init("chain").expect("begins");
         assert!(store.init("again").is_err(), "a store begins once");
         let first = store.append(created).expect("appends");
-        let done = mk_completed("alpha", at(2), "bassel", "").expect("valid");
+        let done = mk_completed("alpha", at(2), "bob", "").expect("valid");
         let second = store.append(done.clone()).expect("appends");
         let third = store
-            .append(mk_reopened("alpha", at(3), "bassel", "").expect("valid"))
+            .append(mk_reopened("alpha", at(3), "bob", "").expect("valid"))
             .expect("appends");
         assert_eq!(change(&store, &first).genesis, genesis);
         assert_eq!(
@@ -1390,7 +1390,7 @@ mod tests {
         let there = Store::new(scratch("there"), roster());
         let shared = seal(
             &here,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         there
             .adopt(&here, &shared, Sender::Stranger)
@@ -1399,11 +1399,11 @@ mod tests {
 
         let mine = seal(
             &here,
-            mk_created("beta", at(2), "bassel", "mine", "").expect("valid"),
+            mk_created("beta", at(2), "bob", "mine", "").expect("valid"),
         );
         let theirs = seal(
             &there,
-            mk_created("beta", at(2), "bassel", "theirs", "").expect("valid"),
+            mk_created("beta", at(2), "bob", "theirs", "").expect("valid"),
         );
         here.adopt(&there, &theirs, Sender::Stranger)
             .expect("adopts");
@@ -1441,10 +1441,10 @@ mod tests {
             .adopt(&here, &genesis, Sender::Stranger)
             .expect("adopts the genesis");
         let mine = here
-            .append(mk_completed("alpha", at(2), "bassel", "mine").expect("valid"))
+            .append(mk_completed("alpha", at(2), "bob", "mine").expect("valid"))
             .expect("appends");
         let theirs = there
-            .append(mk_completed("alpha", at(2), "bassel", "theirs").expect("valid"))
+            .append(mk_completed("alpha", at(2), "bob", "theirs").expect("valid"))
             .expect("appends");
         for entry in fs::read_dir(there.objects_dir()).expect("lists") {
             let path = entry.expect("an entry").path();
@@ -1452,7 +1452,7 @@ mod tests {
             fs::copy(&path, here.objects_dir().join(file)).expect("copies");
         }
         let settled = here
-            .append(mk_reopened("alpha", at(3), "bassel", "both").expect("valid"))
+            .append(mk_reopened("alpha", at(3), "bob", "both").expect("valid"))
             .expect("appends");
         let mut both = vec![mine, theirs];
         both.sort();
@@ -1472,17 +1472,17 @@ mod tests {
         let store = Store::new(scratch("legacy"), roster());
         let first = seal(
             &store,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         let second = seal(
             &store,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         let aside = put(
             &store,
             mk_sealed(
                 Some(first),
-                mk_created("beta", at(2), "bassel", "", "").expect("valid"),
+                mk_created("beta", at(2), "bob", "", "").expect("valid"),
             ),
         )
         .expect("writes");
@@ -1520,7 +1520,7 @@ mod tests {
         let by_dir = Store::new(scratch("bytes-dir"), roster());
         let by_bytes = Store::new(scratch("bytes-map"), roster());
         let there = Store::new(scratch("bytes-there"), roster());
-        let shared = mk_created("alpha", at(1), "bassel", "", "").expect("valid");
+        let shared = mk_created("alpha", at(1), "bob", "", "").expect("valid");
         for store in [&by_dir, &by_bytes, &there] {
             seal(store, shared.clone());
         }
@@ -1528,12 +1528,12 @@ mod tests {
         for store in [&by_dir, &by_bytes] {
             seal(
                 store,
-                mk_created("beta", at(2), "bassel", "mine", "").expect("valid"),
+                mk_created("beta", at(2), "bob", "mine", "").expect("valid"),
             );
         }
         let theirs = seal(
             &there,
-            mk_created("beta", at(2), "bassel", "theirs", "").expect("valid"),
+            mk_created("beta", at(2), "bob", "theirs", "").expect("valid"),
         );
 
         by_dir
@@ -1593,14 +1593,14 @@ mod tests {
         let there = Store::new(scratch("ff-there"), roster());
         let first = seal(
             &here,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         there
             .adopt(&here, &first, Sender::Stranger)
             .expect("adopts");
         let second = seal(
             &there,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         here.adopt(&there, &second, Sender::Stranger)
             .expect("fast-forwards");
@@ -1617,11 +1617,11 @@ mod tests {
         let store = Store::new(scratch("tamper"), roster());
         let digest = seal(
             &store,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         seal(
             &store,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         let path = store.object_path(&digest);
         let text = fs::read_to_string(&path).expect("reads");
@@ -1639,7 +1639,7 @@ mod tests {
         );
         // A WRITE REFUSES: the file it cannot read might be a head.
         let refusal = store
-            .append(mk_reopened("alpha", at(3), "bassel", "").expect("valid"))
+            .append(mk_reopened("alpha", at(3), "bob", "").expect("valid"))
             .expect_err("a write does not guess")
             .to_string();
         assert!(refusal.contains(digest.as_str()), "{refusal}");
@@ -1683,7 +1683,7 @@ mod tests {
         let store = Store::new(scratch("dating"), roster());
         seal(
             &store,
-            mk_created("alpha", at(10), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(10), "bob", "", "").expect("valid"),
         );
         let late = seal(
             &store,
@@ -1703,11 +1703,11 @@ mod tests {
         let trusted = Store::new(scratch("dating-trusted"), roster());
         seal(
             &trusted,
-            mk_created("alpha", at(10), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(10), "bob", "", "").expect("valid"),
         );
         seal(
             &trusted,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         assert_eq!(findings(&trusted), Vec::<String>::new());
         let _ = fs::remove_dir_all(store.root());
@@ -1726,7 +1726,7 @@ mod tests {
         let store = Store::new(scratch("dating-record"), roster());
         seal(
             &store,
-            mk_created("alpha", at(10), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(10), "bob", "", "").expect("valid"),
         );
         let record = seal(
             &store,
@@ -1778,11 +1778,11 @@ mod tests {
         let store = Store::new(scratch("index"), roster());
         let first = seal(
             &store,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         let second = seal(
             &store,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         assert_eq!(tips(&store), [second.clone()].into_iter().collect());
         fs::remove_file(store.object_path(&second)).expect("removes");
@@ -2265,13 +2265,13 @@ mod tests {
         let store = Store::new(scratch("orphan"), roster());
         let first = seal(
             &store,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         let other = put(
             &store,
             mk_sealed(
                 None,
-                mk_created("beta", at(1), "bassel", "", "").expect("valid"),
+                mk_created("beta", at(1), "bob", "", "").expect("valid"),
             ),
         )
         .expect("writes");
@@ -2300,13 +2300,13 @@ mod tests {
             for day in 0..crash {
                 let day = u32::try_from(day).expect("a few days") + 1;
                 written.push(
-                    seal(&store, mk_reopened("alpha", at(day), "bassel", "").expect("valid")),
+                    seal(&store, mk_reopened("alpha", at(day), "bob", "").expect("valid")),
                 );
             }
             let day = u32::try_from(crash).expect("a few days") + 1;
             let next: Envelope<TodoEvent<Todo>> = mk_sealed(
                 written.last().cloned(),
-                mk_reopened("alpha", at(day), "bassel", "").expect("valid"),
+                mk_reopened("alpha", at(day), "bob", "").expect("valid"),
             );
             fs::create_dir_all(store.objects_dir()).expect("creates objects/");
             let before = Store::new(store.root(), roster()).dag().map(|dag| (*dag).clone());
@@ -2442,8 +2442,8 @@ mod tests {
         #[test]
         fn verify_names_every_stray(strays in prop::collection::btree_set(a_stray(), 1..6)) {
             let store = Store::new(scratch("strays"), roster());
-            seal(&store, mk_created("alpha", at(1), "bassel", "", "").expect("valid"));
-            let tip = seal(&store, mk_completed("alpha", at(2), "bassel", "").expect("valid"));
+            seal(&store, mk_created("alpha", at(1), "bob", "", "").expect("valid"));
+            let tip = seal(&store, mk_completed("alpha", at(2), "bob", "").expect("valid"));
             for file in &strays {
                 fs::write(store.objects_dir().join(file), "stray").expect("writes a stray");
             }
@@ -2484,15 +2484,15 @@ mod tests {
         let store = Store::new(scratch("quarantine"), roster());
         let first = seal(
             &store,
-            mk_created("alpha", at(1), "bassel", "", "").expect("valid"),
+            mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
         let middle = seal(
             &store,
-            mk_completed("alpha", at(2), "bassel", "").expect("valid"),
+            mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
         let last = seal(
             &store,
-            mk_reopened("alpha", at(3), "bassel", "").expect("valid"),
+            mk_reopened("alpha", at(3), "bob", "").expect("valid"),
         );
         let path = store.object_path(&middle);
         let text = fs::read_to_string(&path).expect("reads");
@@ -2501,7 +2501,7 @@ mod tests {
         let fresh = Store::new(store.root(), roster());
         assert_eq!(tips(&fresh), [first.clone()].into_iter().collect());
         let refusal = fresh
-            .append(mk_completed("alpha", at(4), "bassel", "").expect("valid"))
+            .append(mk_completed("alpha", at(4), "bob", "").expect("valid"))
             .expect_err("a write does not guess a head")
             .to_string();
         assert!(refusal.contains(middle.as_str()), "{refusal}");
@@ -2539,7 +2539,7 @@ mod tests {
         assert_eq!(findings(&fresh), vec![receipt.clone()]);
         assert_eq!(fresh.fsck(), set_aside, "a second fsck moves nothing");
         let next = fresh
-            .append(mk_completed("alpha", at(4), "bassel", "").expect("valid"))
+            .append(mk_completed("alpha", at(4), "bob", "").expect("valid"))
             .expect("the store writes again");
         assert_eq!(change(&fresh, &next).genesis, first);
         // `first` is the head of `alpha` in the history the store holds.
@@ -2610,7 +2610,7 @@ mod tests {
         );
         drop(held);
         store
-            .append(mk_completed("alpha", at(2), "bassel", "").expect("valid"))
+            .append(mk_completed("alpha", at(2), "bob", "").expect("valid"))
             .expect("appends once the other writer let go");
         assert_eq!(findings(&store), Vec::<String>::new());
         let _ = fs::remove_dir_all(store.root());
@@ -2629,7 +2629,7 @@ mod tests {
         let store = Store::new(scratch("replace"), roster());
         store.init("replace").expect("begins");
         let name = store
-            .append(mk_created("alpha", at(1), "bassel", "", "").expect("valid"))
+            .append(mk_created("alpha", at(1), "bob", "", "").expect("valid"))
             .expect("appends");
         let dir = store.objects_dir();
         let path = store.object_path(&name);

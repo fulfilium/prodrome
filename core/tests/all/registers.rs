@@ -299,15 +299,9 @@ impl Prodrome {
 #[test]
 fn agreeing_twins_are_one_candidate() {
     let mut p = Prodrome::new();
-    let done = p.write(
-        &[],
-        mk_completed("alpha", at(1), "bassel", "").expect("valid"),
-    );
-    let dropped = p.write(
-        &[],
-        mk_cancelled("alpha", at(2), "bassel", "").expect("valid"),
-    );
-    let reopened = mk_reopened("alpha", at(3), "bassel", "").expect("valid");
+    let done = p.write(&[], mk_completed("alpha", at(1), "bob", "").expect("valid"));
+    let dropped = p.write(&[], mk_cancelled("alpha", at(2), "bob", "").expect("valid"));
+    let reopened = mk_reopened("alpha", at(3), "bob", "").expect("valid");
     let one = p.write(&[&done], reopened.clone());
     let two = p.write(&[&dropped], reopened.clone());
     assert_ne!(one, two, "twins are two objects");
@@ -339,22 +333,19 @@ fn agreeing_twins_are_one_candidate() {
 #[test]
 fn deps_name_one_todo() {
     let mut p = Prodrome::new();
-    let alpha = p.write(
-        &[],
-        mk_completed("alpha", at(1), "bassel", "").expect("valid"),
-    );
+    let alpha = p.write(&[], mk_completed("alpha", at(1), "bob", "").expect("valid"));
     let state = fold(&p.nodes());
     let genesis = Some(p.genesis.clone());
-    let beta = mk_completed("beta", at(2), "bassel", "").expect("valid");
+    let beta = mk_completed("beta", at(2), "bob", "").expect("valid");
     assert!(deps_for(&state, &genesis, &beta)
         .expect("no register here is inflationary")
         .is_empty());
-    let again = mk_reopened("alpha", at(2), "bassel", "").expect("valid");
+    let again = mk_reopened("alpha", at(2), "bob", "").expect("valid");
     assert_eq!(
         deps_for(&state, &genesis, &again).expect("no register here is inflationary"),
         std::slice::from_ref(&alpha)
     );
-    let tended = prodrome::event::mk_tended("alpha", at(2), "bassel", "").expect("valid");
+    let tended = prodrome::event::mk_tended("alpha", at(2), "bob", "").expect("valid");
     assert_eq!(
         deps_for(&state, &genesis, &tended).expect("no register here is inflationary"),
         [alpha],

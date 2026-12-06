@@ -348,20 +348,20 @@ mod tests {
 
     #[test]
     fn genesis_has_no_parents_and_prints_an_empty_prev() {
-        let event: Event = mk_created("alpha", at(), "bassel", "", "").expect("valid");
+        let event: Event = mk_created("alpha", at(), "bob", "", "").expect("valid");
         let genesis = mk_sealed(None, event);
         assert!(parents_of(&genesis).is_empty());
         assert_eq!(
             canonical_envelope(&genesis),
-            "Sealed(prev='', event=Created(todo='alpha', at=datetime(2026, 9, 6, 7, 3, 0), actor='bassel', text='', note=''))"
+            "Sealed(prev='', event=Created(todo='alpha', at=datetime(2026, 9, 6, 7, 3, 0), actor='bob', text='', note=''))"
         );
     }
 
     #[test]
     fn the_constructors_are_the_only_door() {
-        assert!(mk_created::<Todo>("Alpha", at(), "bassel", "", "").is_err());
-        assert!(mk_created::<Todo>("alpha", at(), "Bassel", "", "").is_err());
-        assert!(mk_created::<Todo>("", at(), "bassel", "", "").is_err());
+        assert!(mk_created::<Todo>("Alpha", at(), "bob", "", "").is_err());
+        assert!(mk_created::<Todo>("alpha", at(), "Bob", "", "").is_err());
+        assert!(mk_created::<Todo>("", at(), "bob", "", "").is_err());
         assert!(Hash::new("nothex").is_err());
     }
 
