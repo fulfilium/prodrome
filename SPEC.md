@@ -2702,6 +2702,43 @@ is the second exception of law 2.
 
 Laws 100 to 103 and law 118.
 
+### 7.6 The value of a plan
+
+A program values a PLAN over a TREE of todos, and prices each todo by it
+(`docs/design-plan-value.md`). The module `plan` holds the types and the
+functions. They change no stored byte.
+
+A todo is `Done`, or `Live` with a course. A course has a closed term and
+answers, at each instant, `Ongoing(r)` or `Missed(r)`, where `r` is a
+reading of §7. `Open(term)` answers `Ongoing` with the reading of the term
+at every instant. `Missable { term, deadline }` answers `Ongoing` with the
+reading of the term up to and at `deadline`, and after it answers `Missed`
+with the reading of the term at `deadline`. No other course answers
+`Missed`.
+
+The tree is an expanded term (§7.5). Each reference names a todo by its
+store, `None` for a `Ref`, and its entity. A plan maps a todo to a number of
+days after now. A reference reads `∅` at every instant where its todo is
+done, where the course answers `Missed` now, or where the objective holds no
+such todo; a call that did not expand reads `∅`. Otherwise, at the instant
+`t`, it reads 1 where the todo is done in the plan at an instant `s ≤ t`
+and the course answers `Ongoing` at `s`, and else the reading of the
+course's answer at `t`. Each layer of the kernel reads as §7 defines it.
+
+The value of a plan is the weighted power mean, with an exponent that the
+program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
+8, 16 and 32 days after now. The reading `d` days after now weighs
+`0.1^(d/32)`, and a day at which the root reads `∅` is not counted. The
+value is `None` where no day is counted. The power mean of `Conj` and
+`Within` is the weighted mean with every weight 1.
+
+The price of a todo `x` under a plan `P` is the value with every other todo
+done now and `x` as it is in `P`, divided by the value with every todo done
+now. It is 1 where the divisor is not counted or 0, or where the dividend is
+not counted.
+
+Laws 146 to 151.
+
 ## 8. Types an implementation must have
 
 `Hash` (64 hex), `TodoId`, `Actor`, `Name`; `Schema`, §4's store type as a
@@ -5114,6 +5151,40 @@ ready.
     object name and the same tips, in the handle that erased and in a fresh
     one.
     `slot.rs::a_husk_and_its_sealed_slots_fold_to_the_same_state`.
+
+Laws 146 to 151 are the value of a plan and the price of a todo (§7.6),
+over generated courses, environments, plans and trees whose references name
+four todos. Laws 147, 149 and 150 hold where doing a todo never lowers a
+reading of the tree, so their trees hold no todo under the gate of a `Gate`,
+and their courses read a number at every instant.
+
+146. **A course does not return from missed.** For any course, environment
+    and instants `s ≤ t`, if the course answers `Missed(r)` at `s`, it
+    answers `Missed(r)` at `t`. A `Missable` course answers `Ongoing`
+    exactly at the instants up to and at its deadline.
+    `plan_laws.rs::law_146_a_course_does_not_return_from_missed`.
+
+147. **Doing a todo never lowers the value.** For any plan, a todo that is
+    done in the plan on any day has a value at least that of the plan
+    without it.
+    `plan_laws.rs::law_147_doing_a_todo_never_lowers_the_value`.
+
+148. **Doing a todo after its deadline changes nothing.** For any tree, a
+    plan in which a `Missable` todo is done after its deadline has the value
+    of the plan without it.
+    `plan_laws.rs::law_148_doing_a_todo_after_its_deadline_changes_nothing`.
+
+149. **A price lies in `[0, 1]`.** Every price lies in `[0, 1]`, and the
+    price of a todo that reads 1 at every instant is 1.
+    `plan_laws.rs::law_149_a_price_lies_in_the_unit_interval`.
+
+150. **A price is at least the value of the plan.** If the value of a plan
+    is at least `v`, the price of every todo under the plan is at least `v`.
+    `plan_laws.rs::law_150_a_price_is_at_least_the_value_of_the_plan`.
+
+151. **A constant tree has its constant as its value.** A tree that reads
+    the number `c` at every instant has the value `c` at every exponent.
+    `plan_laws.rs::law_151_a_constant_tree_has_its_constant_as_its_value`.
 
 ## 10. Non-goals
 

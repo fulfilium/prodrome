@@ -10,6 +10,7 @@ use std::convert::Infallible;
 
 pub use crate::lack::Lack;
 pub use crate::link::{link, link_term, Linked, Links, Standing};
+pub use crate::mean::weighted_power_mean;
 pub use crate::node::{Node, Prodrome};
 pub use crate::snapshot::{nesting, snapshot, Stretch, Taken, Unsnapped, TERM_NESTING};
 pub use crate::stores::{Library, Member, Stores};
@@ -42,26 +43,11 @@ pub fn holds_absent(term: &Closed) -> bool {
 /// The power mean of `values` with exponent `p`, as SPEC §7 defines it for
 /// `Conj`, ported from `powerMean` in `utility.typ` with its summation order.
 ///
-/// The clamp to 0.001 is a floor, not the slack form, and `p == 0` is
-/// computed in log space.
+/// It is [`weighted_power_mean`] with every weight 1, over the values
+/// clamped to at least 0.001, and 0.5 for no value. The clamp is a floor,
+/// not the slack form.
 pub fn power_mean(values: &[f64], p: f64) -> f64 {
-    if values.is_empty() {
-        return 0.5;
-    }
-    let vs: Vec<f64> = values.iter().map(|v| v.max(0.001)).collect();
-    let n = vs.len() as f64;
-    if p == 0.0 {
-        let mut s = 0.0;
-        for v in &vs {
-            s += v.ln();
-        }
-        return (s / n).exp();
-    }
-    let mut s = 0.0;
-    for v in &vs {
-        s += v.powf(p);
-    }
-    (s / n).powf(1.0 / p)
+    weighted_power_mean(values.iter().map(|v| (1.0, v.max(0.001))), p).unwrap_or(0.5)
 }
 
 /// The offset `[φ]_δ` in its corrected form, `x·(1−|δ|) + max(0, δ)`.

@@ -56,6 +56,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-viewer-stores.md`](design-viewer-stores.md): a design for one
   hosted viewer of every public store: the address in the page's link, how
   the page finds a store's objects, trust, and one list of several stores.
+- [`design-plan-value.md`](design-plan-value.md): a design for the value
+  of a plan over a tree of todos at seven instants, the price of a todo by
+  it, and the laws of both.
 - [`design-cli-references.md`](design-cli-references.md): a design for
   the words with which the command line prices a todo by another todo, in
   its own store or in another store, and for how `list` and `show` read

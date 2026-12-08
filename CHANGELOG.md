@@ -34,6 +34,18 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **The value of a plan, and the price of a todo** (laws 146 to 151). The
+  new module `prodrome::plan` reads a tree of todos at seven instants, now
+  and 1, 2, 4, 8, 16 and 32 days after now, under a plan that gives a day
+  for each todo that is done in it. `Objective::value` joins the seven
+  readings by a weighted power mean, and `Objective::price` divides the
+  value with every other todo done by the value with every todo done. A
+  todo is `Done` or has a `Course`; only a `Missable` course, which takes a
+  deadline, answers missed. `docs/design-plan-value.md` describes the
+  design and the stages after it. The new function
+  `fpl::weighted_power_mean` is the one power mean of the evaluator, and
+  `fpl::power_mean` is that mean with every weight 1, with the same floats.
+  No stored byte changes.
 - **Sealed slots** (issue 83, laws 142 to 145). The new crate
   `prodrome-slot`, which the core re-exports as `prodrome::slot`, seals
   content under a key of its own. A schema puts a `Slot` in its events and

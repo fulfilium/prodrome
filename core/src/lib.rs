@@ -164,6 +164,8 @@
 //! - `fold`: the folds (§6.1 to §6.5)
 //! - `breaks`: breakpoints and series knots (§7)
 //! - `observe`: precision of a view, and its next change (§7)
+//! - `plan`: the value of a plan over a tree of todos, and the price of a
+//!   todo by it (§7.6)
 //! - `view`: the entry (§6.7)
 //! - `tags`: mergeable tag sets (law 48)
 //! - `reference`: the payload of the vectors (feature `reference`)
@@ -188,7 +190,7 @@ pub use prodrome_reading::{fold, join, names, schema, sides, todo, view, waits, 
 // `prodrome-fpl`, at the paths that a program has always named. `fpl`
 // re-exports the constructors, the print and the parse of a term with the
 // evaluator.
-pub use prodrome_fpl::{breaks, chain, fpl, observe};
+pub use prodrome_fpl::{breaks, chain, fpl, observe, plan};
 pub use prodrome_term::{definitions, schedule, term, word};
 
 // The events and the payload of the todo schema, from `prodrome-todo`, at
