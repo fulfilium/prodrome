@@ -75,13 +75,13 @@ impl Slot {
             Slot::Sealed(sealed) => Value::call(
                 SEALED.0,
                 vec![
-                    field("key", Value::str(sealed.key.as_str())),
+                    field("key", Value::str(sealed.key.to_hex())),
                     field("nonce", Value::str(hex(&sealed.nonce))),
                     field("box", Value::str(hex(&sealed.sealed))),
                 ],
             ),
             Slot::Dropped(key) => {
-                Value::call(DROPPED.0, vec![field("key", Value::str(key.as_str()))])
+                Value::call(DROPPED.0, vec![field("key", Value::str(key.to_hex()))])
             }
         }
     }

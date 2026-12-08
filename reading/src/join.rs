@@ -375,7 +375,7 @@ fn wait(on: On, held: &BTreeMap<Node, usize>, parts: &BTreeMap<&Prodrome, usize>
 /// legacy chain, which no qualifier can name, as the empty text.
 fn shown(prodrome: &Prodrome) -> String {
     match prodrome {
-        Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+        Prodrome::Genesis(genesis) => genesis.to_hex(),
         Prodrome::Legacy => String::new(),
     }
 }

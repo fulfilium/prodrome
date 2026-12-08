@@ -132,7 +132,7 @@ fn chain_of(log: &Value) -> Vec<Chain> {
         let envelope: Envelope<TodoEvent<Todo>> = parse_envelope(&Default::default(), &object)
             .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
         let name = seal_hash(&envelope);
-        prev = name.as_str().to_owned();
+        prev = name.to_hex();
         objects.push((name, envelope));
     }
     objects
@@ -162,7 +162,7 @@ fn every_dag_vector_has_the_references_conflicts_and_environment() {
             for (kind, names) in registers.conflicts() {
                 found.entry(todo.as_str().to_owned()).or_default().insert(
                     kind.as_str().to_owned(),
-                    names.iter().map(|n| n.as_str().to_owned()).collect(),
+                    names.iter().map(|n| n.to_hex()).collect(),
                 );
             }
         }

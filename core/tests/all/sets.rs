@@ -215,7 +215,7 @@ pub(crate) fn genesis(member: &Sub<Event>) -> String {
     let dag = dag(&member.store);
     let geneses = dag.geneses();
     assert_eq!(geneses.len(), 1, "a member is one prodrome");
-    geneses.into_iter().next().expect("one").into_string()
+    geneses.into_iter().next().expect("one").to_hex()
 }
 
 /// A replica holding every member given, synced.

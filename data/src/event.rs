@@ -60,73 +60,16 @@ macro_rules! newtype_str {
     };
 }
 
-/// An object's name: the sha256 of its canonical print, as 64 lowercase hex
-/// digits. It orders and compares as its text does.
-#[derive(Clone)]
+/// An object's name: the sha256 of its canonical print, which is 32 bytes. Its
+/// text is those bytes as 64 lowercase hex digits. The type is `Copy` and holds
+/// no heap data, and it orders and compares as its text does.
+///
+/// The value holds the 32 bytes as four big-endian words, so that the
+/// comparisons and the hash of the core's hot loops read four integers, and
+/// the order of the words is the order of the text.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Hash {
     words: [u64; 4],
-    text: String,
-}
-
-// The comparisons of `Hash` are `#[inline]`, because the core calls them
-// in its hottest loops from another crate, with no link-time optimisation.
-impl Hash {
-    #[inline]
-    pub fn as_str(&self) -> &str {
-        &self.text
-    }
-
-    pub fn into_string(self) -> String {
-        self.text
-    }
-}
-
-impl PartialEq for Hash {
-    #[inline]
-    fn eq(&self, other: &Self) -> bool {
-        self.words == other.words
-    }
-}
-
-impl Eq for Hash {}
-
-impl PartialOrd for Hash {
-    #[inline]
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Hash {
-    #[inline]
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.words.cmp(&other.words)
-    }
-}
-
-impl std::hash::Hash for Hash {
-    #[inline]
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.words.hash(state);
-    }
-}
-
-impl std::fmt::Debug for Hash {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Hash").field(&self.text).finish()
-    }
-}
-
-impl AsRef<str> for Hash {
-    fn as_ref(&self) -> &str {
-        &self.text
-    }
-}
-
-impl std::fmt::Display for Hash {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.text)
-    }
 }
 
 newtype_str! {
@@ -207,42 +150,52 @@ impl Hash {
     pub fn new(text: impl Into<String>) -> Result<Hash, ProdromeError> {
         let text = text.into();
         match hex_words(&text) {
-            Some(words) => Ok(Hash { words, text }),
+            Some(words) => Ok(Hash { words }),
             None => Err(ProdromeError::invalid(format!(
                 "object name must be 64 lowercase hex, got {text:?}"
             ))),
         }
     }
 
-    /// For this library's own code; no promise. The name of `bytes`: their sha256.
-    #[doc(hidden)]
+    /// The name of `bytes`: their sha256.
     pub fn of_bytes(bytes: &[u8]) -> Hash {
         Hash::of_digest(Sha256::digest(bytes).into())
     }
 
-    /// For this library's own code; no promise. The name that `digest` spells; any 32 bytes are a name.
-    #[doc(hidden)]
+    /// The name that `digest` spells. Any 32 bytes are a name, and
+    /// `Hash::of_digest(name.to_digest())` is `name`.
     pub fn of_digest(digest: [u8; 32]) -> Hash {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut words = [0_u64; 4];
-        let mut text = String::with_capacity(64);
         for (at, byte) in digest.into_iter().enumerate() {
             words[at / 8] = words[at / 8] << 8 | u64::from(byte);
-            text.push(char::from(HEX[usize::from(byte >> 4)]));
-            text.push(char::from(HEX[usize::from(byte & 0xf)]));
         }
-        Hash { words, text }
+        Hash { words }
     }
 
-    /// For this library's own code; no promise. The digest, as a cache file (unix only) holds it.
-    #[cfg(unix)]
-    #[doc(hidden)]
-    pub fn digest(&self) -> [u8; 32] {
+    /// The 32 bytes of the name.
+    pub fn to_digest(self) -> [u8; 32] {
         let mut digest = [0_u8; 32];
         for (at, word) in self.words.iter().enumerate() {
             digest[at * 8..at * 8 + 8].copy_from_slice(&word.to_be_bytes());
         }
         digest
+    }
+
+    /// The text of the name: 64 lowercase hex digits.
+    pub fn to_hex(self) -> String {
+        crate::sign::hex(&self.to_digest())
+    }
+}
+
+impl std::fmt::Debug for Hash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Hash").field(&self.to_hex()).finish()
+    }
+}
+
+impl std::fmt::Display for Hash {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.to_hex())
     }
 }
 
@@ -274,7 +227,7 @@ impl Actor {
 
 impl Literal for Hash {
     fn to_value(&self) -> Value {
-        Value::str(self.as_str())
+        Value::str(self.to_hex())
     }
 
     fn from_value(value: &Value) -> Result<Self, ProdromeError> {
@@ -436,7 +389,7 @@ pub fn sorted_distinct(
     if names.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(ProdromeError::invalid(format!(
             "{field} names a {what} twice: {:?}",
-            names.iter().map(Hash::as_str).collect::<Vec<_>>()
+            names.iter().map(|name| name.to_hex()).collect::<Vec<_>>()
         )));
     }
     Ok(names)
@@ -505,7 +458,7 @@ pub fn field(name: &str, value: Value) -> (String, Value) {
 /// For this library's own code; no promise. The tuple of `names`, as stored.
 #[doc(hidden)]
 pub fn hashes_value(names: &[Hash]) -> Value {
-    Value::Tuple(names.iter().map(|name| Value::str(name.as_str())).collect())
+    Value::Tuple(names.iter().map(|name| Value::str(name.to_hex())).collect())
 }
 
 /// For this library's own code; no promise. Reads the tuple of names in the field `name`.
@@ -530,7 +483,10 @@ impl<E: Schema> Envelope<E> {
             Envelope::Sealed { prev, event } => Value::call(
                 "Sealed",
                 vec![
-                    field("prev", Value::str(prev.as_ref().map_or("", Hash::as_str))),
+                    field(
+                        "prev",
+                        Value::str(prev.map_or_else(String::new, Hash::to_hex)),
+                    ),
                     field("event", Schema::to_value(event)),
                 ],
             ),

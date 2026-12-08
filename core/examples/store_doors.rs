@@ -143,7 +143,7 @@ fn lay_out(dir: &Path) {
         Envelope::Genesis(mk_genesis("doors", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
     let write = |name: &Hash, print: &str| {
-        fs::write(objects.join(format!("{}.py", name.as_str())), print).expect("writes");
+        fs::write(objects.join(format!("{}.py", name.to_hex())), print).expect("writes");
     };
     write(&root, &canonical_envelope(&genesis));
     let mut last: BTreeMap<String, Hash> = BTreeMap::new();

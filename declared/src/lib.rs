@@ -190,7 +190,7 @@ impl Eq for Declaration {}
 impl fmt::Debug for Declaration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_tuple("Declaration")
-            .field(&self.0.name.as_str())
+            .field(&self.0.name.to_hex())
             .finish()
     }
 }

@@ -272,7 +272,7 @@ fn files(store: &Store) -> Vec<(Hash, Vec<u8>)> {
         .objects()
         .keys()
         .map(|name| {
-            let path = store.root().join(format!("objects/{}.py", name.as_str()));
+            let path = store.root().join(format!("objects/{}.py", name.to_hex()));
             (
                 name.clone(),
                 std::fs::read(path).expect("a file of the store"),

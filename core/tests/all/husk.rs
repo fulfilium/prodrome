@@ -259,7 +259,7 @@ proptest! {
         let done: BTreeSet<Hash> = store.husk(chosen).expect("husks").into_iter().collect();
         let names: Vec<Hash> = store.dag().expect("reads").objects().keys().cloned().collect();
         for (name, _) in names.iter().zip(lost.iter().cycle()).filter(|(_, lost)| **lost) {
-            std::fs::remove_file(store.root().join(format!("objects/{}.py", name.as_str())))
+            std::fs::remove_file(store.root().join(format!("objects/{}.py", name.to_hex())))
                 .expect("a file of the store");
         }
         let store = Store::new(store.root(), Untrusted::none());
@@ -332,7 +332,7 @@ fn a_husk_replaces_its_file_by_a_rename() {
     made(&store, &drafts, &[]);
     let name = boxed(&store).into_iter().next().expect("a boxed change");
     let inode = || {
-        std::fs::metadata(store.root().join(format!("objects/{}.py", name.as_str())))
+        std::fs::metadata(store.root().join(format!("objects/{}.py", name.to_hex())))
             .expect("a file")
             .ino()
     };

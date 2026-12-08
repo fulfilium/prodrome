@@ -23,7 +23,7 @@ pub const WIDEST: usize = 16;
 /// Whether a run closes after the node named `name`: the name's last hex
 /// digit is a multiple of four, so a run is four nodes long on average.
 fn ends_a_chunk(name: &Hash) -> bool {
-    name.as_str()
+    name.to_hex()
         .chars()
         .next_back()
         .and_then(|digit| digit.to_digit(16))

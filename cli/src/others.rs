@@ -196,10 +196,10 @@ impl Others {
             [first, second, ..] => {
                 return Err(Error::usage(format!(
                     "{words}: two stores at {shown} hold a todo {todo}, with the geneses {} and {}; name one by its genesis: {flag} {}/{todo} or {flag} {}/{todo}",
-                    first.as_str(),
-                    second.as_str(),
-                    first.as_str(),
-                    second.as_str()
+                    first.to_hex(),
+                    second.to_hex(),
+                    first.to_hex(),
+                    second.to_hex()
                 )))
             }
         };

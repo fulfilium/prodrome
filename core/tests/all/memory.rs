@@ -461,12 +461,12 @@ proptest! {
         let root = scratch.0.join("here");
         fs::create_dir_all(root.join("groups")).expect("groups/ is made");
         fs::write(
-            root.join("groups").join(format!("{}.py", group.name().as_str())),
+            root.join("groups").join(format!("{}.py", group.name().to_hex())),
             group.print(),
         )
         .expect("the record is placed");
         prop_assert_eq!(here.tips().expect("the tips derive"), tips.iter().cloned().collect());
-        fs::remove_file(root.join("objects").join(format!("{}.py", tips[gone].as_str())))
+        fs::remove_file(root.join("objects").join(format!("{}.py", tips[gone].to_hex())))
             .expect("the file is taken away");
         here.record_heads().expect("a hold lists the files");
         let fresh = scratch.store("here").tips().expect("the tips derive");

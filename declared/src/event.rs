@@ -74,7 +74,7 @@ impl Datum {
             Datum::Integer(int) => Value::int(*int),
             Datum::Real(real) => real.to_value(),
             Datum::Instant(at) => Value::Datetime(*at),
-            Datum::Reference(name) => Value::str(name.as_str()),
+            Datum::Reference(name) => Value::str(name.to_hex()),
             Datum::List(items) => Value::Tuple(items.iter().map(Datum::to_value).collect()),
             Datum::Term(term) => term.to_value(),
         }

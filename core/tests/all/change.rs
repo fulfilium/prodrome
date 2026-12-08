@@ -102,7 +102,7 @@ fn file(store: &Store, name: &Hash) -> PathBuf {
     store
         .root()
         .join("objects")
-        .join(format!("{}.py", name.as_str()))
+        .join(format!("{}.py", name.to_hex()))
 }
 
 fn findings(store: &Store) -> Vec<String> {
@@ -321,7 +321,7 @@ proptest! {
         );
 
         let gone = held.iter().nth(pick.index(held.len())).expect("the genesis at least");
-        fs::remove_file(store.root().join("objects").join(format!("{}.py", gone.as_str())))
+        fs::remove_file(store.root().join("objects").join(format!("{}.py", gone.to_hex())))
             .expect("removes");
         let incomplete = Finding::Incomplete {
             snapshot,

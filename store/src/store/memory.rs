@@ -219,7 +219,7 @@ impl<E: Schema> Memory<E> {
             (Some(mine), ..) if self.geneses.contains(mine) => Ok(mine.clone()),
             (Some(mine), ..) => Err(ProdromeError::Store(format!(
                 "the store holds no genesis {}",
-                mine.as_str()
+                mine.to_hex()
             ))),
             (None, Some(one), None) => Ok(one.clone()),
             (None, None, _) => Err(ProdromeError::Store(
@@ -621,7 +621,7 @@ pub fn receive<E: Schema>(
         let Some(print) = print_of(&name) else {
             return Err(ProdromeError::Store(format!(
                 "missing object {}, named as a parent",
-                name.as_str()
+                name.to_hex()
             )));
         };
         let verified =

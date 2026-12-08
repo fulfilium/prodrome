@@ -806,7 +806,7 @@ fn append(store: &Store, meant: Result<Vec<TodoEvent<Todo>>, Skip>) -> Result<Ou
                 written.push(
                     store
                         .append(Both::of(Side::Left(event)))?
-                        .as_str()
+                        .to_hex()
                         .to_owned(),
                 );
             }

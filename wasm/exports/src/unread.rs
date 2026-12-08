@@ -74,7 +74,7 @@ fn objects(draw: &Draw<Proposal>) -> Vec<(Hash, Envelope<Declared>)> {
 fn replica(objects: &[&(Hash, Envelope<Declared>)]) -> Replica<Declared> {
     let sent: Vec<Value> = objects
         .iter()
-        .map(|(name, object)| json!({ "hash": name.as_str(), "text": canonical_envelope(object) }))
+        .map(|(name, object)| json!({ "hash": name.to_hex(), "text": canonical_envelope(object) }))
         .collect();
     Replica::at(
         migrated().clone(),
@@ -206,7 +206,7 @@ proptest! {
         ));
         fs::create_dir_all(root.join("objects")).expect("creates objects/");
         for (name, object) in &objects {
-            let file = root.join("objects").join(format!("{}.py", name.as_str()));
+            let file = root.join("objects").join(format!("{}.py", name.to_hex()));
             fs::write(file, canonical_envelope(object)).expect("writes");
         }
         let store = EventStore::<Declared, Everything>::at(&root, Everything, migrated().clone());
@@ -272,8 +272,8 @@ fn an_append_keeps_what_was_left_out() {
     let mut replica = replica(&objects.iter().collect::<Vec<_>>());
     let before = readings(&replica)[0].1.clone();
     assert_eq!(before.as_array().map(Vec::len), Some(1));
-    assert_eq!(before[0]["name"], json!(objects[2].0.as_str()));
-    assert_eq!(before[0]["resting"], json!([objects[3].0.as_str()]));
+    assert_eq!(before[0]["name"], json!(objects[2].0.to_hex()));
+    assert_eq!(before[0]["resting"], json!([objects[3].0.to_hex()]));
     let event = Declared::from_value(migrated(), &proposal(Says::Attempted(2), 4).to_value())
         .expect("an attempt is an event of the migrated schema too");
     let appended = answer(crate::append(
@@ -291,7 +291,7 @@ fn an_append_keeps_what_was_left_out() {
     );
     let verified = answer(crate::verify(&replica));
     let problems = verified["problems"].to_string();
-    assert!(problems.contains(objects[2].0.as_str()), "{problems}");
+    assert!(problems.contains(&objects[2].0.to_hex()), "{problems}");
     assert_eq!(
         verified["objects"].as_array().map(Vec::len),
         Some(objects.len() + 1)

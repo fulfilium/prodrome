@@ -610,7 +610,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         if let Some(genesis) = decision.memory.geneses().first() {
             return Err(ProdromeError::Store(format!(
                 "the store already has a genesis, {}",
-                genesis.as_str()
+                genesis.to_hex()
             )));
         }
         let nonce = format!("{:016x}{:016x}", random(), random());
@@ -738,7 +738,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             if !self.object_path(parent).exists() {
                 return Err(ProdromeError::Store(format!(
                     "missing object {}, named as a parent",
-                    parent.as_str()
+                    parent.to_hex()
                 )));
             }
         }
@@ -863,11 +863,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     fn aside_path(&self, digest: &Hash, computed: &Hash) -> PathBuf {
         let first = self
             .quarantine_dir()
-            .join(format!("{}.py", digest.as_str()));
+            .join(format!("{}.py", digest.to_hex()));
         match fs::read(&first) {
             Ok(held) if Hash::of_bytes(&held) != *computed => {
                 self.quarantine_dir()
-                    .join(format!("{}.{}.py", digest.as_str(), computed.as_str()))
+                    .join(format!("{}.{}.py", digest.to_hex(), computed.to_hex()))
             }
             _ => first,
         }
@@ -934,7 +934,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         let parents = |name: &Hash| {
             dag.get(name)
                 .map(parents_of)
-                .ok_or_else(|| ProdromeError::Store(format!("missing object {}", name.as_str())))
+                .ok_or_else(|| ProdromeError::Store(format!("missing object {}", name.to_hex())))
         };
         let mut found: BTreeSet<Hash> = BTreeSet::new();
         let mut pending = parents(digest)?;
@@ -998,7 +998,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
                         .named
                         .iter()
                         .filter(|(name, _)| !read.records().contains_key(name))
-                        .map(|(name, _)| format!("groups/{}.py", name.as_str())),
+                        .map(|(name, _)| format!("groups/{}.py", name.to_hex())),
                 );
                 (garbage, read, listing.held())
             }
@@ -1038,7 +1038,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             .collect();
         findings.extend(aside.iter().cloned().map(Finding::Quarantined));
         findings.extend(graph.into_iter().filter(|finding| {
-            !matches!(finding, Finding::Broken { at, .. } if receipts.contains(at.as_str()))
+            !matches!(finding, Finding::Broken { at, .. } if receipts.contains(at.to_hex().as_str()))
         }));
         findings.extend(Manifest::read(&self.root).findings(&held));
         let derived = read.heads();
@@ -1165,7 +1165,7 @@ fn stat(entry: &fs::DirEntry) -> Option<fs::Metadata> {
 
 /// The file of the object `name` in the objects directory `dir`.
 fn object_file(dir: &Path, name: &Hash) -> PathBuf {
-    dir.join(format!("{}.py", name.as_str()))
+    dir.join(format!("{}.py", name.to_hex()))
 }
 
 /// The bytes of the object file named `name` in the objects directory
@@ -1174,7 +1174,7 @@ fn read_object(dir: &Path, name: &Hash) -> Result<Vec<u8>, ProdromeError> {
     let path = object_file(dir, name);
     fs::read(&path).map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => {
-            ProdromeError::Store(format!("missing object {}", name.as_str()))
+            ProdromeError::Store(format!("missing object {}", name.to_hex()))
         }
         _ => ProdromeError::io(&path, &error),
     })
@@ -1486,11 +1486,11 @@ mod tests {
             ),
         )
         .expect("writes");
-        fs::write(store.root().join("HEAD"), second.as_str()).expect("writes HEAD");
+        fs::write(store.root().join("HEAD"), second.to_hex()).expect("writes HEAD");
         let refs = store.root().join("refs");
         fs::create_dir_all(&refs).expect("creates refs/");
         for head in [&second, &aside] {
-            fs::write(refs.join(head.as_str()), head.as_str()).expect("writes a ref");
+            fs::write(refs.join(head.to_hex()), head.to_hex()).expect("writes a ref");
         }
         assert_eq!(tips(&store), [second, aside].into_iter().collect());
         assert_eq!(
@@ -1642,7 +1642,7 @@ mod tests {
             .append(mk_reopened("alpha", at(3), "bob", "").expect("valid"))
             .expect_err("a write does not guess")
             .to_string();
-        assert!(refusal.contains(digest.as_str()), "{refusal}");
+        assert!(refusal.contains(&digest.to_hex()), "{refusal}");
         for at in [&fresh, &store] {
             assert!(at.tips().expect("answers").is_empty());
             let excluded = at.dag().expect("reads").excluded();
@@ -1660,14 +1660,14 @@ mod tests {
             vec![
                 format!(
                     "object {} does not hash to its filename (tampered/corrupt)",
-                    digest.as_str()
+                    digest.to_hex()
                 ),
                 format!(
                     "chain broke at {digest}: object {digest} hashes to {} — tampered or \
                      corrupt: `prodrome fsck` (`EventStore::fsck`) sets it aside so the store \
                      writes again",
-                    Hash::of_bytes(&fs::read(&path).expect("reads")).as_str(),
-                    digest = digest.as_str()
+                    Hash::of_bytes(&fs::read(&path).expect("reads")).to_hex(),
+                    digest = digest.to_hex()
                 ),
                 ".heads records (objects: 2, tips: 1), and the store derives (objects: 0, \
                  tips: 0): a program changed objects/ without the store (SPEC §3); call \
@@ -1693,7 +1693,7 @@ mod tests {
             findings(&store),
             vec![format!(
                 "untrusted event {} is dated {}, behind its predecessor ({})",
-                late.as_str(),
+                late.to_hex(),
                 at(2).isoformat(),
                 at(10).isoformat()
             )]
@@ -1761,7 +1761,7 @@ mod tests {
             findings(&store),
             vec![format!(
                 "untrusted event {} is dated {}, behind its predecessor ({})",
-                record.as_str(),
+                record.to_hex(),
                 at(2).isoformat(),
                 at(10).isoformat()
             )]
@@ -2504,20 +2504,20 @@ mod tests {
             .append(mk_completed("alpha", at(4), "bob", "").expect("valid"))
             .expect_err("a write does not guess a head")
             .to_string();
-        assert!(refusal.contains(middle.as_str()), "{refusal}");
+        assert!(refusal.contains(&middle.to_hex()), "{refusal}");
         assert!(refusal.contains("`prodrome fsck`"), "{refusal}");
 
         let receipt = format!(
             "quarantine/{}.py failed its hash and was set aside (SPEC §3): restore the object \
              from a replica, then delete this file",
-            middle.as_str()
+            middle.to_hex()
         );
-        let set_aside = vec![Finding::Quarantined(format!("{}.py", middle.as_str()))];
+        let set_aside = vec![Finding::Quarantined(format!("{}.py", middle.to_hex()))];
         assert_eq!(fresh.fsck(), set_aside, "named in the report");
         let aside = store
             .root()
             .join("quarantine")
-            .join(format!("{}.py", middle.as_str()));
+            .join(format!("{}.py", middle.to_hex()));
         assert_eq!(
             fs::read_to_string(&aside).expect("set aside, never deleted"),
             text.replace("alpha", "omega")

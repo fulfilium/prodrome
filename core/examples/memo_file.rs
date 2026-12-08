@@ -116,7 +116,7 @@ fn change(genesis: &Hash, last: Option<&Hash>, n: usize) -> Envelope<Event> {
 fn put(objects: &Path, object: &Envelope<Event>) -> Hash {
     let name = seal_hash(object);
     fs::write(
-        objects.join(format!("{}.py", name.as_str())),
+        objects.join(format!("{}.py", name.to_hex())),
         canonical_envelope(object),
     )
     .expect("writes");

@@ -636,7 +636,7 @@ proptest! {
         prop_assert_eq!(admitted.text(), text.as_str());
         prop_assert_eq!(Form::parse(&text).expect("parses").print(), text.clone());
         let digest: String = Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
-        prop_assert_eq!(admitted.name().as_str(), digest.as_str());
+        prop_assert_eq!(admitted.name().to_hex(), digest.as_str());
         // Law 30 over every generated machine, exhaustively over its states.
         for register in &form.registers {
             if let Poset::Machine(_) = register.order {
@@ -800,7 +800,7 @@ fn a_schema_without_the_new_forms_keeps_its_name() {
         ),
     ] {
         let admitted = Declaration::admit(&text).expect("an example schema is lawful");
-        assert_eq!(admitted.name().as_str(), name, "{text}");
+        assert_eq!(admitted.name().to_hex(), name, "{text}");
         assert_eq!(Form::parse(&text).expect("parses").print(), text);
     }
 }

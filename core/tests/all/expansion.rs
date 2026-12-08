@@ -258,7 +258,7 @@ fn call_literal(definition: &Hash, args: Vec<Value>) -> Value {
     Value::call(
         "Call",
         vec![
-            ("definition".to_owned(), Value::str(definition.as_str())),
+            ("definition".to_owned(), Value::str(definition.to_hex())),
             ("args".to_owned(), Value::Tuple(args)),
         ],
     )
@@ -432,7 +432,7 @@ fn inlined(value: &Value, bodies: &BTreeMap<String, Value>) -> Value {
 fn literals(drawn: &[Drawn]) -> BTreeMap<String, Value> {
     drawn
         .iter()
-        .map(|drawn| (drawn.body.hash().as_str().to_owned(), drawn.literal.clone()))
+        .map(|drawn| (drawn.body.hash().to_hex(), drawn.literal.clone()))
         .collect()
 }
 
@@ -1164,7 +1164,7 @@ fn the_bodies_and_calls_have_the_vectors_bytes_and_readings() {
         let text = text_at(case, "body");
         let body = parse_body(text).unwrap_or_else(|e| panic!("{text}: {e}"));
         assert_eq!(print_body(&body), text);
-        assert_eq!(body.hash().as_str(), text_at(case, "hash"), "{text}");
+        assert_eq!(body.hash().to_hex(), text_at(case, "hash"), "{text}");
         let mut computed = Vec::new();
         body_layers(body.draft(), &mut computed);
         let expected: Vec<(String, String)> = each(case, "layers")
@@ -1188,7 +1188,7 @@ fn the_bodies_and_calls_have_the_vectors_bytes_and_readings() {
         let text = text_at(case, "term");
         let term = parse_term(text).unwrap_or_else(|e| panic!("{why}: {e}"));
         assert_eq!(print_term(&term), text, "{why}");
-        assert_eq!(term.hash().as_str(), text_at(case, "hash"), "{why}");
+        assert_eq!(term.hash().to_hex(), text_at(case, "hash"), "{why}");
         let expanded = expand(&term, &bodies, LIMIT);
         let linked = link_term(&term, &Prodrome::Legacy, &stores);
         match maybe_text(field(case, "finding")) {
@@ -1268,5 +1268,5 @@ fn body_layers(draft: &Draft, into: &mut Vec<(String, String)>) {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    into.push((own, draft.hash().as_str().to_owned()));
+    into.push((own, draft.hash().to_hex()));
 }

@@ -57,7 +57,7 @@ pub enum Read<'s> {
 
 /// The keyring holds the key's name already, kept or destroyed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("the keyring holds the key {} already, kept or destroyed", .0.as_str())]
+#[error("the keyring holds the key {} already, kept or destroyed", .0.to_hex())]
 pub struct AlreadyHeld(pub Hash);
 
 /// Why a reseal made no slot.

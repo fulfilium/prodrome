@@ -70,7 +70,7 @@ fn lay_out(root: &Path) {
             Envelope::Change(mk_change(genesis.clone(), deps, record(entity, n)).expect("valid"));
         let name = seal_hash(&object);
         fs::write(
-            objects.join(format!("{}.py", name.as_str())),
+            objects.join(format!("{}.py", name.to_hex())),
             canonical_envelope(&object),
         )
         .expect("writes");

@@ -40,7 +40,7 @@ const RUNS: usize = 5;
 /// A number in `low..=high` drawn from a name.
 fn draw(name: &Hash, salt: &[u8], low: u32, high: u32) -> u32 {
     let hash = memo::name(salt, [name]);
-    let value = u32::from_str_radix(&hash.as_str()[..8], 16).expect("hex");
+    let value = u32::from_str_radix(&hash.to_hex()[..8], 16).expect("hex");
     low + value % (high - low + 1)
 }
 

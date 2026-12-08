@@ -75,8 +75,8 @@ pub(super) struct Names {
 impl Names {
     pub(super) fn of(key: &Key) -> Names {
         Names {
-            function: key.function.digest(),
-            argument: key.argument.digest(),
+            function: key.function.to_digest(),
+            argument: key.argument.to_digest(),
         }
     }
 

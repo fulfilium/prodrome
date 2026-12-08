@@ -80,7 +80,7 @@ impl<A, H> Printer<A, H> {
                     .map(|fields| self.call_value(row, fields))
                     .collect(),
             ),
-            Slot::Hash(hash) => literal::Value::Str(hash.into_string()),
+            Slot::Hash(hash) => literal::Value::Str(hash.to_hex()),
             Slot::Arguments(args) => {
                 literal::Value::Tuple(args.into_iter().map(|arg| self.slot_value(arg)).collect())
             }

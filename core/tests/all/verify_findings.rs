@@ -58,7 +58,7 @@ fn put(root: &Path, name: &str, bytes: &[u8]) {
 }
 
 fn write(root: &Path, object: &Envelope<TodoEvent<Todo>>) -> String {
-    let name = seal_hash(object).as_str().to_owned();
+    let name = seal_hash(object).to_hex();
     put(root, &name, canonical_envelope(object).as_bytes());
     name
 }

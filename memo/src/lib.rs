@@ -79,7 +79,7 @@ impl Namer {
     /// Adds the name of the next child.
     pub fn child(&mut self, child: &Hash) {
         self.0.update(b" ");
-        self.0.update(child.as_str().as_bytes());
+        self.0.update(child.to_hex().as_bytes());
     }
 
     /// The name of the node.

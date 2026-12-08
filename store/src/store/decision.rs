@@ -214,7 +214,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             }
             return Err(ProdromeError::Store(format!(
                 "object {} exists with different bytes — sha256 collision or corruption",
-                name.as_str()
+                name.to_hex()
             )));
         }
         match run {

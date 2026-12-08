@@ -34,10 +34,7 @@ fn put(root: &Path, object: &Value) {
 
 fn names(store: &Store) -> BTreeSet<String> {
     let dag = store.dag().expect("reads");
-    dag.objects()
-        .keys()
-        .map(|name| name.as_str().to_owned())
-        .collect()
+    dag.objects().keys().map(|name| name.to_hex()).collect()
 }
 
 /// The case's store: its `base`, over `dag.py`'s store `dag` where it names one.
@@ -94,7 +91,7 @@ fn every_case_writes_its_objects_and_reads_its_prices() {
             match text_at(step, "answer") {
                 "" => assert!(answer.is_err(), "{title}: refused"),
                 expected => assert_eq!(
-                    answer.expect("answers").as_str(),
+                    answer.expect("answers").to_hex(),
                     expected,
                     "{title}: {step:?}"
                 ),

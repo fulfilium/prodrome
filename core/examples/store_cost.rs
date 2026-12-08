@@ -68,7 +68,7 @@ fn lay_out(store: &Store) -> (Hash, usize) {
         let name = seal_hash(&object);
         let print = canonical_envelope(&object);
         bytes += print.len();
-        fs::write(objects.join(format!("{}.py", name.as_str())), print).expect("writes");
+        fs::write(objects.join(format!("{}.py", name.to_hex())), print).expect("writes");
         last[todo] = Some(name);
     }
     (genesis, bytes)

@@ -224,7 +224,7 @@ fn a_conflict_compiled_in_a_member_keeps_the_bound() {
         .into(),
     );
     let genesis = Hash::new("ab".repeat(32)).expect("a genesis");
-    let reader = mk_ref_in(genesis.as_str().to_owned(), "x".to_owned()).expect("a ref in");
+    let reader = mk_ref_in(genesis.to_hex(), "x".to_owned()).expect("a ref in");
     let stores = Stores::new()
         .with(
             Prodrome::Genesis(genesis.clone()),

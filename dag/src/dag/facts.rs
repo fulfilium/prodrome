@@ -98,12 +98,12 @@ pub(super) fn linear(rests_on: &BTreeMap<&Hash, Vec<&Hash>>) -> Result<Vec<Hash>
 pub(super) fn missing(parent: &Hash, name: &Hash) -> ProdromeError {
     ProdromeError::Store(format!(
         "missing object {}, named as a parent by {}",
-        parent.as_str(),
-        name.as_str()
+        parent.to_hex(),
+        name.to_hex()
     ))
 }
 
 /// The refusal of a cycle, named by the least name it leaves unplaced.
 pub(super) fn cycle(stuck: &Hash) -> ProdromeError {
-    ProdromeError::Store(format!("cycle in the object graph at {}", stuck.as_str()))
+    ProdromeError::Store(format!("cycle in the object graph at {}", stuck.to_hex()))
 }

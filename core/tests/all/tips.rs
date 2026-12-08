@@ -153,7 +153,7 @@ fn write<'a>(root: &Path, objects: impl IntoIterator<Item = (&'a Hash, &'a Objec
     fs::create_dir_all(&dir).expect("creates objects/");
     for (name, object) in objects {
         fs::write(
-            dir.join(format!("{}.py", name.as_str())),
+            dir.join(format!("{}.py", name.to_hex())),
             canonical_envelope(object),
         )
         .expect("writes an object");

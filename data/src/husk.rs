@@ -121,7 +121,7 @@ impl<E: Husking> HuskObject<E> {
     /// Refuses a print that hashes to `name` (a whole) or that [`HuskObject::of_other`] refuses.
     pub fn read(name: &Hash, text: &str) -> Result<Self, NotAHusk> {
         match Hashed::of(name, text.as_bytes()) {
-            Hashed::Whole(_) => Err(NotAHusk(format!("{} is its whole", name.as_str()))),
+            Hashed::Whole(_) => Err(NotAHusk(format!("{} is its whole", name.to_hex()))),
             Hashed::Other(other) => Self::of_other(&other),
         }
     }

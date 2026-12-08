@@ -79,7 +79,7 @@ fn price(todo: usize, lcg: &mut Lcg) -> Term {
 fn objects(todos: usize) -> String {
     let genesis: Object = Envelope::Genesis(mk_genesis("cost", &"0".repeat(32)).expect("ok"));
     let root = seal_hash(&genesis);
-    let mut sent = vec![json!({"hash": root.as_str(), "text": canonical_envelope(&genesis)})];
+    let mut sent = vec![json!({"hash": root.to_hex(), "text": canonical_envelope(&genesis)})];
     let mut lcg = Lcg(7);
     for todo in 0..todos {
         let id = format!("todo-{todo}");
@@ -95,7 +95,7 @@ fn objects(todos: usize) -> String {
             let change: Object =
                 Envelope::Change(mk_change(root.clone(), deps, event).expect("ok"));
             let name = seal_hash(&change);
-            sent.push(json!({"hash": name.as_str(), "text": canonical_envelope(&change)}));
+            sent.push(json!({"hash": name.to_hex(), "text": canonical_envelope(&change)}));
             deps = vec![name];
         }
     }

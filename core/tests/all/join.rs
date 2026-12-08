@@ -436,7 +436,7 @@ fn named(wait: &Seen) -> (String, String) {
     match wait {
         Seen::Loaded(node) | Seen::Unheld(node) => (
             match &node.prodrome {
-                Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+                Prodrome::Genesis(genesis) => genesis.to_hex(),
                 Prodrome::Legacy => String::new(),
             },
             node.key.clone(),

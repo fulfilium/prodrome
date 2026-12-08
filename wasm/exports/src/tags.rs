@@ -119,7 +119,7 @@ mod tests {
     }
 
     fn sent(object: &Envelope<Labelled>) -> Value {
-        json!({ "hash": seal_hash(object).as_str(), "text": canonical_envelope(object) })
+        json!({ "hash": seal_hash(object).to_hex(), "text": canonical_envelope(object) })
     }
 
     /// A genesis; on `pr-1`, the label `bug` put on and taken off; and on
@@ -175,7 +175,7 @@ mod tests {
         let rows = verified["objects"].as_array().expect("rows");
         let row = |name: &Hash| {
             rows.iter()
-                .find(|row| row["hash"] == json!(name.as_str()))
+                .find(|row| row["hash"] == json!(name.to_hex()))
                 .expect("a row")
         };
         assert_eq!(row(&names[0])["pr"], json!(""));
@@ -210,17 +210,17 @@ mod tests {
                 (
                     json!("pr-1"),
                     json!("bug"),
-                    json!([{ "hash": names[2].as_str(), "value": "off" }])
+                    json!([{ "hash": names[2].to_hex(), "value": "off" }])
                 ),
                 (
                     json!("pr-1"),
                     json!("docs"),
-                    json!([{ "hash": names[3].as_str(), "value": "on" }])
+                    json!([{ "hash": names[3].to_hex(), "value": "on" }])
                 ),
                 (
                     json!("pr-2"),
                     json!("docs"),
-                    json!([{ "hash": names[4].as_str(), "value": "on" }])
+                    json!([{ "hash": names[4].to_hex(), "value": "on" }])
                 ),
             ]
         );
@@ -240,7 +240,7 @@ mod tests {
         ));
         let appended = answer(replica.append(&event, None));
         assert_eq!(appended["objects"].as_array().map(Vec::len), Some(1));
-        let since = answer(replica.since(&json!([names[0].as_str()]).to_string()));
+        let since = answer(replica.since(&json!([names[0].to_hex()]).to_string()));
         assert_eq!(since["since"].as_array().map(Vec::len), Some(5), "{since}");
     }
 }

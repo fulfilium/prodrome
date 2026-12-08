@@ -266,7 +266,7 @@ fn write_hole(own: &mut Vec<u8>, hole: &Hole) {
 /// The 32 bytes of a hash, from its 64 lowercase hex digits.
 fn hash_bytes(hash: &Hash) -> [u8; 32] {
     let mut bytes = [0u8; 32];
-    for (byte, pair) in bytes.iter_mut().zip(hash.as_str().as_bytes().chunks(2)) {
+    for (byte, pair) in bytes.iter_mut().zip(hash.to_hex().as_bytes().chunks(2)) {
         *byte = pair
             .iter()
             .fold(0, |high, digit| high * 16 + hex_value(*digit));

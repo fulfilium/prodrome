@@ -118,8 +118,8 @@ fn linearise_refuses_a_missing_parent() {
         dag.linearise().unwrap_err().to_string(),
         format!(
             "missing object {}, named as a parent by {}",
-            absent.as_str(),
-            name.as_str()
+            absent.to_hex(),
+            name.to_hex()
         )
     );
 }

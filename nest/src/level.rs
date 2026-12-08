@@ -142,7 +142,7 @@ impl<E: Schema> Level for Set<'_, E> {
             let genesis = self.dag.genesis_of(head).ok_or_else(|| {
                 ProdromeError::Store(format!(
                     "missing object {}, named in a set's heads",
-                    head.as_str()
+                    head.to_hex()
                 ))
             })?;
             members.entry(genesis).or_default().insert(head.clone());
@@ -150,7 +150,7 @@ impl<E: Schema> Level for Set<'_, E> {
         let mut held = BTreeMap::new();
         for (genesis, heads) in members {
             held.insert(
-                Segment::new(genesis.as_str())?.into(),
+                Segment::new(genesis.to_hex())?.into(),
                 self.member.nest(&heads)?,
             );
         }
@@ -186,7 +186,7 @@ impl Nest {
             let object = dag.get(&name).ok_or_else(|| {
                 ProdromeError::Store(format!(
                     "missing object {}, named in a nest's level",
-                    name.as_str()
+                    name.to_hex()
                 ))
             })?;
             let at = key(object)?;
@@ -237,7 +237,7 @@ impl Nest {
         let mut bytes = Vec::new();
         for (path, name) in own.iter() {
             let path = path.to_string();
-            bytes.extend(format!("{} {path} {}\n", path.len(), name.as_str()).bytes());
+            bytes.extend(format!("{} {path} {}\n", path.len(), name.to_hex()).bytes());
         }
         for path in held.keys() {
             let path = path.to_string();

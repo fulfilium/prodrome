@@ -835,7 +835,7 @@ pub fn entry_value(
                         Value::Tuple(
                             writes
                                 .iter()
-                                .map(|write| Value::Str(write.as_str().to_owned()))
+                                .map(|write| Value::Str(write.to_hex()))
                                 .collect(),
                         ),
                     ),
@@ -867,12 +867,10 @@ pub fn entry_value(
                 "content".to_owned(),
                 match entry.content() {
                     [] => Value::None,
-                    [one] => Value::Str(one.as_str().to_owned()),
-                    many => Value::Tuple(
-                        many.iter()
-                            .map(|name| Value::Str(name.as_str().to_owned()))
-                            .collect(),
-                    ),
+                    [one] => Value::Str(one.to_hex()),
+                    many => {
+                        Value::Tuple(many.iter().map(|name| Value::Str(name.to_hex())).collect())
+                    }
                 },
             ),
             ("spec".to_owned(), Value::Str(fpl::print_term(entry.spec()))),
@@ -882,7 +880,7 @@ pub fn entry_value(
                     entry
                         .stream
                         .iter()
-                        .map(|name| Value::Str(name.as_str().to_owned()))
+                        .map(|name| Value::Str(name.to_hex()))
                         .collect(),
                 ),
             ),

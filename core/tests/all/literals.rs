@@ -204,15 +204,15 @@ fn every_stored_object_round_trips_and_hashes_to_its_name() {
     for (name, envelope) in &corpus {
         let text = canonical_envelope(envelope);
         let value =
-            parse_literal(&text, &Open).unwrap_or_else(|e| panic!("object {}: {e}", name.as_str()));
-        assert_eq!(print_literal(&value), text, "object {}", name.as_str());
+            parse_literal(&text, &Open).unwrap_or_else(|e| panic!("object {}: {e}", name.to_hex()));
+        assert_eq!(print_literal(&value), text, "object {}", name.to_hex());
         let digest = hex(Sha256::digest(text.as_bytes()).as_slice());
         assert_eq!(
             digest,
-            name.as_str(),
+            name.to_hex(),
             "sha256 of the print names the object"
         );
-        assert_eq!(seal_hash(envelope).as_str(), name.as_str());
+        assert_eq!(seal_hash(envelope).to_hex(), name.to_hex());
     }
 }
 

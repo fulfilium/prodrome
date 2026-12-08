@@ -523,7 +523,7 @@ fn fsck_sets_a_damaged_object_aside_and_the_store_writes_again() {
                 .is_some_and(|event| event.kind_name() != "Created")
         })
         .expect("a tip");
-    let victim = root.join("objects").join(format!("{}.py", tip.as_str()));
+    let victim = root.join("objects").join(format!("{}.py", tip.to_hex()));
     std::fs::write(&victim, "Sealed(prev=None, event=None)").expect("damages");
 
     let done = ["done", "publish", "--actor", "bob"];
@@ -536,7 +536,7 @@ fn fsck_sets_a_damaged_object_aside_and_the_store_writes_again() {
     assert!(
         outcome
             .text
-            .starts_with(&format!("quarantine/{}.py", tip.as_str())),
+            .starts_with(&format!("quarantine/{}.py", tip.to_hex())),
         "{}",
         outcome.text
     );
@@ -1811,7 +1811,7 @@ fn genesis(root: &Path) -> String {
     let [one] = &geneses.into_iter().collect::<Vec<_>>()[..] else {
         panic!("one prodrome")
     };
-    one.as_str().to_owned()
+    one.to_hex()
 }
 
 /// The value of `--as` for the todo `todo` of the store at `root`, in the
@@ -2123,7 +2123,7 @@ fn as_refuses_a_store_that_it_can_prove_wrong_and_writes_nothing() {
         prodrome_cli::others::geneses(&dag)
             .0
             .into_iter()
-            .map(|g| g.as_str().to_owned())
+            .map(|g| g.to_hex())
             .collect()
     };
     let cases: Vec<(Vec<String>, String)> = vec![
@@ -2630,7 +2630,7 @@ fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     let open = |root: &Path| prodrome_cli::open(root, Untrusted::none()).expect("opens");
     let call = parse_term(&format!(
         "Call(definition='{}', args=(0.25,))",
-        unit.hash().as_str()
+        unit.hash().to_hex()
     ))
     .expect("a call");
     for event in [
@@ -2660,7 +2660,7 @@ fn a_call_read_through_with_calls_the_bodies_of_every_copy() {
     );
     let alone = with_shown(&home, "item", 3, &[&shared]);
     assert!(
-        field(&alone, "price").contains(&format!("definition not held: {}", unit.hash().as_str())),
+        field(&alone, "price").contains(&format!("definition not held: {}", unit.hash().to_hex())),
         "{alone}"
     );
     assert_eq!(

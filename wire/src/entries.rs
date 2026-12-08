@@ -110,7 +110,7 @@ where
         .flat_map(|entry| entry.content())
         .filter_map(|name| {
             let record = authored(event_of(dag, name)?)?;
-            Some((name.as_str().to_owned(), json_record(record)))
+            Some((name.to_hex(), json_record(record)))
         })
         .collect();
     let created: Map<String, Value> = kept

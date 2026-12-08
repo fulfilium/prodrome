@@ -108,9 +108,7 @@ fn an_item_price() -> impl Strategy<Value = Vec<Member>> {
 }
 
 fn item_term(members: &[Member], claims: &Hash) -> Term {
-    let claim = |todo: &str| {
-        fpl::mk_ref_in(claims.as_str().to_owned(), todo.to_owned()).expect("a reference")
-    };
+    let claim = |todo: &str| fpl::mk_ref_in(claims.to_hex(), todo.to_owned()).expect("a reference");
     let pending = || fpl::mk_flat(0.4).expect("a fulfillment");
     let anchor = instant_of(moment(86_400));
     let term = |member: &Member| match member {
@@ -423,7 +421,7 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     // there is none where it does: every todo that a reference names is
     // held.
     for (_, lack) in taken.lacks() {
-        let named = matches!(lack, Lack::Store { store, .. } if *store == claims.as_str());
+        let named = matches!(lack, Lack::Store { store, .. } if *store == claims.to_hex());
         prop_assert!(!history.through && named, "{:?}", lack);
     }
     if !taken.lacks().is_empty() {
@@ -629,8 +627,7 @@ fn a_snapshot_compiles_without_the_final_normal_form() {
 
     let claims = Prodrome::Genesis(genesis(1));
     let items = Prodrome::Genesis(genesis(2));
-    let follows =
-        fpl::mk_ref_in(genesis(1).as_str().to_owned(), "late".to_owned()).expect("a reference");
+    let follows = fpl::mk_ref_in(genesis(1).to_hex(), "late".to_owned()).expect("a reference");
     let stores = Stores::new()
         .with(
             claims.clone(),

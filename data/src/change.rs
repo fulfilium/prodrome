@@ -25,7 +25,7 @@ impl<E: Schema> Change<E> {
         Value::call(
             "Change",
             vec![
-                field("genesis", Value::str(self.genesis.as_str())),
+                field("genesis", Value::str(self.genesis.to_hex())),
                 field("deps", hashes_value(&self.deps)),
                 field("event", self.event.to_value()),
             ],

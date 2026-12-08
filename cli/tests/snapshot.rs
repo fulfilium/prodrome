@@ -210,7 +210,7 @@ fn claims_genesis(root: &Path) -> String {
         .into_iter()
         .next()
         .expect("a genesis")
-        .as_str()
+        .to_hex()
         .to_owned()
 }
 

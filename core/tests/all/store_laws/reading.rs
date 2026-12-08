@@ -369,7 +369,7 @@ fn reads_as_its_replica(
             .map(|_| ())
             .expect_err("something is unread");
         prop_assert_eq!(&refusal, &named);
-        prop_assert!(refusal.to_string().contains(first.as_str()), "{}", refusal);
+        prop_assert!(refusal.to_string().contains(&first.to_hex()), "{}", refusal);
     } else if replica.geneses().is_empty() {
         // The genesis itself is gone: there is no prodrome to write into,
         // a refusal of its own, and nothing unread is its cause.

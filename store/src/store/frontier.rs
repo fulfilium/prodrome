@@ -33,7 +33,7 @@ impl Token {
     pub fn of(tips: &BTreeSet<Hash>) -> Self {
         let mut lines = Vec::with_capacity(tips.len() * 65);
         for tip in tips {
-            lines.extend_from_slice(tip.as_str().as_bytes());
+            lines.extend_from_slice(tip.to_hex().as_bytes());
             lines.push(b'\n');
         }
         Self(Hash::of_bytes(&lines))
@@ -50,8 +50,8 @@ impl Token {
 
     /// The 64 hex digits.
     #[must_use]
-    pub fn as_str(&self) -> &str {
-        self.0.as_str()
+    pub fn to_hex(&self) -> String {
+        self.0.to_hex()
     }
 }
 
@@ -423,11 +423,11 @@ mod tests {
     #[test]
     fn a_token_is_the_sha256_of_the_tips_one_on_each_line() {
         let tips: BTreeSet<Hash> = [tip(2), tip(1)].into();
-        let lines = format!("{}\n{}\n", tip(1).as_str(), tip(2).as_str());
+        let lines = format!("{}\n{}\n", tip(1).to_hex(), tip(2).to_hex());
         assert_eq!(Token::of(&tips), Token(Hash::of_bytes(lines.as_bytes())));
         assert_eq!(Token::of(&BTreeSet::new()), Token(Hash::of_bytes(b"")));
         assert_eq!(
-            Token::parse(Token::of(&tips).as_str()),
+            Token::parse(&Token::of(&tips).to_hex()),
             Ok(Token::of(&tips))
         );
         assert_eq!(Token::parse("ABC"), Err(NotAToken));

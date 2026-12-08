@@ -731,7 +731,7 @@ mod tests {
         let long = format!(r#"[{}]"#, vec!["0.5"; 10_000].join(", "));
         let text = format!(
             r#"{{"kind": "call", "definition": "{}", "args": [{{"number": 0.5}}, {{"number": {long}}}]}}"#,
-            definition().as_str()
+            definition().to_hex()
         );
         let refusal = parse_term("term", &text).expect_err("a malformed argument");
         assert_eq!(

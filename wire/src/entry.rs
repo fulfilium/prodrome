@@ -15,7 +15,7 @@ fn hashes<'a>(names: impl IntoIterator<Item = &'a Hash>) -> Value {
     Value::Array(
         names
             .into_iter()
-            .map(|name| Value::String(name.as_str().to_owned()))
+            .map(|name| Value::String(name.to_hex()))
             .collect(),
     )
 }
@@ -67,7 +67,7 @@ pub fn json_entry<P: Payload>(
         ),
         "content": match entry.content() {
             [] => Value::Null,
-            [one] => json!(one.as_str()),
+            [one] => json!(one.to_hex()),
             many => hashes(many),
         },
         "spec": fpl::print_term(entry.spec()),
@@ -120,7 +120,7 @@ pub fn json_calls<E: Row>(
                 Head::Unnamed => json!({"kind": "none"}),
             };
             json!({
-                "definition": hash.as_str(),
+                "definition": hash.to_hex(),
                 "head": head,
                 "names": naming.names.iter().map(|name| name.as_str()).collect::<Vec<_>>(),
                 "text": words.called(hash).to_string(),
@@ -165,16 +165,18 @@ pub fn json_definitions(names: &Names) -> Value {
                 let words: Map<String, Value> = named
                     .iter()
                     .map(|(word, reads)| {
-                        let held: Vec<&str> = match reads {
-                            Reads::One(hash) => vec![hash.as_str()],
-                            Reads::Conflict(hashes) => hashes.iter().map(Hash::as_str).collect(),
+                        let held: Vec<String> = match reads {
+                            Reads::One(hash) => vec![hash.to_hex()],
+                            Reads::Conflict(hashes) => {
+                                hashes.iter().map(|hash| hash.to_hex()).collect()
+                            }
                             Reads::Claimed(_) => Vec::new(),
                         };
                         (word.to_string(), json!(held))
                     })
                     .collect();
                 let genesis = match prodrome {
-                    fpl::Prodrome::Genesis(genesis) => json!(genesis.as_str()),
+                    fpl::Prodrome::Genesis(genesis) => json!(genesis.to_hex()),
                     fpl::Prodrome::Legacy => Value::Null,
                 };
                 json!({"genesis": genesis, "names": words})

@@ -149,11 +149,11 @@ proptest! {
             match grouping {
                 Grouping::Entity => envelope.event().map_or_else(String::new, |event| event.key().as_str().to_owned()),
                 Grouping::Names(modulus) => {
-                    let digit = name.as_str().chars().next().and_then(|c| c.to_digit(16)).expect("a name is hex");
+                    let digit = name.to_hex().chars().next().and_then(|c| c.to_digit(16)).expect("a name is hex");
                     (digit % modulus).to_string()
                 }
                 Grouping::Runs(length) => (place[*name] / length).to_string(),
-                Grouping::Each => name.as_str().to_owned(),
+                Grouping::Each => name.to_hex(),
                 Grouping::One => String::new(),
             }
         };

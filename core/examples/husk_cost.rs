@@ -92,7 +92,7 @@ fn write<E: Schema<Vocabulary: Default>>(root: &Path, events: Vec<E>) {
     fs::create_dir_all(&objects).expect("creates objects/");
     for name in memory.held().expect("reads").dag.objects().keys() {
         let print = memory.print(name).expect("a whole");
-        fs::write(objects.join(format!("{}.py", name.as_str())), print).expect("writes");
+        fs::write(objects.join(format!("{}.py", name.to_hex())), print).expect("writes");
     }
 }
 

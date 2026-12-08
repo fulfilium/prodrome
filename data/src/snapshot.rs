@@ -31,11 +31,11 @@ impl Snapshot {
         Value::call(
             "Snapshot",
             vec![
-                field("genesis", Value::str(self.genesis.as_str())),
+                field("genesis", Value::str(self.genesis.to_hex())),
                 field("tips", hashes_value(&self.tips)),
                 field(
                     "previous",
-                    Value::str(self.previous.as_ref().map_or("", Hash::as_str)),
+                    Value::str(self.previous.map_or_else(String::new, Hash::to_hex)),
                 ),
             ],
         )

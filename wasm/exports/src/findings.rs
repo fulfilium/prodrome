@@ -125,7 +125,7 @@ pub fn finding_json(finding: &Unexpanded) -> Value {
     if let Value::Object(out) = &mut out {
         out.insert(
             "definition".into(),
-            Value::String(finding.definition().as_str().to_owned()),
+            Value::String(finding.definition().to_hex()),
         );
         out.insert("text".into(), Value::String(finding.to_string()));
     }

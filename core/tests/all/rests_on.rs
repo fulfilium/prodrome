@@ -277,8 +277,8 @@ fn extends(order: &[Hash], objects: &Objects) -> Result<(), TestCaseError> {
             prop_assert!(
                 at[&beneath] < at[name],
                 "{} before {}",
-                beneath.as_str(),
-                name.as_str()
+                beneath.to_hex(),
+                name.to_hex()
             );
         }
     }
