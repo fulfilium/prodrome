@@ -145,7 +145,7 @@ impl<E: Schema> Level for Set<'_, E> {
                     head.to_hex()
                 ))
             })?;
-            members.entry(genesis).or_default().insert(head.clone());
+            members.entry(genesis).or_default().insert(*head);
         }
         let mut held = BTreeMap::new();
         for (genesis, heads) in members {
@@ -177,7 +177,7 @@ impl Nest {
         pointers: impl Fn(&E) -> Vec<(&'static str, BTreeSet<Hash>)>,
         levels: &BTreeMap<&'static str, &dyn Level>,
     ) -> Result<Nest, ProdromeError> {
-        let closure = dag.closure(heads.iter().cloned());
+        let closure = dag.closure(heads.iter().copied());
         let mut own = Vec::new();
         let mut parents = BTreeMap::new();
         let mut points: BTreeMap<Hash, Vec<(Path, BTreeSet<Hash>)>> = BTreeMap::new();
@@ -199,10 +199,10 @@ impl Nest {
                     .entry(path.clone())
                     .or_insert_with(|| (*level, BTreeSet::new()))
                     .1
-                    .extend(heads.iter().cloned());
-                points.entry(name.clone()).or_default().push((path, heads));
+                    .extend(heads.iter().copied());
+                points.entry(name).or_default().push((path, heads));
             }
-            parents.insert(name.clone(), parents_of(object));
+            parents.insert(name, parents_of(object));
             own.push((at, name));
         }
         let mut held = BTreeMap::new();
@@ -292,7 +292,7 @@ impl Nest {
             let Some(parents) = self.parents.get(name) else {
                 continue;
             };
-            if !found.insert(name.clone()) {
+            if !found.insert(*name) {
                 continue;
             }
             pending.extend(parents);
@@ -314,7 +314,7 @@ impl Nest {
         let Some(parents) = self.parents.get(name) else {
             return self.held.values().find_map(|nest| nest.past(name));
         };
-        let mut past = self.below(&parents.iter().cloned().collect());
+        let mut past = self.below(&parents.iter().copied().collect());
         for (path, named) in self.points.get(name).into_iter().flatten() {
             past.extend(self.held[path].below(named));
         }

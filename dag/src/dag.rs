@@ -191,7 +191,7 @@ impl<E> Dag<E> {
     #[doc(hidden)]
     pub fn husk(&mut self, name: &Hash, husk: HuskObject<E>) {
         if self.history.replace(name, husk.into_object()).is_some() {
-            self.husks.insert(name.clone());
+            self.husks.insert(*name);
         }
     }
 
@@ -276,7 +276,7 @@ impl<E> Dag<E> {
             .into_iter()
             .partition(|_| joins.next().unwrap_or(false));
         self.waiting = still.into_iter().collect();
-        let taken = joined.iter().map(|(name, _)| name.clone()).collect();
+        let taken = joined.iter().map(|(name, _)| *name).collect();
         let history = self.history.edit();
         if joined.len() < history.len() {
             history.extend(joined);
@@ -351,7 +351,7 @@ impl<E> Dag<E> {
             Some((name, why @ Unread::Tampered(_))) => Err(why.refusal(name)),
             Some((name, why)) => Err(ProdromeError::Store(
                 Finding::Unread {
-                    name: name.clone(),
+                    name: *name,
                     why: why.clone(),
                 }
                 .to_string(),
@@ -421,7 +421,7 @@ impl<E> Dag<E> {
                             .or_else(|| self.waiting.get_key_value(other))
                     })
                     .map(|(held, _)| held);
-                waits.entry(member.clone()).or_default().extend(others);
+                waits.entry(*member).or_default().extend(others);
             }
         }
         waits
@@ -450,10 +450,10 @@ impl<E> Dag<E> {
         lacking
             .into_iter()
             .map(|name| {
-                let mut resting = up(&children, [name.clone()]);
+                let mut resting = up(&children, [*name]);
                 resting.remove(name);
                 Excluded {
-                    name: name.clone(),
+                    name: *name,
                     why: self.unread.get(name).cloned(),
                     resting,
                 }
@@ -507,7 +507,7 @@ impl<E> Dag<E> {
             .objects()
             .iter()
             .filter(|(_, object)| matches!(object, Envelope::Genesis(_)))
-            .map(|(name, _)| name.clone());
+            .map(|(name, _)| *name);
         let root = self
             .objects()
             .keys()
@@ -608,7 +608,7 @@ impl<E: Schema> Dag<E> {
                     dag.history.edit().insert(name, object);
                 }
                 Ok(Stored::Husk(husk)) => {
-                    dag.history.edit().insert(name.clone(), husk.into_object());
+                    dag.history.edit().insert(name, husk.into_object());
                     dag.husks.insert(name);
                 }
                 Err(why) => {
@@ -660,7 +660,7 @@ impl<E: Schema> Dag<E> {
             .iter()
             .filter_map(|lacked| {
                 lacked.why.clone().map(|why| Finding::Unread {
-                    name: lacked.name.clone(),
+                    name: lacked.name,
                     why,
                 })
             })
@@ -698,7 +698,7 @@ impl<E: Schema> Dag<E> {
                         .into_iter()
                         .filter(|held| !self.objects().contains_key(held))
                         .map(|missing| Finding::Incomplete {
-                            snapshot: name.clone(),
+                            snapshot: *name,
                             missing,
                         }),
                 ),
@@ -738,7 +738,7 @@ impl<E: Schema> Dag<E> {
                     Proved::Unsigned => {
                         if proof.keyed(&self.prodrome(name, object), event.actor()) {
                             findings.push(Finding::Unsigned {
-                                object: name.clone(),
+                                object: *name,
                                 actor: event.actor().clone(),
                             });
                         }
@@ -785,7 +785,7 @@ fn backdated<E: Schema>(
     policy: &impl Policy<E>,
 ) -> Option<Finding> {
     (!policy.confirms(name, event) && event.at() < behind).then(|| Finding::Dated {
-        name: name.clone(),
+        name: *name,
         at: event.at(),
         behind,
     })
@@ -832,7 +832,7 @@ fn up(
                     .get(&name)
                     .into_iter()
                     .flatten()
-                    .map(|&child| child.clone()),
+                    .map(|&child| *child),
             );
             found.insert(name);
         }

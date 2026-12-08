@@ -144,11 +144,7 @@ struct Listing {
 impl Listing {
     /// The names of the objects that `objects/` holds.
     fn held(&self) -> BTreeSet<Hash> {
-        self.objects
-            .named
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect()
+        self.objects.named.iter().map(|(name, _)| *name).collect()
     }
 
     /// The garbage of both directories, sorted.
@@ -710,8 +706,8 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         digest: &Hash,
         sender: Sender,
     ) -> Result<Hash, ProdromeError> {
-        accept(source, self, [digest.clone()].into(), sender)?;
-        Ok(digest.clone())
+        accept(source, self, [*digest].into(), sender)?;
+        Ok(*digest)
     }
 
     /// [`EventStore::adopt`] from prints that arrived over a wire: `objects`
@@ -723,11 +719,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         sender: Sender,
     ) -> Result<Hash, ProdromeError> {
         self.copy_in_from(
-            [digest.clone()],
+            [*digest],
             |name| objects.get(name).map(|text| text.as_bytes().to_vec()),
             sender,
         )?;
-        Ok(digest.clone())
+        Ok(*digest)
     }
 
     /// A parent must be an object we hold. Refused here rather than left to
@@ -779,10 +775,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             print_of,
             sender,
         )?;
-        let names = taken
-            .iter()
-            .map(|(verified, _)| verified.name().clone())
-            .collect();
+        let names = taken.iter().map(|(verified, _)| *verified.name()).collect();
         // A waiting object is walked through, to what it waits for. Its
         // file, already here, is kept as it is, whole or husk, and the
         // object it holds joins the history when what it waits for does.
@@ -939,7 +932,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         let mut found: BTreeSet<Hash> = BTreeSet::new();
         let mut pending = parents(digest)?;
         while let Some(name) = pending.pop() {
-            if !found.insert(name.clone()) {
+            if !found.insert(name) {
                 continue;
             }
             pending.extend(parents(&name)?);
@@ -1338,7 +1331,7 @@ mod tests {
         assert_eq!(change(&store, &third).deps, std::slice::from_ref(&second));
         assert_eq!(
             tips(&store),
-            [third.clone()].into_iter().collect(),
+            [third].into_iter().collect(),
             "the genesis is beneath its changes"
         );
         assert_eq!(
@@ -1369,9 +1362,7 @@ mod tests {
         assert_eq!(store.events().expect("reads").len(), 3);
         assert_eq!(
             store.ancestors(&third).expect("walks"),
-            [genesis, first.clone(), second.clone()]
-                .into_iter()
-                .collect(),
+            [genesis, first, second].into_iter().collect(),
             "a change rests on its genesis"
         );
         let held = order(&store).expect("reads");
@@ -1395,7 +1386,7 @@ mod tests {
         there
             .adopt(&here, &shared, Sender::Stranger)
             .expect("fast-forwards into an empty store");
-        assert_eq!(tips(&there), [shared.clone()].into_iter().collect());
+        assert_eq!(tips(&there), [shared].into_iter().collect());
 
         let mine = seal(
             &here,
@@ -1407,15 +1398,12 @@ mod tests {
         );
         here.adopt(&there, &theirs, Sender::Stranger)
             .expect("adopts");
-        assert_eq!(
-            tips(&here),
-            [mine.clone(), theirs.clone()].into_iter().collect()
-        );
+        assert_eq!(tips(&here), [mine, theirs].into_iter().collect());
         assert!(here.concurrent(&mine, &theirs).expect("both present"));
         assert_eq!(findings(&here), Vec::<String>::new());
 
         let merged = here.merge(None, None).expect("merges");
-        assert_eq!(tips(&here), [merged.clone()].into_iter().collect());
+        assert_eq!(tips(&here), [merged].into_iter().collect());
         assert_eq!(findings(&here), Vec::<String>::new());
         // Sorted by `mk_woven`, so a merge is its parent SET and two replicas
         // joining the same two heads produce the same bytes.
@@ -1546,7 +1534,7 @@ mod tests {
             .expect("reads")
             .objects()
             .iter()
-            .map(|(name, object)| (name.clone(), prodrome::event::canonical_envelope(object)))
+            .map(|(name, object)| (*name, prodrome::event::canonical_envelope(object)))
             .collect();
         by_bytes
             .adopt_objects(&over_the_wire, &theirs, Sender::Stranger)
@@ -1570,7 +1558,7 @@ mod tests {
         let orphan: BTreeMap<Hash, String> = over_the_wire
             .iter()
             .filter(|(name, _)| **name == theirs)
-            .map(|(name, text)| (name.clone(), text.clone()))
+            .map(|(name, text)| (*name, text.clone()))
             .collect();
         let missing = Store::new(scratch("bytes-orphan"), roster());
         assert!(missing
@@ -1604,7 +1592,7 @@ mod tests {
         );
         here.adopt(&there, &second, Sender::Stranger)
             .expect("fast-forwards");
-        assert_eq!(tips(&here), [second.clone()].into_iter().collect());
+        assert_eq!(tips(&here), [second].into_iter().collect());
         here.adopt(&there, &first, Sender::Stranger)
             .expect("a contained tip");
         assert_eq!(tips(&here), [second].into_iter().collect());
@@ -1784,14 +1772,14 @@ mod tests {
             &store,
             mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
-        assert_eq!(tips(&store), [second.clone()].into_iter().collect());
+        assert_eq!(tips(&store), [second].into_iter().collect());
         fs::remove_file(store.object_path(&second)).expect("removes");
         // The removal is a door that the store does not own: a new handle
         // reads it at once, and a handle that has read the store reads it
         // at the next hold of the lock.
         assert_eq!(
             tips(&Store::new(store.root(), roster())),
-            [first.clone()].into_iter().collect()
+            [first].into_iter().collect()
         );
         drop(store.decide().expect("holds"));
         assert_eq!(tips(&store), [first].into_iter().collect());
@@ -1998,7 +1986,7 @@ mod tests {
             .iter()
             .map(|name| {
                 let bytes = fs::read(source.object_path(name)).expect("reads");
-                (name.clone(), String::from_utf8(bytes).expect("text"))
+                (*name, String::from_utf8(bytes).expect("text"))
             })
             .collect();
         let group = Group::new(names.iter().cloned().collect()).expect("three names");
@@ -2499,7 +2487,7 @@ mod tests {
         fs::write(&path, text.replace("alpha", "omega")).expect("damages");
 
         let fresh = Store::new(store.root(), roster());
-        assert_eq!(tips(&fresh), [first.clone()].into_iter().collect());
+        assert_eq!(tips(&fresh), [first].into_iter().collect());
         let refusal = fresh
             .append(mk_completed("alpha", at(4), "bob", "").expect("valid"))
             .expect_err("a write does not guess a head")
@@ -2526,7 +2514,7 @@ mod tests {
         assert!(store.object_path(&first).exists(), "a healthy object stays");
         // `last` rests on what the store lacks, so it is out of the history
         // until `middle` is back: the history is `first` alone.
-        assert_eq!(tips(&fresh), [first.clone()].into_iter().collect());
+        assert_eq!(tips(&fresh), [first].into_iter().collect());
         assert_eq!(
             fresh
                 .dag()
@@ -2543,8 +2531,8 @@ mod tests {
             .expect("the store writes again");
         assert_eq!(change(&fresh, &next).genesis, first);
         // `first` is the head of `alpha` in the history the store holds.
-        assert_eq!(change(&fresh, &next).deps, vec![first.clone()]);
-        assert_eq!(tips(&fresh), [next.clone()].into_iter().collect());
+        assert_eq!(change(&fresh, &next).deps, vec![first]);
+        assert_eq!(tips(&fresh), [next].into_iter().collect());
         assert_eq!(findings(&fresh), vec![receipt]);
 
         // The repair: the object back from a replica, the receipt deleted.
@@ -2556,10 +2544,7 @@ mod tests {
         fs::write(&path, text).expect("restores");
         fs::remove_dir_all(store.root().join("quarantine")).expect("deletes the receipt");
         let reopened = Store::new(store.root(), roster());
-        assert_eq!(
-            tips(&reopened),
-            [last.clone(), next.clone()].into_iter().collect()
-        );
+        assert_eq!(tips(&reopened), [last, next].into_iter().collect());
         assert!(reopened.concurrent(&last, &next).expect("both held"));
         assert_eq!(
             findings(&fresh),

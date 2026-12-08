@@ -126,7 +126,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
         };
         let arriving: BTreeMap<Hash, Envelope<E>> = taken
             .iter()
-            .map(|(verified, _)| (verified.name().clone(), verified.object().clone()))
+            .map(|(verified, _)| (*verified.name(), verified.object().clone()))
             .collect();
         let dag = self.memory.dag();
         let policy = self.store.policy.at(dag);
@@ -162,14 +162,11 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             .into_iter()
             .filter(|name| !self.memory.holds(name))
             .map(|name| {
-                let print = prints.get(name).ok_or_else(|| Why::Missing(name.clone()))?;
+                let print = prints.get(name).ok_or(Why::Missing(*name))?;
                 let bytes = print.as_bytes();
                 Verified::read(&self.store.schema, name, bytes, sender)
                     .map(|verified| (verified, bytes.to_vec()))
-                    .map_err(|why| Why::Unread {
-                        object: name.clone(),
-                        why,
-                    })
+                    .map_err(|why| Why::Unread { object: *name, why })
             })
             .collect()
     }

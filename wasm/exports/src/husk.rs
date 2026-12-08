@@ -60,7 +60,7 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     let store = MemoryStore::<Letter>::default();
     store
         .receive(
-            [genesis_name.clone()].into(),
+            [genesis_name].into(),
             &|_| Some(genesis_print.clone().into_bytes()),
             Sender::Stranger,
         )

@@ -170,7 +170,7 @@ fn every_dag_vector_linearises_tips_parents_and_verifies_alike() {
             .iter()
             .map(|name| {
                 let object = read.get(name).expect("the order names objects");
-                (name.clone(), object)
+                (*name, object)
             })
             .collect();
 

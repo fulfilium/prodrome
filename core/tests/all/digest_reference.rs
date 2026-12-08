@@ -131,7 +131,7 @@ fn replay<M>(
             .parts
             .iter()
             .map(|&id| Part {
-                node: arena.nodes[id].name().clone(),
+                node: *arena.nodes[id].name(),
                 span: arena.nodes[id].span(),
             })
             .collect(),
@@ -139,7 +139,7 @@ fn replay<M>(
         waiting: waiting
             .iter()
             .filter(|id| cut.open.contains(id))
-            .map(|&id| arena.nodes[id].name().clone())
+            .map(|&id| *arena.nodes[id].name())
             .collect(),
     }
 }

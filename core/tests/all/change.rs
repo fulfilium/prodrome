@@ -57,7 +57,7 @@ impl Scratch {
         let digest = seal_hash(&genesis);
         let print = canonical_envelope(&genesis);
         store
-            .adopt_objects(&[(digest.clone(), print)].into(), &digest, Sender::Stranger)
+            .adopt_objects(&[(digest, print)].into(), &digest, Sender::Stranger)
             .expect("begins");
         store
     }
@@ -152,7 +152,7 @@ proptest! {
         let store = scratch.store("store", "one");
         let mut first: BTreeMap<String, Hash> = BTreeMap::new();
         for (event, name) in log.iter().zip(append(&store, &log)) {
-            prop_assert_eq!(first.entry(canonical(event)).or_insert(name.clone()), &name);
+            prop_assert_eq!(first.entry(canonical(event)).or_insert(name), &name);
         }
         let held = names(&store);
         for event in log.iter().chain(&replay) {
@@ -190,7 +190,7 @@ proptest! {
         prop_assert!(change.deps.contains(&p), "the override supersedes the proposal");
 
         let held = names(&store);
-        prop_assert_eq!(store.append(proposal).expect("replays"), p.clone());
+        prop_assert_eq!(store.append(proposal).expect("replays"), p);
         prop_assert_eq!(names(&store), held);
         let state = fold(&dag(&store).nodes().expect("reads"));
         let (_, stream) = state
@@ -290,11 +290,11 @@ proptest! {
         append(&store, &log);
         let held = names(&store);
         let snapshot = store.snapshot().expect("attests");
-        prop_assert_eq!(store.snapshot().expect("attests"), snapshot.clone(), "nothing new");
+        prop_assert_eq!(store.snapshot().expect("attests"), snapshot, "nothing new");
         append(&store, &realise(&later, WINDOW));
-        let attested = dag(&store).closure([snapshot.clone()]);
+        let attested = dag(&store).closure([snapshot]);
         let mut expected = held.clone();
-        expected.insert(snapshot.clone());
+        expected.insert(snapshot);
         prop_assert_eq!(attested, expected);
         prop_assert_eq!(findings(&store), Vec::<String>::new());
 
@@ -325,7 +325,7 @@ proptest! {
             .expect("removes");
         let incomplete = Finding::Incomplete {
             snapshot,
-            missing: gone.clone(),
+            missing: *gone,
         };
         prop_assert!(store.verify().contains(&incomplete));
     }
@@ -341,7 +341,7 @@ proptest! {
             append(&store, &realise(batch, shift));
             let held = names(&store);
             let snapshot = store.snapshot().expect("attests");
-            let attested = dag(&store).closure([snapshot.clone()]);
+            let attested = dag(&store).closure([snapshot]);
             if let Some((previous, was)) = &before {
                 if snapshot != *previous {
                     let Envelope::Snapshot(object) = store.load(&snapshot).expect("loads") else {
@@ -349,12 +349,12 @@ proptest! {
                     };
                     prop_assert_eq!(object.previous.as_ref(), Some(previous));
                 }
-                let earlier = dag(&store).closure([previous.clone()]);
+                let earlier = dag(&store).closure([*previous]);
                 prop_assert!(earlier.is_subset(&attested));
                 prop_assert!(attested.difference(&earlier).all(|name| !was.contains(name)));
             }
             prop_assert!(held.iter().all(|name| attested.contains(name)));
-            before = Some((snapshot.clone(), names(&store)));
+            before = Some((snapshot, names(&store)));
         }
         prop_assert_eq!(findings(&store), Vec::<String>::new());
     }
@@ -416,10 +416,10 @@ proptest! {
         let proposal = Draft { actor: "triage", roll, ..draft.clone() }
             .at_with_note(moment(at), "proposed");
         let p = own.append(proposal.clone()).expect("proposes");
-        let receipt = (p.clone(), event_id(&proposal));
+        let receipt = (p, event_id(&proposal));
         fs::remove_file(file(&own, &p)).expect("rejects");
 
-        prop_assert_eq!(own.append(proposal.clone()).expect("re-proposes"), receipt.0.clone());
+        prop_assert_eq!(own.append(proposal.clone()).expect("re-proposes"), receipt.0);
 
         let meanwhile = Draft { actor: "bob", roll, ..draft }
             .at_with_note(moment(at.max(later)), "meanwhile");

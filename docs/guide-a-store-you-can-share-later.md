@@ -267,7 +267,7 @@ shared.append(mk_spec_revised("plan-the-picnic", at, "ada", mk_flat(0.3)?, "")?)
 // The private todo waits on the shared one: its spec is a qualified
 // reference to the shared store's genesis and the shared todo's key.
 private.append(mk_created("buy-the-bread", at, "ada", "buy the bread", "")?)?;
-let waits = mk_ref_in(shared_genesis.as_str().to_owned(), "plan-the-picnic".to_owned())?;
+let waits = mk_ref_in(shared_genesis.to_hex(), "plan-the-picnic".to_owned())?;
 private.append(mk_spec_revised("buy-the-bread", at, "ada", waits, "")?)?;
 
 // The owner reads the two stores together in a replica in memory. The
@@ -580,7 +580,7 @@ let _ = std::fs::remove_dir_all(&dir);
 // Admission checks the schema's laws. The text must be its own canonical
 // print, so the schema's name is the SHA-256 of the text.
 let schema = Declaration::admit(READING_LIST)?;
-assert_eq!(schema.name().as_str().len(), 64);
+assert_eq!(schema.name().to_hex().len(), 64);
 
 let store = EventStore::<Declared, Everything>::at(&dir, Everything, schema.clone());
 store.init("reading-list")?;

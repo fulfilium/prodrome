@@ -80,7 +80,7 @@ fn ordered(graph: &Graph<'_>) -> Result<Ordered, ProdromeError> {
         .collect();
     Ok(Ordered {
         index: Index::of(&order, &parents),
-        order: order.into_iter().map(|rank| names[rank].clone()).collect(),
+        order: order.into_iter().map(|rank| *names[rank]).collect(),
     })
 }
 

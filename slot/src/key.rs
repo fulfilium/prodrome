@@ -75,14 +75,14 @@ impl SlotKey {
                 },
             )
             .map_err(|_| TooLong)?;
-        Ok(Slot::Sealed(Sealed::new(self.name.clone(), nonce, sealed)))
+        Ok(Slot::Sealed(Sealed::new(self.name, nonce, sealed)))
     }
 
     pub(crate) fn open(&self, sealed: &Sealed) -> Result<Vec<u8>, NotOpened> {
         if sealed.key() != &self.name {
             return Err(NotOpened::OtherKey {
-                slot: sealed.key().clone(),
-                key: self.name.clone(),
+                slot: *sealed.key(),
+                key: self.name,
             });
         }
         self.cipher()
@@ -93,7 +93,7 @@ impl SlotKey {
                     aad: &self.bound(),
                 },
             )
-            .map_err(|_| NotOpened::Forged(self.name.clone()))
+            .map_err(|_| NotOpened::Forged(self.name))
     }
 }
 

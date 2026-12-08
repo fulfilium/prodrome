@@ -40,7 +40,7 @@ fn begun() -> MemoryStore<Event> {
     let store = MemoryStore::default();
     store
         .receive(
-            [name.clone()].into(),
+            [name].into(),
             &|asked| (*asked == name).then(|| print.clone()),
             Sender::Stranger,
         )
@@ -146,13 +146,13 @@ proptest! {
             let (now, recorded) = match record {
                 Record::Piece { size } => {
                     let mut now = held.clone();
-                    now.extend(expected.iter().take(size).map(|name| (*name).clone()));
+                    now.extend(expected.iter().take(size).map(|name| *(*name)));
                     (now, lacking.record(size).expect("memory keeps"))
                 }
                 Record::Post { picks } => {
                     let mut taken: Vec<Hash> = picks
                         .iter()
-                        .filter_map(|&pick| expected.get(pick % expected.len().max(1)).map(|name| (*name).clone()))
+                        .filter_map(|&pick| expected.get(pick % expected.len().max(1)).map(|name| *(*name)))
                         .collect();
                     taken.push(Hash::new("f".repeat(64)).expect("64 hex digits are a name"));
                     let mut now = held.clone();

@@ -45,7 +45,7 @@ fn two_replicas<E: Schema<Vocabulary: Default>>() -> [MemoryStore<E>; 2] {
         let memory = MemoryStore::default();
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -136,7 +136,7 @@ fn superseded_per_register<E: Schema>(stream: &[Stamp<E>], register: E::Register
     let mut kept: Vec<Hash> = writes
         .iter()
         .filter(|w| !writes.iter().any(|later| later.descends(w)))
-        .map(|w| w.name.clone())
+        .map(|w| w.name)
         .collect();
     kept.sort();
     kept
@@ -162,7 +162,7 @@ where
                 let event = draft.event(moment(at), &note);
                 let held: BTreeSet<Hash> = stream(&folded(&replicas[*side]), &event)
                     .iter()
-                    .map(|stamp| stamp.name.clone())
+                    .map(|stamp| stamp.name)
                     .collect();
                 let name = replicas[*side].append(event.clone()).expect("appends");
                 prop_assert!(!held.contains(&name), "every event here is new");
@@ -175,7 +175,7 @@ where
                         earlier
                     );
                 }
-                written[*side].push((event.clone(), name.clone()));
+                written[*side].push((event.clone(), name));
                 seen.push((event, name, held));
             }
             Act::Sync(from) => {

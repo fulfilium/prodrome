@@ -57,10 +57,7 @@ impl<R> PartialEq for Basis<R> {
 impl<R: Copy + Eq> Basis<R> {
     /// The deps of an append: the names of the heads.
     pub(super) fn heads<E: Schema<Register = R>>(&self, stream: &[Stamp<E>]) -> Vec<Hash> {
-        self.heads
-            .iter()
-            .map(|&index| stream[index].name.clone())
-            .collect()
+        self.heads.iter().map(|&index| stream[index].name).collect()
     }
 
     /// The product whose [`Product::grows`] an append asks: the product of

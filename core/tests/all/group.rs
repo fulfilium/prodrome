@@ -106,7 +106,7 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
     let (objects, at, mut arriving) = cut(schema, draw);
     let mut prints: BTreeMap<Hash, String> = arriving
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
     let pick = |at: usize, arriving: &BTreeMap<Hash, Envelope<Declared>>| {
         arriving.keys().nth(at % arriving.len().max(1)).cloned()
@@ -123,7 +123,7 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
         }
         Drop::Garble(at) => {
             if let Some(name) = pick(at, &arriving) {
-                prints.insert(name.clone(), "Garbled()".to_owned());
+                prints.insert(name, "Garbled()".to_owned());
                 unreadable = !history.objects().contains_key(&name);
             }
         }
@@ -194,7 +194,7 @@ proptest! {
                 prop_assert!(!posted.sound, "refused: {refused:?}");
                 prop_assert_eq!(&refused.unit, &posted.unit);
                 let object = match &refused.why {
-                    Why::Missing(object) | Why::Unread { object, .. } => Some(object.clone()),
+                    Why::Missing(object) | Why::Unread { object, .. } => Some(*object),
                     Why::Found { finding, .. } => finding.object().cloned(),
                     Why::Unordered(_) => None,
                 };

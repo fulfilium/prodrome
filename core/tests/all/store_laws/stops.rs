@@ -277,8 +277,8 @@ fn a_stop_leaves_the_whole_or_the_husk(store: &dyn WithDoors<Letter>) {
         assert_eq!(reader.verify(), expected, "step {at}");
     }
     assert_eq!(
-        store.husk(BTreeSet::from([name.clone()])).expect("husks"),
-        vec![name.clone()]
+        store.husk(BTreeSet::from([name])).expect("husks"),
+        vec![name]
     );
     assert_eq!(store.kept(&name), Some(husk));
 }

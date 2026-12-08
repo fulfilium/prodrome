@@ -111,11 +111,7 @@ impl<E: Husking> HuskObject<E> {
     #[must_use]
     pub fn of(change: &Change<E>) -> Option<Self> {
         let husk = Husk::of(&change.event)?;
-        Some(Self::over(
-            change.genesis.clone(),
-            change.deps.clone(),
-            husk,
-        ))
+        Some(Self::over(change.genesis, change.deps.clone(), husk))
     }
 
     /// Refuses a print that hashes to `name` (a whole) or that [`HuskObject::of_other`] refuses.

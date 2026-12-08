@@ -63,8 +63,7 @@ fn lay_out(store: &Store) -> (Hash, usize) {
     for n in 0..RECORDS {
         let todo = n % TODOS;
         let deps = last[todo].iter().cloned().collect();
-        let object =
-            Envelope::Change(mk_change(genesis.clone(), deps, record(todo, n)).expect("valid"));
+        let object = Envelope::Change(mk_change(genesis, deps, record(todo, n)).expect("valid"));
         let name = seal_hash(&object);
         let print = canonical_envelope(&object);
         bytes += print.len();

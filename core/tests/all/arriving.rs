@@ -140,10 +140,8 @@ fn event(schema: &Declaration, said: &Said, names: &[Hash]) -> Declared {
     let fields = match &said.says {
         Says::Measured(level) => format!("level={level}"),
         Says::Cited(picks, far) => {
-            let mut sources: BTreeSet<Hash> = picks
-                .iter()
-                .map(|pick| names[pick % names.len()].clone())
-                .collect();
+            let mut sources: BTreeSet<Hash> =
+                picks.iter().map(|pick| names[pick % names.len()]).collect();
             if *far {
                 sources.insert(nowhere());
             }
@@ -171,10 +169,10 @@ fn realise(schema: &Declaration, drawn: &[Drawn]) -> Vec<(Hash, Envelope<Declare
     let secret = Secret::new(&"ab".repeat(32)).expect("a seed");
     let first = Envelope::Genesis(mk_genesis("probes", &"00".repeat(16)).expect("a genesis"));
     let mut objects = vec![(seal_hash(&first), first)];
-    let mut geneses = vec![objects[0].0.clone()];
+    let mut geneses = vec![objects[0].0];
     for draw in drawn {
-        let names: Vec<Hash> = objects.iter().map(|(name, _)| name.clone()).collect();
-        let pick = |at: usize| names[at % names.len()].clone();
+        let names: Vec<Hash> = objects.iter().map(|(name, _)| *name).collect();
+        let pick = |at: usize| names[at % names.len()];
         let object = match draw {
             Drawn::Genesis(nonce) => Envelope::Genesis(
                 mk_genesis("probes", &format!("{nonce:02x}").repeat(16)).expect("a genesis"),
@@ -185,7 +183,7 @@ fn realise(schema: &Declaration, drawn: &[Drawn]) -> Vec<(Hash, Envelope<Declare
                 deps,
             } => {
                 let genesis = match genesis {
-                    Pick::Genesis(at) => geneses[at % geneses.len()].clone(),
+                    Pick::Genesis(at) => geneses[at % geneses.len()],
                     Pick::Any(at) => pick(*at),
                 };
                 let deps: BTreeSet<Hash> = deps.iter().map(|&at| pick(at)).collect();
@@ -206,7 +204,7 @@ fn realise(schema: &Declaration, drawn: &[Drawn]) -> Vec<(Hash, Envelope<Declare
                 Envelope::Signed(signature)
             }
             Drawn::Key(genesis) => Envelope::KeyAdded(KeyAdded {
-                genesis: geneses[genesis % geneses.len()].clone(),
+                genesis: geneses[genesis % geneses.len()],
                 actor: Actor::new("ada").expect("an actor"),
                 key: secret.public(),
             }),
@@ -214,7 +212,7 @@ fn realise(schema: &Declaration, drawn: &[Drawn]) -> Vec<(Hash, Envelope<Declare
         let name = seal_hash(&object);
         if !names.contains(&name) {
             if matches!(object, Envelope::Genesis(_)) {
-                geneses.push(name.clone());
+                geneses.push(name);
             }
             objects.push((name, object));
         }
@@ -295,7 +293,7 @@ proptest! {
             .objects()
             .iter()
             .chain(&arriving)
-            .map(|(name, object)| (name.clone(), object.clone()))
+            .map(|(name, object)| (*name, object.clone()))
             .collect();
         let broken = union
             .verify(&policy())

@@ -93,17 +93,14 @@ impl<K: Ord + Clone> Rests<K> {
         }
         let rests_on: BTreeSet<Hash> = rests_on.into_iter().collect();
         self.held.insert(
-            name.clone(),
+            name,
             Held {
                 entity: entity.clone(),
                 rests_on: rests_on.clone(),
             },
         );
         for parent in &rests_on {
-            self.resting
-                .entry(parent.clone())
-                .or_default()
-                .insert(name.clone());
+            self.resting.entry(*parent).or_default().insert(name);
             match self.held.get(parent) {
                 Some(under) => {
                     if let Some(standing) = self.entities.get_mut(&under.entity) {
@@ -117,7 +114,7 @@ impl<K: Ord + Clone> Rests<K> {
                         .entry(entity.clone())
                         .or_default()
                         .lacks
-                        .entry(parent.clone())
+                        .entry(*parent)
                         .or_default() += 1;
                 }
             }
@@ -151,7 +148,7 @@ impl<K: Ord + Clone> Rests<K> {
                         .entry(under.entity.clone())
                         .or_default()
                         .heads
-                        .insert(parent.clone());
+                        .insert(*parent);
                 }
                 Some(_) => {}
                 None => {
@@ -175,7 +172,7 @@ impl<K: Ord + Clone> Rests<K> {
                     .entry(held.entity.clone())
                     .or_default()
                     .lacks
-                    .entry(name.clone())
+                    .entry(*name)
                     .or_default() += 1;
             }
         }

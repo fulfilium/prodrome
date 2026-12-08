@@ -93,7 +93,7 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
         let mut objects = self.objects();
         let (name, sealed) = objects.memory.change(self.genesis.as_ref(), event)?;
         if let Some((verified, print)) = sealed {
-            objects.prints.insert(name.clone(), print);
+            objects.prints.insert(name, print);
             objects.memory.admit(&[], vec![(verified, None)]);
         }
         Ok(name)
@@ -124,8 +124,8 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
         let mut names = Vec::new();
         let mut fresh = Vec::new();
         for (verified, print) in objects.memory.unkept(taken) {
-            names.push(verified.name().clone());
-            objects.prints.insert(verified.name().clone(), print);
+            names.push(*verified.name());
+            objects.prints.insert(*verified.name(), print);
             fresh.push((verified, None));
         }
         objects.memory.admit(&[], fresh);

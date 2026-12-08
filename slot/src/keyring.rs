@@ -81,8 +81,8 @@ impl Keyring {
     ///
     /// The keyring holds the name already. So a destroyed key never comes back.
     pub fn keep(&mut self, key: SlotKey, until: Datetime) -> Result<Hash, AlreadyHeld> {
-        let name = key.name().clone();
-        match self.keys.entry(name.clone()) {
+        let name = *key.name();
+        match self.keys.entry(name) {
             std::collections::btree_map::Entry::Occupied(_) => Err(AlreadyHeld(name)),
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(Held::Kept { key, until });
@@ -105,7 +105,7 @@ impl Keyring {
     /// keeps the name as destroyed. A name that the keyring never held is destroyed too, so that
     /// it is never kept later.
     pub fn destroy(&mut self, name: &Hash) {
-        self.keys.insert(name.clone(), Held::Destroyed);
+        self.keys.insert(*name, Held::Destroyed);
     }
 
     /// What this holder reads of `slot`. The state of the key at an instant does not matter: a
@@ -138,7 +138,7 @@ impl Keyring {
                 event.sealed_under().any(|key| key == name)
                     && event.sealed_under().all(|key| !self.keeps(key))
             })
-            .map(|(object, _)| object.clone())
+            .map(|(object, _)| *object)
             .collect()
     }
 

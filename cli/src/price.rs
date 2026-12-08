@@ -446,14 +446,13 @@ impl Stated {
     ) -> Result<Stated, Error> {
         let refused = |why: String| Error::Usage(format!("--call {callee}: {why}"));
         let (callee, hash) = match Hash::new(callee) {
-            Ok(hash) => (Callee::Hash(hash.clone()), hash),
+            Ok(hash) => (Callee::Hash(hash), hash),
             Err(_) => {
                 let word = Word::new("--call", callee)?;
-                let hash = words
+                let hash = *words
                     .named
                     .resolve(&word)
-                    .map_err(|why| refused(unresolved(&word, why, "give --call")))?
-                    .clone();
+                    .map_err(|why| refused(unresolved(&word, why, "give --call")))?;
                 (Callee::Word(word), hash)
             }
         };

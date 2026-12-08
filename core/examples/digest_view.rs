@@ -33,7 +33,7 @@ fn main() {
         })
         .collect();
     for at in 1..LINES {
-        log[at].parents = vec![log[at - 1].name.clone()];
+        log[at].parents = vec![log[at - 1].name];
     }
     let tree = tree(log).expect("a chain has no cycle").expect("lines");
     let mut summarised: BTreeSet<Hash> = BTreeSet::new();

@@ -123,11 +123,11 @@ fn quarantine_reads_without_it(
     copy_prints(intact, store);
     let _ = store.held().expect("the whole store reads");
     let names: Vec<&Hash> = whole.objects().keys().collect();
-    let damaged = (*pick.get(&names)).clone();
+    let damaged = *(*pick.get(&names));
     let resting: BTreeSet<Hash> = whole
         .objects()
         .keys()
-        .filter(|name| whole.closure([(*name).clone()]).contains(&damaged))
+        .filter(|name| whole.closure([*(*name)]).contains(&damaged))
         .cloned()
         .collect();
     let expected = without(&whole, &resting);
@@ -149,7 +149,7 @@ fn quarantine_reads_without_it(
         .into_iter()
         .map(|out| (out.name, out.resting))
         .collect();
-    prop_assert_eq!(lacked, vec![(damaged.clone(), waiting.clone())]);
+    prop_assert_eq!(lacked, vec![(damaged, waiting.clone())]);
 
     let receipt = store.receipt(&damaged, &bytes);
     let report = store.fsck();
@@ -174,7 +174,7 @@ fn quarantine_reads_without_it(
         prop_assert_eq!(held.dag.objects(), expected.objects());
         let lacked: Vec<Excluded> = (!waiting.is_empty())
             .then(|| Excluded {
-                name: damaged.clone(),
+                name: damaged,
                 why: None,
                 resting: waiting.clone(),
             })
@@ -320,7 +320,7 @@ fn reads_as_its_replica(
         schema,
         prints
             .iter()
-            .map(|(name, bytes)| (name.clone(), Ok(bytes.clone()))),
+            .map(|(name, bytes)| (*name, Ok(bytes.clone()))),
         Sender::Stranger,
     )
     .interior();
@@ -380,12 +380,10 @@ fn reads_as_its_replica(
     } else {
         let name = written.expect("nothing unread: a write is written");
         let mut after = prints.clone();
-        after.insert(name.clone(), fresh.kept(&name).expect("the write is kept"));
+        after.insert(name, fresh.kept(&name).expect("the write is kept"));
         let replica = Dag::<Declared>::from_prints(
             schema,
-            after
-                .iter()
-                .map(|(name, bytes)| (name.clone(), Ok(bytes.clone()))),
+            after.iter().map(|(name, bytes)| (*name, Ok(bytes.clone()))),
             Sender::Stranger,
         )
         .interior();

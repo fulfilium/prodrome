@@ -36,7 +36,7 @@ fn replicas() -> [MemoryStore<Kept>; 2] {
         let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"));
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )

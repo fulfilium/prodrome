@@ -204,7 +204,7 @@ fn base_body(shape: Shape) -> Body {
 fn expansion(shape: Shape, depth: usize) -> (Bodies, Term) {
     let mut family = vec![base_body(shape)];
     for _ in 0..17 {
-        let h = family.last().expect("a body").hash().clone();
+        let h = *family.last().expect("a body").hash();
         let text = format!(
             "Call(definition='{h}', args=(Call(definition='{h}', \
              args=(Arg(index=0, sort='term'),)),))"
@@ -215,7 +215,7 @@ fn expansion(shape: Shape, depth: usize) -> (Bodies, Term) {
     for (k, body) in family.iter().enumerate() {
         if depth & (1 << k) != 0 {
             term = Term::new(prodrome::term::TermF::Call {
-                definition: body.hash().clone(),
+                definition: *body.hash(),
                 args: vec![prodrome::term::Argument::Term(term)],
             });
         }
@@ -259,7 +259,7 @@ fn probe(reader: &str, shape: Shape, depth: usize) -> ! {
             "hash" => {
                 let term = term(shape, depth, flat());
                 Box::new(move || {
-                    forget(term.hash());
+                    std::hint::black_box(term.hash());
                     forget(term);
                     RETURNED
                 })

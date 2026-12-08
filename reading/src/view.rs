@@ -618,14 +618,14 @@ pub fn read_with<E: Row + History + Bind>(
             let node = fpl::Node::new(home.clone(), key.as_ref());
             let linked = links.link(&node);
             out.push(Entry {
-                genesis: genesis.clone(),
+                genesis: *genesis,
                 key: key.clone(),
                 confidence: Confidence::of(claim.is_some(), E::unconfirmed(&registers, policy)),
                 claim,
                 reading,
                 price: Price::read(spec, linked, &node, &set, now, &env),
                 conflicts: registers.conflicts(),
-                stream: stream.iter().map(|stamp| stamp.name.clone()).collect(),
+                stream: stream.iter().map(|stamp| stamp.name).collect(),
                 begun,
             });
         }
@@ -654,7 +654,7 @@ mod tests {
         for event in events {
             let envelope = mk_sealed(prev, event);
             let name = seal_hash(&envelope);
-            prev = Some(name.clone());
+            prev = Some(name);
             objects.push((name, envelope));
         }
         objects
@@ -732,7 +732,7 @@ mod tests {
         );
         assert_eq!(
             entry.content(),
-            [nodes[0].name().clone()].as_slice(),
+            [*nodes[0].name()].as_slice(),
             "the name of the winning record, not the record"
         );
         assert_eq!(

@@ -164,20 +164,20 @@ mod tests {
                     Standing::Unknown(Unknown {
                         nodes: BTreeSet::from([
                             Node::new(Prodrome::Legacy, "zeta"),
-                            Node::new(Prodrome::Genesis(genesis.clone()), "eta"),
+                            Node::new(Prodrome::Genesis(genesis), "eta"),
                         ]),
                         calls: BTreeSet::from([
-                            Unexpanded::Undefined(genesis.clone()),
+                            Unexpanded::Undefined(genesis),
                             Unexpanded::Unfit(
-                                genesis.clone(),
+                                genesis,
                                 Unfit::Sort {
                                     index: 1,
                                     sort: Sort::Unit,
                                 },
                             ),
-                            Unexpanded::Unfit(genesis.clone(), Unfit::Bound("a bound".to_owned())),
-                            Unexpanded::TooLarge(genesis.clone(), u128::MAX),
-                            Unexpanded::TooDeep(genesis.clone()),
+                            Unexpanded::Unfit(genesis, Unfit::Bound("a bound".to_owned())),
+                            Unexpanded::TooLarge(genesis, u128::MAX),
+                            Unexpanded::TooDeep(genesis),
                         ]),
                         nesting: Nesting::TooDeep,
                     }),

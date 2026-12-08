@@ -128,8 +128,8 @@ mod tests {
         let genesis = Envelope::Genesis(mk_genesis("labels", &"0".repeat(32)).expect("a genesis"));
         let root = seal_hash(&genesis);
         let change = |deps: &[&Hash], event| {
-            let deps = deps.iter().map(|dep| (*dep).clone()).collect();
-            Envelope::Change(mk_change(root.clone(), deps, event).expect("a change"))
+            let deps = deps.iter().map(|dep| *(*dep)).collect();
+            Envelope::Change(mk_change(root, deps, event).expect("a change"))
         };
         let pr = |name: &str| Pr(name.to_owned());
         let label = |name: &str| Label(name.to_owned());

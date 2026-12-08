@@ -113,28 +113,27 @@ impl History {
         );
         let name = seal_hash(&genesis);
         History {
-            genesis: name.clone(),
+            genesis: name,
             objects: vec![(name, genesis)],
         }
     }
 
     fn put(&mut self, object: Object) -> Hash {
         let name = seal_hash(&object);
-        self.objects.push((name.clone(), object));
+        self.objects.push((name, object));
         name
     }
 
     fn write(&mut self, actor: &str, todo: &str) -> Hash {
         let at = prodrome::literal::Datetime::new(2026, 10, 3, 9, 0, 0, 0).expect("an instant");
         let event = prodrome::event::mk_completed(todo, at, actor, "").expect("an event");
-        let change =
-            prodrome::change::mk_change(self.genesis.clone(), vec![], event).expect("a change");
+        let change = prodrome::change::mk_change(self.genesis, vec![], event).expect("a change");
         self.put(Envelope::Change(change))
     }
 
     fn add(&mut self, actor: &str, key: &Secret) -> Hash {
         self.put(Envelope::KeyAdded(KeyAdded {
-            genesis: self.genesis.clone(),
+            genesis: self.genesis,
             actor: Actor::new(actor).expect("an actor"),
             key: key.public(),
         }))
@@ -142,7 +141,7 @@ impl History {
 
     fn revoke(&mut self, actor: &str, key: &Secret, deps: Vec<Hash>) -> Hash {
         let revoked = mk_key_revoked(
-            self.genesis.clone(),
+            self.genesis,
             deps,
             Actor::new(actor).expect("an actor"),
             key.public(),
@@ -189,7 +188,7 @@ fn a_registered_key_proves_what_it_signs_for_its_actor_only() {
         !proof.proves(&unsigned),
         "a key registered to nobody proves nothing"
     );
-    let genesis = Some(history.genesis.clone());
+    let genesis = Some(history.genesis);
     assert!(proof.keyed(&genesis, &Actor::new("bob").expect("an actor")));
     assert!(!proof.keyed(&genesis, &Actor::new("triage").expect("an actor")));
 }
@@ -202,7 +201,7 @@ fn a_forged_signature_proves_nothing() {
     let other = history.write("bob", "b");
     history.add("bob", &phone);
     history.put(Envelope::Signed(Signed {
-        object: mine.clone(),
+        object: mine,
         ..phone.sign(&other)
     }));
     assert!(!history.proof(&Registrar::Anyone).proves(&mine));

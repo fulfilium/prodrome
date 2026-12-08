@@ -49,12 +49,12 @@ impl<E: Schema> Reading<E> {
         at: Option<Instant>,
         policy: &P,
     ) -> Result<Self, String> {
-        let held = dag.closure(tips.iter().cloned());
+        let held = dag.closure(tips.iter().copied());
         let down: Dag<E> = dag
             .objects()
             .iter()
             .filter(|(name, _)| held.contains(*name))
-            .map(|(name, object)| (name.clone(), object.clone()))
+            .map(|(name, object)| (*name, object.clone()))
             .collect();
         let nodes = down
             .nodes()

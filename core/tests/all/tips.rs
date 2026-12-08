@@ -58,7 +58,7 @@ fn realise(drawn: &[Vec<usize>]) -> (Vec<Hash>, Objects) {
         let parents: BTreeSet<Hash> = if i == 0 {
             BTreeSet::new()
         } else {
-            picks.iter().map(|pick| names[pick % i].clone()).collect()
+            picks.iter().map(|pick| names[pick % i]).collect()
         };
         let event = mk_created(&format!("t{i}"), at, "bob", "", "").expect("valid");
         let object = if parents.len() > 1 {
@@ -67,7 +67,7 @@ fn realise(drawn: &[Vec<usize>]) -> (Vec<Hash>, Objects) {
             mk_sealed(parents.into_iter().next(), event)
         };
         let name = seal_hash(&object);
-        names.push(name.clone());
+        names.push(name);
         objects.insert(name, object);
     }
     (names, objects)
@@ -77,7 +77,7 @@ fn realise(drawn: &[Vec<usize>]) -> (Vec<Hash>, Objects) {
 fn tips_of<'a>(objects: impl IntoIterator<Item = (&'a Hash, &'a Object)>) -> BTreeSet<Hash> {
     objects
         .into_iter()
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect::<Dag<TodoEvent<Todo>>>()
         .tips()
 }
@@ -109,10 +109,7 @@ fn two_clones() -> impl Strategy<Value = (Vec<Vec<usize>>, Vec<usize>, Vec<usize
 }
 
 fn cut(names: &[Hash], objects: &Objects, picks: &[usize]) -> Objects {
-    closure(
-        objects,
-        picks.iter().map(|pick| names[pick % names.len()].clone()),
-    )
+    closure(objects, picks.iter().map(|pick| names[pick % names.len()]))
 }
 
 fn named_as_parents(objects: &Objects) -> BTreeSet<Hash> {

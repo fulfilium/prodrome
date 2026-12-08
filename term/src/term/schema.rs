@@ -109,7 +109,7 @@ fn call_fields<'a, A, S: Scalars>(
     (
         "Call",
         vec![
-            ("definition", Slot::Hash(definition.clone())),
+            ("definition", Slot::Hash(*definition)),
             (
                 "args",
                 Slot::Arguments(

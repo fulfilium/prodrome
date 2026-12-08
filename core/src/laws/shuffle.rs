@@ -82,7 +82,7 @@ impl Shuffle {
             records
                 .iter()
                 .filter(move |(_, mine, _)| *mine == first)
-                .map(|(_, _, node)| node.name().clone())
+                .map(|(_, _, node)| *node.name())
         };
         let half = |held: BTreeSet<Hash>| -> Objects<E> {
             objects

@@ -407,7 +407,7 @@ proptest! {
         prop_assert_eq!(flat(&joined(&a, &b)), flat(&a).union(flat(&b)));
         let left = joined(&joined(&a, &b), &c);
         let right = joined(&a, &joined(&b, &c));
-        prop_assert_eq!(set_of(&left).name().clone(), set_of(&right).name().clone());
+        prop_assert_eq!(*set_of(&left).name(), *set_of(&right).name());
         let root = Path::root;
         let nested: History<History<History<_>>> = [
             (root(), [(root(), flat(&a)), (root(), flat(&b))].into_iter().collect()),
@@ -859,7 +859,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
         .expect("reads")
     };
     let home_genesis = name(&genesis(&member(0, &[])));
-    let at_home = Prodrome::Genesis(home_genesis.clone());
+    let at_home = Prodrome::Genesis(home_genesis);
     let empty = member(0, &[]);
     let other = member(0, &[spec("alpha")]);
     let set = view::stores_with(
@@ -871,7 +871,7 @@ fn a_prodrome_of_the_nodes_shadows_its_other_copy() {
     )
     .expect("reads");
     assert_eq!(set.member(&at_home), Some(&Member::default()));
-    let named = read(&other).named("home", home_genesis.clone());
+    let named = read(&other).named("home", home_genesis);
     let fuller = member(0, &[spec("beta")]);
     let set = view::stores_with(
         &dag(&fuller.store).nodes().expect("whole"),

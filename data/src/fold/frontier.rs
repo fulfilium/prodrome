@@ -38,7 +38,7 @@ impl<'a, E: Schema> Frontier<'a, E> {
     }
 
     pub fn names(&self) -> Vec<Hash> {
-        self.0.iter().map(|stamp| stamp.name.clone()).collect()
+        self.0.iter().map(|stamp| stamp.name).collect()
     }
 
     pub fn is_conflict(&self) -> bool {

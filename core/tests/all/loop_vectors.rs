@@ -53,9 +53,9 @@ fn member(events: &[(Event, Option<usize>)], t: Datetime, policy: &Untrusted) ->
     let mut names: Vec<Hash> = Vec::new();
     let mut objects = Vec::new();
     for (event, parent) in events {
-        let envelope = mk_sealed(parent.map(|i| names[i].clone()), event.clone());
+        let envelope = mk_sealed(parent.map(|i| names[i]), event.clone());
         let name = seal_hash(&envelope);
-        names.push(name.clone());
+        names.push(name);
         objects.push((name, envelope));
     }
     let dag: Dag<Event> = objects.into_iter().collect();
@@ -203,7 +203,7 @@ fn the_seven_cases_read_as_section_4_gives() {
                     Some(genesis) => {
                         let genesis = Hash::new(genesis).expect("a genesis");
                         if let Some(name) = maybe_text(field(store, "name")) {
-                            set = set.named(name, genesis.clone());
+                            set = set.named(name, genesis);
                         }
                         Prodrome::Genesis(genesis)
                     }
@@ -267,7 +267,7 @@ fn the_seven_cases_read_as_section_4_gives() {
                         ))
                         .unwrap_or_else(|| panic!("{at}: no line for a row on a loop"));
                     let genesis = match home {
-                        Prodrome::Genesis(genesis) => Some(genesis.clone()),
+                        Prodrome::Genesis(genesis) => Some(*genesis),
                         Prodrome::Legacy => None,
                     };
                     let looped = Loop {

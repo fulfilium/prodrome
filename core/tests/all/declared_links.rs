@@ -57,11 +57,7 @@ fn begun(schema: &Declaration, nonce: &str) -> (MemoryStore<Declared>, Prodrome)
     let name = seal_hash(&genesis);
     let store = MemoryStore::at(schema.clone());
     store
-        .receive(
-            [name.clone()].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
+        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
         .expect("begins");
     (store, Prodrome::Genesis(name))
 }

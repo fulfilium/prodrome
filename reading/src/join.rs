@@ -206,7 +206,7 @@ pub fn group<E: Schema>(addresses: Vec<Address<E>>) -> Grouped<E> {
         .iter()
         .flat_map(|(_, _, dag)| dag.objects())
         .filter(|(name, _)| listed.contains(name))
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect();
     Grouped {
         placed: placed.into_iter().map(|(_, place)| place).collect(),

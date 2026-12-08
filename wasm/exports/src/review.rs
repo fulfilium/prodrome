@@ -57,8 +57,8 @@ fn store() -> (Vec<Envelope<Review>>, Vec<Hash>) {
     let genesis = Envelope::Genesis(mk_genesis("reviews", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
     let change = |deps: &[&Hash], event| {
-        let deps = deps.iter().map(|dep| (*dep).clone()).collect();
-        Envelope::Change(mk_change(root.clone(), deps, event).expect("a change"))
+        let deps = deps.iter().map(|dep| *(*dep)).collect();
+        Envelope::Change(mk_change(root, deps, event).expect("a change"))
     };
     let open = change(&[], opened("pr-1", day(1), "ana", "a change"));
     let review = change(&[], moved("pr-1", day(2), "ana", Phase::Review));
@@ -229,7 +229,7 @@ fn a_page_seals_into_its_replica() {
     else {
         panic!("a change: {}", sealed[1].1);
     };
-    assert_eq!(merged.deps, [sealed[0].0.clone()]);
+    assert_eq!(merged.deps, [sealed[0].0]);
 
     let read = answer(replica.readings(None, "[]"));
     assert_eq!(
@@ -270,7 +270,7 @@ fn a_device_signs_what_it_wrote() {
     let root_key = crate::public_key(&root).expect("a seed");
     let (mut objects, names) = store();
     let added = Envelope::KeyAdded(KeyAdded {
-        genesis: names[0].clone(),
+        genesis: names[0],
         actor: Actor::new("ana").expect("an actor"),
         key: prodrome::sign::PublicKey::new(key).expect("a key"),
     });

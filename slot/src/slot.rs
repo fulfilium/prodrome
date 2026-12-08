@@ -66,7 +66,7 @@ impl Slot {
     /// whole and its husk write the same value.
     #[must_use]
     pub fn dropped(&self) -> Slot {
-        Slot::Dropped(self.key().clone())
+        Slot::Dropped(*self.key())
     }
 
     #[must_use]

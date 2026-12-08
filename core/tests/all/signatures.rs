@@ -104,7 +104,7 @@ impl History {
             &TodoVocabulary::default(),
             self.prints
                 .iter()
-                .map(|(name, print)| (name.clone(), Ok(print.clone()))),
+                .map(|(name, print)| (*name, Ok(print.clone()))),
             Sender::Stranger,
         )
     }
@@ -120,7 +120,7 @@ impl History {
                     Envelope::Signed(_) | Envelope::KeyAdded(_) | Envelope::KeyRevoked(_)
                 )
             })
-            .map(|(name, object)| (name.clone(), object.clone()))
+            .map(|(name, object)| (*name, object.clone()))
             .collect()
     }
 
@@ -146,9 +146,9 @@ impl History {
         let (mut mine, mut theirs) = (Vec::new(), Vec::new());
         for (name, to_mine) in self.prints.keys().zip(halves.iter().cycle()) {
             if *to_mine {
-                mine.push(name.clone());
+                mine.push(*name);
             } else {
-                theirs.push(name.clone());
+                theirs.push(*name);
             }
         }
         let mine = self.received(mine);
@@ -160,7 +160,7 @@ impl History {
 
 fn put(prints: &mut BTreeMap<Hash, Vec<u8>>, object: &Object) -> Hash {
     let name = seal_hash(object);
-    prints.insert(name.clone(), canonical_envelope(object).into_bytes());
+    prints.insert(name, canonical_envelope(object).into_bytes());
     name
 }
 
@@ -174,15 +174,15 @@ pub fn build(log: &[Event], steps: &[Step]) -> History {
     let store = MemoryStore::<Event>::default();
     store
         .receive(
-            [genesis.clone()].into(),
+            [genesis].into(),
             &|name| prints.get(name).cloned(),
             Sender::Stranger,
         )
         .expect("a genesis");
-    let store = store.in_genesis(genesis.clone());
+    let store = store.in_genesis(genesis);
     for event in log {
         let name = store.append(event.clone()).expect("appends");
-        prints.insert(name.clone(), store.print(&name).expect("held"));
+        prints.insert(name, store.print(&name).expect("held"));
     }
     let (keys, root) = (keys(), root());
     let mut signatures: Vec<Hash> = Vec::new();
@@ -193,7 +193,7 @@ pub fn build(log: &[Event], steps: &[Step]) -> History {
                 let added = put(
                     &mut prints,
                     &Envelope::KeyAdded(KeyAdded {
-                        genesis: genesis.clone(),
+                        genesis,
                         actor: Actor::new(ACTORS[*actor]).expect("an actor"),
                         key: keys[*key].public(),
                     }),
@@ -211,10 +211,10 @@ pub fn build(log: &[Event], steps: &[Step]) -> History {
                 let deps: BTreeSet<Hash> = keep
                     .iter()
                     .filter(|_| !signatures.is_empty())
-                    .map(|index| index.get(&signatures).clone())
+                    .map(|index| *index.get(&signatures))
                     .collect();
                 let revoked = mk_key_revoked(
-                    genesis.clone(),
+                    genesis,
                     deps.into_iter().collect(),
                     Actor::new(ACTORS[*actor]).expect("an actor"),
                     keys[*key].public(),
@@ -232,7 +232,7 @@ pub fn build(log: &[Event], steps: &[Step]) -> History {
             }
             Step::Forge { key, object } => {
                 let forged = Signed {
-                    object: object.get(&objects).clone(),
+                    object: *object.get(&objects),
                     ..keys[*key].sign(&Hash::new("0".repeat(64)).expect("a name"))
                 };
                 signatures.push(put(&mut prints, &Envelope::Signed(forged)));
@@ -322,7 +322,7 @@ proptest! {
             } else {
                 prop_assert_eq!(proven.standing(name, event), Standing::Claims);
                 prop_assert!(!proven.confirms(name, event));
-                unproven.insert(name.clone());
+                unproven.insert(*name);
             }
         }
         let whole = read(&dag, &proven);
@@ -465,7 +465,7 @@ fn a_table_holding_a_true_check_answers_false_for_a_forged_signature() {
     );
     let honest = key.sign(&object);
     let carried = Signed {
-        object: another.clone(),
+        object: another,
         ..honest.clone()
     };
     let claimed = Signed {
@@ -473,7 +473,7 @@ fn a_table_holding_a_true_check_answers_false_for_a_forged_signature() {
         ..honest.clone()
     };
     let swapped = Signed {
-        object: object.clone(),
+        object,
         ..other.sign(&another)
     };
     let table = Checks::new(16);

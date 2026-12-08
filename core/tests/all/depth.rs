@@ -265,7 +265,7 @@ fn a_call_that_nests_too_deep_does_not_expand() {
         }
     }
     let deep = Term::new(TermF::Call {
-        definition: library().identity.hash().clone(),
+        definition: *library().identity.hash(),
         args: vec![Argument::Term(term(Shape::Shift, DEPTH).expect("a term"))],
     });
     assert!(matches!(
@@ -275,7 +275,7 @@ fn a_call_that_nests_too_deep_does_not_expand() {
     assert!(matches!(
         prodrome::term::mk_call(
             &bodies,
-            library().identity.hash().clone(),
+            *library().identity.hash(),
             vec![Argument::Term(term(Shape::Shift, DEPTH).expect("a term"))],
         ),
         Err(Unexpanded::TooDeep(_))
@@ -408,7 +408,7 @@ fn no_reader_overflows_a_stack_of_one_mib_at_the_bound() {
     let (nested, _, nesting) = nest(6);
     assert_eq!(nesting, DEPTH);
     let identity = Term::new(TermF::Call {
-        definition: library().identity.hash().clone(),
+        definition: *library().identity.hash(),
         args: vec![Argument::Term(
             term(Shape::Shift, DEPTH - 2).expect("a term"),
         )],

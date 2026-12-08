@@ -190,7 +190,7 @@ fn main() {
         .objects()
         .iter()
         .filter(|(_, object)| matches!(object, Envelope::Change(_)))
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .step_by(3)
         .collect();
     let before = bytes(&letter);

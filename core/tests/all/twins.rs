@@ -59,7 +59,7 @@ fn judged(store: &Store, event: &Inbox) -> Option<Hash> {
         .expect("reads")
         .into_iter()
         .find(|node| node.event().is_some_and(|held| canonical(held) == print))
-        .map(|node| node.name().clone())
+        .map(|node| *node.name())
 }
 
 /// Two replicas of one store that each wrote a history, and that each hold
@@ -123,7 +123,7 @@ proptest! {
                 Some(twin) => twin,
                 None => {
                     let name = judge.append(event).expect("appends");
-                    prop_assert!(known.insert(name.clone()), "a twin was missed: {name:?}");
+                    prop_assert!(known.insert(name), "a twin was missed: {name:?}");
                     name
                 }
             };

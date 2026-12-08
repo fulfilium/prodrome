@@ -369,10 +369,9 @@ mod tests {
     fn a_woven_sorts_its_parents_and_refuses_fewer_than_two() {
         let a = Hash::new("a".repeat(64)).expect("hex");
         let b = Hash::new("b".repeat(64)).expect("hex");
-        assert!(mk_woven::<TodoEvent<Todo>>(vec![a.clone()], None).is_err());
-        assert!(mk_woven::<TodoEvent<Todo>>(vec![a.clone(), a.clone()], None).is_err());
-        let woven = mk_woven::<TodoEvent<Todo>>(vec![b.clone(), a.clone()], None)
-            .expect("two distinct parents");
+        assert!(mk_woven::<TodoEvent<Todo>>(vec![a], None).is_err());
+        assert!(mk_woven::<TodoEvent<Todo>>(vec![a, a], None).is_err());
+        let woven = mk_woven::<TodoEvent<Todo>>(vec![b, a], None).expect("two distinct parents");
         assert_eq!(parents_of(&woven), vec![a, b]);
         assert!(woven.event().is_none());
     }

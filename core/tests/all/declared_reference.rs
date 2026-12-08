@@ -186,7 +186,7 @@ fn expected(
         } else {
             continue;
         };
-        out.insert((citation.clone(), "sources".to_owned(), source.clone(), why));
+        out.insert((*citation, "sources".to_owned(), *source, why));
     }
     out
 }
@@ -213,7 +213,7 @@ proptest! {
         let nowhere = nowhere();
         let mut kinds: BTreeMap<Hash, Kind> = BTreeMap::new();
         kinds.insert(seal_hash(&genesis()), Kind::Genesis);
-        kinds.insert(nowhere.clone(), Kind::Nowhere);
+        kinds.insert(nowhere, Kind::Nowhere);
         let mut names: Vec<Hash> = kinds.keys().cloned().collect();
         let mut citations: BTreeMap<Hash, (Hash, Hash)> = BTreeMap::new();
         for (step, act) in script.into_iter().enumerate() {
@@ -223,14 +223,14 @@ proptest! {
                     let name = replicas[at]
                         .append(measured(&schema, actor(at), step, level))
                         .expect("a measurement names nothing");
-                    if kinds.insert(name.clone(), Kind::Measured).is_none() {
+                    if kinds.insert(name, Kind::Measured).is_none() {
                         names.push(name);
                     }
                 }
                 Step::Cite(at, source, seen, claim) => {
                     let (source, seen) = (
-                        names[source % names.len()].clone(),
-                        names[seen % names.len()].clone(),
+                        names[source % names.len()],
+                        names[seen % names.len()],
                     );
                     let held = replicas[at].held().expect("holds").dag;
                     let refused = held.get(&source).is_some() && kinds[&source] != Kind::Measured;
@@ -238,8 +238,8 @@ proptest! {
                         .append(cited(&schema, actor(at), step, (&source, &seen), &claim));
                     prop_assert_eq!(written.is_err(), refused, "{:?}", written);
                     if let Ok(name) = written {
-                        if kinds.insert(name.clone(), Kind::Cited).is_none() {
-                            names.push(name.clone());
+                        if kinds.insert(name, Kind::Cited).is_none() {
+                            names.push(name);
                         }
                         citations.insert(name, (source, seen));
                     }

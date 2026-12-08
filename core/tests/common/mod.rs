@@ -281,15 +281,15 @@ pub fn corpus() -> Vec<(Hash, Object)> {
     let mut objects: Vec<(Hash, Object)> = Vec::new();
     let mut prev: Option<Hash> = None;
     for event in events {
-        let envelope = mk_sealed(prev.clone(), event);
+        let envelope = mk_sealed(prev, event);
         prev = Some(seal_hash(&envelope));
         objects.push((seal_hash(&envelope), envelope));
     }
     let tip = prev.expect("the chain has a tip");
-    let left = mk_sealed(Some(tip.clone()), fork);
+    let left = mk_sealed(Some(tip), fork);
     let right = mk_sealed(Some(tip), last);
     let (left_name, right_name) = (seal_hash(&left), seal_hash(&right));
-    let merge = mk_woven(vec![left_name.clone(), right_name.clone()], None).expect("a merge");
+    let merge = mk_woven(vec![left_name, right_name], None).expect("a merge");
     objects.push((left_name, left));
     objects.push((right_name, right));
     objects.push((seal_hash(&merge), merge));
@@ -725,7 +725,7 @@ pub fn seal<E: prodrome::schema::Schema, Pol: prodrome::policy::Policy<E>>(
     let print = prodrome::event::canonical_envelope(&object);
     store
         .adopt_objects(
-            &[(name.clone(), print)].into(),
+            &[(name, print)].into(),
             &name,
             prodrome::store::Sender::Stranger,
         )
@@ -738,9 +738,9 @@ pub fn chain_of(log: &[Event]) -> Vec<prodrome::registers::Node<TodoEvent<Todo>>
     let mut prev: Option<Hash> = None;
     let mut objects = Vec::with_capacity(log.len());
     for event in log {
-        let envelope = mk_sealed(prev.clone(), event.clone());
+        let envelope = mk_sealed(prev, event.clone());
         let name = seal_hash(&envelope);
-        prev = Some(name.clone());
+        prev = Some(name);
         objects.push((name, envelope));
     }
     objects

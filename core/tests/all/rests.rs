@@ -166,11 +166,8 @@ proptest! {
 fn a_missing_name_turns_the_heads_into_what_the_entity_lacks() {
     let (genesis, change) = (name(0), name(1));
     let mut rests: Rests<&str> = Rests::new();
-    rests.hold("ada", change.clone(), [genesis.clone()]);
-    assert_eq!(
-        rests.frontier(&"ada"),
-        Frontier::Lacks([genesis.clone()].into())
-    );
+    rests.hold("ada", change, [genesis]);
+    assert_eq!(rests.frontier(&"ada"), Frontier::Lacks([genesis].into()));
     rests.hold("ada", genesis, []);
     assert_eq!(rests.frontier(&"ada"), Frontier::Heads([change].into()));
     assert_eq!(rests.frontier(&"bob"), Frontier::Heads(BTreeSet::new()));

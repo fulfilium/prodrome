@@ -112,12 +112,12 @@ where
                     (
                         name(register),
                         registers.frontier(register).names(),
-                        reading.iter().map(|stamp| stamp.name.clone()).collect(),
+                        reading.iter().map(|stamp| stamp.name).collect(),
                     )
                 })
                 .filter(|(_, frontier, _)| !frontier.is_empty())
                 .collect();
-            out.insert((genesis.clone(), key.as_ref().to_owned()), readings);
+            out.insert((*genesis, key.as_ref().to_owned()), readings);
         }
     }
     out

@@ -132,9 +132,8 @@ fn lay_out(root: &Path) {
             prose(n, 150)
         };
         let deps = last[entity].iter().cloned().collect();
-        let object = Envelope::Change(
-            mk_change(genesis.clone(), deps, record(entity, n, &body)).expect("valid"),
-        );
+        let object =
+            Envelope::Change(mk_change(genesis, deps, record(entity, n, &body)).expect("valid"));
         let name = seal_hash(&object);
         fs::write(
             objects.join(format!("{}.py", name.to_hex())),

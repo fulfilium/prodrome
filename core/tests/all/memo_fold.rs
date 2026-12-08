@@ -37,7 +37,7 @@ impl Node {
     }
 
     pub(crate) fn names(&self, into: &mut BTreeSet<Hash>) {
-        into.insert(self.name.clone());
+        into.insert(self.name);
         self.kids.iter().for_each(|kid| kid.names(into));
     }
 
@@ -215,7 +215,7 @@ pub(crate) fn apply(
         };
         let rebuilt = Node::new(label, kids);
         if relabelled || changed.len() > before {
-            changed.insert(rebuilt.name.clone());
+            changed.insert(rebuilt.name);
         }
         rebuilt
     }
@@ -252,12 +252,12 @@ fn expected(tree: &Node, changed: &BTreeSet<Hash>) -> BTreeSet<(Hash, usize, Out
         into: &mut BTreeSet<(Hash, usize, Outcome)>,
     ) {
         if changed.contains(&node.name) {
-            into.insert((node.name.clone(), depth, Outcome::Computed));
+            into.insert((node.name, depth, Outcome::Computed));
             node.kids
                 .iter()
                 .for_each(|kid| walk(kid, depth + 1, changed, into));
         } else {
-            into.insert((node.name.clone(), depth, Outcome::Hit));
+            into.insert((node.name, depth, Outcome::Hit));
         }
     }
     let mut into = BTreeSet::new();
@@ -316,7 +316,7 @@ proptest! {
         let seen: BTreeSet<_> = report
             .visits()
             .iter()
-            .map(|visit| (visit.name.clone(), visit.depth, visit.outcome))
+            .map(|visit| (visit.name, visit.depth, visit.outcome))
             .collect();
         prop_assert_eq!(seen.len(), report.visits().len(), "a node looked at twice");
         prop_assert_eq!(&seen, &expected(&edited, &changed));
@@ -379,8 +379,8 @@ proptest! {
         let tree = build(&shape, &mut labels);
         let mut cache = Cache::default();
         let _ = fold(&sum(), &tree, &mut cache);
-        let forged = tree.at(at.index(tree.size())).name.clone();
-        let key = memo::Key { function: sum().0, argument: forged.clone() };
+        let forged = tree.at(at.index(tree.size())).name;
+        let key = memo::Key { function: sum().0, argument: forged };
         let held = match cache.get(&key) {
             Lookup::Hit(value) => value,
             other => panic!("a folded node is held, got {other:?}"),

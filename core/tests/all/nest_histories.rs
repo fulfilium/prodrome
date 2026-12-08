@@ -55,11 +55,7 @@ pub(crate) fn sub<E: Schema>(schema: E::Vocabulary, label: &str) -> Sub<E> {
     let name = seal_hash(&object);
     let store = MemoryStore::at(schema);
     store
-        .receive(
-            [name.clone()].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
+        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
         .expect("a genesis verifies");
     Sub {
         store: store.in_genesis(name),
@@ -96,7 +92,7 @@ fn level<E: Schema<Key: AsRef<str>>>(replica: &impl Replica<E>) -> History<Hash>
             let at = object
                 .event()
                 .map_or_else(Path::root, |event| segment(event.key().as_ref()).into());
-            (at, name.clone())
+            (at, *name)
         })
         .collect()
 }
@@ -292,10 +288,10 @@ fn two_levels<I: Schema<Key: AsRef<str>>>(two: &Two<I>) -> Result<(), TestCaseEr
         .collect();
     for name in outer.objects().keys() {
         let past = nest.past(name).expect("in the nest");
-        let mut beneath = outer.closure([name.clone()]);
+        let mut beneath = outer.closure([*name]);
         beneath.remove(name);
         let mut saw = BTreeSet::new();
-        for write in outer.closure([name.clone()]) {
+        for write in outer.closure([*name]) {
             if let Some(heads) = two.seen.get(&write) {
                 for dag in &shelves {
                     let known: BTreeSet<Hash> = heads
@@ -322,7 +318,7 @@ fn two_levels<I: Schema<Key: AsRef<str>>>(two: &Two<I>) -> Result<(), TestCaseEr
     }
     for dag in &shelves {
         for name in dag.objects().keys() {
-            let mut beneath = dag.closure([name.clone()]);
+            let mut beneath = dag.closure([*name]);
             beneath.remove(name);
             prop_assert_eq!(nest.past(name), Some(beneath), "an inner past is inner");
         }
@@ -493,7 +489,7 @@ proptest! {
         for name in outer.objects().keys() {
             let past = nest.past(name).expect("in the nest");
             let mut saw = BTreeSet::new();
-            for write in outer.closure([name.clone()]) {
+            for write in outer.closure([*name]) {
                 if let Some(heads) = three.seen.get(&write) {
                     for middle in &middles {
                         let known = heads.iter().filter(|head| middle.get(head).is_some()).cloned();
@@ -527,7 +523,7 @@ fn an_outer_write_saw_exactly_the_heads_it_names() {
                 .event()
                 .is_some_and(|event| event.key().as_ref() == "r1")
         })
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .expect("the first review");
     let second = reviews
         .objects()
@@ -537,7 +533,7 @@ fn an_outer_write_saw_exactly_the_heads_it_names() {
                 .event()
                 .is_some_and(|event| event.key().as_ref() == "r2")
         })
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .expect("the second review");
     let (early, late): (Vec<_>, Vec<_>) = two
         .seen
@@ -588,7 +584,7 @@ impl Algebra<Nest> for Flatten {
 
 /// Every nest's name in the tree.
 fn names(nest: &Nest, into: &mut BTreeSet<Hash>) {
-    into.insert(nest.name().clone());
+    into.insert(*nest.name());
     for held in nest.held().values() {
         names(held, into);
     }
@@ -631,9 +627,9 @@ proptest! {
         let moved: BTreeSet<Hash> = new.difference(&old).cloned().collect();
         let middle = &after.held()[&held(&shelf(o))];
         let spine: BTreeSet<Hash> = [
-            after.name().clone(),
-            middle.name().clone(),
-            middle.held()[&held(&shelf(m))].name().clone(),
+            *after.name(),
+            *middle.name(),
+            *middle.held()[&held(&shelf(m))].name(),
         ]
         .into();
         prop_assert_eq!(&moved, &spine);

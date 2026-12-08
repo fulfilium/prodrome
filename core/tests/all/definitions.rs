@@ -127,7 +127,7 @@ fn prodrome_of(label: &str, events: Vec<Kept>) -> (Hash, Vec<Envelope<Kept>>) {
     let mut objects = vec![genesis];
     for event in events {
         objects.push(Envelope::Change(
-            mk_change(name.clone(), vec![], event).expect("a change"),
+            mk_change(name, vec![], event).expect("a change"),
         ));
     }
     (name, objects)
@@ -175,7 +175,7 @@ fn a_defined_prints_and_parses_and_a_refused_body_is_unread() {
             )
         })
         .collect();
-    prints.push((name.clone(), Ok(change.into_bytes())));
+    prints.push((name, Ok(change.into_bytes())));
     let dag: Dag<Kept> = Dag::from_prints(&kept(), prints, Sender::Stranger);
     let excluded = dag.excluded();
     assert_eq!(excluded.len(), 1);
@@ -290,7 +290,7 @@ fn two_replicas() -> [MemoryStore<Kept>; 2] {
         let memory = MemoryStore::at(kept());
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -345,12 +345,12 @@ fn a_call_read_through_a_ref_in_calls_the_bodies_of_its_own_prodrome() {
     assert_eq!(value("item-5"), Ok(Some(0.5)));
     assert_eq!(
         calls(row(&rows, "item-4")),
-        [Unexpanded::Undefined(lib.not.hash().clone())].into(),
+        [Unexpanded::Undefined(*lib.not.hash())].into(),
         "H holds no body of not"
     );
     assert_eq!(
         calls(row(&rows, "stray")),
-        [Unexpanded::Undefined(lib.unit.hash().clone())].into(),
+        [Unexpanded::Undefined(*lib.unit.hash())].into(),
         "G holds no body of unit"
     );
 }
@@ -407,7 +407,7 @@ fn the_limit_of_a_reading_is_its_policys() {
     }
     assert_eq!(
         calls(row(&short, "deep")),
-        [Unexpanded::TooLarge(lib.family[3].hash().clone(), 766)].into()
+        [Unexpanded::TooLarge(*lib.family[3].hash(), 766)].into()
     );
     assert_eq!(
         row(&short, "plain").value().map_err(|_| ()),
@@ -585,7 +585,7 @@ fn held_bodies(
         library
             .values()
             .flat_map(|b| b.iter())
-            .map(|body| body.hash().clone())
+            .map(|body| *body.hash())
             .collect()
     };
     let held = hashes(bodies);
@@ -721,8 +721,8 @@ fn sides_read_what_appends_rest_on(who: Who, nodes: &[Node<Kept>]) -> Result<(),
         for (key, stream) in prodrome {
             if let Side::Left(key) = key {
                 appended.insert(
-                    (genesis.clone(), key.clone()),
-                    stream.iter().map(|stamp| stamp.name.clone()).collect(),
+                    (*genesis, key.clone()),
+                    stream.iter().map(|stamp| stamp.name).collect(),
                 );
             }
         }
@@ -731,8 +731,8 @@ fn sides_read_what_appends_rest_on(who: Who, nodes: &[Node<Kept>]) -> Result<(),
     for (genesis, prodrome) in side.prodromes() {
         for (key, stream) in prodrome {
             read.insert(
-                (genesis.clone(), key.clone()),
-                stream.iter().map(|stamp| stamp.name.clone()).collect(),
+                (*genesis, key.clone()),
+                stream.iter().map(|stamp| stamp.name).collect(),
             );
         }
     }
@@ -828,7 +828,7 @@ fn begun<E: Schema>(vocabulary: &E::Vocabulary) -> [MemoryStore<E>; 2] {
         let memory = MemoryStore::at(vocabulary.clone());
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -849,7 +849,7 @@ fn named(nodes: Vec<Node<Definitions>>) -> BTreeMap<Word, [Vec<Hash>; 2]> {
     for prodrome in folded.prodromes().values() {
         for (key, stream) in prodrome {
             let names = |stamps: Vec<&prodrome::registers::Stamp<Definitions>>| {
-                stamps.iter().map(|stamp| stamp.name.clone()).collect()
+                stamps.iter().map(|stamp| stamp.name).collect()
             };
             out.insert(
                 key.clone(),
@@ -1059,13 +1059,13 @@ fn a_body_that_arrives_never_takes_a_number_away() {
         assert_eq!(value, None);
         assert_eq!(
             findings,
-            [Unexpanded::Undefined(lib.family[3].hash().clone())].into()
+            [Unexpanded::Undefined(*lib.family[3].hash())].into()
         );
         let (value, findings) = read(&after, 767, seconds);
         assert_eq!(value, None);
         assert_eq!(
             findings,
-            [Unexpanded::TooLarge(lib.identity.hash().clone(), 768)].into()
+            [Unexpanded::TooLarge(*lib.identity.hash(), 768)].into()
         );
     }
     assert_eq!(read(&after, prodrome::term::LIMIT, 3600).0, Some(Some(0.3)));

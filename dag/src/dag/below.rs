@@ -53,7 +53,7 @@ pub(super) fn findings<E: Schema>(folded: &Folded<E>) -> Vec<Finding> {
             let mut beneath = E::Registers::of_writes(stream, readings);
             if let Err(why) = beneath.grows(&write.event) {
                 findings.push(Finding::Below {
-                    write: write.name.clone(),
+                    write: write.name,
                     why,
                 });
             }

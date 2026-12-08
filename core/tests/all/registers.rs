@@ -272,18 +272,18 @@ impl Prodrome {
         );
         let name = seal_hash(&genesis);
         Prodrome {
-            dag: [(name.clone(), genesis)].into_iter().collect(),
+            dag: [(name, genesis)].into_iter().collect(),
             genesis: name,
         }
     }
 
     fn write(&mut self, deps: &[&Hash], event: TodoEvent<Todo>) -> Hash {
-        let deps = deps.iter().map(|dep| (*dep).clone()).collect();
-        let change = mk_change(self.genesis.clone(), deps, event).expect("a change");
+        let deps = deps.iter().map(|dep| *(*dep)).collect();
+        let change = mk_change(self.genesis, deps, event).expect("a change");
         let envelope = Envelope::Change(change);
         let name = seal_hash(&envelope);
         let mut objects = self.dag.objects().clone();
-        objects.insert(name.clone(), envelope);
+        objects.insert(name, envelope);
         self.dag = objects.into_iter().collect();
         name
     }
@@ -309,13 +309,13 @@ fn agreeing_twins_are_one_candidate() {
     let state = fold(&p.nodes());
     let (_, stream) = state.entities().next().expect("alpha");
     let registers = prodrome::fold::read(stream, None, &roster());
-    let mut twins = vec![one.clone(), two.clone()];
+    let mut twins = vec![one, two];
     twins.sort();
     assert_eq!(registers.state.names(), twins, "both are in the frontier");
     assert_eq!(registers.state.candidates().len(), 1, "one candidate");
     assert_eq!(registers.outcomes(), [None].into(), "and it reads open");
 
-    let genesis = Some(p.genesis.clone());
+    let genesis = Some(p.genesis);
     assert_eq!(
         deps_for(&state, &genesis, &reopened).expect("no register here is inflationary"),
         twins
@@ -335,7 +335,7 @@ fn deps_name_one_todo() {
     let mut p = Prodrome::new();
     let alpha = p.write(&[], mk_completed("alpha", at(1), "bob", "").expect("valid"));
     let state = fold(&p.nodes());
-    let genesis = Some(p.genesis.clone());
+    let genesis = Some(p.genesis);
     let beta = mk_completed("beta", at(2), "bob", "").expect("valid");
     assert!(deps_for(&state, &genesis, &beta)
         .expect("no register here is inflationary")
@@ -373,23 +373,23 @@ fn a_mixed_store_folds_a_todo_as_one_stream() {
     );
     let root_name = seal_hash(&root);
     let done = mk_sealed(
-        Some(root_name.clone()),
+        Some(root_name),
         mk_completed("alpha", at(2), "writer", "").expect("valid"),
     );
     let done_name = seal_hash(&done);
     let reopened = Envelope::Change(
         mk_change(
-            root_name.clone(),
-            vec![done_name.clone()],
+            root_name,
+            vec![done_name],
             mk_reopened("alpha", at(3), "writer", "").expect("valid"),
         )
         .expect("a change"),
     );
     let reopened_name = seal_hash(&reopened);
     let dag: Dag<TodoEvent<Todo>> = [
-        (root_name.clone(), root),
-        (done_name.clone(), done),
-        (reopened_name.clone(), reopened),
+        (root_name, root),
+        (done_name, done),
+        (reopened_name, reopened),
     ]
     .into_iter()
     .collect();

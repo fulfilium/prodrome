@@ -78,12 +78,8 @@ fn log(lines: usize, longest: u32) -> Vec<Leaf<()>> {
     for at in 0..lines {
         let name = memo::name(b"line", [&memo::name(&at.to_be_bytes(), [])]);
         let writer = draw(&name, b"writer", 0, WRITERS as u32 - 1) as usize;
-        let mut parents: Vec<Hash> = log
-            .last()
-            .map(|line| line.name.clone())
-            .into_iter()
-            .collect();
-        parents.extend(last_of[writer].replace(name.clone()));
+        let mut parents: Vec<Hash> = log.last().map(|line| line.name).into_iter().collect();
+        parents.extend(last_of[writer].replace(name));
         log.push(Leaf {
             bytes: draw(&name, b"line", 40, longest),
             parents,

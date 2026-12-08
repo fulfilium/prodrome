@@ -95,7 +95,7 @@ fn a_dag() -> impl Strategy<Value = Vec<(Hash, Envelope<Event>)>> {
                 let parents: BTreeSet<Hash> = picks
                     .iter()
                     .filter(|_| !objects.is_empty())
-                    .map(|pick| objects[pick.index(objects.len())].0.clone())
+                    .map(|pick| objects[pick.index(objects.len())].0)
                     .collect();
                 let mut parents: Vec<Hash> = parents.into_iter().collect();
                 let object = match parents.len() {
@@ -208,7 +208,7 @@ proptest! {
                 for parent in parents_of(envelope) {
                     prop_assert!(held.contains(&parent), "an object comes before its parent");
                 }
-                held.insert((*name).clone());
+                held.insert(*(*name));
             }
         }
         prop_assert_eq!(held.len(), dag.objects().len(), "the replica holds every object");

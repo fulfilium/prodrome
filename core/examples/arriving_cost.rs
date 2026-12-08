@@ -87,16 +87,15 @@ fn generate<E: Schema>(
 ) -> (Dag<E>, BTreeMap<Hash, Envelope<E>>) {
     let genesis = Envelope::Genesis(mk_genesis("home", &"0".repeat(32)).expect("a valid nonce"));
     let root = seal_hash(&genesis);
-    let mut objects = vec![(root.clone(), genesis)];
+    let mut objects = vec![(root, genesis)];
     let mut last: BTreeMap<usize, Hash> = BTreeMap::new();
     let mut change = |n: usize| {
         let entity = n / chain;
         let deps: Vec<Hash> = last.get(&entity).cloned().into_iter().collect();
-        let change = Envelope::Change(
-            mk_change(root.clone(), deps, event(n, entity)).expect("distinct deps"),
-        );
+        let change =
+            Envelope::Change(mk_change(root, deps, event(n, entity)).expect("distinct deps"));
         let name = seal_hash(&change);
-        last.insert(entity, name.clone());
+        last.insert(entity, name);
         (name, change)
     };
     for n in 0..size {
@@ -118,11 +117,11 @@ fn by_second_dag<E: Schema>(
     let closure = dag.closure(arriving.values().flat_map(prodrome::event::parents_of));
     let second: Dag<E> = closure
         .iter()
-        .filter_map(|name| dag.get(name).map(|object| (name.clone(), object.clone())))
+        .filter_map(|name| dag.get(name).map(|object| (*name, object.clone())))
         .chain(
             arriving
                 .iter()
-                .map(|(name, object)| (name.clone(), object.clone())),
+                .map(|(name, object)| (*name, object.clone())),
         )
         .collect();
     second

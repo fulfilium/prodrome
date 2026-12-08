@@ -68,7 +68,7 @@ fn two_replicas<E: Schema>(vocabulary: &E::Vocabulary) -> [MemoryStore<E>; 2] {
         let memory = MemoryStore::at(vocabulary.clone());
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -284,7 +284,7 @@ fn stream_of<'f>(
 }
 
 fn names<E: Schema>(stamps: Vec<&prodrome::registers::Stamp<E>>) -> Vec<Hash> {
-    stamps.into_iter().map(|stamp| stamp.name.clone()).collect()
+    stamps.into_iter().map(|stamp| stamp.name).collect()
 }
 
 /// The composed product of each entity of a side reads each register as the
@@ -611,23 +611,23 @@ fn legacy_chain(steps: &[Legacy]) -> Vec<(Hash, Envelope<Pair>)> {
     let mut tips: [Option<Hash>; 2] = [None, None];
     let put = |object: Envelope<Pair>, objects: &mut Vec<(Hash, Envelope<Pair>)>| {
         let name = seal_hash(&object);
-        objects.push((name.clone(), object));
+        objects.push((name, object));
         name
     };
     for (index, step) in steps.iter().enumerate() {
         match step {
             Legacy::Seal(branch, draw, at) => {
                 let at = moment(at - at % 64 + i64::try_from(index % 64).expect("small"));
-                let sealed = mk_sealed(tips[*branch].clone(), Both::of(draw.event(at)));
+                let sealed = mk_sealed(tips[*branch], Both::of(draw.event(at)));
                 tips[*branch] = Some(put(sealed, &mut objects));
             }
             Legacy::Merge => {
                 if let [Some(one), Some(other)] = &tips {
                     if one != other {
-                        let woven = mk_woven(vec![one.clone(), other.clone()], None)
-                            .expect("two distinct parents");
+                        let woven =
+                            mk_woven(vec![*one, *other], None).expect("two distinct parents");
                         let name = put(woven, &mut objects);
-                        tips = [Some(name.clone()), Some(name)];
+                        tips = [Some(name), Some(name)];
                     }
                 }
             }
@@ -672,11 +672,11 @@ where
         let mut kept: Vec<Hash> = writes
             .iter()
             .filter(|write| {
-                !writes.iter().any(|later| {
-                    later != *write && dag.closure([(**later).clone()]).contains(**write)
-                })
+                !writes
+                    .iter()
+                    .any(|later| later != *write && dag.closure([(**later)]).contains(**write))
             })
-            .map(|write| (*write).clone())
+            .map(|write| *(*write))
             .collect();
         kept.sort();
         let alone = read(stream, None, &Everything);
@@ -860,7 +860,7 @@ fn a_composed_store_holds_its_inflationary_side_to_its_reading() {
         u64::MAX,
     ));
     let objects = prodrome::laws::history(&events).expect("a history");
-    let fall = objects.last().expect("the fall").0.clone();
+    let fall = objects.last().expect("the fall").0;
     let dag: Dag<Pair> = objects.into_iter().collect();
     let first = dag
         .objects()
@@ -1046,12 +1046,7 @@ fn reads_todos_alike(
         fold(nodes)
             .prodromes()
             .iter()
-            .map(|(genesis, prodrome)| {
-                (
-                    genesis.clone(),
-                    prodrome::fold::env(prodrome, now, &roster()),
-                )
-            })
+            .map(|(genesis, prodrome)| (*genesis, prodrome::fold::env(prodrome, now, &roster())))
             .collect::<BTreeMap<_, _>>()
     };
     prop_assert_eq!(env(side), env(alone));
@@ -1170,14 +1165,14 @@ fn opened_at_a_composed_schema(layout: Layout) {
         .expect("reads")
         .objects()
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
     let held: BTreeMap<Hash, String> = composed
         .dag()
         .expect("reads")
         .objects()
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
     assert_eq!(held, before, "every object reads, and prints its own bytes");
     assert_eq!(composed.verify(), todos.verify());

@@ -106,7 +106,7 @@ fn names<E: Schema>(replica: &impl Replica<E>) -> Result<BTreeSet<Hash>, Broken>
         .dag
         .objects()
         .keys()
-        .cloned()
+        .copied()
         .collect())
 }
 
@@ -142,8 +142,8 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
         );
         let (name, print) = sealed(&genesis);
         let mut machine = Machine {
-            genesis: name.clone(),
-            wire: [(name.clone(), print)].into(),
+            genesis: name,
+            wire: [(name, print)].into(),
             replicas,
             shadows: [Shadow::empty(), Shadow::empty(), Shadow::empty()],
             bases: [Shadow::empty(), Shadow::empty(), Shadow::empty()],
@@ -159,7 +159,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             _scratch: scratch,
         };
         for who in Who::ALL {
-            machine.receive(who, [name.clone()].into())?;
+            machine.receive(who, [name].into())?;
         }
         Ok(machine)
     }
@@ -186,7 +186,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                 let theirs: Vec<Hash> = names(&self.replicas[from.index()])?.into_iter().collect();
                 for at in chosen {
                     if let Some(name) = theirs.get(at % theirs.len().max(1)) {
-                        self.accept(*from, *to, [name.clone()].into())?;
+                        self.accept(*from, *to, [*name].into())?;
                     }
                 }
                 Ok(())
@@ -312,7 +312,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                 format!("a receipt answered {taken:?}, which the replica does not all hold"),
             ));
         }
-        shadow.names.extend(taken.iter().cloned());
+        shadow.names.extend(taken.iter().copied());
         shadow.folded = extend(&shadow.folded, &nodes);
         Ok(())
     }
@@ -368,11 +368,11 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                 format!("an append again answered {again}, not {name}, or wrote"),
             ));
         }
-        let fresh: Vec<Hash> = after.difference(&before).cloned().collect();
+        let fresh: Vec<Hash> = after.difference(&before).copied().collect();
         let lawful = if fresh.is_empty() {
             before.contains(&name)
         } else {
-            fresh == [name.clone()]
+            fresh == [name]
         };
         if !lawful {
             return Err(Broken::of(
@@ -381,7 +381,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             ));
         }
         if let Some(print) = replica.kept(&name) {
-            self.wire.insert(name.clone(), print);
+            self.wire.insert(name, print);
         }
         self.emit(by, Layer::Replica, &fresh, &[])?;
         Ok(Some(name))
@@ -406,26 +406,26 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             .tips
             .iter()
             .filter(|tip| matches!(held.dag.get(tip), Some(Envelope::Change(_))))
-            .filter(|tip| !held.dag.closure([(*tip).clone()]).iter().any(ours))
+            .filter(|tip| !held.dag.closure([*(*tip)]).iter().any(ours))
             .collect();
         let Some(other) = others.get(dep % others.len().max(1)) else {
             return Ok(None);
         };
-        deps.push((*other).clone());
+        deps.push(*(*other));
         let change = Envelope::Change(
-            mk_change(self.genesis.clone(), deps, event.clone())
+            mk_change(self.genesis, deps, event.clone())
                 .map_err(failed(68, "a change with a foreign dep"))?,
         );
         let (name, print) = sealed(&change);
-        self.wire.insert(name.clone(), print);
+        self.wire.insert(name, print);
         self.faults.insert(
-            name.clone(),
+            name,
             Finding::Foreign {
-                change: name.clone(),
-                dep: (*other).clone(),
+                change: name,
+                dep: *(*other),
             },
         );
-        self.receive(by, [name.clone()].into())?;
+        self.receive(by, [name].into())?;
         Ok(Some(name))
     }
 
@@ -442,19 +442,14 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
         };
         let deps = heads(held.folded.stream(&prodrome, event.key()));
         let change = Envelope::Change(
-            mk_change(self.genesis.clone(), deps, event.clone())
+            mk_change(self.genesis, deps, event.clone())
                 .map_err(failed(68, "a change below its reading"))?,
         );
         let (name, print) = sealed(&change);
-        self.wire.insert(name.clone(), print);
-        self.faults.insert(
-            name.clone(),
-            Finding::Below {
-                write: name.clone(),
-                why,
-            },
-        );
-        self.receive(by, [name.clone()].into())?;
+        self.wire.insert(name, print);
+        self.faults
+            .insert(name, Finding::Below { write: name, why });
+        self.receive(by, [name].into())?;
         Ok(Some(name))
     }
 
@@ -471,21 +466,15 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             key.sign(object)
         } else {
             Signed {
-                object: object.clone(),
+                object: *object,
                 ..key.sign(&Hash::of_bytes(b"another object"))
             }
         };
         let (name, print) = sealed::<E>(&Envelope::Signed(signed));
-        self.wire.insert(name.clone(), print);
-        self.keys
-            .signed(name.clone(), object.clone(), of, generation, verifies);
+        self.wire.insert(name, print);
+        self.keys.signed(name, *object, of, generation, verifies);
         if !verifies {
-            self.faults.insert(
-                name.clone(),
-                Finding::Forged {
-                    signed: name.clone(),
-                },
-            );
+            self.faults.insert(name, Finding::Forged { signed: name });
         }
         self.receive(by, [name].into())
     }
@@ -534,7 +523,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             }
             Refusal::Orphan => sealed::<E>(&Envelope::Snapshot(
                 mk_snapshot(
-                    self.genesis.clone(),
+                    self.genesis,
                     vec![Hash::of_bytes(format!("absent {with}").as_bytes())],
                     None,
                 )
@@ -548,12 +537,8 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             .keys()
             .filter(|name| !before.contains(*name))
             .collect();
-        let mut seeds: BTreeSet<Hash> = [bad.clone()].into();
-        seeds.extend(
-            lacked
-                .get(with % lacked.len().max(1))
-                .map(|name| (*name).clone()),
-        );
+        let mut seeds: BTreeSet<Hash> = [bad].into();
+        seeds.extend(lacked.get(with % lacked.len().max(1)).map(|name| *(*name)));
         let wire = &self.wire;
         let offered = replica.receive(
             seeds,
@@ -584,14 +569,14 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
         let mut seeds = BTreeSet::new();
         if let Some((generation, key)) = self.keys.current(by) {
             let revocation = mk_key_revoked(
-                self.genesis.clone(),
-                held.tips.iter().cloned().collect(),
+                self.genesis,
+                held.tips.iter().copied().collect(),
                 by.actor(),
                 key.public(),
             )
             .map_err(failed(68, "a revocation"))?;
             let name = self.rooted(Root::First, &Envelope::KeyRevoked(revocation), &mut seeds);
-            let kept = held.dag.objects().keys().cloned().collect();
+            let kept = held.dag.objects().keys().copied().collect();
             self.keys.revoked(name, by, generation, kept);
         }
         let generation = self.keys.next(by);
@@ -599,7 +584,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
         let name = self.rooted(
             Root::First,
             &Envelope::KeyAdded(KeyAdded {
-                genesis: self.genesis.clone(),
+                genesis: self.genesis,
                 actor: by.actor(),
                 key: key.public(),
             }),
@@ -617,13 +602,13 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                     .event()
                     .is_some_and(|event| *event.actor() == by.actor())
             })
-            .map(|(name, _)| name.clone())
+            .map(|(name, _)| *name)
             .collect();
         let mut signatures = BTreeSet::new();
         for object in mine {
             let (name, print) = sealed::<E>(&Envelope::Signed(key.sign(&object)));
-            self.wire.insert(name.clone(), print);
-            self.keys.signed(name.clone(), object, by, generation, true);
+            self.wire.insert(name, print);
+            self.keys.signed(name, object, by, generation, true);
             signatures.insert(name);
         }
         if signatures.is_empty() {
@@ -637,10 +622,10 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
     fn rooted(&mut self, root: Root, object: &Envelope<E>, seeds: &mut BTreeSet<Hash>) -> Hash {
         let (name, print) = sealed(object);
         let (signature, signed) = sealed::<E>(&Envelope::Signed(self::root(root).sign(&name)));
-        self.wire.insert(name.clone(), print);
-        self.wire.insert(signature.clone(), signed);
+        self.wire.insert(name, print);
+        self.wire.insert(signature, signed);
         seeds.insert(signature);
-        seeds.insert(name.clone());
+        seeds.insert(name);
         name
     }
 
@@ -653,15 +638,15 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
             return Ok(());
         };
         let revocation = mk_key_revoked(
-            self.genesis.clone(),
-            held.tips.iter().cloned().collect(),
+            self.genesis,
+            held.tips.iter().copied().collect(),
             of.actor(),
             secret(of, generation).public(),
         )
         .map_err(failed(68, "a revocation"))?;
         let mut seeds = BTreeSet::new();
         let name = self.rooted(root, &Envelope::KeyRevoked(revocation), &mut seeds);
-        let kept = held.dag.objects().keys().cloned().collect();
+        let kept = held.dag.objects().keys().copied().collect();
         self.keys.revoked(name, of, generation, kept);
         self.receive(by, seeds)
     }
@@ -685,7 +670,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                     function: function(at),
                     argument: frontier(&held.tips),
                 };
-                self.instants.insert(key.function.clone(), at);
+                self.instants.insert(key.function, at);
                 match self.memo.get(&key) {
                     Lookup::Hit(kept) => match kept.differs(&fresh) {
                         Some(difference) => Err(Broken::of(
@@ -710,14 +695,13 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
     /// `by` writes a snapshot of its tips, and records the reading at it.
     fn snapshot(&mut self, n: usize, by: Who) -> Result<(), Broken> {
         let held = self.held(by)?;
-        let snapshot =
-            match attest(&held.dag, self.genesis.clone()).map_err(failed(28, "a snapshot"))? {
-                Attestation::Standing(_) => return Ok(()),
-                Attestation::Fresh(snapshot) => snapshot,
-            };
+        let snapshot = match attest(&held.dag, self.genesis).map_err(failed(28, "a snapshot"))? {
+            Attestation::Standing(_) => return Ok(()),
+            Attestation::Fresh(snapshot) => snapshot,
+        };
         let (name, print) = sealed::<E>(&Envelope::Snapshot(snapshot));
-        self.wire.insert(name.clone(), print);
-        self.receive(by, [name.clone()].into())?;
+        self.wire.insert(name, print);
+        self.receive(by, [name].into())?;
         let held = self.held(by)?;
         let tips: BTreeSet<Hash> = [name].into();
         let reading = Reading::at_down_set(&held.dag, &tips, None, &self.policy)
@@ -850,7 +834,7 @@ impl<E: Schema, P: Policy<E> + Clone> Machine<E, P> {
                 format!("its heads {heads:?} are not its history's"),
             ));
         }
-        let objects: BTreeSet<Hash> = held.dag.objects().keys().cloned().collect();
+        let objects: BTreeSet<Hash> = held.dag.objects().keys().copied().collect();
         if shadow.names != objects {
             return Err(says(
                 68,

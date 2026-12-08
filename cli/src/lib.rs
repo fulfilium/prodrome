@@ -525,7 +525,7 @@ fn taken(
         }
         Target::Here(id) => prodrome::fpl::Node::new(writable.home.clone(), id.as_str()),
         Target::There(genesis, id) => {
-            prodrome::fpl::Node::new(Prodrome::Genesis(genesis.clone()), id.as_str())
+            prodrome::fpl::Node::new(Prodrome::Genesis(*genesis), id.as_str())
         }
     };
     let todo = match &target {
@@ -539,7 +539,7 @@ fn taken(
     )?;
     let mut links = prodrome::fpl::Links::new(rows.stores());
     let home: Genesis = match &writable.home {
-        Prodrome::Genesis(genesis) => Some(genesis.clone()),
+        Prodrome::Genesis(genesis) => Some(*genesis),
         Prodrome::Legacy => None,
     };
     let refused = |why: String| {

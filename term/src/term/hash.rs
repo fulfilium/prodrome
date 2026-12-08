@@ -105,14 +105,14 @@ pub fn stored(term: &Term, object: &Hash, holder: &mut impl Holder<Hash>) -> (Ha
             b"prodrome-term Term::hash of an object's term, SPEC 7.4",
             [],
         ),
-        argument: object.clone(),
+        argument: *object,
     };
     match holder.get(&key) {
         Lookup::Hit(hash) => (hash, Outcome::Hit),
         Lookup::Finding(_) => (term.hash(), Outcome::Finding),
         Lookup::Miss => {
             let hash = term.hash();
-            match holder.add(key, hash.clone()) {
+            match holder.add(key, hash) {
                 Ok(()) => (hash, Outcome::Computed),
                 Err(_) => (hash, Outcome::Finding),
             }

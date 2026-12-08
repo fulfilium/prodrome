@@ -45,15 +45,11 @@ fn answer(text: Result<String, wasm_bindgen::JsError>) -> Value {
 fn a_declared_store_reads_and_appends_through_the_exports() {
     let genesis = Envelope::Genesis(mk_genesis("inbox", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
-    let change = |deps: Vec<_>, event| {
-        Envelope::Change(mk_change(root.clone(), deps, event).expect("a change"))
-    };
+    let change =
+        |deps: Vec<_>, event| Envelope::Change(mk_change(root, deps, event).expect("a change"));
     let standing = change(vec![], event(Says::Moved(State::Standing), 1, "ana"));
     let under = seal_hash(&standing);
-    let sent = change(
-        vec![under.clone()],
-        event(Says::Moved(State::Sent), 2, "ana"),
-    );
+    let sent = change(vec![under], event(Says::Moved(State::Sent), 2, "ana"));
     let dismissed = change(vec![under], event(Says::Moved(State::Dismissed), 2, "bo"));
     let tags = change(
         vec![],

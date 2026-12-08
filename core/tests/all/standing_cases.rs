@@ -634,9 +634,9 @@ impl Log {
         let mut names: Vec<Hash> = Vec::new();
         let mut objects = Vec::new();
         for (event, parent) in &self.events {
-            let envelope = mk_sealed(parent.map(|i| names[i].clone()), event.clone());
+            let envelope = mk_sealed(parent.map(|i| names[i]), event.clone());
             let name = seal_hash(&envelope);
-            names.push(name.clone());
+            names.push(name);
             objects.push((name, envelope));
         }
         let dag: Dag<Event> = objects.into_iter().collect();
@@ -1024,9 +1024,7 @@ fn a_finding_spreads_through_a_reference() {
         Env::new(),
     );
     let set = set_of(&Stores::new(), Some(&home)).defining(Prodrome::Legacy, library.all());
-    let finding = [prodrome::term::Unexpanded::Undefined(
-        library.unheld.clone(),
-    )];
+    let finding = [prodrome::term::Unexpanded::Undefined(library.unheld)];
     assert_value(&read(&set, &legacy("x"), day(4)), 0.4);
     assert_value(&read(&set, &legacy("y"), day(4)), 0.4);
     assert_eq!(read(&set, &legacy("x"), day(6)), unexpanded(&finding));
@@ -1095,8 +1093,6 @@ fn a_ref_in_reads_a_call_with_the_bodies_of_its_own_store() {
     assert_value(&read(&set, &in_store(1, "x"), at), 0.7);
     assert_eq!(
         read(&set, &in_store(1, "z"), at),
-        unexpanded(&[prodrome::term::Unexpanded::Undefined(
-            library.not.hash().clone()
-        )])
+        unexpanded(&[prodrome::term::Unexpanded::Undefined(*library.not.hash())])
     );
 }

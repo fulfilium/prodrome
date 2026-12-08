@@ -58,7 +58,7 @@ fn replica(label: &str) -> (Hash, MemoryStore<Kept>) {
     let memory = MemoryStore::at(kept());
     memory
         .receive(
-            [name.clone()].into(),
+            [name].into(),
             &|held| (*held == name).then(|| print.clone()),
             Sender::Stranger,
         )
@@ -381,8 +381,8 @@ fn holds(history: &History) -> Result<(), TestCaseError> {
     let through: &[&MemoryStore<Kept>] = if history.through { &[&one] } else { &[] };
     let read = set(&items, through, w, &policy);
     let node = match history.source {
-        (true, key) => Node::new(Prodrome::Genesis(claims.clone()), key),
-        (false, key) => Node::new(Prodrome::Genesis(items_genesis.clone()), key),
+        (true, key) => Node::new(Prodrome::Genesis(claims), key),
+        (false, key) => Node::new(Prodrome::Genesis(items_genesis), key),
     };
     let mut links = Links::new(&read);
     let linked = links.link(&node);

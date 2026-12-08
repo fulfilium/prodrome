@@ -139,7 +139,7 @@ proptest! {
                     }
                 }
                 Step::Arrive(pick) => {
-                    let seed: BTreeSet<Hash> = [pick.get(&theirs).clone()].into();
+                    let seed: BTreeSet<Hash> = [*pick.get(&theirs)].into();
                     let print = |name: &Hash| there.print(name);
                     let to_disk = disk.receive(seed.clone(), &print, Sender::Stranger).expect("receives");
                     let to_memory = memory.receive(seed, &print, Sender::Stranger).expect("receives");
@@ -211,7 +211,7 @@ proptest! {
             .collect();
         drop(held);
         prop_assume!(lacked.len() >= 2);
-        accept(&there, &overlay, [lacked[0].clone()].into(), Sender::Stranger).expect("accepts");
+        accept(&there, &overlay, [lacked[0]].into(), Sender::Stranger).expect("accepts");
         prop_assert!(changes_in_place(&there, &overlay), "an overlay copied its DAG");
     }
 
@@ -252,12 +252,12 @@ proptest! {
                     }
                 }
                 Layered::Arrive(pick) => {
-                    let seed: BTreeSet<Hash> = [pick.get(&theirs).clone()].into();
+                    let seed: BTreeSet<Hash> = [*pick.get(&theirs)].into();
                     overlay.receive(seed.clone(), &print, Sender::Stranger).expect("receives");
                     union.receive(seed, &print, Sender::Stranger).expect("receives");
                 }
                 Layered::Beneath(pick) => {
-                    let seed: BTreeSet<Hash> = [pick.get(&theirs).clone()].into();
+                    let seed: BTreeSet<Hash> = [*pick.get(&theirs)].into();
                     for store in [&disk, &union, &beneath] {
                         store.receive(seed.clone(), &print, Sender::Stranger).expect("receives");
                     }
@@ -302,14 +302,14 @@ proptest! {
         let union = reading(&overlay);
         let own: Vec<Hash> = union.objects.difference(&parent).cloned().collect();
         prop_assume!(!own.is_empty());
-        let picked: BTreeSet<Hash> = picks.iter().map(|pick| pick.get(&own).clone()).collect();
+        let picked: BTreeSet<Hash> = picks.iter().map(|pick| *pick.get(&own)).collect();
         let dag = overlay.held().expect("reads").dag;
         let chosen: BTreeSet<Hash> = dag.closure(picked.clone()).difference(&parent).cloned().collect();
 
         let taken = overlay.accept(chosen.clone()).expect("accepts");
         prop_assert_eq!(taken.iter().cloned().collect::<BTreeSet<Hash>>(), chosen.clone());
         for (n, name) in taken.iter().enumerate() {
-            let above = dag.closure([name.clone()]);
+            let above = dag.closure([*name]);
             prop_assert!(
                 taken[n + 1..].iter().all(|later| !above.contains(later)),
                 "parents first"

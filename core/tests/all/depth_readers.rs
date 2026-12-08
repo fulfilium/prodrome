@@ -70,7 +70,7 @@ fn objects(specs: &[(String, Term)]) -> Vec<registers::Node<Event>> {
         .expect("an event");
         let envelope = mk_sealed(prev, event);
         let hash = seal_hash(&envelope);
-        prev = Some(hash.clone());
+        prev = Some(hash);
         sealed.push((hash, envelope));
     }
     sealed
@@ -227,7 +227,7 @@ fn a_conflict_compiled_in_a_member_keeps_the_bound() {
     let reader = mk_ref_in(genesis.to_hex(), "x".to_owned()).expect("a ref in");
     let stores = Stores::new()
         .with(
-            Prodrome::Genesis(genesis.clone()),
+            Prodrome::Genesis(genesis),
             Member {
                 specs: BTreeMap::from([("x".to_owned(), x)]),
                 env,

@@ -967,12 +967,12 @@ pub fn sign<E: Schema>(
     write(replica, None, |store| {
         store
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|wanted| (*wanted == name).then(|| print.clone()),
                 Sender::Stranger,
             )
             .map_err(|e| e.to_string())?;
-        Ok(name.clone())
+        Ok(name)
     })
 }
 
@@ -1059,7 +1059,7 @@ fn write<E: Schema>(
     }
     let name = appended?;
     if let Some(object) = replica.history.get(&name).filter(|_| !one) {
-        Arc::make_mut(&mut replica.prints).extend([(name.clone(), object.clone())]);
+        Arc::make_mut(&mut replica.prints).extend([(name, object.clone())]);
     }
     let mut objects = Vec::new();
     let sent = replica.sent.iter().any(|sent| sent.hash == name.to_hex());

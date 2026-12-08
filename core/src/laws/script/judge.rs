@@ -42,7 +42,7 @@ pub(super) fn judged<E: Schema>(held: &Held<E>, genesis: &Hash, event: &E) -> Ju
         .iter()
         .find(|stamp| canonical(&*stamp.event) == print)
     {
-        return Judged::Twin(twin.name.clone());
+        return Judged::Twin(twin.name);
     }
     for reference in event.references() {
         if let Some(ref why @ Unmet::Mistyped { ref to }) = held.dag.unmet(&reference) {
@@ -57,7 +57,7 @@ pub(super) fn judged<E: Schema>(held: &Held<E>, genesis: &Hash, event: &E) -> Ju
     }
     let written = read(stream, None, &Everything)
         .grows(event)
-        .and_then(|()| mk_change(genesis.clone(), heads(stream), event.clone()));
+        .and_then(|()| mk_change(*genesis, heads(stream), event.clone()));
     match written {
         Ok(change) => Judged::Writes(Hash::of_bytes(
             canonical_envelope(&Envelope::Change(change)).as_bytes(),
@@ -94,7 +94,7 @@ fn heads<E: Schema>(stream: &[Stamp<E>]) -> Vec<Hash> {
     let mut heads: Vec<Hash> = stream
         .iter()
         .filter(|stamp| !stream.iter().any(|other| other.descends(stamp)))
-        .map(|stamp| stamp.name.clone())
+        .map(|stamp| stamp.name)
         .collect();
     heads.sort();
     heads

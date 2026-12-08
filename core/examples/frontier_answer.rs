@@ -47,15 +47,15 @@ fn objects() -> Objects {
         let at = Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant");
         let event: Event =
             mk_created(&format!("todo-{n}"), at, "ada", "", "").expect("a valid event");
-        let other = heads[(writer + 1) % WRITERS].clone();
-        let object = match (heads[writer].clone(), other) {
+        let other = heads[(writer + 1) % WRITERS];
+        let object = match (heads[writer], other) {
             (Some(own), Some(other)) if step % MERGE_EVERY == MERGE_EVERY - 1 => {
                 mk_woven(vec![own, other], Some(event)).expect("two distinct parents")
             }
             (own, _) => mk_sealed(own, event),
         };
         let name = seal_hash(&object);
-        heads[writer] = Some(name.clone());
+        heads[writer] = Some(name);
         objects.insert(name, object);
     }
     objects

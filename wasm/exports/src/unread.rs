@@ -116,7 +116,7 @@ fn tagged(objects: &[(Hash, Envelope<Declared>)]) -> BTreeSet<Hash> {
                 |event| matches!(event.to_value(), Literal::Call(call) if call.name == "Tagged"),
             )
         })
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .collect()
 }
 
@@ -178,7 +178,7 @@ proptest! {
             let why = out["why"].as_str().expect("why");
             prop_assert!(why.starts_with("failed to parse: Tagged"), "{}", why);
             let resting = names(&out["resting"]);
-            let above: BTreeSet<Hash> = whole.above([name.clone()]);
+            let above: BTreeSet<Hash> = whole.above([name]);
             prop_assert!(resting.is_subset(&above), "only what rests on {}", name);
             prop_assert!(resting.is_disjoint(&unreadable), "an unreadable print is no object");
             left_out.extend(resting);
@@ -220,7 +220,7 @@ proptest! {
         let broken: BTreeSet<Hash> = report
             .iter()
             .filter_map(|finding| match finding {
-                Finding::Broken { at, .. } => Some(at.clone()),
+                Finding::Broken { at, .. } => Some(*at),
                 _ => None,
             })
             .collect();

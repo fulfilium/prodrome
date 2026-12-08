@@ -112,7 +112,7 @@ fn time<E: Schema>(vocabulary: E::Vocabulary, prodrome: Prodrome, writes: Vec<E>
     let mut prints: BTreeMap<Hash, Vec<u8>> = BTreeMap::new();
     let mut put = |object: &Envelope<E>| {
         let name = seal_hash(object);
-        prints.insert(name.clone(), canonical_envelope(object).into_bytes());
+        prints.insert(name, canonical_envelope(object).into_bytes());
         name
     };
     let mut seeds = Vec::new();
@@ -122,7 +122,7 @@ fn time<E: Schema>(vocabulary: E::Vocabulary, prodrome: Prodrome, writes: Vec<E>
                 Envelope::Genesis(mk_genesis("wide-run", &"0".repeat(32)).expect("a genesis"));
             let genesis = put(&genesis);
             for write in writes {
-                let change = mk_change(genesis.clone(), Vec::new(), write).expect("a change");
+                let change = mk_change(genesis, Vec::new(), write).expect("a change");
                 seeds.push(put(&Envelope::Change(change)));
             }
         }

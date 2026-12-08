@@ -228,7 +228,7 @@ pub fn public_of(secret: &SigningKey) -> PublicKey {
 #[doc(hidden)]
 pub fn signed_by(secret: &SigningKey, object: &Hash) -> Signed {
     Signed {
-        object: object.clone(),
+        object: *object,
         key: public_of(secret),
         signature: Signature(hex(&secret.sign(&message(object)).to_bytes())),
     }

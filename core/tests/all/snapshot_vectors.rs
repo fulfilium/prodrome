@@ -34,7 +34,7 @@ fn store(label: &str) -> (Hash, MemoryStore<Kept>) {
     let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"));
     memory
         .receive(
-            [name.clone()].into(),
+            [name].into(),
             &|held| (*held == name).then(|| print.clone()),
             Sender::Stranger,
         )

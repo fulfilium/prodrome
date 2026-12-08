@@ -62,7 +62,7 @@ fn state_of(stamp: &Stamp<Proposal>) -> State {
 fn folded(objects: &Objects) -> Folded<Proposal> {
     let dag: Dag<Proposal> = objects
         .iter()
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect();
     fold(&dag.nodes().expect("a history"))
 }
@@ -141,7 +141,7 @@ fn agree(got: &BTreeMap<Id, Values>, want: &BTreeMap<Id, Values>) -> bool {
 /// included.
 fn down_set(history: &[(Hash, Envelope<Proposal>)], seeds: &[usize]) -> Objects {
     let dag: Dag<Proposal> = history.iter().cloned().collect();
-    let held = dag.closure(seeds.iter().map(|at| history[at % history.len()].0.clone()));
+    let held = dag.closure(seeds.iter().map(|at| history[at % history.len()].0));
     history
         .iter()
         .filter(|(name, _)| held.contains(name))
@@ -173,7 +173,7 @@ proptest! {
     ) {
         let history = history(&draw.events);
         let (a, b) = (down_set(&history, &a), down_set(&history, &b));
-        let union: Objects = a.iter().chain(&b).map(|(n, o)| (n.clone(), o.clone())).collect();
+        let union: Objects = a.iter().chain(&b).map(|(n, o)| (*n, o.clone())).collect();
         let (read_a, read_b, read_union) = (readings(&a), readings(&b), readings(&union));
         let mut joined = read_a.clone();
         for (key, values) in &read_b {
@@ -203,7 +203,7 @@ proptest! {
         let mut below = BTreeSet::new();
         for (name, object) in &objects {
             let Some(event) = object.event() else { continue };
-            let beneath = dag.closure([name.clone()]);
+            let beneath = dag.closure([*name]);
             let lower = beneath.iter().filter(|other| *other != name).filter_map(|other| {
                 objects.get(other).and_then(Envelope::event)
             });
@@ -219,7 +219,7 @@ proptest! {
                 }
             });
             if falls {
-                below.insert(name.clone());
+                below.insert(*name);
             }
         }
         let found: Vec<Hash> = dag
@@ -315,7 +315,7 @@ proptest! {
             for (_, stream) in held.folded.entities() {
                 let registers = read(stream, None, &Everything);
                 let names = |stamps: Vec<&Stamp<Proposal>>| -> Vec<Hash> {
-                    stamps.into_iter().map(|stamp| stamp.name.clone()).collect()
+                    stamps.into_iter().map(|stamp| stamp.name).collect()
                 };
                 prop_assert_eq!(
                     names(registers.reading(Field::State)),
@@ -396,7 +396,7 @@ fn a_write_below_its_reading_is_taken_and_does_not_lower_it() {
     let over = store.append(dismissed).expect("appends");
     assert!(store.append(failed.clone()).is_err(), "the append refuses");
     let genesis = store.held().expect("reads").dag.geneses();
-    let genesis = genesis.first().expect("one genesis").clone();
+    let genesis = *genesis.first().expect("one genesis");
     let change = Envelope::Change(
         prodrome::change::mk_change(genesis, vec![over], failed).expect("a change"),
     );
@@ -404,20 +404,16 @@ fn a_write_below_its_reading_is_taken_and_does_not_lower_it() {
     let name = seal_hash(&change);
     assert_eq!(
         store
-            .receive(
-                [name.clone()].into(),
-                &|_| Some(print.clone()),
-                Sender::Stranger
-            )
+            .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
             .expect("the receipt takes a valid object"),
-        vec![name.clone()]
+        vec![name]
     );
     let held = store.held().expect("reads");
     let objects: Objects = held
         .dag
         .objects()
         .iter()
-        .map(|(n, o)| (n.clone(), o.clone()))
+        .map(|(n, o)| (*n, o.clone()))
         .collect();
     assert_eq!(
         readings(&objects)[&Id("p-1".to_owned())].state,
@@ -541,7 +537,7 @@ fn reads_its_frontier(who: Who, held: &Held<Proposal>) -> Result<(), Broken> {
     for (key, stream) in held.folded.entities() {
         let registers = read(stream, None, &Everything);
         let names = |stamps: Vec<&Stamp<Proposal>>| -> Vec<Hash> {
-            stamps.into_iter().map(|stamp| stamp.name.clone()).collect()
+            stamps.into_iter().map(|stamp| stamp.name).collect()
         };
         let state = names(registers.frontier(Field::State).reading::<StateRegister>());
         let tags = names(registers.frontier(Field::Tags).reading::<TagsRegister>());
@@ -653,7 +649,7 @@ fn pairwise<E: prodrome::schema::Schema>(dag: &Dag<E>) -> Vec<Hash> {
                 beneath.join(earlier);
             }
             if beneath.grows(&stamp.event).is_err() {
-                below.push(stamp.name.clone());
+                below.push(stamp.name);
             }
         }
     }

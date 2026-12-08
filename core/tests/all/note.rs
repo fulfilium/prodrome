@@ -91,7 +91,7 @@ fn two_replicas() -> [MemoryStore<Note>; 2] {
         let memory = MemoryStore::default();
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -109,7 +109,7 @@ fn held(replica: &MemoryStore<Note>) -> (Vec<Hash>, BTreeMap<Only, Vec<Hash>>) {
     let reading = registers
         .reading(Only)
         .iter()
-        .map(|stamp| stamp.name.clone())
+        .map(|stamp| stamp.name)
         .collect();
     (reading, registers.conflicts())
 }

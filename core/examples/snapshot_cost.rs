@@ -119,9 +119,9 @@ fn best(mut run: impl FnMut()) -> Duration {
 fn worked_case() {
     let body = |text: &str| fpl::parse_body(text).expect("a body");
     let not = body("Gate(gate=Arg(index=0, sort='term'), body=Offset(delta=-1.0, term=Arg(index=0, sort='term')))");
-    let n = not.hash().clone();
+    let n = *not.hash();
     let or = body(&format!("Call(definition='{n}', args=(Conj(terms=(Call(definition='{n}', args=(Arg(index=0, sort='term'),)), Call(definition='{n}', args=(Arg(index=1, sort='term'),))), p=0.0),))"));
-    let o = or.hash().clone();
+    let o = *or.hash();
     let claim = body(&format!("Call(definition='{o}', args=(Flat(value=Arg(index=0, sort='unit')), Call(definition='{n}', args=(Flat(value=Arg(index=1, sort='unit')),))))"));
     let call = fpl::parse_term(&format!(
         "Call(definition='{}', args=(0.7, 0.4))",

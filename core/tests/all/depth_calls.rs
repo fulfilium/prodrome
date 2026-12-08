@@ -39,7 +39,7 @@ fn body(text: &str) -> Body {
 /// the parse, which refuses a literal deeper than 128 levels.
 fn call_of(definition: &Body, arg: Term) -> Term {
     Term::new(TermF::Call {
-        definition: definition.hash().clone(),
+        definition: *definition.hash(),
         args: vec![Argument::Term(arg)],
     })
 }
@@ -50,7 +50,7 @@ fn call_of(definition: &Body, arg: Term) -> Term {
 fn chain(length: usize, wrap: &str) -> Vec<Body> {
     let mut bodies = vec![body("Arg(index=0, sort='term')")];
     for _ in 0..length {
-        let below = bodies.last().expect("a body").hash().clone();
+        let below = *bodies.last().expect("a body").hash();
         let argument = wrap.replace("ARG", "Arg(index=0, sort='term')");
         bodies.push(body(&format!(
             "Call(definition='{below}', args=({argument},))"
@@ -87,7 +87,7 @@ fn reads(bodies: &[Body], expands: bool, depth: usize, finding: &Unexpanded) {
             &Node::new(Prodrome::Legacy, "t"),
             &store(call.clone(), held.clone()),
         );
-        let made = mk_call(&held, last.hash().clone(), vec![Argument::Term(flat())]);
+        let made = mk_call(&held, *last.hash(), vec![Argument::Term(flat())]);
         assert!(expanded.depth() <= DEPTH);
         if expands {
             assert_eq!(expanded.finding(), None, "{} bodies", bodies.len());
@@ -117,11 +117,11 @@ fn reads(bodies: &[Body], expands: bool, depth: usize, finding: &Unexpanded) {
 fn a_chain_of_calls_nests_within_the_bound_or_is_too_deep() {
     for length in [DEPTH - 3, DEPTH - 2, DEPTH - 1, DEPTH, DEPTH + 1, 5_000] {
         let bodies = chain(length, "ARG");
-        let last = bodies.last().expect("a body").hash().clone();
+        let last = *bodies.last().expect("a body").hash();
         reads(&bodies, length + 2 <= DEPTH, 0, &Unexpanded::TooDeep(last));
     }
     let bodies = chain(5_000, "ARG");
-    let unheld = bodies[0].hash().clone();
+    let unheld = *bodies[0].hash();
     let held: Vec<Body> = bodies[1..].to_vec();
     reads(&held, false, 0, &Unexpanded::Undefined(unheld));
 }
@@ -136,7 +136,7 @@ fn a_chain_of_drafted_arguments_nests_within_the_bound_or_is_too_deep() {
     let half = (DEPTH - 2) / 2;
     for length in [half - 1, half, half + 1] {
         let bodies = chain(length, "Offset(delta=0.0, term=ARG)");
-        let last = bodies.last().expect("a body").hash().clone();
+        let last = *bodies.last().expect("a body").hash();
         reads(
             &bodies,
             2 * length + 2 <= DEPTH,
@@ -196,7 +196,7 @@ fn a_call_starts_at_the_depth_of_its_place() {
         } else {
             assert_eq!(
                 expanded.finding(),
-                Some(Unexpanded::TooDeep(identity.hash().clone())),
+                Some(Unexpanded::TooDeep(*identity.hash())),
                 "{k} around {m}"
             );
         }
@@ -205,10 +205,7 @@ fn a_call_starts_at_the_depth_of_its_place() {
     let bodies = library().all().with(deep.clone());
     let term = shifts(DEPTH, call_of(&deep, flat()));
     let expanded = on_one_mib(|| expand(&term, &bodies, LIMIT));
-    assert_eq!(
-        expanded.finding(),
-        Some(Unexpanded::TooDeep(deep.hash().clone()))
-    );
+    assert_eq!(expanded.finding(), Some(Unexpanded::TooDeep(*deep.hash())));
     assert_eq!(expanded.depth(), DEPTH);
 }
 
@@ -232,7 +229,7 @@ fn a_call_too_deep_inside_an_argument_names_the_call_of_the_term() {
         assert_eq!(expand(&alone, &bodies, LIMIT).finding(), None);
         assert_eq!(
             expand(&inside, &bodies, LIMIT).finding(),
-            Some(Unexpanded::TooDeep(identity.hash().clone()))
+            Some(Unexpanded::TooDeep(*identity.hash()))
         );
     });
 }
@@ -257,7 +254,7 @@ fn a_nest_of_schedules_around_a_finding_reads_on_one_mib() {
     // level 3, and `p0`'s leaf level `2k + 2`.
     let deepest = (DEPTH - 2) / 2;
     for _ in 0..deepest {
-        let below = bodies.last().expect("a body").hash().clone();
+        let below = *bodies.last().expect("a body").hash();
         bodies.push(body(&format!(
             "Piecewise(head=Flat(value=0.5), pieces=(Piece(at=datetime(2026, 9, 1), \
              term=Call(definition='{below}', args=(Arg(index=0, sort='term'),))),))"

@@ -45,7 +45,7 @@ impl Bodies {
     /// The set with `body` under its hash.
     #[must_use]
     pub fn with(mut self, body: Body) -> Bodies {
-        self.0.insert(body.hash().clone(), body);
+        self.0.insert(*body.hash(), body);
         self
     }
 
@@ -123,12 +123,9 @@ pub fn mk_call(
     definition: Hash,
     args: Vec<Argument<Term>>,
 ) -> Result<Term, Unexpanded> {
-    let call = Term::new(TermF::Call {
-        definition: definition.clone(),
-        args,
-    })
-    .bounded()
-    .map_err(|_| Unexpanded::TooDeep(definition))?;
+    let call = Term::new(TermF::Call { definition, args })
+        .bounded()
+        .map_err(|_| Unexpanded::TooDeep(definition))?;
     match expand(&call, bodies, u128::MAX).finding() {
         Some(finding) => Err(finding),
         None => Ok(call),
@@ -255,10 +252,10 @@ impl Expander<'_> {
         level: usize,
     ) -> Result<Expanded, Unexpanded> {
         let Some(body) = self.bodies.get(definition) else {
-            return Err(Unexpanded::Undefined(definition.clone()));
+            return Err(Unexpanded::Undefined(*definition));
         };
         if let Err(unfit) = fit(body.sorts(), args) {
-            return Err(Unexpanded::Unfit(definition.clone(), unfit));
+            return Err(Unexpanded::Unfit(*definition, unfit));
         }
         let priced = self.gas.borrow_mut().call(definition, args);
         // A call whose plain expansion reaches a callee that the bodies do not
@@ -268,7 +265,7 @@ impl Expander<'_> {
             return Err(Unexpanded::Undefined(missing));
         }
         if priced.gas > self.limit {
-            return Err(Unexpanded::TooLarge(definition.clone(), priced.gas));
+            return Err(Unexpanded::TooLarge(*definition, priced.gas));
         }
         let pending: Vec<Argument<Pending>> = args
             .iter()
@@ -300,8 +297,8 @@ impl Expander<'_> {
     ) -> Result<Expanded, Unexpanded> {
         self.fill(body.draft(), args, level)
             .map_err(|refusal| match refusal {
-                Refusal::Unfit(unfit) => Unexpanded::Unfit(body.hash().clone(), unfit),
-                Refusal::Deep => Unexpanded::TooDeep(body.hash().clone()),
+                Refusal::Unfit(unfit) => Unexpanded::Unfit(*body.hash(), unfit),
+                Refusal::Deep => Unexpanded::TooDeep(*body.hash()),
             })
     }
 
@@ -364,10 +361,10 @@ impl Expander<'_> {
         level: usize,
     ) -> Result<Expanded, Refusal> {
         let Some(callee) = self.bodies.get(definition) else {
-            return Ok(self.leaf(Unexpanded::Undefined(definition.clone())));
+            return Ok(self.leaf(Unexpanded::Undefined(*definition)));
         };
         if let Err(unfit) = sorted(callee.sorts(), inner) {
-            return Ok(self.leaf(Unexpanded::Unfit(definition.clone(), unfit)));
+            return Ok(self.leaf(Unexpanded::Unfit(*definition, unfit)));
         }
         let filled = inner
             .iter()

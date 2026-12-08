@@ -55,7 +55,7 @@ impl<P: Payload> Row for TodoEvent<P> {
                 .content
                 .reading::<Content>()
                 .iter()
-                .map(|stamp| stamp.name.clone())
+                .map(|stamp| stamp.name)
                 .collect(),
         }
     }

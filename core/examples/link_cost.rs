@@ -173,7 +173,7 @@ fn chain(functions: &[Term]) -> Vec<prodrome::registers::Node<Event>> {
         .expect("a valid event");
         let envelope = mk_sealed(prev, event);
         let hash = seal_hash(&envelope);
-        prev = Some(hash.clone());
+        prev = Some(hash);
         objects.push((hash, envelope));
     }
     objects

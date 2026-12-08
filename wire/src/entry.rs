@@ -421,9 +421,9 @@ mod tests {
             env: Env::new(),
         };
         let across = Stores::new()
-            .with(Prodrome::Genesis(home.clone()), member("p", "there", "c"))
-            .with(Prodrome::Genesis(other.clone()), member("c", "here", "p"))
-            .named("here", home.clone())
+            .with(Prodrome::Genesis(home), member("p", "there", "c"))
+            .with(Prodrome::Genesis(other), member("c", "here", "p"))
+            .named("here", home)
             .named("there", other);
         let c = format!("{}/c", "2".repeat(64));
         assert_eq!(

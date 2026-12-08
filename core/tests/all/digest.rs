@@ -36,8 +36,8 @@ impl Measure for Ends {
     }
     fn join(&self, other: &Self) -> Self {
         let ends = match (&self.0, &other.0) {
-            (Some((first, _)), Some((_, last))) => Some((first.clone(), last.clone())),
-            (ends, None) | (None, ends) => ends.clone(),
+            (Some((first, _)), Some((_, last))) => Some((*first, *last)),
+            (ends, None) | (None, ends) => *ends,
         };
         Ends(ends, self.1 + other.1)
     }
@@ -58,7 +58,7 @@ pub(crate) struct Line {
 pub(crate) fn leaf(line: &Line) -> Leaf<Ends> {
     let name = line_name(line.id);
     Leaf {
-        measure: Ends(Some((name.clone(), name.clone())), 1),
+        measure: Ends(Some((name, name)), 1),
         parents: line.parents.iter().map(|&id| line_name(id)).collect(),
         name,
         bytes: line.bytes,
@@ -228,10 +228,7 @@ pub(crate) fn nodes<M>(tree: &Tree<M>) -> Vec<&Node<M>> {
 }
 
 fn names<M>(tree: &Tree<M>) -> BTreeSet<Hash> {
-    nodes(tree)
-        .into_iter()
-        .map(|node| node.name().clone())
-        .collect()
+    nodes(tree).into_iter().map(|node| *node.name()).collect()
 }
 
 /// A part's cost in the view, when a line costs `line(node)`.
@@ -313,7 +310,7 @@ pub(crate) fn closings_that_lower<M>(
                 summaries < replaced
             })
         })
-        .map(|node| node.name().clone())
+        .map(|node| *node.name())
         .collect()
 }
 
@@ -509,7 +506,7 @@ proptest! {
                     && of(node.name()).is_none()
                     && node.children().iter().all(|child| child.is_leaf() || of(child.name()).is_some())
             })
-            .map(|node| node.name().clone())
+            .map(|node| *node.name())
             .collect();
         prop_assert_eq!(ready.iter().cloned().collect::<BTreeSet<_>>(), expected);
         let order: Vec<(usize, usize)> = ready
@@ -622,7 +619,7 @@ proptest! {
         let mut cache = Cache::default();
         let (measure, _) = fold(&Measured::default(), tree.root(), &mut cache);
         prop_assert_eq!(&measure, tree.root().measure());
-        let measures: Vec<Ends> = causal_order(&log).iter().map(|name| Ends(Some((name.clone(), name.clone())), 1)).collect();
+        let measures: Vec<Ends> = causal_order(&log).iter().map(|name| Ends(Some((*name, *name)), 1)).collect();
         prop_assert_eq!(&measure, &measures.iter().fold(Ends::empty(), |measure, line| measure.join(line)));
         for node in nodes(&tree) {
             prop_assert_eq!(&fold(&Measured::default(), node, &mut cache).0, node.measure());
@@ -641,11 +638,11 @@ proptest! {
         let read = digest::read(&tree, Node::bytes, of);
         if let Some(next) = pending(&tree, of).first().cloned() {
             let recorded = |name: &Hash| if *name == next { Some(1) } else { of(name) };
-            prop_assert_ne!(digest::read(&tree, Node::bytes, recorded), read.clone());
+            prop_assert_ne!(digest::read(&tree, Node::bytes, recorded), read);
         }
         let mut dearer = log.clone();
         dearer[0].bytes += 1;
-        prop_assert_ne!(digest::read(&tree_of(&dearer), Node::bytes, of), read.clone());
+        prop_assert_ne!(digest::read(&tree_of(&dearer), Node::bytes, of), read);
         let placeholder = |node: &Node<Ends>| if node.span().start == 0 { node.bytes() + 1 } else { node.bytes() };
         prop_assert_ne!(digest::read(&tree, placeholder, of), read);
     }
@@ -804,7 +801,7 @@ fn a_dear_start_does_not_close_on_a_forced_nodes_account() {
         if younger_age * older_size <= older_age * younger_size || !tree.settled(younger) {
             continue;
         }
-        let (cheap, dear) = (older.name().clone(), younger.name().clone());
+        let (cheap, dear) = (*older.name(), *younger.name());
         let dear_size = u32::try_from(younger.bytes()).expect("small") + 5;
         let summaries = |name: &Hash| {
             if *name == cheap {

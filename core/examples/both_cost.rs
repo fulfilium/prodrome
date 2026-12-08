@@ -91,13 +91,13 @@ fn prints() -> Vec<(Hash, Vec<u8>)> {
     let genesis: Envelope<Event> =
         Envelope::Genesis(mk_genesis("cost", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
-    let mut prints = vec![(root.clone(), canonical_envelope(&genesis).into_bytes())];
+    let mut prints = vec![(root, canonical_envelope(&genesis).into_bytes())];
     for todo in 0..TODOS {
         let mut deps = Vec::new();
         for event in events(todo) {
-            let change = Envelope::Change(mk_change(root.clone(), deps, event).expect("a change"));
+            let change = Envelope::Change(mk_change(root, deps, event).expect("a change"));
             let name = seal_hash(&change);
-            prints.push((name.clone(), canonical_envelope(&change).into_bytes()));
+            prints.push((name, canonical_envelope(&change).into_bytes()));
             deps = vec![name];
         }
     }
@@ -125,7 +125,7 @@ fn measure<E: prodrome::schema::Schema>(
             vocabulary,
             prints
                 .iter()
-                .map(|(name, bytes)| (name.clone(), Ok(bytes.clone()))),
+                .map(|(name, bytes)| (*name, Ok(bytes.clone()))),
             Sender::Stranger,
         );
         times[0].push(start.elapsed());

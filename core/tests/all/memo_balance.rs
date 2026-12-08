@@ -101,7 +101,7 @@ impl Seq {
     /// Every chunk's name in the tree.
     fn chunks(&self, into: &mut std::collections::BTreeSet<Hash>) {
         if let Seq::Chunk { name, kids, .. } = self {
-            into.insert(name.clone());
+            into.insert(*name);
             for kid in kids {
                 kid.chunks(into);
             }
@@ -113,7 +113,7 @@ impl Seq {
         let mut spine = Vec::new();
         let mut node = self;
         while let Seq::Chunk { name, kids, .. } = node {
-            spine.push(name.clone());
+            spine.push(*name);
             node = kids.last().expect("a chunk holds two or more");
         }
         spine

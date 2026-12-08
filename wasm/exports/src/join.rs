@@ -476,7 +476,7 @@ mod tests {
                 mk_spec_revised(todo, at(minute + 30), "ada", spec.clone(), "").expect("an event");
             for event in [created, revised] {
                 let change =
-                    mk_change(root.clone(), vec![], Both::of(Side::Left(event))).expect("a change");
+                    mk_change(root, vec![], Both::of(Side::Left(event))).expect("a change");
                 objects.push(Envelope::Change(change));
             }
         }

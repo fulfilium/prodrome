@@ -118,14 +118,14 @@ proptest! {
                 .copied()
                 .filter(|write| !writes.iter().any(|later| later.descends(write)))
                 .collect();
-            frontier.sort_by(|a, b| a.name.cmp(&b.name));
+            frontier.sort_by_key(|a| a.name);
             let greatest = frontier
                 .iter()
                 .find(|stamp| *stamp.event.body() == Flag::On)
                 .or_else(|| frontier.first())
-                .map(|stamp| stamp.name.clone());
+                .map(|stamp| stamp.name);
             let registers: One<'_, Bodies<Flag>> = read(stream, None, &Everything);
-            let reading: Vec<_> = registers.reading(Only).iter().map(|s| s.name.clone()).collect();
+            let reading: Vec<_> = registers.reading(Only).iter().map(|s| s.name).collect();
             prop_assert_eq!(reading, greatest.into_iter().collect::<Vec<_>>(), "{:?}", key);
         }
     }

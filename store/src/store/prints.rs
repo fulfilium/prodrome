@@ -40,18 +40,15 @@ pub fn verify_prints(root: &Path) -> Vec<Finding> {
             Ok(bytes) => bytes,
             Err(error) => {
                 return Some(Finding::Unread {
-                    name: name.clone(),
+                    name: *name,
                     why: Unread::Io(error),
                 })
             }
         };
         match read_print(name, &bytes, |text| parse_literal(text, &Open), |_| None) {
             Ok(value) if print_literal(&value).as_bytes() == bytes => None,
-            Ok(_) => Some(Finding::Uncanonical(name.clone())),
-            Err(why) => Some(Finding::Unread {
-                name: name.clone(),
-                why,
-            }),
+            Ok(_) => Some(Finding::Uncanonical(*name)),
+            Err(why) => Some(Finding::Unread { name: *name, why }),
         }
     })
     .into_iter()

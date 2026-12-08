@@ -47,20 +47,20 @@ fn instant(n: usize) -> Datetime {
 fn generate(shape: Shape, size: usize) -> Dag<Event> {
     let genesis = Envelope::Genesis(mk_genesis("home", &"0".repeat(32)).expect("a valid nonce"));
     let root = seal_hash(&genesis);
-    let mut objects = vec![(root.clone(), genesis)];
+    let mut objects = vec![(root, genesis)];
     let mut names: Vec<Hash> = Vec::with_capacity(size);
     for n in 0..size {
         let deps: Vec<Hash> = match (shape, n % 10, n) {
             (_, _, 0) => Vec::new(),
-            (Shape::Branches, 8 | 9, _) => vec![names[n - (n % 10) + 6].clone()],
+            (Shape::Branches, 8 | 9, _) => vec![names[n - (n % 10) + 6]],
             (Shape::Branches, 0, _) => names[n - 3..n].to_vec(),
-            (Shape::Chain | Shape::Branches, _, _) => vec![names[n - 1].clone()],
+            (Shape::Chain | Shape::Branches, _, _) => vec![names[n - 1]],
         };
         let event =
             mk_created("alpha", instant(n), "ada", &format!("t{n}"), "").expect("a valid event");
-        let change = Envelope::Change(mk_change(root.clone(), deps, event).expect("distinct deps"));
+        let change = Envelope::Change(mk_change(root, deps, event).expect("distinct deps"));
         let name = seal_hash(&change);
-        names.push(name.clone());
+        names.push(name);
         objects.push((name, change));
     }
     objects.into_iter().collect()

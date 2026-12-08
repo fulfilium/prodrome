@@ -19,22 +19,18 @@ use crate::schema::Schema;
 pub fn history<E: Schema>(events: &[(E, u64)]) -> Result<Vec<(Hash, Envelope<E>)>, ProdromeError> {
     let genesis = Envelope::Genesis(mk_genesis("law 1", &"0".repeat(32))?);
     let root = seal_hash(&genesis);
-    let mut objects = vec![(root.clone(), genesis)];
+    let mut objects = vec![(root, genesis)];
     let mut changes: Vec<(Hash, &E)> = Vec::new();
     for (event, bits) in events {
         let deps: BTreeSet<Hash> = changes
             .iter()
             .enumerate()
             .filter(|(i, (_, earlier))| bits >> (i % 64) & 1 == 1 && earlier.key() == event.key())
-            .map(|(_, (name, _))| name.clone())
+            .map(|(_, (name, _))| *name)
             .collect();
-        let object = Envelope::Change(mk_change(
-            root.clone(),
-            deps.into_iter().collect(),
-            event.clone(),
-        )?);
+        let object = Envelope::Change(mk_change(root, deps.into_iter().collect(), event.clone())?);
         let name = seal_hash(&object);
-        changes.push((name.clone(), event));
+        changes.push((name, event));
         if !objects.iter().any(|(held, _)| *held == name) {
             objects.push((name, object));
         }

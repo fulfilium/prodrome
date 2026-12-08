@@ -69,7 +69,7 @@ impl<'a, E> Known<'a, E> {
     /// The registers' key for the prodrome that `genesis` starts: `None` for
     /// a legacy root.
     pub(super) fn key(&self, genesis: &Hash) -> Genesis {
-        (!self.is_root(genesis)).then(|| genesis.clone())
+        (!self.is_root(genesis)).then_some(*genesis)
     }
 
     /// The prodrome `object` is in: a signature's is what it signs'.
@@ -86,9 +86,8 @@ impl<'a, E> Known<'a, E> {
 
     /// §3: a `Signed` whose signature does not verify.
     pub(super) fn forged(name: &Hash, object: &Envelope<E>) -> Option<Finding> {
-        matches!(object, Envelope::Signed(signed) if !signed.verifies()).then(|| Finding::Forged {
-            signed: name.clone(),
-        })
+        matches!(object, Envelope::Signed(signed) if !signed.verifies())
+            .then(|| Finding::Forged { signed: *name })
     }
 }
 
@@ -97,11 +96,7 @@ impl<E: Clone> Known<'_, E> {
     /// objects.
     pub(super) fn node(&self, name: &Hash) -> Option<Node<E>> {
         let (name, object) = self.get(name)?;
-        Some(Node::placed(
-            name.clone(),
-            object,
-            self.prodrome(name, object),
-        ))
+        Some(Node::placed(*name, object, self.prodrome(name, object)))
     }
 }
 
@@ -121,12 +116,12 @@ impl<E: Schema> Known<'_, E> {
         });
         stranger
             .map(|genesis| Finding::Stranger {
-                object: name.clone(),
-                genesis: genesis.clone(),
+                object: *name,
+                genesis: *genesis,
             })
             .into_iter()
             .chain(crossings.map(|parent| Finding::Crossing {
-                object: name.clone(),
+                object: *name,
                 parent,
             }))
             .collect()
@@ -149,15 +144,15 @@ impl<E: Schema> Known<'_, E> {
                 .is_some_and(|(_, held)| held.event().map(Schema::key) != Some(change.event.key()))
             {
                 findings.push(Finding::Foreign {
-                    change: name.clone(),
-                    dep: dep.clone(),
+                    change: *name,
+                    dep: *dep,
                 });
             }
             for &other in above.get(dep).into_iter().flatten() {
                 findings.push(Finding::Redundant {
-                    change: name.clone(),
-                    dep: dep.clone(),
-                    beneath: other.clone(),
+                    change: *name,
+                    dep: *dep,
+                    beneath: *other,
                 });
             }
         }
@@ -250,9 +245,9 @@ impl<E: Schema> Known<'_, E> {
             .into_iter()
             .filter_map(|reference| {
                 self.unmet(&reference).map(|why| Finding::Unmet {
-                    object: name.clone(),
+                    object: *name,
                     field: reference.field.to_owned(),
-                    named: reference.named.clone(),
+                    named: *reference.named,
                     why,
                 })
             })

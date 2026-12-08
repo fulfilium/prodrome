@@ -92,8 +92,7 @@ fn objects(todos: usize) -> String {
         }
         let mut deps = Vec::new();
         for event in events {
-            let change: Object =
-                Envelope::Change(mk_change(root.clone(), deps, event).expect("ok"));
+            let change: Object = Envelope::Change(mk_change(root, deps, event).expect("ok"));
             let name = seal_hash(&change);
             sent.push(json!({"hash": name.to_hex(), "text": canonical_envelope(&change)}));
             deps = vec![name];

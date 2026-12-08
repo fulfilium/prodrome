@@ -100,7 +100,7 @@ fn streams(nodes: &[Node<Event>]) -> BTreeMap<String, Vec<(Hash, Event)>> {
         if let Some(event) = node.event() {
             out.entry(event.todo().as_str().to_owned())
                 .or_default()
-                .push((node.name().clone(), event.clone()));
+                .push((*node.name(), event.clone()));
         }
     }
     out
@@ -1000,7 +1000,7 @@ mod tests {
             mk_created("a", at, "ada", "a todo", "").expect("an event"),
         ));
         let created: super::Object =
-            Envelope::Change(mk_change(root.clone(), vec![], created).expect("a change"));
+            Envelope::Change(mk_change(root, vec![], created).expect("a change"));
         let sent: Vec<Value> = [&genesis, &created]
             .into_iter()
             .map(|object| {

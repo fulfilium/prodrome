@@ -68,7 +68,7 @@ pub fn define(
             ));
         }
     }
-    let hash = body.hash().clone();
+    let hash = *body.hash();
     let written = store.append(of_definitions(mk_defined(
         name.clone(),
         at,
@@ -99,7 +99,7 @@ fn replaced(store: &Store, written: &Hash, name: &Word, hash: &Hash) -> Result<V
         {
             let body = defined.body().body().hash();
             if !bodies.contains(body) {
-                bodies.push(body.clone());
+                bodies.push(*body);
             }
         }
     }

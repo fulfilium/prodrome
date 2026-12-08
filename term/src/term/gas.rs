@@ -89,11 +89,7 @@ impl Affine {
                 .iter()
                 .map(|n| n.saturating_mul(factor))
                 .collect(),
-            missing: if factor == 0 {
-                None
-            } else {
-                self.missing.clone()
-            },
+            missing: if factor == 0 { None } else { self.missing },
         }
     }
 
@@ -166,7 +162,7 @@ impl<'b> Gas<'b> {
         let Some(body) = bodies.get(definition) else {
             return Priced {
                 gas: 1,
-                missing: Some(definition.clone()),
+                missing: Some(*definition),
             };
         };
         if sorted(body.sorts(), args).is_err() {
@@ -191,11 +187,11 @@ impl<'b> Gas<'b> {
         let costs: Vec<u128> = priced.iter().map(|arg| arg.gas).collect();
         // The first missing callee in declaration order: the body's own, then
         // each argument that the plain expansion holds a copy of.
-        let missing = affine.missing.clone().or_else(|| {
+        let missing = affine.missing.or_else(|| {
             priced
                 .iter()
                 .zip(affine.coefficients.iter().chain(std::iter::repeat(&0)))
-                .find_map(|(arg, count)| (*count > 0).then(|| arg.missing.clone()).flatten())
+                .find_map(|(arg, count)| (*count > 0).then_some(arg.missing).flatten())
         });
         Priced {
             gas: affine.at(&costs),
@@ -214,7 +210,7 @@ impl<'b> Gas<'b> {
             return affine.clone();
         }
         let bodies = self.bodies;
-        let below = components([body.hash().clone()], |hash| {
+        let below = components([*body.hash()], |hash| {
             if self.priced.contains_key(hash) {
                 Vec::new()
             } else {
@@ -234,7 +230,7 @@ impl<'b> Gas<'b> {
     /// The affine function of `body`, whose callees are priced.
     fn price(&mut self, body: &Body) -> Affine {
         let affine = body.draft().cata(|layer| self.layer(layer));
-        self.priced.insert(body.hash().clone(), affine.clone());
+        self.priced.insert(*body.hash(), affine.clone());
         affine
     }
 
@@ -273,7 +269,7 @@ impl<'b> Gas<'b> {
                 // parameter's count.
                 args.iter().zip(&callee.coefficients).fold(
                     Affine {
-                        missing: callee.missing.clone(),
+                        missing: callee.missing,
                         ..Affine::constant(callee.constant)
                     },
                     |sum, (arg, count)| match arg {

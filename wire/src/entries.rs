@@ -269,7 +269,7 @@ mod tests {
                         .expect("an event"),
                 ] {
                     objects.push(Envelope::Change(
-                        mk_change(name.clone(), vec![], event).expect("a change"),
+                        mk_change(name, vec![], event).expect("a change"),
                     ));
                 }
             }

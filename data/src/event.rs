@@ -157,7 +157,8 @@ impl Hash {
         }
     }
 
-    /// The name of `bytes`: their sha256.
+    /// For this library's own code; no promise. The name of `bytes`: their sha256.
+    #[doc(hidden)]
     pub fn of_bytes(bytes: &[u8]) -> Hash {
         Hash::of_digest(Sha256::digest(bytes).into())
     }

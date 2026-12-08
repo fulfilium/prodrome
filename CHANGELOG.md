@@ -8,6 +8,30 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: calls that no longer compile (a minor change below 1.0)
+
+- **`Hash` is a `Copy` value of 32 bytes.** `prodrome_data::event::Hash`
+  held its 32 bytes and a `String` of their 64 hex digits, so each copy of
+  a name into a map or a set allocated. It now holds the 32 bytes alone,
+  and a copy allocates nothing. Over a generated store of 3,001 objects in
+  100 todos, `EventStore::dag` on a handle that has read nothing makes
+  322,499 allocations in place of 367,479. Equality, order and
+  `std::hash::Hash` are as before, and a name still orders as its text
+  does. THE TEXT OF A NAME DOES NOT CHANGE: its literal, its JSON and its
+  print are the same 64 lowercase hex digits, and no stored byte changes.
+  The text is spelled when it is asked for:
+
+  | Before | Now |
+  |---|---|
+  | `name.as_str()`, `name.as_ref()` | `name.to_hex()`, which gives a `String`; `{name}` writes the same digits |
+  | `name.into_string()` | `name.to_hex()` |
+  | `name.digest()` (unix only, hidden) | `name.to_digest()`, public, on every target |
+  | `Hash::of_digest(bytes)` (hidden) | public, and `Hash::of_digest(name.to_digest()) == name` |
+  | `Token::as_str()` of `store::frontier` | `Token::to_hex()` |
+
+  A program that has 32 bytes makes a name with `Hash::of_digest`, with no
+  hex. `Hash::new` still takes text.
+
 ### Added
 
 - **Sealed slots** (issue 83, laws 142 to 145). The new crate

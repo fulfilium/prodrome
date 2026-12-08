@@ -48,7 +48,7 @@ fn genesis() -> (Hash, Vec<u8>) {
 /// A replica holding `prints` and what they rest on.
 fn holding(prints: &Prints) -> Memory {
     let replica = Memory::default();
-    let seeds = prints.iter().map(|(name, _)| name.clone()).collect();
+    let seeds = prints.iter().map(|(name, _)| *name).collect();
     replica
         .receive(
             seeds,
@@ -195,7 +195,7 @@ impl Record {
             .filter(|name| !from.contains(*name))
             .cloned()
             .collect();
-        let names: Vec<Hash> = lacking.iter().map(|(name, _)| (*name).clone()).collect();
+        let names: Vec<Hash> = lacking.iter().map(|(name, _)| *(*name)).collect();
         prop_assert_eq!(names, order);
         Ok(expected)
     }
@@ -252,7 +252,7 @@ impl Puller {
             .lacking()
             .iter()
             .take(size)
-            .map(|(name, _)| (*name).clone())
+            .map(|(name, _)| *(*name))
             .collect();
         let rest = lacking.lacking().len() - sent.len();
         let answered = lacking.record(size).expect("memory keeps");

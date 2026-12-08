@@ -599,7 +599,7 @@ fn weave_settles_a_legacy_store_s_two_heads_and_is_a_no_op_on_changes() {
     let elder = seal_hash(&root_object);
     let branches = ["a-first-branch", "a-second-branch"].map(|todo| {
         mk_sealed(
-            Some(elder.clone()),
+            Some(elder),
             mk_created(todo, at(11), "bob", "written elsewhere", "").expect("an event"),
         )
     });
@@ -607,7 +607,7 @@ fn weave_settles_a_legacy_store_s_two_heads_and_is_a_no_op_on_changes() {
         let name = seal_hash(object);
         store
             .adopt_objects(
-                &[(name.clone(), canonical_envelope(object))].into(),
+                &[(name, canonical_envelope(object))].into(),
                 &name,
                 Sender::Stranger,
             )
@@ -1045,12 +1045,12 @@ fn json_refuses_a_todo_that_two_prodromes_hold() {
         "",
     )
     .expect("an event");
-    let change = Envelope::Change(mk_change(name.clone(), vec![], created).expect("a change"));
+    let change = Envelope::Change(mk_change(name, vec![], created).expect("a change"));
     for object in [&genesis, &change] {
         let digest = seal_hash(object);
         store
             .adopt_objects(
-                &[(digest.clone(), canonical_envelope(object))].into(),
+                &[(digest, canonical_envelope(object))].into(),
                 &digest,
                 Sender::Stranger,
             )
@@ -1870,7 +1870,7 @@ fn legacy_store() -> PathBuf {
     let name = seal_hash(&object);
     store
         .adopt_objects(
-            &[(name.clone(), canonical_envelope(&object))].into(),
+            &[(name, canonical_envelope(&object))].into(),
             &name,
             Sender::Stranger,
         )

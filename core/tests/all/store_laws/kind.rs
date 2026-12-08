@@ -515,11 +515,7 @@ pub(crate) fn begin<E: Schema>(replica: &(impl Replica<E> + ?Sized), label: &str
     let name = seal_hash(&genesis);
     let print = canonical_envelope(&genesis).into_bytes();
     replica
-        .receive(
-            [name.clone()].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
+        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
         .expect("begins");
     name
 }
