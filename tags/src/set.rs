@@ -96,7 +96,7 @@ impl<S: Tagging> TagSet<S> {
                 let registers: One<'_, Bodies<Alias<S>>> =
                     prodrome_dag::fold::read(stream, None, &Everything);
                 let mut stamps: Vec<&Stamp<AliasEvent<S>>> = registers.reading(Only);
-                stamps.sort_by(|one, two| one.name.cmp(&two.name));
+                stamps.sort_by_key(|one| one.name);
                 let mut values = stamps.into_iter().map(|stamp| stamp.event.body().clone());
                 let chosen = values.next()?;
                 Some((

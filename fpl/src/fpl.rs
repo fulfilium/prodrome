@@ -383,7 +383,7 @@ pub fn scalar<A>(slot: &Slot<A>) -> Option<Scalar> {
         Slot::At(t) => Some(Scalar::Text(iso(*t))),
         Slot::Span(d) => Some(Scalar::Float(hours(*d))),
         Slot::Text(text) => (!text.is_empty()).then(|| Scalar::Text(text.clone())),
-        Slot::Hash(hash) => Some(Scalar::Text(hash.as_str().to_owned())),
+        Slot::Hash(hash) => Some(Scalar::Text(hash.to_hex())),
         Slot::Nothing
         | Slot::Child(_)
         | Slot::Children(_)

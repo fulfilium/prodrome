@@ -197,7 +197,7 @@ impl Stores {
     /// the qualifier read as a genesis. No qualifier names the legacy chain.
     fn named_by(&self, store: &str) -> Option<(&Prodrome, &Member)> {
         let genesis = match self.names.get(store) {
-            Some(genesis) => genesis.clone(),
+            Some(genesis) => *genesis,
             None => Hash::new(store).ok()?,
         };
         self.members.get_key_value(&Prodrome::Genesis(genesis))

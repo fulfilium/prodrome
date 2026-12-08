@@ -345,7 +345,7 @@ fn broken(m: &Markers) -> Vec<Finding> {
     };
     let dag: Dag<Declared> = [
         (
-            genesis.clone(),
+            genesis,
             parse(
                 &schema,
                 &format!(
@@ -355,8 +355,8 @@ fn broken(m: &Markers) -> Vec<Finding> {
                 ),
             ),
         ),
-        (one.clone(), looped(&two, 1)),
-        (two.clone(), looped(&one, 2)),
+        (one, looped(&two, 1)),
+        (two, looped(&one, 2)),
     ]
     .into_iter()
     .collect();
@@ -440,7 +440,7 @@ fn a_print_that_is_not_canonical_is_read_and_breaks_law_1() {
     let verified = store.verify();
     let lawful = verify_prints(&root);
     fs::remove_dir_all(&root).expect("removes the store");
-    assert_eq!(held, BTreeSet::from([whole, spaced.clone()]));
+    assert_eq!(held, BTreeSet::from([whole, spaced]));
     assert_eq!(verified, Vec::new());
     assert_eq!(lawful, vec![Finding::Uncanonical(spaced)]);
 }

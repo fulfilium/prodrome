@@ -51,15 +51,15 @@ fn objects() -> Vec<(Hash, Envelope<Event>, usize)> {
         let at = Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant");
         let event: Event =
             mk_created(&format!("todo-{n}"), at, "ada", "", "").expect("a valid event");
-        let other = heads[(writer + 1) % WRITERS].clone();
-        let object = match (heads[writer].clone(), other) {
+        let other = heads[(writer + 1) % WRITERS];
+        let object = match (heads[writer], other) {
             (Some(own), Some(other)) if step % MERGE_EVERY == MERGE_EVERY - 1 => {
                 mk_woven(vec![own, other], Some(event)).expect("two distinct parents")
             }
             (own, _) => mk_sealed(own, event),
         };
         let name = seal_hash(&object);
-        heads[writer] = Some(name.clone());
+        heads[writer] = Some(name);
         objects.push((name, object, n));
     }
     objects
@@ -86,7 +86,7 @@ fn host_order(dag: &Dag<Event>, steps: &BTreeMap<Hash, usize>) -> Vec<Hash> {
         .collect();
     let mut order = Vec::with_capacity(names.len());
     while let Some(Reverse((_, at))) = ready.pop() {
-        order.push(names[at].clone());
+        order.push(*names[at]);
         for &child in &children[at] {
             waiting[child] -= 1;
             if waiting[child] == 0 {
@@ -150,7 +150,7 @@ fn pull(
 
 fn main() {
     let generated = objects();
-    let steps: BTreeMap<Hash, usize> = generated.iter().map(|(h, _, n)| (h.clone(), *n)).collect();
+    let steps: BTreeMap<Hash, usize> = generated.iter().map(|(h, _, n)| (*h, *n)).collect();
     let dag: Dag<Event> = generated.into_iter().map(|(h, o, _)| (h, o)).collect();
     dag.linearise().expect("orders");
     let host = host_order(&dag, &steps);

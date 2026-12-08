@@ -324,7 +324,7 @@ where
 fn datum_json(datum: &Datum) -> Value {
     match datum {
         Datum::Text(text) | Datum::Alternative(text) => json!(text),
-        Datum::Reference(name) => json!(name.as_str()),
+        Datum::Reference(name) => json!(name.to_hex()),
         Datum::Integer(int) => json!(int),
         Datum::Real(real) => json!(real.get()),
         Datum::Instant(at) => json!(iso(instant_of(*at))),
@@ -610,7 +610,7 @@ pub fn name_of(text: &str) -> String {
 pub fn printable() -> String {
     json!({
         "unicode": prodrome::literal::printable::UNICODE_VERSION,
-        "sha256": prodrome::literal::printable::digest().as_str(),
+        "sha256": prodrome::literal::printable::digest().to_hex(),
     })
     .to_string()
 }
@@ -887,7 +887,7 @@ impl<E: Sided> Holds<E> for SideReplica<E> {
 pub fn declaration(replica: &Replica<Declared>) -> Result<String, Refusal> {
     let schema = &replica.schema;
     printed(&object(vec![
-        ("name", json!(schema.name().as_str())),
+        ("name", json!(schema.name().to_hex())),
         ("text", json!(schema.text())),
         ("key", json!(schema.key())),
         (
@@ -967,12 +967,12 @@ pub fn sign<E: Schema>(
     write(replica, None, |store| {
         store
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|wanted| (*wanted == name).then(|| print.clone()),
                 Sender::Stranger,
             )
             .map_err(|e| e.to_string())?;
-        Ok(name.clone())
+        Ok(name)
     })
 }
 
@@ -1059,22 +1059,22 @@ fn write<E: Schema>(
     }
     let name = appended?;
     if let Some(object) = replica.history.get(&name).filter(|_| !one) {
-        Arc::make_mut(&mut replica.prints).extend([(name.clone(), object.clone())]);
+        Arc::make_mut(&mut replica.prints).extend([(name, object.clone())]);
     }
     let mut objects = Vec::new();
-    let sent = replica.sent.iter().any(|sent| sent.hash == name.as_str());
+    let sent = replica.sent.iter().any(|sent| sent.hash == name.to_hex());
     if let Some(object) = replica.history.get(&name).filter(|_| !sent) {
         replica.sent.push(Sent {
-            hash: name.as_str().to_owned(),
-            computed: name.as_str().to_owned(),
+            hash: name.to_hex(),
+            computed: name.to_hex(),
             named: true,
             twice: false,
         });
         let text = canonical_envelope(object);
-        objects.push(json!({ "hash": name.as_str(), "text": text }));
+        objects.push(json!({ "hash": name.to_hex(), "text": text }));
     }
     printed(&object(vec![
-        ("hash", json!(name.as_str())),
+        ("hash", json!(name.to_hex())),
         ("objects", Value::Array(objects)),
     ]))
 }
@@ -1100,12 +1100,12 @@ impl<E: Schema> Read<'_, E> {
             None => Ok(self),
             Some(Excluded {
                 name, why: None, ..
-            }) => Err(format!("missing object {}", name.as_str())),
+            }) => Err(format!("missing object {}", name.to_hex())),
             Some(Excluded {
                 name,
                 why: Some(why),
                 ..
-            }) => Err(format!("object {} {}", name.as_str(), unread(name, why))),
+            }) => Err(format!("object {} {}", name.to_hex(), unread(name, why))),
         }
     }
 
@@ -1121,7 +1121,7 @@ impl<E: Schema> Read<'_, E> {
             .iter()
             .map(|out| {
                 object(vec![
-                    ("name", json!(out.name.as_str())),
+                    ("name", json!(out.name.to_hex())),
                     (
                         "why",
                         json!(out
@@ -1310,32 +1310,28 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
         rows.push(row);
     }
     for (name, object) in dag.objects() {
-        rows[index[name.as_str()]].describe(&replica.schema, object);
+        rows[index[name.to_hex().as_str()]].describe(&replica.schema, object);
     }
     for finding in dag.verify(&Everything) {
         match finding {
             Finding::Unread { name, why } => {
-                let row = &mut rows[index[name.as_str()]];
+                let row = &mut rows[index[name.to_hex().as_str()]];
                 row.problem = match why {
                     Unread::Tampered(_) => row.tampered(),
                     _ => unread(&name, &why),
                 };
-                problems.push(format!("object {} {}", name.as_str(), row.problem));
+                problems.push(format!("object {} {}", name.to_hex(), row.problem));
             }
             Finding::Broken { at, why: None } => problems.push(format!(
                 "object {} is named as a parent but was not sent",
-                at.as_str()
+                at.to_hex()
             )),
             Finding::Broken { .. } => {}
             other => problems.push(other.to_string()),
         }
     }
 
-    let tips: Vec<String> = dag
-        .tips()
-        .into_iter()
-        .map(|tip| tip.as_str().to_owned())
-        .collect();
+    let tips: Vec<String> = dag.tips().into_iter().map(|tip| tip.to_hex()).collect();
     // Breadth first from every tip at once, so `depth` is the distance from
     // the nearest tip and the order stays tips-first the way the page reads
     // it.
@@ -1353,7 +1349,7 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
         rows[at].depth = Some(depth);
         order.push(at);
         for parent in rows[at].parents.clone() {
-            queue.push((parent.as_str().to_owned(), depth + 1));
+            queue.push((parent.to_hex(), depth + 1));
         }
     }
 
@@ -1376,7 +1372,7 @@ pub fn verify<E: Json>(replica: &Replica<E>) -> Result<String, Refusal> {
         .linearise()
         .unwrap_or_default()
         .iter()
-        .map(|name| name.as_str().to_owned())
+        .map(|name| name.to_hex())
         .collect();
 
     let orphans: Vec<usize> = (0..rows.len()).filter(|at| !rows[*at].reachable).collect();
@@ -1424,14 +1420,14 @@ fn unread(name: &Hash, why: &Unread) -> String {
     match why {
         Unread::Tampered(computed) => format!(
             "does not hash to its own name (tampered/corrupt): its bytes hash to {}",
-            computed.as_str()
+            computed.to_hex()
         ),
         _ => format!("failed to parse: {}", why.refusal(name)),
     }
 }
 
 fn names<'n>(names: impl IntoIterator<Item = &'n Hash>) -> Value {
-    strings(names.into_iter().map(|name| name.as_str().to_owned()))
+    strings(names.into_iter().map(|name| name.to_hex()))
 }
 
 /// The objects' TIPS, those no object names as a parent, and each prodrome's
@@ -1445,7 +1441,7 @@ pub fn tips<E: Schema>(replica: &Replica<E>) -> Result<String, Refusal> {
         .into_iter()
         .map(|genesis| {
             let heads = names(&dag.tips_in(&dag.key(&genesis)));
-            (genesis.into_string(), heads)
+            (genesis.to_hex(), heads)
         })
         .collect();
     read.answer(vec![
@@ -1504,7 +1500,7 @@ pub fn readings<E: Json>(
                         .into_iter()
                         .map(|stamp| {
                             json!({
-                                "hash": stamp.name.as_str(),
+                                "hash": stamp.name.to_hex(),
                                 "value": stamp.event.value(register),
                             })
                         })
@@ -1516,7 +1512,7 @@ pub fn readings<E: Json>(
                 })
                 .collect();
             rows.push(object(
-                vec![("genesis", json!(genesis.as_ref().map(Hash::as_str)))]
+                vec![("genesis", json!(genesis.map(Hash::to_hex)))]
                     .into_iter()
                     .chain(keyed::<E>(&replica.schema, key))
                     .chain([("registers", Value::Object(readings))])
@@ -1542,7 +1538,7 @@ fn json_entry<E: RowJson>(
     at: Instant,
 ) -> Value {
     let head: Vec<(&str, Value)> =
-        std::iter::once(("genesis", json!(entry.genesis.as_ref().map(Hash::as_str))))
+        std::iter::once(("genesis", json!(entry.genesis.map(Hash::to_hex))))
             .chain(keyed::<E>(schema, &entry.key))
             .collect();
     object(
@@ -1702,7 +1698,7 @@ fn members<E: History + Bind>(
             .map(|(key, term)| (key, json::to_json(&term)))
             .collect();
         let mut member = vec![
-            ("genesis", json!(genesis.as_ref().map(Hash::as_str))),
+            ("genesis", json!(genesis.map(Hash::to_hex))),
             ("env", json_env(&prodrome::fold::env(prodrome, now, policy))),
             ("functions", Value::Object(functions)),
         ];
@@ -1763,7 +1759,7 @@ where
             })
             .collect();
         changes.push(object(vec![
-            ("genesis", json!(genesis.as_ref().map(Hash::as_str))),
+            ("genesis", json!(genesis.map(Hash::to_hex))),
             ("next", Value::Object(next)),
         ]));
     }

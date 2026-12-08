@@ -165,7 +165,7 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
         let mut layer = self.layer()?;
         let (name, sealed) = layer.union.change(self.genesis.as_ref(), event)?;
         if let Some((verified, print)) = sealed {
-            layer.own.insert(name.clone(), print);
+            layer.own.insert(name, print);
             layer.union.admit(&[], vec![(verified, None)]);
         }
         Ok(name)
@@ -195,8 +195,8 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
         let mut names = Vec::new();
         let mut fresh = Vec::new();
         for (verified, print) in layer.union.unkept(taken) {
-            names.push(verified.name().clone());
-            layer.own.insert(verified.name().clone(), print);
+            names.push(*verified.name());
+            layer.own.insert(*verified.name(), print);
             fresh.push((verified, None));
         }
         layer.union.admit(&[], fresh);

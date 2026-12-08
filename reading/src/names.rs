@@ -243,12 +243,12 @@ impl Register {
                 folds::read(stream, None, &Everything)
                     .reading(Only)
                     .into_iter()
-                    .map(|stamp| (hash_of(stamp).clone(), stamp.event.actor().clone()))
+                    .map(|stamp| (*hash_of(stamp), stamp.event.actor().clone()))
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect(),
             ),
-            [one] => Reads::One(one.clone()),
+            [one] => Reads::One(*one),
             [..] => Reads::Conflict(confirmed.clone()),
         };
         // A write that the register does not read was replaced by each
@@ -269,7 +269,7 @@ impl Register {
                 .map(|later| instant_of(later.event.at()))
                 .min();
             if let Some(until) = until {
-                let held = was.entry(hash_of(gone).clone()).or_insert(until);
+                let held = was.entry(*hash_of(gone)).or_insert(until);
                 *held = (*held).max(until);
             }
         }
@@ -281,7 +281,7 @@ impl Register {
 fn hashes(stamps: &[&Stamp<Definitions>]) -> Vec<Hash> {
     stamps
         .iter()
-        .map(|stamp| hash_of(stamp).clone())
+        .map(|stamp| *hash_of(stamp))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()

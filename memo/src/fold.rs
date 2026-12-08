@@ -149,8 +149,8 @@ where
     H: Holder<A::Out>,
 {
     let key = |node: &T| Key {
-        function: algebra.name().clone(),
-        argument: node.name().clone(),
+        function: *algebra.name(),
+        argument: *node.name(),
     };
     let mut report = Report::default();
     let mut results: Vec<A::Out> = Vec::new();
@@ -162,7 +162,7 @@ where
                     Lookup::Hit(value) => {
                         results.push(value);
                         report.visits.push(Visit {
-                            name: node.name().clone(),
+                            name: *node.name(),
                             depth,
                             outcome: Outcome::Hit,
                         });
@@ -205,7 +205,7 @@ where
                     }
                 };
                 report.visits.push(Visit {
-                    name: node.name().clone(),
+                    name: *node.name(),
                     depth,
                     outcome,
                 });

@@ -51,7 +51,7 @@ const MICROS_PER_DAY: i128 = 24 * MICROS_PER_HOUR;
 /// characters and `…`.
 #[must_use]
 pub fn short(hash: &Hash) -> String {
-    format!("{}…", &hash.as_str()[..8])
+    format!("{}…", &hash.to_hex()[..8])
 }
 
 /// A term with each call by its name in `named`, the names of the term's
@@ -207,7 +207,7 @@ impl fmt::Display for Spoken<'_> {
         match self.named.head(self.hash) {
             Head::Name(name) => write!(f, "{name}"),
             Head::InConflict(name) => write!(f, "{name}?"),
-            Head::Unnamed => write!(f, "#{}", &self.hash.as_str()[..8]),
+            Head::Unnamed => write!(f, "#{}", &self.hash.to_hex()[..8]),
         }
     }
 }
@@ -448,7 +448,7 @@ impl<'a> Words<'a> {
     fn of_node(&self, node: Node) -> Option<Wait> {
         match node.prodrome {
             prodrome if prodrome == self.home => Some((None, node.key)),
-            Prodrome::Genesis(genesis) => Some((Some(genesis.as_str().to_owned()), node.key)),
+            Prodrome::Genesis(genesis) => Some((Some(genesis.to_hex()), node.key)),
             Prodrome::Legacy => None,
         }
     }

@@ -95,7 +95,7 @@ fn a_dag() -> impl Strategy<Value = Vec<(Hash, Envelope<Event>)>> {
                 let parents: BTreeSet<Hash> = picks
                     .iter()
                     .filter(|_| !objects.is_empty())
-                    .map(|pick| objects[pick.index(objects.len())].0.clone())
+                    .map(|pick| objects[pick.index(objects.len())].0)
                     .collect();
                 let mut parents: Vec<Hash> = parents.into_iter().collect();
                 let object = match parents.len() {
@@ -149,11 +149,11 @@ proptest! {
             match grouping {
                 Grouping::Entity => envelope.event().map_or_else(String::new, |event| event.key().as_str().to_owned()),
                 Grouping::Names(modulus) => {
-                    let digit = name.as_str().chars().next().and_then(|c| c.to_digit(16)).expect("a name is hex");
+                    let digit = name.to_hex().chars().next().and_then(|c| c.to_digit(16)).expect("a name is hex");
                     (digit % modulus).to_string()
                 }
                 Grouping::Runs(length) => (place[*name] / length).to_string(),
-                Grouping::Each => name.as_str().to_owned(),
+                Grouping::Each => name.to_hex(),
                 Grouping::One => String::new(),
             }
         };
@@ -208,7 +208,7 @@ proptest! {
                 for parent in parents_of(envelope) {
                     prop_assert!(held.contains(&parent), "an object comes before its parent");
                 }
-                held.insert((*name).clone());
+                held.insert(*(*name));
             }
         }
         prop_assert_eq!(held.len(), dag.objects().len(), "the replica holds every object");

@@ -840,10 +840,7 @@ fn holding(stores: &Stores, lacks: &[Lack]) -> (Stores, BTreeSet<Node>, BTreeSet
             Lack::Store { store, entity } => {
                 let genesis = Hash::new(store.as_str()).unwrap_or_else(|_| {
                     let fresh = u8::try_from(10 + names.len()).expect("few names");
-                    names
-                        .entry(store.clone())
-                        .or_insert_with(|| genesis(fresh))
-                        .clone()
+                    *names.entry(store.clone()).or_insert_with(|| genesis(fresh))
                 });
                 (Prodrome::Genesis(genesis), entity.clone())
             }

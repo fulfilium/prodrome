@@ -39,7 +39,7 @@ pub fn attest<E>(dag: &Dag<E>, genesis: Hash) -> Result<Attestation, ProdromeErr
         .filter(|tip| Some(tip) != previous)
         .collect();
     match previous {
-        Some(previous) if tips.is_empty() => Ok(Attestation::Standing(previous.clone())),
+        Some(previous) if tips.is_empty() => Ok(Attestation::Standing(*previous)),
         previous => mk_snapshot(genesis, tips, previous.cloned()).map(Attestation::Fresh),
     }
 }

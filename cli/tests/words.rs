@@ -130,11 +130,11 @@ fn day(n: usize, back: i64) -> Datetime {
 fn replica(genesis: &Envelope<Kept>) -> MemoryStore<Kept> {
     let name = seal_hash(genesis);
     let print = canonical_envelope(genesis).into_bytes();
-    let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"))
-        .in_genesis(name.clone());
+    let memory =
+        MemoryStore::at(composed::vocabulary().expect("the schemas compose")).in_genesis(name);
     memory
         .receive(
-            [name.clone()].into(),
+            [name].into(),
             &|held| (*held == name).then(|| print.clone()),
             Sender::Stranger,
         )
@@ -192,7 +192,7 @@ fn rows(replica: &MemoryStore<Kept>, policy: &Untrusted) -> Rows {
         let at = Datetime::new(2027, 1, *at, 12, 0, 0, 0).expect("a day");
         for row in view::entries(&todos, &bodies, at, policy).expect("folds") {
             let entry = out
-                .entry((row.genesis.clone(), row.key.as_str().to_owned()))
+                .entry((row.genesis, row.key.as_str().to_owned()))
                 .or_insert_with(|| (vec![None; DAYS.len()], row.stream.clone()));
             entry.0[index] = row.value().ok();
         }
@@ -252,7 +252,7 @@ fn words_hold(
                 for hash in calls(spec) {
                     match named.head(hash) {
                         Head::Name(word) => {
-                            prop_assert_eq!(named.reads(word), Some(&Reads::One(hash.clone())));
+                            prop_assert_eq!(named.reads(word), Some(&Reads::One(*hash)));
                         }
                         Head::InConflict(word) => match named.reads(word) {
                             Some(Reads::Conflict(hashes)) => prop_assert!(hashes.contains(hash)),

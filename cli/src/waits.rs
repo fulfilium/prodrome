@@ -134,7 +134,7 @@ pub fn named(on: &On, home: &Prodrome) -> String {
 fn order(on: &On, home: &Prodrome) -> (bool, String, String) {
     let of_node = |node: &Node| {
         let store = match &node.prodrome {
-            Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+            Prodrome::Genesis(genesis) => genesis.to_hex(),
             Prodrome::Legacy => String::new(),
         };
         (node.prodrome != *home, store, node.key.clone())

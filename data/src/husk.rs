@@ -111,17 +111,13 @@ impl<E: Husking> HuskObject<E> {
     #[must_use]
     pub fn of(change: &Change<E>) -> Option<Self> {
         let husk = Husk::of(&change.event)?;
-        Some(Self::over(
-            change.genesis.clone(),
-            change.deps.clone(),
-            husk,
-        ))
+        Some(Self::over(change.genesis, change.deps.clone(), husk))
     }
 
     /// Refuses a print that hashes to `name` (a whole) or that [`HuskObject::of_other`] refuses.
     pub fn read(name: &Hash, text: &str) -> Result<Self, NotAHusk> {
         match Hashed::of(name, text.as_bytes()) {
-            Hashed::Whole(_) => Err(NotAHusk(format!("{} is its whole", name.as_str()))),
+            Hashed::Whole(_) => Err(NotAHusk(format!("{} is its whole", name.to_hex()))),
             Hashed::Other(other) => Self::of_other(&other),
         }
     }

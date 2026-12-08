@@ -449,7 +449,7 @@ mod tests {
                         .iter()
                         .map(|name| {
                             let bytes = source.kept(name).expect("kept");
-                            (name.clone(), String::from_utf8(bytes).expect("text"))
+                            (*name, String::from_utf8(bytes).expect("text"))
                         })
                         .collect();
                     let group = Group::new(new.into_iter().collect()).expect("two or more");

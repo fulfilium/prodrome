@@ -241,10 +241,10 @@ proptest! {
         let draft = holed(&term, &mut holes);
         let body = mk_body(draft).expect("each parameter has its own index and sort");
         let call = Term::new(TermF::Call {
-            definition: body.hash().clone(),
+            definition: *body.hash(),
             args: holes.0,
         });
-        let hash = body.hash().clone();
+        let hash = *body.hash();
         let expanded = expand(&call, &Bodies::new().with(body), u128::MAX);
         match checked(&term) {
             Some(term) => prop_assert_eq!(expanded, term),

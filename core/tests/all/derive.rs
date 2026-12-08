@@ -431,7 +431,7 @@ mod by_hand {
                 Value::Tuple(
                     line.rests_on
                         .iter()
-                        .map(|hash| Value::str(hash.as_str()))
+                        .map(|hash| Value::str(hash.to_hex()))
                         .collect(),
                 ),
             ),
@@ -539,7 +539,7 @@ pub(crate) fn a_leaf() -> impl Strategy<Value = Value> {
         .prop_map(Value::Str),
         a_datetime().prop_map(Value::Datetime),
         Just(Value::Tuple(vec![])),
-        prop::collection::vec(a_hash().prop_map(|hash| Value::str(hash.as_str())), 1..3)
+        prop::collection::vec(a_hash().prop_map(|hash| Value::str(hash.to_hex())), 1..3)
             .prop_map(Value::Tuple),
         Just(Value::call("Paused", vec![])),
     ]

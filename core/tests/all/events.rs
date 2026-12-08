@@ -40,17 +40,17 @@ fn every_stored_object_is_a_typed_envelope_that_prints_back() {
     for (name, envelope) in &corpus {
         let text = canonical_envelope(envelope);
         let parsed = parse_envelope::<TodoEvent<Todo>>(&Default::default(), &text)
-            .unwrap_or_else(|e| panic!("object {}: {e}", name.as_str()));
-        assert_eq!(&parsed, envelope, "object {}", name.as_str());
+            .unwrap_or_else(|e| panic!("object {}: {e}", name.to_hex()));
+        assert_eq!(&parsed, envelope, "object {}", name.to_hex());
         assert_eq!(
             canonical_envelope(&parsed),
             text,
             "object {}",
-            name.as_str()
+            name.to_hex()
         );
         assert_eq!(
-            seal_hash(&parsed).as_str(),
-            name.as_str(),
+            seal_hash(&parsed).to_hex(),
+            name.to_hex(),
             "seal_hash names the object"
         );
     }
@@ -66,7 +66,7 @@ fn the_corpus_holds_every_envelope_shape() {
         let parents = parents_of(&envelope).len();
         match &envelope {
             Envelope::Sealed { .. } => {
-                assert!(parents <= 1, "object {} is a Sealed", name.as_str());
+                assert!(parents <= 1, "object {} is a Sealed", name.to_hex());
                 if parents == 0 {
                     genesis += 1;
                 } else {
@@ -264,9 +264,9 @@ fn the_new_objects_print_as_declared() {
         canonical_envelope(&change),
         format!(
             "Change(genesis='{}', deps=('{}', '{}'), event={})",
-            name('0').as_str(),
-            name('a').as_str(),
-            name('b').as_str(),
+            name('0').to_hex(),
+            name('a').to_hex(),
+            name('b').to_hex(),
             canonical(&event)
         )
     );
@@ -284,9 +284,9 @@ fn the_new_objects_print_as_declared() {
         canonical_envelope(&snapshot),
         format!(
             "Snapshot(genesis='{}', tips=('{}', '{}'), previous='')",
-            name('0').as_str(),
-            name('a').as_str(),
-            name('c').as_str()
+            name('0').to_hex(),
+            name('a').to_hex(),
+            name('c').to_hex()
         )
     );
     assert!(snapshot.event().is_none());
@@ -380,14 +380,24 @@ proptest! {
     /// A name compares by the digest it holds, not by its text. Two names
     /// are equal and ordered exactly as their texts are, and a name read
     /// back from its text is the name: so every map keyed by names holds
-    /// them in the order of their texts.
+    /// them in the order of their texts. Any 32 bytes are a name: the name
+    /// of a digest gives the digest back and reads back from its text.
     #[test]
-    fn a_name_orders_as_its_text(a in a_name(), b in a_name()) {
-        prop_assert_eq!(a.cmp(&b), a.as_str().cmp(b.as_str()));
-        prop_assert_eq!(a == b, a.as_str() == b.as_str());
-        prop_assert_eq!(Hash::new(a.as_str()).expect("a name"), a.clone());
-        let near = Hash::new(format!("{}{}", &a.as_str()[..63], &b.as_str()[63..])).expect("a name");
-        prop_assert_eq!(a.cmp(&near), a.as_str().cmp(near.as_str()));
+    fn a_name_orders_as_its_text(
+        a in a_name(),
+        b in a_name(),
+        x in any::<[u8; 32]>(),
+        y in any::<[u8; 32]>(),
+    ) {
+        let (of_x, of_y) = (Hash::of_digest(x), Hash::of_digest(y));
+        prop_assert_eq!(of_x.to_digest(), x);
+        prop_assert_eq!(Hash::new(of_x.to_hex()).expect("a name"), of_x);
+        prop_assert_eq!(of_x.cmp(&of_y), of_x.to_hex().cmp(&of_y.to_hex()));
+        prop_assert_eq!(a.cmp(&b), a.to_hex().cmp(&b.to_hex()));
+        prop_assert_eq!(a == b, a.to_hex() == b.to_hex());
+        prop_assert_eq!(Hash::new(a.to_hex()).expect("a name"), a);
+        let near = Hash::new(format!("{}{}", &a.to_hex()[..63], &b.to_hex()[63..])).expect("a name");
+        prop_assert_eq!(a.cmp(&near), a.to_hex().cmp(&near.to_hex()));
     }
 
     /// The name of an object, the hash of its print, reads back from its
@@ -395,6 +405,6 @@ proptest! {
     #[test]
     fn a_seal_reads_back_from_its_text(object in a_new_object()) {
         let name = seal_hash(&object);
-        prop_assert_eq!(Hash::new(name.as_str()).expect("a name"), name);
+        prop_assert_eq!(Hash::new(name.to_hex()).expect("a name"), name);
     }
 }

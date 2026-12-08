@@ -110,7 +110,7 @@ proptest! {
             .iter()
             .zip(&removed)
             .filter(|(_, gone)| **gone)
-            .map(|(held, _)| held.clone())
+            .map(|(held, _)| *held)
             .collect();
         for held in &gone {
             remove(&root, held);

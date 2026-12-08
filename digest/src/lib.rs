@@ -127,7 +127,7 @@ impl<M> Node<M> {
 
     fn part(&self) -> Part {
         Part {
-            node: self.name.clone(),
+            node: self.name,
             span: self.span(),
         }
     }
@@ -223,16 +223,16 @@ pub struct Cycle(pub Hash);
 pub fn tree<M: Measure>(leaves: Vec<Leaf<M>>) -> Result<Option<Tree<M>>, Cycle> {
     let mut lines: BTreeMap<Hash, Leaf<M>> = BTreeMap::new();
     for leaf in leaves {
-        lines.entry(leaf.name.clone()).or_insert(leaf);
+        lines.entry(leaf.name).or_insert(leaf);
     }
     let rests_on: BTreeMap<&Hash, Vec<&Hash>> = lines
         .iter()
         .map(|(name, leaf)| (name, leaf.parents.iter().collect()))
         .collect();
     let order: Vec<Hash> = topo::linear(&rests_on)
-        .map_err(|stuck| Cycle(stuck.clone()))?
+        .map_err(|stuck| Cycle(*stuck))?
         .into_iter()
-        .cloned()
+        .copied()
         .collect();
     let nodes = order
         .into_iter()
@@ -368,7 +368,7 @@ pub fn pending<M>(tree: &Tree<M>, summarized: impl Fn(&Hash) -> Option<u32>) -> 
         stack.extend(&node.children);
     }
     ready.sort_by_key(|node| (node.span.len(), node.span.start));
-    ready.into_iter().map(|node| node.name.clone()).collect()
+    ready.into_iter().map(|node| node.name).collect()
 }
 
 /// The children of `name` as parts; `None` when the tree has no inner node
@@ -447,9 +447,6 @@ pub fn view<M>(
             .map(|id| arena.nodes[id].part())
             .collect(),
         bytes: cut.bytes(),
-        waiting: cut
-            .waiting()
-            .map(|id| arena.nodes[id].name.clone())
-            .collect(),
+        waiting: cut.waiting().map(|id| arena.nodes[id].name).collect(),
     }
 }

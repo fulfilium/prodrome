@@ -31,9 +31,7 @@ pub fn read_print<T>(
             let text = std::str::from_utf8(bytes).map_err(|_| Unread::NotText)?;
             parse(text).map_err(Unread::Unparsed)
         }
-        Hashed::Other(other) => {
-            husk(&other).ok_or_else(|| Unread::Tampered(other.computed().clone()))
-        }
+        Hashed::Other(other) => husk(&other).ok_or_else(|| Unread::Tampered(*other.computed())),
     }
 }
 

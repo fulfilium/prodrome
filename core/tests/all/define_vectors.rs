@@ -36,7 +36,7 @@ fn replicas() -> [MemoryStore<Kept>; 2] {
         let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"));
         memory
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -50,7 +50,7 @@ fn replicas() -> [MemoryStore<Kept>; 2] {
 fn hashes(stamps: Vec<&prodrome::registers::Stamp<Definitions>>) -> Vec<String> {
     let mut hashes: Vec<String> = stamps
         .iter()
-        .map(|stamp| stamp.event.body().body().hash().as_str().to_owned())
+        .map(|stamp| stamp.event.body().body().hash().to_hex())
         .collect();
     hashes.sort();
     hashes

@@ -45,15 +45,11 @@ fn answer(text: Result<String, wasm_bindgen::JsError>) -> Value {
 fn a_declared_store_reads_and_appends_through_the_exports() {
     let genesis = Envelope::Genesis(mk_genesis("inbox", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
-    let change = |deps: Vec<_>, event| {
-        Envelope::Change(mk_change(root.clone(), deps, event).expect("a change"))
-    };
+    let change =
+        |deps: Vec<_>, event| Envelope::Change(mk_change(root, deps, event).expect("a change"));
     let standing = change(vec![], event(Says::Moved(State::Standing), 1, "ana"));
     let under = seal_hash(&standing);
-    let sent = change(
-        vec![under.clone()],
-        event(Says::Moved(State::Sent), 2, "ana"),
-    );
+    let sent = change(vec![under], event(Says::Moved(State::Sent), 2, "ana"));
     let dismissed = change(vec![under], event(Says::Moved(State::Dismissed), 2, "bo"));
     let tags = change(
         vec![],
@@ -65,7 +61,7 @@ fn a_declared_store_reads_and_appends_through_the_exports() {
     );
     let objects: Vec<Value> = [&genesis, &standing, &sent, &dismissed, &tags]
         .iter()
-        .map(|o| json!({ "hash": seal_hash(o).as_str(), "text": canonical_envelope(o) }))
+        .map(|o| json!({ "hash": seal_hash(o).to_hex(), "text": canonical_envelope(o) }))
         .collect();
     let objects = Value::Array(objects).to_string();
 
@@ -96,14 +92,14 @@ fn a_declared_store_reads_and_appends_through_the_exports() {
     let row = &read["readings"][0];
     assert_eq!(row["proposal"], "p-1");
     let mut conflict = vec![
-        json!({ "hash": seal_hash(&dismissed).as_str(), "value": "dismissed" }),
-        json!({ "hash": seal_hash(&sent).as_str(), "value": "sent" }),
+        json!({ "hash": seal_hash(&dismissed).to_hex(), "value": "dismissed" }),
+        json!({ "hash": seal_hash(&sent).to_hex(), "value": "sent" }),
     ];
     conflict.sort_by_key(|w| w["hash"].as_str().expect("a name").to_owned());
     assert_eq!(row["registers"]["state"], json!(conflict));
     assert_eq!(
         row["registers"]["tags"],
-        json!([{ "hash": seal_hash(&tags).as_str(), "value": ["a", "b"] }])
+        json!([{ "hash": seal_hash(&tags).to_hex(), "value": ["a", "b"] }])
     );
     assert_eq!(row["registers"]["attempts"], json!([]));
 

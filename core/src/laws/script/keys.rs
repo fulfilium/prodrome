@@ -154,9 +154,7 @@ impl Keys {
                 .get(name)
                 .is_some_and(|signed| !signed.verifies)
             {
-                findings.push(Finding::Forged {
-                    signed: name.clone(),
-                });
+                findings.push(Finding::Forged { signed: *name });
             }
             let Some(event) = object.event() else {
                 continue;
@@ -174,7 +172,7 @@ impl Keys {
                 .any(|signature| held(signature) && proves(signature, name, who));
             if keyed && !vouched {
                 findings.push(Finding::Unsigned {
-                    object: name.clone(),
+                    object: *name,
                     actor: event.actor().clone(),
                 });
             }

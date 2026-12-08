@@ -228,9 +228,7 @@ impl Target {
     fn term(&self) -> Result<Term, Error> {
         Ok(match self {
             Target::Here(id) => mk_ref(id.as_str().to_owned())?,
-            Target::There(genesis, id) => {
-                mk_ref_in(genesis.as_str().to_owned(), id.as_str().to_owned())?
-            }
+            Target::There(genesis, id) => mk_ref_in(genesis.to_hex(), id.as_str().to_owned())?,
         })
     }
 
@@ -260,7 +258,7 @@ impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Target::Here(id) => write!(f, "{id}"),
-            Target::There(genesis, id) => write!(f, "{}/{id}", genesis.as_str()),
+            Target::There(genesis, id) => write!(f, "{}/{id}", genesis.to_hex()),
         }
     }
 }
@@ -448,14 +446,13 @@ impl Stated {
     ) -> Result<Stated, Error> {
         let refused = |why: String| Error::Usage(format!("--call {callee}: {why}"));
         let (callee, hash) = match Hash::new(callee) {
-            Ok(hash) => (Callee::Hash(hash.clone()), hash),
+            Ok(hash) => (Callee::Hash(hash), hash),
             Err(_) => {
                 let word = Word::new("--call", callee)?;
-                let hash = words
+                let hash = *words
                     .named
                     .resolve(&word)
-                    .map_err(|why| refused(unresolved(&word, why, "give --call")))?
-                    .clone();
+                    .map_err(|why| refused(unresolved(&word, why, "give --call")))?;
                 (Callee::Word(word), hash)
             }
         };
@@ -607,7 +604,7 @@ impl Stated {
             TermF::Call { definition, .. } => {
                 let callee = match words.named.reads_alone(definition) {
                     Some(name) => name.as_str().to_owned(),
-                    None => definition.as_str().to_owned(),
+                    None => definition.to_hex(),
                 };
                 let args = words::words(term)?;
                 // The words name no directory, so no directory is opened.
@@ -749,7 +746,7 @@ pub fn unresolved(word: &Word, why: Unresolved<'_>, instead: &str) -> String {
             "the store defines no word {word}; define it first with `prodrome define {word} '<a body>'`, or {instead} the hash of a body"
         ),
         Unresolved::Conflict(hashes) => {
-            let all: Vec<&str> = hashes.iter().map(Hash::as_str).collect();
+            let all: Vec<String> = hashes.iter().map(|hash| hash.to_hex()).collect();
             format!(
                 "{word} has {} definitions, which writers wrote without seeing each other: {}; {instead} the hash of the one you mean, or define {word} again",
                 hashes.len(),
@@ -1224,7 +1221,7 @@ mod tests {
     /// `--arg` reads it.
     #[test]
     fn a_call_reads_each_argument_by_its_sort() {
-        let hash = every_sort().hash().as_str().to_owned();
+        let hash = every_sort().hash().to_hex();
         let call = Price {
             call: Some(hash.clone()),
             args: ["ada-1", "2027-01-04T09:00:00", "-2d", "0.25", "0.5", "-0.5"]
@@ -1313,7 +1310,7 @@ mod tests {
         let call = |arg: &str| {
             Stated::of(
                 &Price {
-                    call: Some(body.hash().as_str().to_owned()),
+                    call: Some(body.hash().to_hex()),
                     args: vec![arg.to_owned()],
                     ..price()
                 },
@@ -1407,7 +1404,7 @@ mod tests {
                         unit_value,
                         real,
                     )| Price {
-                        call: Some(every_sort().hash().as_str().to_owned()),
+                        call: Some(every_sort().hash().to_hex()),
                         args: vec![
                             entity,
                             format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:00"),

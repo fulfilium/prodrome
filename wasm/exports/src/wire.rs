@@ -606,7 +606,7 @@ pub fn json_marker<P: Payload>(name: &Hash, event: &TodoEvent<P>) -> Value {
         "at": fpl::iso(fpl::instant_of(event.at())),
         "kind": event.kind_name(),
         "actor": event.actor().as_str(),
-        "hash": name.as_str(),
+        "hash": name.to_hex(),
     })
 }
 

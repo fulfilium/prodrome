@@ -125,7 +125,7 @@ pub fn finding_json(finding: &Unexpanded) -> Value {
     if let Value::Object(out) = &mut out {
         out.insert(
             "definition".into(),
-            Value::String(finding.definition().as_str().to_owned()),
+            Value::String(finding.definition().to_hex()),
         );
         out.insert("text".into(), Value::String(finding.to_string()));
     }
@@ -162,13 +162,13 @@ pub fn finding_from_json(value: &Value) -> Result<Unexpanded, &'static str> {
             .get("gas")
             .and_then(Value::as_str)
             .and_then(|gas| gas.parse().ok())
-            .map(|gas| Unexpanded::TooLarge(definition.clone(), gas))
+            .map(|gas| Unexpanded::TooLarge(definition, gas))
             .ok_or(malformed),
         Some("tooDeep") => Ok(Unexpanded::TooDeep(definition)),
         Some("unfit") => value
             .get("unfit")
             .and_then(unfit_from_json)
-            .map(|unfit| Unexpanded::Unfit(definition.clone(), unfit))
+            .map(|unfit| Unexpanded::Unfit(definition, unfit))
             .ok_or(malformed),
         _ => Err(malformed),
     }

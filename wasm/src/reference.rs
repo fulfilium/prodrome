@@ -100,7 +100,7 @@ fn streams(nodes: &[Node<Event>]) -> BTreeMap<String, Vec<(Hash, Event)>> {
         if let Some(event) = node.event() {
             out.entry(event.todo().as_str().to_owned())
                 .or_default()
-                .push((node.name().clone(), event.clone()));
+                .push((*node.name(), event.clone()));
         }
     }
     out
@@ -250,7 +250,7 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
                     let by_kind = found
                         .into_iter()
                         .map(|(kind, names)| {
-                            let names = names.iter().map(|name| name.as_str().to_owned());
+                            let names = names.iter().map(|name| name.to_hex());
                             (kind.as_str().to_owned(), strings(names))
                         })
                         .collect();
@@ -1000,17 +1000,17 @@ mod tests {
             mk_created("a", at, "ada", "a todo", "").expect("an event"),
         ));
         let created: super::Object =
-            Envelope::Change(mk_change(root.clone(), vec![], created).expect("a change"));
+            Envelope::Change(mk_change(root, vec![], created).expect("a change"));
         let sent: Vec<Value> = [&genesis, &created]
             .into_iter()
             .map(|object| {
-                json!({ "hash": seal_hash(object).as_str(), "text": canonical_envelope(object) })
+                json!({ "hash": seal_hash(object).to_hex(), "text": canonical_envelope(object) })
             })
             .collect();
         let answer = super::verify_objects(&Value::from(sent).to_string())
             .unwrap_or_else(|_| panic!("verify answers"));
         let answer: Value = serde_json::from_str(&answer).expect("JSON");
-        assert_eq!(answer["genesis"], json!([root.as_str()]));
+        assert_eq!(answer["genesis"], json!([root.to_hex()]));
         assert_eq!(answer["ok"], json!(true), "{answer}");
     }
 }

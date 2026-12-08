@@ -95,16 +95,16 @@ fn by_closure(dag: &Dag<Event>, name: &Hash, object: &Envelope<Event>) -> Vec<Fi
         let entity = dag.get(dep).map(|held| held.event().map(Schema::key));
         if entity.is_some_and(|entity| entity != Some(change.event.key())) {
             findings.push(Finding::Foreign {
-                change: name.clone(),
-                dep: dep.clone(),
+                change: *name,
+                dep: *dep,
             });
         }
         for (other, closure) in change.deps.iter().zip(&closures) {
             if closure.contains(dep) {
                 findings.push(Finding::Redundant {
-                    change: name.clone(),
-                    dep: dep.clone(),
-                    beneath: other.clone(),
+                    change: *name,
+                    dep: *dep,
+                    beneath: *other,
                 });
             }
         }

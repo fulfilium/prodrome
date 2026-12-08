@@ -225,7 +225,7 @@ proptest! {
         let order: Vec<Hash> = nodes(&tree)
             .into_iter()
             .filter(|node| node.is_leaf())
-            .map(|node| node.name().clone())
+            .map(|node| *node.name())
             .collect();
         for end in 1..=x.span().end {
             let kept: BTreeSet<&Hash> = order[..end].iter().collect();
@@ -269,7 +269,7 @@ fn a_late_summary_closes_a_part_before_its_node() {
         .collect();
     let spans: Vec<std::ops::Range<usize>> = level_one.iter().map(|node| node.span()).collect();
     assert_eq!(spans, vec![0..6, 6..11, 11..12], "the tree's chunks");
-    let (a, x) = (level_one[0].name().clone(), level_one[1].name().clone());
+    let (a, x) = (*level_one[0].name(), *level_one[1].name());
     assert_eq!(level_one[0].bytes(), 33, "a's lines");
     let without = |name: &Hash| (*name == a).then_some(40);
     let with = |name: &Hash| if *name == x { Some(1) } else { without(name) };

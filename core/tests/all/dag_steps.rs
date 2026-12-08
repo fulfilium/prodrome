@@ -28,7 +28,7 @@ fn realise(drawn: &[Vec<usize>]) -> Vec<(Hash, Object)> {
         let parents: BTreeSet<Hash> = picks
             .iter()
             .filter(|_| i > 0)
-            .map(|pick| objects[pick % i].0.clone())
+            .map(|pick| objects[pick % i].0)
             .collect();
         let event = mk_created(&format!("t{i}"), at, "ada", "", "").expect("valid");
         let object = if parents.len() > 1 {
@@ -111,15 +111,15 @@ fn linearise_refuses_a_missing_parent() {
     let at = Datetime::new(2026, 9, 1, 12, 0, 0, 0).expect("a real instant");
     let event = mk_created("alpha", at, "bob", "", "").expect("valid");
     let absent = Hash::new("a".repeat(64)).expect("hex");
-    let orphaned: Envelope<TodoEvent<Todo>> = mk_sealed(Some(absent.clone()), event);
+    let orphaned: Envelope<TodoEvent<Todo>> = mk_sealed(Some(absent), event);
     let name = seal_hash(&orphaned);
-    let dag: Dag<TodoEvent<Todo>> = [(name.clone(), orphaned)].into_iter().collect();
+    let dag: Dag<TodoEvent<Todo>> = [(name, orphaned)].into_iter().collect();
     assert_eq!(
         dag.linearise().unwrap_err().to_string(),
         format!(
             "missing object {}, named as a parent by {}",
-            absent.as_str(),
-            name.as_str()
+            absent.to_hex(),
+            name.to_hex()
         )
     );
 }
@@ -133,7 +133,7 @@ fn excluded_names_an_unread_print_and_what_rests_on_it() {
     let junk = b"Sealed(prev=None, event=Nonsense())".to_vec();
     let unread = Hash::of_bytes(&junk);
     let first: Envelope<TodoEvent<Todo>> = mk_sealed(
-        Some(unread.clone()),
+        Some(unread),
         mk_created("alpha", at, "bob", "", "").expect("valid"),
     );
     let second: Envelope<TodoEvent<Todo>> = mk_sealed(
@@ -148,7 +148,7 @@ fn excluded_names_an_unread_print_and_what_rests_on_it() {
     };
     let dag: Dag<TodoEvent<Todo>> = Dag::from_prints(
         &prodrome::todo::TodoVocabulary::default(),
-        [(unread.clone(), Ok(junk)), print(&first), print(&second)],
+        [(unread, Ok(junk)), print(&first), print(&second)],
         Sender::Stranger,
     );
     let excluded = dag.excluded();

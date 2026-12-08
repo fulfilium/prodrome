@@ -557,7 +557,7 @@ fn the_term_vectors_read_as_frozen() {
             Some(expected) => {
                 let (printed, name, object) = written.unwrap_or_else(|e| panic!("{why}: {e}"));
                 assert_eq!(printed, expected, "{why}");
-                assert_eq!(name.as_str(), text_at(case, "name"), "{why}");
+                assert_eq!(name.to_hex(), text_at(case, "name"), "{why}");
                 assert_eq!(object, text_at(case, "object"), "{why}");
             }
             None => {

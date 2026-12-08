@@ -49,12 +49,12 @@ impl<E: Schema> Registers<E> {
                         let names = registers
                             .reading(register)
                             .iter()
-                            .map(|stamp| stamp.name.clone())
+                            .map(|stamp| stamp.name)
                             .collect();
                         (register, registers.frontier(register).names(), names)
                     })
                     .collect();
-                out.insert((genesis.clone(), key.clone()), each);
+                out.insert((*genesis, key.clone()), each);
             }
         }
         Registers(out)
@@ -115,7 +115,7 @@ impl<E: Schema> Replicated<E> {
     /// What a fresh replica holding `dag`'s objects reads.
     pub(super) fn of(dag: &Dag<E>, folded: &Folded<E>) -> Self {
         Replicated {
-            objects: dag.objects().keys().cloned().collect(),
+            objects: dag.objects().keys().copied().collect(),
             tips: dag.tips(),
             registers: Registers::of(folded),
         }

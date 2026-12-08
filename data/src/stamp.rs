@@ -100,10 +100,10 @@ impl<E: Schema> Stamp<E> {
                 .place
                 .scope
                 .as_ref()
-                .map(|(genesis, _)| (genesis.clone(), event.key().clone())),
+                .map(|(genesis, _)| (*genesis, event.key().clone())),
         };
         Stamp {
-            name: self.name.clone(),
+            name: self.name,
             event: Arc::new(event),
             place,
             lent: Lent::default(),

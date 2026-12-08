@@ -94,10 +94,7 @@ fn call_object(definition: &Hash, args: &[Argument<Term>]) -> Map<String, Value>
         })
         .collect();
     let mut out = Map::new();
-    out.insert(
-        "definition".into(),
-        Value::String(definition.as_str().to_owned()),
-    );
+    out.insert("definition".into(), Value::String(definition.to_hex()));
     out.insert("args".into(), Value::Array(args));
     out
 }

@@ -37,7 +37,7 @@ fn open<V: prodrome::literal::codec::Literal + Clone + Eq>(path: &Path) -> File<
 
 /// Every node's value under `algebra`, by name.
 fn values<A: Algebra<Node>>(algebra: &A, tree: &Node, into: &mut BTreeMap<Hash, A::Out>) {
-    into.insert(tree.name.clone(), cata(algebra, tree));
+    into.insert(tree.name, cata(algebra, tree));
     tree.kids.iter().for_each(|kid| values(algebra, kid, into));
 }
 
@@ -497,7 +497,7 @@ proptest! {
         // Another program's records: text at the keys of some nodes.
         let mut text = open::<String>(&path);
         for name in names.iter().take(foreign.index(names.len() + 1)) {
-            let key = Key { function: sum().0, argument: name.clone() };
+            let key = Key { function: sum().0, argument: *name };
             let _ = text.add(key, format!("not a number at {name}"));
         }
         text.settle().expect("settles");
@@ -511,7 +511,7 @@ proptest! {
         values(&sum(), &tree, &mut expected);
         let mut file = open::<u64>(&path);
         for (name, value) in &expected {
-            let key = Key { function: sum().0, argument: name.clone() };
+            let key = Key { function: sum().0, argument: *name };
             match file.get(&key) {
                 Lookup::Miss => {}
                 Lookup::Hit(held) => prop_assert_eq!(held, *value),
@@ -669,12 +669,12 @@ proptest! {
             .keys()
             .zip(doomed.iter().cycle())
             .filter(|(_, doom)| **doom)
-            .map(|(name, _)| Key { function: spell().0, argument: name.clone() })
+            .map(|(name, _)| Key { function: spell().0, argument: *name })
             .collect();
         front.forget(&forgotten).expect("forgets");
         let bytes = fs::read(&path).expect("reads");
         for (name, value) in &expected {
-            let key = Key { function: spell().0, argument: name.clone() };
+            let key = Key { function: spell().0, argument: *name };
             if forgotten.contains(&key) {
                 prop_assert!(!holds(&bytes, value.as_bytes()), "a forgotten value is in the file");
                 prop_assert_eq!(front.get(&key), Lookup::Miss);
@@ -776,7 +776,7 @@ proptest! {
                     for round in 0..rounds {
                         assert_eq!(fold(&sum(), tree, &mut file).0, cata(&sum(), tree));
                         if round % 2 == 1 {
-                            let doomed = BTreeSet::from([Key { function: sum().0, argument: tree.name.clone() }]);
+                            let doomed = BTreeSet::from([Key { function: sum().0, argument: tree.name }]);
                             file.forget(&doomed).expect("forgets");
                         }
                         file.settle().expect("settles");

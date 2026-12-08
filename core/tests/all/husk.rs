@@ -125,7 +125,7 @@ pub(crate) fn keyless(replica: &(impl Replica<Letter> + ?Sized)) -> Keyless {
             .dag
             .objects()
             .iter()
-            .map(|(name, object)| (name.clone(), object.event().map(|e| e.read_by(&[]))))
+            .map(|(name, object)| (*name, object.event().map(|e| e.read_by(&[]))))
             .collect(),
         tips: held.tips,
     }
@@ -140,7 +140,7 @@ pub(crate) fn boxed(replica: &(impl Replica<Letter> + ?Sized)) -> BTreeSet<Hash>
         .objects()
         .iter()
         .filter(|(_, object)| object.event().is_some_and(Letter::boxed))
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .collect()
 }
 
@@ -178,7 +178,7 @@ pub(crate) fn made(
         .keys()
         .zip(choice.iter().cycle())
         .filter(|(_, chosen)| **chosen)
-        .map(|(name, _)| name.clone())
+        .map(|(name, _)| *name)
         .collect()
 }
 
@@ -259,7 +259,7 @@ proptest! {
         let done: BTreeSet<Hash> = store.husk(chosen).expect("husks").into_iter().collect();
         let names: Vec<Hash> = store.dag().expect("reads").objects().keys().cloned().collect();
         for (name, _) in names.iter().zip(lost.iter().cycle()).filter(|(_, lost)| **lost) {
-            std::fs::remove_file(store.root().join(format!("objects/{}.py", name.as_str())))
+            std::fs::remove_file(store.root().join(format!("objects/{}.py", name.to_hex())))
                 .expect("a file of the store");
         }
         let store = Store::new(store.root(), Untrusted::none());
@@ -332,15 +332,12 @@ fn a_husk_replaces_its_file_by_a_rename() {
     made(&store, &drafts, &[]);
     let name = boxed(&store).into_iter().next().expect("a boxed change");
     let inode = || {
-        std::fs::metadata(store.root().join(format!("objects/{}.py", name.as_str())))
+        std::fs::metadata(store.root().join(format!("objects/{}.py", name.to_hex())))
             .expect("a file")
             .ino()
     };
     let before = inode();
-    assert_eq!(
-        store.husk([name.clone()]).expect("husks"),
-        vec![name.clone()]
-    );
+    assert_eq!(store.husk([name]).expect("husks"), vec![name]);
     assert!(store.kept(&name).is_some());
     assert_eq!(store.print(&name), None, "the husk is not the whole");
     assert_ne!(inode(), before, "a rename, not a write in place");
@@ -403,7 +400,7 @@ fn a_schema_without_husks_reads_a_husk_as_tampered() {
     assert!(matches!(read, Err(Unread::Tampered(_))));
     let refused: Result<Vec<Hash>, ProdromeError> =
         MemoryStore::<prodrome::event::TodoEvent<Todo>>::default().receive(
-            [name.clone()].into(),
+            [name].into(),
             &|_| Some(print.as_bytes().to_vec()),
             Sender::Stranger,
         );
@@ -477,14 +474,11 @@ fn a_husk_whose_parent_is_absent_waits() {
     ];
     let (store, _) = written(&scratch, &drafts, &[]);
     let name = boxed(&store).into_iter().next().expect("a boxed change");
-    assert_eq!(
-        store.husk([name.clone()]).expect("husks"),
-        vec![name.clone()]
-    );
+    assert_eq!(store.husk([name]).expect("husks"), vec![name]);
     let Envelope::Change(change) = store.load(&name).expect("loads") else {
         panic!("a change");
     };
-    let parent = change.deps.first().expect("a dep").clone();
+    let parent = *change.deps.first().expect("a dep");
     let partial = copied(&scratch, &store);
     let parent_print = partial.kept(&parent).expect("kept");
     partial.take_away(&parent);
@@ -516,7 +510,7 @@ fn a_frontier_sends_a_husk() {
     }];
     let (store, _) = written(&scratch, &drafts, &[]);
     let name = boxed(&store).into_iter().next().expect("a boxed change");
-    store.husk([name.clone()]).expect("husks");
+    store.husk([name]).expect("husks");
     let dag = store.dag().expect("reads");
     let frontiers = Frontiers::remembered(std::num::NonZeroUsize::new(4).expect("four"));
     let lacking = frontiers
@@ -591,15 +585,13 @@ fn writing_a_waiting_object_again_writes_nothing() {
             .objects()
             .iter()
             .find(|(_, object)| object.event().is_some_and(|held| held.says == event.says))
-            .map(|(name, _)| name.clone())
+            .map(|(name, _)| *name)
             .expect("appended")
     });
     let store = copied(&scratch, &whole);
     store.take_away(&middle);
     assert!(store.dag().expect("reads").get(&last).is_none(), "it waits");
-    let merged = store
-        .merge(Some(&[first.clone(), last.clone()]), None)
-        .expect("merges");
+    let merged = store.merge(Some(&[first, last]), None).expect("merges");
     let files_once = store.prints();
     let again = store
         .merge(Some(&[first, last]), None)
@@ -621,7 +613,7 @@ fn an_overlay_answers_the_base_s_husk_without_a_read_between() {
     let (whole, _) = written(&scratch, &drafts, &[]);
     let name = boxed(&whole).into_iter().next().expect("a boxed change");
     let husked = copied(&scratch, &whole);
-    husked.husk([name.clone()]).expect("husks");
+    husked.husk([name]).expect("husks");
     let base = store(&scratch);
     let overlay = Overlay::new(&base);
     sync(&whole, &overlay, Sender::Stranger).expect("the overlay takes the whole");

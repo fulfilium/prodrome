@@ -53,7 +53,7 @@ fn a_husk_changes_only_the_named(
     let parents: BTreeMap<Hash, Vec<Hash>> = dag
         .objects()
         .iter()
-        .map(|(name, object)| (name.clone(), parents_of(object)))
+        .map(|(name, object)| (*name, parents_of(object)))
         .collect();
     let before = store.prints();
     let done: BTreeSet<Hash> = store.husk(chosen).expect("husks").into_iter().collect();
@@ -121,7 +121,7 @@ fn never_taken_back_anywhere(
     let (husked, done) = husked(whole, drafts, choice);
     let kept: BTreeMap<Hash, Vec<u8>> = done
         .iter()
-        .map(|name| (name.clone(), husked.kept(name).expect("kept")))
+        .map(|name| (*name, husked.kept(name).expect("kept")))
         .collect();
     let everything = whole.tips().expect("tips");
 
@@ -135,7 +135,7 @@ fn never_taken_back_anywhere(
         .receive(done.clone(), &|name| whole.kept(name), Sender::Keeper)
         .expect("receives");
     for name in &done {
-        accept(whole, &*husked, [name.clone()].into(), Sender::Keeper).expect("adopts");
+        accept(whole, &*husked, [*name].into(), Sender::Keeper).expect("adopts");
     }
     never_taken_back(&*husked, &kept)?;
     never_taken_back(&*husked.open(), &kept)?;
@@ -281,7 +281,7 @@ fn no_husk_is_proven(
     let mut prints: BTreeMap<Hash, Vec<u8>> = dag
         .objects()
         .keys()
-        .map(|name| (name.clone(), store.kept(name).expect("kept")))
+        .map(|name| (*name, store.kept(name).expect("kept")))
         .collect();
     let added: Envelope<Letter> = Envelope::KeyAdded(KeyAdded {
         genesis,
@@ -308,8 +308,8 @@ fn no_husk_is_proven(
             "letter='forged'",
             1,
         );
-        prints.insert(name.clone(), lie.into_bytes());
-        forged.insert(name.clone());
+        prints.insert(*name, lie.into_bytes());
+        forged.insert(*name);
     }
     let root = Secret::new(&"9".repeat(64)).expect("a seed");
     let rooted: Envelope<Letter> = Envelope::Signed(root.sign(&seal_hash(&added)));
@@ -319,7 +319,7 @@ fn no_husk_is_proven(
     for stranger in replicas::<Letter>(scratch, &Default::default()) {
         let stranger = stranger.replica();
         for name in prints.keys() {
-            let _ = stranger.receive([name.clone()].into(), &print_of, Sender::Stranger);
+            let _ = stranger.receive([*name].into(), &print_of, Sender::Stranger);
         }
         let held = stranger.held().expect("reads");
         let proof = Proof::of(&held.dag, &Registrar::Anyone);

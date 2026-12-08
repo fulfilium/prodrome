@@ -27,7 +27,7 @@ fn chain(events: Vec<Event>) -> Dag<Event> {
     for event in events {
         let envelope = mk_sealed(previous, event);
         let name = seal_hash(&envelope);
-        previous = Some(name.clone());
+        previous = Some(name);
         objects.push((name, envelope));
     }
     objects.into_iter().collect()

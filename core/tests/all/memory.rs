@@ -218,11 +218,11 @@ fn readings(state: &Folded<Event>) -> Readings {
                     registers
                         .reading(kind)
                         .into_iter()
-                        .map(|stamp| stamp.name.clone())
+                        .map(|stamp| stamp.name)
                         .collect()
                 })
                 .collect();
-            out.insert((genesis.clone(), todo.clone()), reading);
+            out.insert((*genesis, todo.clone()), reading);
         }
     }
     out
@@ -327,7 +327,7 @@ fn an_append_answers_the_first_twin() {
             here.adopt(&there, &tip, Sender::Stranger).expect("adopts");
         }
         let print = prodrome::event::canonical(&twin);
-        let first = here
+        let first = *here
             .dag()
             .and_then(|dag| dag.nodes())
             .expect("reads")
@@ -337,8 +337,7 @@ fn an_append_answers_the_first_twin() {
                     .is_some_and(|e| prodrome::event::canonical(e) == print)
             })
             .expect("a twin")
-            .name()
-            .clone();
+            .name();
         let objects = here.prints();
         assert_eq!(here.append(twin.clone()).expect("appends"), first);
         assert_eq!(scratch.store("here").append(twin).expect("appends"), first);
@@ -461,12 +460,12 @@ proptest! {
         let root = scratch.0.join("here");
         fs::create_dir_all(root.join("groups")).expect("groups/ is made");
         fs::write(
-            root.join("groups").join(format!("{}.py", group.name().as_str())),
+            root.join("groups").join(format!("{}.py", group.name().to_hex())),
             group.print(),
         )
         .expect("the record is placed");
         prop_assert_eq!(here.tips().expect("the tips derive"), tips.iter().cloned().collect());
-        fs::remove_file(root.join("objects").join(format!("{}.py", tips[gone].as_str())))
+        fs::remove_file(root.join("objects").join(format!("{}.py", tips[gone].to_hex())))
             .expect("the file is taken away");
         here.record_heads().expect("a hold lists the files");
         let fresh = scratch.store("here").tips().expect("the tips derive");

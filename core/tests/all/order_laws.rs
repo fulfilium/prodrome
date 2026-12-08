@@ -130,7 +130,7 @@ fn object(value: u8, day: u32, mut parents: Vec<Hash>) -> (Hash, Envelope<TodoEv
 fn placed(objects: &Objects) -> Vec<Node<TodoEvent<Todo>>> {
     objects
         .iter()
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect::<Dag<TodoEvent<Todo>>>()
         .nodes()
         .expect("a replica is closed under parents")
@@ -143,8 +143,8 @@ fn nodes(dag: &[Step]) -> Vec<Node<TodoEvent<Todo>>> {
     let mut objects = Objects::new();
     for (i, (value, day, parents)) in dag.iter().enumerate() {
         let parents = (0..i.min(64)).filter(|j| parents >> j & 1 == 1);
-        let (name, object) = object(*value, *day, parents.map(|j| names[j].clone()).collect());
-        names.push(name.clone());
+        let (name, object) = object(*value, *day, parents.map(|j| names[j]).collect());
+        names.push(name);
         objects.insert(name, object);
     }
     placed(&objects)
@@ -239,7 +239,7 @@ proptest! {
                 .copied()
                 .filter(|write| !writes.iter().any(|later| later.descends(write)))
                 .collect();
-            frontier.sort_by(|a, b| a.name.cmp(&b.name));
+            frontier.sort_by_key(|a| a.name);
             let mut twins_once: Vec<&Stamp<Note>> = Vec::new();
             for stamp in frontier {
                 if !twins_once.iter().any(|held| held.event == stamp.event) {
@@ -267,7 +267,7 @@ fn reading(objects: &Objects) -> Vec<Phase> {
 fn union(a: &Objects, b: &Objects) -> Objects {
     a.iter()
         .chain(b)
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect()
 }
 

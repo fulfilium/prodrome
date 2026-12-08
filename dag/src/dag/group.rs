@@ -90,7 +90,7 @@ impl Groups {
         let mut of: BTreeMap<Hash, Vec<Group>> = BTreeMap::new();
         for group in &all {
             for member in group.members() {
-                of.entry(member.clone()).or_default().push(group.clone());
+                of.entry(*member).or_default().push(group.clone());
             }
         }
         Groups { all, of }

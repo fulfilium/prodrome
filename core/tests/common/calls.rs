@@ -48,14 +48,14 @@ pub fn library() -> &'static Library {
         );
         let mut family = vec![not.clone()];
         for _ in 0..4 {
-            let h = family.last().expect("a body").hash().clone();
+            let h = *family.last().expect("a body").hash();
             family.push(body(&format!(
                 "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
             )));
         }
         let mut nest = vec![body("Offset(delta=0.0, term=Arg(index=0, sort='term'))")];
         for _ in 0..8 {
-            let h = nest.last().expect("a body").hash().clone();
+            let h = *nest.last().expect("a body").hash();
             nest.push(body(&format!(
                 "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
             )));
@@ -68,9 +68,8 @@ pub fn library() -> &'static Library {
             unit: body("Flat(value=Arg(index=0, sort='unit'))"),
             family,
             nest,
-            unheld: body("Least(terms=(Arg(index=0, sort='term'), Absent()))")
-                .hash()
-                .clone(),
+            unheld: *body("Least(terms=(Arg(index=0, sort='term'), Absent()))")
+                .hash(),
         }
     })
 }

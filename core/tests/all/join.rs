@@ -337,7 +337,7 @@ proptest! {
             grouped
                 .parts
                 .iter()
-                .map(|part| (part.genesis.clone(), part.objects.clone(), part.listing == Listing::Listed))
+                .map(|part| (part.genesis, part.objects.clone(), part.listing == Listing::Listed))
                 .collect::<BTreeSet<_>>()
         };
         prop_assert_eq!(parts(&one), parts(&two));
@@ -436,7 +436,7 @@ fn named(wait: &Seen) -> (String, String) {
     match wait {
         Seen::Loaded(node) | Seen::Unheld(node) => (
             match &node.prodrome {
-                Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+                Prodrome::Genesis(genesis) => genesis.to_hex(),
                 Prodrome::Legacy => String::new(),
             },
             node.key.clone(),
@@ -474,9 +474,9 @@ fn legacy(first: &str, todos: &[&str]) -> Dag<Event> {
     for (minute, todo) in std::iter::once(&first).chain(todos).enumerate() {
         let at = common::moment(60 * i64::try_from(minute).expect("few todos"));
         let created: Event = common::ok(mk_created(todo, at, "ada", "a todo", ""));
-        let object = mk_sealed(prev.clone(), created);
+        let object = mk_sealed(prev, created);
         let name = seal_hash(&object);
-        prev = Some(name.clone());
+        prev = Some(name);
         objects.push((name, object));
     }
     objects.into_iter().collect()

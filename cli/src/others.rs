@@ -184,10 +184,10 @@ impl Others {
             .prodromes()
             .iter()
             .filter(|(_, prodrome)| prodrome.get(todo).is_some_and(|stream| !stream.is_empty()))
-            .filter_map(|(genesis, _)| genesis.clone())
+            .filter_map(|(genesis, _)| *genesis)
             .collect();
         let genesis = match &holding[..] {
-            [one] => one.clone(),
+            [one] => *one,
             [] => {
                 return Err(Error::usage(format!(
                     "{words}: the store at {shown} holds no todo {todo}; give {flag} a todo that `prodrome list --store {shown}` shows"
@@ -196,10 +196,10 @@ impl Others {
             [first, second, ..] => {
                 return Err(Error::usage(format!(
                     "{words}: two stores at {shown} hold a todo {todo}, with the geneses {} and {}; name one by its genesis: {flag} {}/{todo} or {flag} {}/{todo}",
-                    first.as_str(),
-                    second.as_str(),
-                    first.as_str(),
-                    second.as_str()
+                    first.to_hex(),
+                    second.to_hex(),
+                    first.to_hex(),
+                    second.to_hex()
                 )))
             }
         };
@@ -212,7 +212,7 @@ impl Others {
         self.union.extend(
             dag.objects()
                 .iter()
-                .map(|(name, object)| (name.clone(), object.clone())),
+                .map(|(name, object)| (*name, object.clone())),
         );
         let store = crate::open(named.dir(), policy.clone())?;
         self.opened.push(Opened { named, store, dag });

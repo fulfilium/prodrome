@@ -707,7 +707,7 @@ fn world(store: &Store, dropped: &BTreeSet<&Hash>) -> Vec<Chain> {
         let held = dag.get(name).expect("a linearised object is held");
         let parents: Vec<Hash> = parents_of(held)
             .iter()
-            .map(|parent| renamed[parent].clone())
+            .map(|parent| renamed[parent])
             .collect();
         let object = match (held, dropped.contains(name)) {
             (_, true) => Envelope::Woven {
@@ -725,7 +725,7 @@ fn world(store: &Store, dropped: &BTreeSet<&Hash>) -> Vec<Chain> {
             (other, false) => panic!("{} is not a legacy object", other.name()),
         };
         let print = seal_hash(&object);
-        renamed.insert(name.clone(), print.clone());
+        renamed.insert(*name, print);
         objects.push((print, object));
     }
     objects
@@ -903,7 +903,7 @@ proptest! {
             let expected = common::standing::row_value(&stores, &node, now).map_err(TestCaseError::fail)?;
             prop_assert_eq!(row.value().map_err(|unlinked| unlinked.nodes.clone()), expected);
             prop_assert_eq!(row.linked(), &fpl::link(&node, &stores));
-            let names: Vec<Hash> = registers.content.candidates().iter().map(|s| s.name.clone()).collect();
+            let names: Vec<Hash> = registers.content.candidates().iter().map(|s| s.name).collect();
             prop_assert_eq!(row.content(), &names, "content");
             prop_assert_eq!(&row.conflicts, &registers.conflicts(), "conflicts");
             let provisional = disputed
@@ -975,7 +975,7 @@ proptest! {
             }
             let choices = |kind: Kind| -> Vec<Option<Hash>> {
                 let names: Vec<Option<Hash>> =
-                    registers.frontier(kind).candidates().iter().map(|s| Some(s.name.clone())).collect();
+                    registers.frontier(kind).candidates().iter().map(|s| Some(s.name)).collect();
                 if names.is_empty() { vec![None] } else { names }
             };
             let mut least: Option<f64> = None;
@@ -1205,7 +1205,7 @@ proptest! {
         if unioned.tips().expect("derives").len() > 1 {
             let settle = mk_completed("alpha", far(), "bob", "settled").expect("valid");
             let woven = seal(&unioned, settle.clone());
-            prop_assert_eq!(unioned.tips().expect("derives"), [woven.clone()].into_iter().collect());
+            prop_assert_eq!(unioned.tips().expect("derives"), [woven].into_iter().collect());
             let named: Vec<prodrome::event::Hash> =
                 adopted.tips().expect("derives").into_iter().collect();
             prop_assert_eq!(adopted.merge(Some(&named), Some(settle)).expect("merges"), woven);

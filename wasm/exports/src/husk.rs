@@ -60,7 +60,7 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     let store = MemoryStore::<Letter>::default();
     store
         .receive(
-            [genesis_name.clone()].into(),
+            [genesis_name].into(),
             &|_| Some(genesis_print.clone().into_bytes()),
             Sender::Stranger,
         )
@@ -76,8 +76,8 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     };
     let husk = HuskObject::of(&change).expect("a box to drop").print();
     let objects = json!([
-        {"hash": genesis_name.as_str(), "text": genesis_print},
-        {"hash": name.as_str(), "text": husk},
+        {"hash": genesis_name.to_hex(), "text": genesis_print},
+        {"hash": name.to_hex(), "text": husk},
     ])
     .to_string();
 
@@ -103,7 +103,7 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
         .as_array()
         .expect("rows")
         .iter()
-        .find(|row| row["hash"] == name.as_str())
+        .find(|row| row["hash"] == name.to_hex())
         .expect("the husk's row");
     assert_eq!(row["husk"], json!(true));
     assert_eq!(row["hashOk"], json!(false));
@@ -117,9 +117,9 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     )
     .expect("json");
     assert!(appended["hash"].is_string());
-    let refused = crate::sign(&mut replica, &"1".repeat(64), name.as_str())
+    let refused = crate::sign(&mut replica, &"1".repeat(64), &name.to_hex())
         .expect_err("a husk's name is never signed");
     assert!(refused.contains("husk"), "{refused}");
-    crate::sign(&mut replica, &"1".repeat(64), genesis_name.as_str())
+    crate::sign(&mut replica, &"1".repeat(64), &genesis_name.to_hex())
         .expect("signs a whole it holds");
 }

@@ -22,7 +22,7 @@ pub fn holding<E: Schema>(
         .collect();
     let store = MemoryStore::at(vocabulary);
     store.receive(
-        objects.iter().map(|(name, _)| name.clone()).collect(),
+        objects.iter().map(|(name, _)| *name).collect(),
         &|name| prints.get(name).cloned(),
         Sender::Stranger,
     )?;

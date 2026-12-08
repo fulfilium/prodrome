@@ -53,7 +53,7 @@ pub(crate) fn chosen(dag: &Dag<Event>, mask: u64) -> BTreeSet<Hash> {
         .keys()
         .enumerate()
         .filter(|(i, _)| mask >> (i % 64) & 1 == 1)
-        .map(|(_, name)| name.clone())
+        .map(|(_, name)| *name)
         .collect()
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn without(dag: &Dag<Event>, removed: &BTreeSet<Hash>) -> Dag<Event> 
     dag.objects()
         .iter()
         .filter(|(name, _)| !removed.contains(*name))
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect()
 }
 
@@ -80,7 +80,7 @@ fn is_interior(whole: &Dag<Event>, mask: u64, more: u64) -> Result<(), TestCaseE
     // ancestors (`closure` holds its seed) misses every removed one.
     let expected: BTreeSet<Hash> = names(&set)
         .into_iter()
-        .filter(|name| whole.closure([name.clone()]).is_disjoint(&removed))
+        .filter(|name| whole.closure([*name]).is_disjoint(&removed))
         .collect();
     prop_assert_eq!(names(&interior), expected);
     prop_assert!(names(&interior).is_subset(&names(&set)), "deflationary");
@@ -88,7 +88,7 @@ fn is_interior(whole: &Dag<Event>, mask: u64, more: u64) -> Result<(), TestCaseE
     // and lack, never one that is not a print here, with exactly the
     // objects above it, which together are the set less its interior.
     let excluded = set.excluded();
-    let lacked: BTreeSet<Hash> = excluded.iter().map(|out| out.name.clone()).collect();
+    let lacked: BTreeSet<Hash> = excluded.iter().map(|out| out.name).collect();
     let rested_on: BTreeSet<Hash> = set
         .objects()
         .values()
@@ -101,7 +101,7 @@ fn is_interior(whole: &Dag<Event>, mask: u64, more: u64) -> Result<(), TestCaseE
         prop_assert!(out.why.is_none(), "every print here is an object");
         let above: BTreeSet<Hash> = names(&set)
             .into_iter()
-            .filter(|name| set.closure([name.clone()]).contains(&out.name))
+            .filter(|name| set.closure([*name]).contains(&out.name))
             .collect();
         prop_assert_eq!(&out.resting, &above, "exactly what rests on {}", out.name);
         left_out.extend(out.resting.iter().cloned());

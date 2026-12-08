@@ -118,7 +118,7 @@ impl<E: Schema> Verified<E> {
         sender: Sender,
     ) -> Result<Verified<E>, Unread> {
         decode(schema, name, bytes, sender).map(|stored| Verified {
-            name: name.clone(),
+            name: *name,
             form: stored.form(),
             object: stored.into_object(),
         })
@@ -195,7 +195,7 @@ impl<E: Schema> Memory<E> {
         Memory {
             rests: rests_of(&dag),
             geneses: dag.geneses(),
-            files: dag.held().map(|(name, _)| (name.clone(), None)).collect(),
+            files: dag.held().map(|(name, _)| (*name, None)).collect(),
             twins: Twins::of(&dag),
             folded: Some(folded),
             records: BTreeMap::new(),
@@ -216,12 +216,12 @@ impl<E: Schema> Memory<E> {
     pub fn writer(&self, chosen: Option<&Hash>) -> Result<Hash, ProdromeError> {
         let mut sole = self.geneses.iter();
         match (chosen, sole.next(), sole.next()) {
-            (Some(mine), ..) if self.geneses.contains(mine) => Ok(mine.clone()),
+            (Some(mine), ..) if self.geneses.contains(mine) => Ok(*mine),
             (Some(mine), ..) => Err(ProdromeError::Store(format!(
                 "the store holds no genesis {}",
-                mine.as_str()
+                mine.to_hex()
             ))),
-            (None, Some(one), None) => Ok(one.clone()),
+            (None, Some(one), None) => Ok(*one),
             (None, None, _) => Err(ProdromeError::Store(
                 "the store has no genesis: `init` it first".to_owned(),
             )),
@@ -264,7 +264,7 @@ impl<E: Schema> Memory<E> {
         let deps = deps_for(self.folded()?, &prodrome, &event)?;
         let (verified, print) =
             Verified::sealed(Envelope::Change(mk_change(genesis, deps, event)?))?;
-        Ok((verified.name.clone(), Some((verified, print))))
+        Ok((verified.name, Some((verified, print))))
     }
 
     /// The fold of the history: taken from memory the first time, and
@@ -298,7 +298,7 @@ impl<E: Schema> Memory<E> {
             .stream(prodrome, event.key())
             .iter()
             .find(|stamp| twins.contains(&stamp.name))
-            .map(|stamp| stamp.name.clone()))
+            .map(|stamp| stamp.name))
     }
 
     /// Is `name` in the history? A waiting object is not, so a walk that
@@ -427,7 +427,7 @@ impl<E: Schema> Memory<E> {
                 // by its husk, or the reverse by another door) is the held
                 // object gone and the object read arrived.
                 if self.files.contains_key(&name) {
-                    gone.push(name.clone());
+                    gone.push(name);
                 }
                 fresh.push((Verified { name, object, form }, at));
             }
@@ -475,12 +475,12 @@ impl<E: Schema> Memory<E> {
         let mut husks = Vec::new();
         for (Verified { name, object, form }, seen) in fresh {
             if form == Form::Husk {
-                husks.push(name.clone());
+                husks.push(name);
             }
             if let Some(event) = object.event() {
-                self.twins.insert(event, name.clone());
+                self.twins.insert(event, name);
             }
-            self.files.insert(name.clone(), seen);
+            self.files.insert(name, seen);
             arrived.insert(name, object);
         }
         let names = dag.grow(arrived);
@@ -495,7 +495,7 @@ impl<E: Schema> Memory<E> {
         for name in &names {
             if let Some(object) = dag.get(name) {
                 self.rests
-                    .hold(dag.prodrome(name, object), name.clone(), parents_of(object));
+                    .hold(dag.prodrome(name, object), *name, parents_of(object));
             }
         }
         let placed = if extends {
@@ -515,13 +515,13 @@ impl<E: Schema> Memory<E> {
             let object = dag.get(name).expect("admitted above");
             match object {
                 Envelope::Genesis(_) => {
-                    self.geneses.insert(name.clone());
+                    self.geneses.insert(*name);
                 }
                 // A legacy root: `geneses` keeps the least.
                 Envelope::Sealed { prev: None, .. } => {
                     let root = self.geneses.iter().find(|held| dag.is_root(held)).cloned();
                     if root.as_ref().is_none_or(|root| name < root) {
-                        self.geneses.insert(name.clone());
+                        self.geneses.insert(*name);
                         if let Some(root) = root {
                             self.geneses.remove(&root);
                         }
@@ -572,7 +572,7 @@ impl<E: Schema> Memory<E> {
 fn rests_of<E>(dag: &Dag<E>) -> Rests<Genesis> {
     let mut rests = Rests::new();
     for (name, object) in dag.objects() {
-        rests.hold(dag.prodrome(name, object), name.clone(), parents_of(object));
+        rests.hold(dag.prodrome(name, object), *name, parents_of(object));
     }
     rests
 }
@@ -615,13 +615,13 @@ pub fn receive<E: Schema>(
             }
             Visit::Enter(name) => name,
         };
-        if !entered.insert(name.clone()) || held(&name) {
+        if !entered.insert(name) || held(&name) {
             continue;
         }
         let Some(print) = print_of(&name) else {
             return Err(ProdromeError::Store(format!(
                 "missing object {}, named as a parent",
-                name.as_str()
+                name.to_hex()
             )));
         };
         let verified =

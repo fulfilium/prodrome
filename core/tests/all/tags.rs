@@ -133,7 +133,7 @@ fn names<E: Schema>(store: &MemoryStore<E>) -> BTreeSet<String> {
     held.dag
         .objects()
         .keys()
-        .map(|name| name.as_str().to_owned())
+        .map(|name| name.to_hex())
         .collect()
 }
 

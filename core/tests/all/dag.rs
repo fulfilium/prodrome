@@ -123,7 +123,7 @@ fn every_dag_vector_derives_the_heads_its_old_files_named() {
             .tips()
             .unwrap_or_else(|e| panic!("seed {seed}: {e}"))
             .iter()
-            .map(|tip| tip.as_str().to_owned())
+            .map(|tip| tip.to_hex())
             .collect();
         let named = heads_as_read_before(store.root());
         assert_eq!(
@@ -170,11 +170,11 @@ fn every_dag_vector_linearises_tips_parents_and_verifies_alike() {
             .iter()
             .map(|name| {
                 let object = read.get(name).expect("the order names objects");
-                (name.clone(), object)
+                (*name, object)
             })
             .collect();
 
-        let order: Vec<&str> = read.iter().map(|(name, _)| name.as_str()).collect();
+        let order: Vec<String> = read.iter().map(|(name, _)| name.to_hex()).collect();
         assert_eq!(
             order,
             strings(dag, "linearisation"),
@@ -185,7 +185,7 @@ fn every_dag_vector_linearises_tips_parents_and_verifies_alike() {
             .tips()
             .unwrap_or_else(|e| panic!("seed {seed}: {e}"))
             .iter()
-            .map(|tip| tip.as_str().to_owned())
+            .map(|tip| tip.to_hex())
             .collect();
         assert_eq!(tips, strings(dag, "tips"), "seed {seed}: tips");
         if tips.len() > 1 {
@@ -199,18 +199,18 @@ fn every_dag_vector_linearises_tips_parents_and_verifies_alike() {
         for (name, object) in &read {
             let parents: Vec<String> = parents_of(object)
                 .iter()
-                .map(|parent| parent.as_str().to_owned())
+                .map(|parent| parent.to_hex())
                 .collect();
             assert_eq!(
                 &parents,
-                &parents_of_name[name.as_str()],
+                &parents_of_name[name.to_hex().as_str()],
                 "seed {seed}: parents"
             );
             // Every object is still named by its own print.
-            assert_eq!(seal_hash(object).as_str(), name.as_str());
+            assert_eq!(seal_hash(object).to_hex(), name.to_hex());
             assert_eq!(
                 &prodrome::event::canonical_envelope(object),
-                &objects[name.as_str()]
+                &objects[name.to_hex().as_str()]
             );
             if object.event().is_none() {
                 merges += 1;

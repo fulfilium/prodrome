@@ -322,7 +322,7 @@ impl<E: Schema> Folded<E> {
             return;
         }
         let Some(scope) = scope(node) else {
-            self.attestations.insert(node.name.clone());
+            self.attestations.insert(node.name);
             return;
         };
         self.local &= self.within(node, &scope);
@@ -346,7 +346,7 @@ impl<E: Schema> Folded<E> {
             return Ok(());
         }
         let Some(scope) = scope(node) else {
-            self.attestations.insert(node.name.clone());
+            self.attestations.insert(node.name);
             return Ok(());
         };
         if !self.local || !self.within(node, &scope) {
@@ -392,7 +392,7 @@ impl<E: Schema> Folded<E> {
             None => Box::new(self.legacy[from..].iter().map(|(name, _)| name)),
             Some((genesis, key)) => Box::new(
                 self.prodromes
-                    .get(&Some(genesis.clone()))
+                    .get(&Some(*genesis))
                     .and_then(|entities| entities.get(key))
                     .map_or(&[][..], |stream| &stream[from..])
                     .iter()
@@ -407,7 +407,7 @@ impl<E: Schema> Folded<E> {
             None => self.legacy.len(),
             Some((genesis, key)) => self
                 .prodromes
-                .get(&Some(genesis.clone()))
+                .get(&Some(*genesis))
                 .and_then(|entities| entities.get(key))
                 .map_or(0, Vec::len),
         }
@@ -422,7 +422,7 @@ impl<E: Schema> Folded<E> {
                 .map_or_else(Vec::new, |entities| entities.values_mut().collect()),
             Some((genesis, key)) => self
                 .prodromes
-                .get_mut(&Some(genesis.clone()))
+                .get_mut(&Some(*genesis))
                 .and_then(|entities| entities.get_mut(key))
                 .into_iter()
                 .collect(),
@@ -457,23 +457,20 @@ impl<E: Schema> Folded<E> {
         };
         if place.scope.is_none() {
             let key = node.event.as_ref().map(|event| event.key().clone());
-            self.legacy.insert(slot, (node.name.clone(), key));
+            self.legacy.insert(slot, (node.name, key));
         }
-        self.index.insert(node.name.clone(), place.clone());
+        self.index.insert(node.name, place.clone());
         if let Some(event) = &node.event {
             let stream = self
                 .prodromes
-                .entry(node.genesis.clone())
+                .entry(node.genesis)
                 .or_default()
                 .entry(event.key().clone())
                 .or_default();
             let at = stream.partition_point(|stamp| stamp.position() < slot);
-            stream.insert(
-                at,
-                Stamp::placed(node.name.clone(), Arc::new(event.clone()), place),
-            );
+            stream.insert(at, Stamp::placed(node.name, Arc::new(event.clone()), place));
             self.bases
-                .entry(node.genesis.clone())
+                .entry(node.genesis)
                 .or_default()
                 .entry(event.key().clone())
                 .or_default()
@@ -486,7 +483,7 @@ impl<E: Schema> Folded<E> {
 fn scope<E: Schema>(node: &Node<E>) -> Option<Scope<E::Key>> {
     match (&node.genesis, &node.event) {
         (None, _) => Some(None),
-        (Some(genesis), Some(event)) => Some(Some((genesis.clone(), event.key().clone()))),
+        (Some(genesis), Some(event)) => Some(Some((*genesis, event.key().clone()))),
         (Some(_), None) => None,
     }
 }

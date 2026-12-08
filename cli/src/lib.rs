@@ -525,7 +525,7 @@ fn taken(
         }
         Target::Here(id) => prodrome::fpl::Node::new(writable.home.clone(), id.as_str()),
         Target::There(genesis, id) => {
-            prodrome::fpl::Node::new(Prodrome::Genesis(genesis.clone()), id.as_str())
+            prodrome::fpl::Node::new(Prodrome::Genesis(*genesis), id.as_str())
         }
     };
     let todo = match &target {
@@ -539,7 +539,7 @@ fn taken(
     )?;
     let mut links = prodrome::fpl::Links::new(rows.stores());
     let home: Genesis = match &writable.home {
-        Prodrome::Genesis(genesis) => Some(genesis.clone()),
+        Prodrome::Genesis(genesis) => Some(*genesis),
         Prodrome::Legacy => None,
     };
     let refused = |why: String| {
@@ -733,7 +733,7 @@ fn lifecycle(store: &Store, id: &str, stamp: &Stamp, make: MkLifecycle) -> Resul
     require_known(store, &todo, at)?;
     let actor = actor_of(stamp)?;
     let digest = store.append(of_todos(make(id, at, &actor, &stamp.note)?))?;
-    Ok(Outcome::said(digest.as_str()))
+    Ok(Outcome::said(digest.to_hex()))
 }
 
 /// Run one verb.
@@ -809,7 +809,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let digest = store.append(of_todos(revised))?;
             let mut warnings = stated.resolved();
             warnings.extend(unchecked(&stated, &others));
-            Ok(Outcome::said(digest.as_str()).warning(warnings))
+            Ok(Outcome::said(digest.to_hex()).warning(warnings))
         }
 
         Command::List { at, with, json } => {
@@ -844,7 +844,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
 
         Command::Fsck => report(&store, &store.fsck()),
 
-        Command::Snapshot => Ok(Outcome::said(store.snapshot()?.as_str())),
+        Command::Snapshot => Ok(Outcome::said(store.snapshot()?.to_hex())),
 
         Command::Manifest => {
             let names = store.manifest()?;
@@ -863,7 +863,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             // about a todo (§3), so there is nothing here for a `--actor` to
             // be the author of.
             let digest = store.merge(None, None)?;
-            Ok(Outcome::said(digest.as_str()))
+            Ok(Outcome::said(digest.to_hex()))
         }
     }
 }
@@ -968,7 +968,7 @@ fn add(
     Ok(Outcome::said(
         written
             .iter()
-            .map(|digest| digest.as_str())
+            .map(|digest| digest.to_hex())
             .collect::<Vec<_>>()
             .join("\n"),
     )
@@ -994,7 +994,7 @@ fn restate(
     let actor = actor_of(stamp)?;
     let record = content_record(id, at, &actor, body, detail, &stamp.note)?;
     let digest = store.append(of_todos(record))?;
-    Ok(Outcome::said(digest.as_str()))
+    Ok(Outcome::said(digest.to_hex()))
 }
 
 /// The refusal of a `--body` that holds no text.

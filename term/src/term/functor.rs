@@ -334,7 +334,7 @@ impl<A> TermF<A> {
                 entity: entity.clone(),
             },
             TermF::Call { definition, args } => TermF::Call {
-                definition: definition.clone(),
+                definition: *definition,
                 args: traverse_args(args, &mut f)?,
             },
         })

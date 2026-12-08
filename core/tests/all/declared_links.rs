@@ -57,19 +57,15 @@ fn begun(schema: &Declaration, nonce: &str) -> (MemoryStore<Declared>, Prodrome)
     let name = seal_hash(&genesis);
     let store = MemoryStore::at(schema.clone());
     store
-        .receive(
-            [name.clone()].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
+        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
         .expect("begins");
     (store, Prodrome::Genesis(name))
 }
 
 /// The genesis of `prodrome`, as a `RefIn` names its store.
-fn genesis(prodrome: &Prodrome) -> &str {
+fn genesis(prodrome: &Prodrome) -> String {
     match prodrome {
-        Prodrome::Genesis(genesis) => genesis.as_str(),
+        Prodrome::Genesis(genesis) => genesis.to_hex(),
         Prodrome::Legacy => panic!("each store of this file has a genesis"),
     }
 }
@@ -167,7 +163,7 @@ fn a_pair() -> impl Strategy<Value = Pair> {
 struct Names<'a> {
     own: &'a str,
     other: &'a str,
-    other_store: &'a str,
+    other_store: String,
 }
 
 impl Names<'_> {
@@ -326,7 +322,7 @@ impl Graph {
                     Target::Lack(Lack::Entity(to))
                 } else {
                     Target::Lack(Lack::Store {
-                        store: genesis(other_store).to_owned(),
+                        store: genesis(other_store),
                         entity,
                     })
                 }
@@ -453,7 +449,7 @@ fn an_aim_event() -> impl Strategy<Value = Declared> {
     let names = Names {
         own: "a",
         other: "b",
-        other_store: "",
+        other_store: String::new(),
     };
     (0u8..2, 1u32..4, a_closed_aim()).prop_map(move |(k, at, aim)| {
         let at = format!("datetime(2026, 10, {at}, 12, 0, 0)");

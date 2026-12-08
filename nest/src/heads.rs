@@ -50,7 +50,7 @@ impl<I> Heads<I> {
     /// The field's print: a tuple of the names, sorted.
     #[must_use]
     pub fn to_value(&self) -> Value {
-        hashes_value(&self.names.iter().cloned().collect::<Vec<_>>())
+        hashes_value(&self.names.iter().copied().collect::<Vec<_>>())
     }
 
     /// The field `name` of `call`, refused where it names a head twice.
@@ -70,7 +70,7 @@ impl<I> Heads<I> {
 
 impl<I> Clone for Heads<I> {
     fn clone(&self) -> Self {
-        Heads::new(self.names.iter().cloned())
+        Heads::new(self.names.iter().copied())
     }
 }
 
@@ -122,6 +122,6 @@ pub fn pointer<E: Nests>(stream: &[Stamp<E>], register: E::Register) -> BTreeSet
         .into_iter()
         .filter_map(|stamp| stamp.event.heads(register))
         .flatten()
-        .cloned()
+        .copied()
         .collect()
 }

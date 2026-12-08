@@ -117,7 +117,7 @@ impl<'d> Reach<'d> {
         }
         self.positions(true)
             .filter(|&at| named[at / 64] & (1 << (at % 64)) == 0)
-            .map(|at| self.order[at].clone())
+            .map(|at| self.order[at])
             .collect()
     }
 }

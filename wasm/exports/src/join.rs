@@ -75,8 +75,8 @@ impl Notice {
 }
 
 /// The first 12 characters of a name, as a notice shows it.
-fn short(name: &Hash) -> &str {
-    &name.as_str()[..12]
+fn short(name: &Hash) -> String {
+    name.to_hex()[..12].to_owned()
 }
 
 /// The objects of one address, read as a stranger's: what the read kept,
@@ -126,7 +126,7 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
         .iter()
         .map(|part| {
             if several(part) {
-                format!("{}-{}", store_label(part), &part.genesis.as_str()[..8])
+                format!("{}-{}", store_label(part), &part.genesis.to_hex()[..8])
             } else {
                 store_label(part)
             }
@@ -140,7 +140,7 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
             let taken = short.iter().filter(|other| *other == label).count() > 1
                 || (several(part) && labels.iter().any(|address| &address.0 == label));
             if taken {
-                format!("{}-{}", store_label(part), part.genesis.as_str())
+                format!("{}-{}", store_label(part), part.genesis.to_hex())
             } else {
                 label.clone()
             }
@@ -226,7 +226,7 @@ pub fn join<P: Payload>(
                 notice.lines = lines;
                 kept.push(json!({
                     "label": label.0,
-                    "kept": strings(dag.objects().keys().map(|name| name.as_str().to_owned())),
+                    "kept": strings(dag.objects().keys().map(|name| name.to_hex())),
                 }));
                 read.push((labels.len(), Address { dag, pin }));
             }
@@ -278,7 +278,7 @@ pub fn join<P: Payload>(
                 shown.join(", ")
             ));
             for at in one.addresses() {
-                let only: Vec<&str> = held[at]
+                let only: Vec<String> = held[at]
                     .iter()
                     .filter(|name| {
                         one.addresses()
@@ -405,11 +405,11 @@ pub fn join<P: Payload>(
             json!({
                 "label": label,
                 "genesis": match &part.prodrome {
-                    Prodrome::Genesis(genesis) => json!(genesis.as_str()),
+                    Prodrome::Genesis(genesis) => json!(genesis.to_hex()),
                     Prodrome::Legacy => Value::Null,
                 },
                 "addresses": store_labels(part.store),
-                "objects": strings(part.objects.iter().map(|name| name.as_str().to_owned())),
+                "objects": strings(part.objects.iter().map(|name| name.to_hex())),
             })
         })
         .collect();
@@ -476,15 +476,15 @@ mod tests {
                 mk_spec_revised(todo, at(minute + 30), "ada", spec.clone(), "").expect("an event");
             for event in [created, revised] {
                 let change =
-                    mk_change(root.clone(), vec![], Both::of(Side::Left(event))).expect("a change");
+                    mk_change(root, vec![], Both::of(Side::Left(event))).expect("a change");
                 objects.push(Envelope::Change(change));
             }
         }
         let sent = objects
             .iter()
-            .map(|object| json!({"hash": seal_hash(object).as_str(), "text": canonical_envelope(object)}))
+            .map(|object| json!({"hash": seal_hash(object).to_hex(), "text": canonical_envelope(object)}))
             .collect();
-        (root.as_str().to_owned(), sent)
+        (root.to_hex(), sent)
     }
 
     fn flat(value: f64) -> Term {

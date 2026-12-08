@@ -62,9 +62,9 @@ fn objects() -> BTreeMap<Hash, Envelope<Event>> {
             "",
         )
         .expect("a valid event");
-        let object = mk_sealed(head.clone(), event);
+        let object = mk_sealed(head, event);
         let name = seal_hash(&object);
-        head = Some(name.clone());
+        head = Some(name);
         objects.insert(name, object);
     }
     objects
@@ -113,7 +113,7 @@ fn main() {
         Schedule::new(size(64 << 10), size(2), size(1 << 20)).expect("a ceiling above the first");
     report(
         "1 MiB pieces, cut by bytes",
-        &cut(listed, &even, bytes, |object| object.0.clone()),
+        &cut(listed, &even, bytes, |object| *object.0),
     );
     report(
         "1 MiB pieces, cut between threads",

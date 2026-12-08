@@ -206,7 +206,7 @@ pub fn group<E: Schema>(addresses: Vec<Address<E>>) -> Grouped<E> {
         .iter()
         .flat_map(|(_, _, dag)| dag.objects())
         .filter(|(name, _)| listed.contains(name))
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect();
     Grouped {
         placed: placed.into_iter().map(|(_, place)| place).collect(),
@@ -375,7 +375,7 @@ fn wait(on: On, held: &BTreeMap<Node, usize>, parts: &BTreeMap<&Prodrome, usize>
 /// legacy chain, which no qualifier can name, as the empty text.
 fn shown(prodrome: &Prodrome) -> String {
     match prodrome {
-        Prodrome::Genesis(genesis) => genesis.as_str().to_owned(),
+        Prodrome::Genesis(genesis) => genesis.to_hex(),
         Prodrome::Legacy => String::new(),
     }
 }

@@ -107,14 +107,14 @@ fn chain(genesis: &Hash, n: u32) -> BTreeMap<Hash, Vec<u8>> {
         let at = Datetime::new(2030, 1, day, at / 3600 % 24, at / 60 % 60, at % 60, micros)
             .expect("a real instant");
         let change = mk_change(
-            genesis.clone(),
+            *genesis,
             previous.iter().cloned().collect(),
             event(&todo, at),
         )
         .expect("a change");
         let object: Envelope<Event> = Envelope::Change(change);
         let name = seal_hash(&object);
-        prints.insert(name.clone(), canonical_envelope(&object).into_bytes());
+        prints.insert(name, canonical_envelope(&object).into_bytes());
         previous = Some(name);
     }
     prints
@@ -143,7 +143,7 @@ fn lay_out(dir: &Path) {
         Envelope::Genesis(mk_genesis("doors", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
     let write = |name: &Hash, print: &str| {
-        fs::write(objects.join(format!("{}.py", name.as_str())), print).expect("writes");
+        fs::write(objects.join(format!("{}.py", name.to_hex())), print).expect("writes");
     };
     write(&root, &canonical_envelope(&genesis));
     let mut last: BTreeMap<String, Hash> = BTreeMap::new();
@@ -156,9 +156,8 @@ fn lay_out(dir: &Path) {
             format!("e{}", n % 500)
         };
         let deps: Vec<Hash> = last.get(&todo).cloned().into_iter().collect();
-        let object: Envelope<Event> = Envelope::Change(
-            mk_change(root.clone(), deps, event(&todo, instant(n))).expect("a change"),
-        );
+        let object: Envelope<Event> =
+            Envelope::Change(mk_change(root, deps, event(&todo, instant(n))).expect("a change"));
         let name = seal_hash(&object);
         write(&name, &canonical_envelope(&object));
         last.insert(todo, name);

@@ -81,7 +81,7 @@ fn read_back<E: Schema>(replica: &(impl Replica<E> + ?Sized)) -> Result<(), Brok
             return Err(Broken::of(1, format!("{name} reads back as {print}")));
         }
         if !held.dag.husks().contains(name) {
-            prints.push((name.clone(), print));
+            prints.push((*name, print));
         }
     }
     printed::<E>(replica.schema(), &prints)
@@ -132,7 +132,7 @@ where
             .objects()
             .iter()
             .chain(theirs.dag.objects())
-            .map(|(name, object)| (name.clone(), object.clone()))
+            .map(|(name, object)| (*name, object.clone()))
             .collect();
         let nodes = dag.nodes().map_err(unread)?;
         Replicated::of(&dag, &fold(&nodes))
@@ -167,10 +167,10 @@ where
         .dag
         .objects()
         .keys()
-        .cloned()
+        .copied()
         .collect();
     if !theirs.is_empty() {
-        let seed = theirs[partial % theirs.len()].clone();
+        let seed = theirs[partial % theirs.len()];
         copy.receive([seed].into(), &|name| there.kept(name), Sender::Stranger)
             .map_err(unread)?;
     }

@@ -61,7 +61,7 @@ impl SlotKey {
 
     /// The associated data of every box of this key: the prefix and the key's name.
     fn bound(&self) -> Vec<u8> {
-        [BOUND, self.name.as_str().as_bytes()].concat()
+        [BOUND, self.name.to_hex().as_bytes()].concat()
     }
 
     pub(crate) fn seal(&self, nonce: [u8; 24], content: &[u8]) -> Result<Slot, TooLong> {
@@ -75,14 +75,14 @@ impl SlotKey {
                 },
             )
             .map_err(|_| TooLong)?;
-        Ok(Slot::Sealed(Sealed::new(self.name.clone(), nonce, sealed)))
+        Ok(Slot::Sealed(Sealed::new(self.name, nonce, sealed)))
     }
 
     pub(crate) fn open(&self, sealed: &Sealed) -> Result<Vec<u8>, NotOpened> {
         if sealed.key() != &self.name {
             return Err(NotOpened::OtherKey {
-                slot: sealed.key().clone(),
-                key: self.name.clone(),
+                slot: *sealed.key(),
+                key: self.name,
             });
         }
         self.cipher()
@@ -93,7 +93,7 @@ impl SlotKey {
                     aad: &self.bound(),
                 },
             )
-            .map_err(|_| NotOpened::Forged(self.name.clone()))
+            .map_err(|_| NotOpened::Forged(self.name))
     }
 }
 
@@ -115,10 +115,10 @@ pub struct TooLong;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NotOpened {
     /// The slot is sealed under another key.
-    #[error("the slot is sealed under the key {}, not under {}", slot.as_str(), key.as_str())]
+    #[error("the slot is sealed under the key {}, not under {}", slot.to_hex(), key.to_hex())]
     OtherKey { slot: Hash, key: Hash },
     /// The box does not authenticate under the key: a party changed it, or the key did not make
     /// it.
-    #[error("the box under the key {} does not authenticate", .0.as_str())]
+    #[error("the box under the key {} does not authenticate", .0.to_hex())]
     Forged(Hash),
 }

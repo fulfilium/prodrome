@@ -572,7 +572,7 @@ fn a_record_naming_an_absent_head_is_not_served() -> Result<(), TestCaseError> {
         let mut script = Script::new(store.store(), Some(&*store), apart(1), Vec::new());
         script.run(&Step::Write(Handle::First, Write::Append(any_index())))?;
         let recorded = store.record().expect("recorded");
-        let tip = recorded.tips().iter().next().expect("a tip").clone();
+        let tip = *recorded.tips().iter().next().expect("a tip");
         prop_assert_ne!(&tip, &script.genesis, "the tip is the change");
         script.run(&Step::Door(Door::TakeAway(any_index())))?;
         prop_assert!(!store.prints().contains_key(&tip), "the tip is taken away");

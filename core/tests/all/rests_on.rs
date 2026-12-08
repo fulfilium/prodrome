@@ -43,18 +43,18 @@ fn begun() -> (MemoryStore<Event>, Hash) {
             Envelope::Genesis(mk_genesis("rests-on", &format!("{nonce:032x}")).expect("a genesis"));
         let name = seal_hash(&genesis);
         let print = canonical_envelope(&genesis).into_bytes();
-        let store = MemoryStore::default().in_genesis(name.clone());
+        let store = MemoryStore::default().in_genesis(name);
         store
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
             .expect("receives its genesis");
-        let probe = MemoryStore::default().in_genesis(name.clone());
+        let probe = MemoryStore::default().in_genesis(name);
         probe
             .receive(
-                [name.clone()].into(),
+                [name].into(),
                 &|held| (*held == name).then(|| print.clone()),
                 Sender::Stranger,
             )
@@ -72,29 +72,25 @@ fn a_genesis_is_beneath_its_first_change() {
     let change = store.append(created("first")).expect("appends");
     assert!(change < genesis, "the case under test");
     let Held { dag, tips, .. } = store.held().expect("reads");
-    let only: BTreeSet<Hash> = [change.clone()].into();
+    let only: BTreeSet<Hash> = [change].into();
     assert_eq!(tips, only, "the store's heads");
     assert_eq!(dag.tips(), only, "the DAG's tips");
-    assert_eq!(
-        dag.tips_in(&Some(genesis.clone())),
-        only,
-        "the prodrome's heads"
-    );
+    assert_eq!(dag.tips_in(&Some(genesis)), only, "the prodrome's heads");
     assert_eq!(
         dag.linearise().expect("orders"),
-        vec![genesis.clone(), change.clone()],
+        vec![genesis, change],
         "the genesis first"
     );
     assert_eq!(
-        dag.closure([change.clone()]),
-        [genesis.clone(), change.clone()].into(),
+        dag.closure([change]),
+        [genesis, change].into(),
         "a change's down-set holds its genesis"
     );
     let alone: Dag<Event> = dag
         .objects()
         .iter()
         .filter(|(name, _)| **name == change)
-        .map(|(name, object)| (name.clone(), object.clone()))
+        .map(|(name, object)| (*name, object.clone()))
         .collect();
     assert!(
         alone.interior().objects().is_empty(),
@@ -111,21 +107,21 @@ fn a_snapshot_naming_its_genesis_as_a_tip_attests_as_it_did() {
     let change = store.append(created("first")).expect("appends");
     let snapshot = |tips: Vec<Hash>| {
         let object: Envelope<Event> =
-            Envelope::Snapshot(mk_snapshot(genesis.clone(), tips, None).expect("a snapshot"));
+            Envelope::Snapshot(mk_snapshot(genesis, tips, None).expect("a snapshot"));
         (seal_hash(&object), object)
     };
-    let (then, written_then) = snapshot(vec![genesis.clone(), change.clone()]);
-    let (now, written_now) = snapshot(vec![change.clone()]);
+    let (then, written_then) = snapshot(vec![genesis, change]);
+    let (now, written_now) = snapshot(vec![change]);
     let Held { dag, .. } = store.held().expect("reads");
     let held: Dag<Event> = dag
         .objects()
         .iter()
-        .map(|(name, object)| (name.clone(), object.clone()))
-        .chain([(then.clone(), written_then), (now.clone(), written_now)])
+        .map(|(name, object)| (*name, object.clone()))
+        .chain([(then, written_then), (now, written_now)])
         .collect();
     assert_eq!(held.verify(&prodrome::policy::Everything), Vec::new());
     let attests = |name: &Hash| {
-        let mut down = held.closure([name.clone()]);
+        let mut down = held.closure([*name]);
         down.remove(name);
         down
     };
@@ -153,14 +149,14 @@ fn rests_on(object: &Envelope<Event>) -> BTreeSet<Hash> {
             .chain([&snapshot.genesis])
             .cloned()
             .collect(),
-        Envelope::KeyAdded(added) => [added.genesis.clone()].into(),
+        Envelope::KeyAdded(added) => [added.genesis].into(),
         Envelope::KeyRevoked(revoked) => revoked
             .deps
             .iter()
             .chain([&revoked.genesis])
             .cloned()
             .collect(),
-        Envelope::Signed(signed) => [signed.object.clone()].into(),
+        Envelope::Signed(signed) => [signed.object].into(),
         Envelope::Sealed { prev, .. } => prev.iter().cloned().collect(),
         Envelope::Woven { parents, .. } => parents.iter().cloned().collect(),
     }
@@ -171,7 +167,7 @@ fn down(objects: &Objects, seeds: impl IntoIterator<Item = Hash>) -> BTreeSet<Ha
     let mut found = BTreeSet::new();
     let mut pending: Vec<Hash> = seeds.into_iter().collect();
     while let Some(name) = pending.pop() {
-        if found.insert(name.clone()) {
+        if found.insert(name) {
             pending.extend(objects.get(&name).map(rests_on).unwrap_or_default());
         }
     }
@@ -200,7 +196,7 @@ fn realise(count: usize, drawn: &[Drawn]) -> (Vec<Hash>, Objects) {
     let mut held: Vec<Vec<Hash>> = Vec::new();
     let put = |objects: &mut Objects, object: Envelope<Event>| {
         let name = seal_hash(&object);
-        objects.insert(name.clone(), object);
+        objects.insert(name, object);
         name
     };
     for g in 0..count {
@@ -210,14 +206,14 @@ fn realise(count: usize, drawn: &[Drawn]) -> (Vec<Hash>, Objects) {
         );
         held.push(vec![genesis]);
     }
-    let origins: Vec<Hash> = held.iter().map(|names| names[0].clone()).collect();
+    let origins: Vec<Hash> = held.iter().map(|names| names[0]).collect();
     for (i, (kind, prodrome, picks)) in drawn.iter().enumerate() {
         let prodrome = prodrome % origins.len();
-        let genesis = origins[prodrome].clone();
+        let genesis = origins[prodrome];
         let before = &held[prodrome];
         let picked: BTreeSet<Hash> = picks
             .iter()
-            .map(|pick| before[pick % before.len()].clone())
+            .map(|pick| before[pick % before.len()])
             .collect();
         let others: Vec<Hash> = picked
             .iter()
@@ -236,7 +232,7 @@ fn realise(count: usize, drawn: &[Drawn]) -> (Vec<Hash>, Objects) {
                     .find(|name| matches!(objects.get(*name), Some(Envelope::Snapshot(_))))
                     .cloned();
                 let tips: Vec<Hash> = if picked.is_empty() {
-                    vec![genesis.clone()]
+                    vec![genesis]
                 } else {
                     picked.into_iter().collect()
                 };
@@ -277,8 +273,8 @@ fn extends(order: &[Hash], objects: &Objects) -> Result<(), TestCaseError> {
             prop_assert!(
                 at[&beneath] < at[name],
                 "{} before {}",
-                beneath.as_str(),
-                name.as_str()
+                beneath.to_hex(),
+                name.to_hex()
             );
         }
     }
@@ -311,18 +307,18 @@ proptest! {
                 .filter(|head| dag.genesis_of(head).as_ref() == Some(genesis))
                 .cloned()
                 .collect();
-            prop_assert_eq!(dag.tips_in(&Some(genesis.clone())), mine);
+            prop_assert_eq!(dag.tips_in(&Some(*genesis)), mine);
         }
 
         let store: MemoryStore<Event> = MemoryStore::default();
         let prints: BTreeMap<Hash, Vec<u8>> = objects
             .iter()
-            .map(|(name, object)| (name.clone(), canonical_envelope(object).into_bytes()))
+            .map(|(name, object)| (*name, canonical_envelope(object).into_bytes()))
             .collect();
         let names: Vec<Hash> = objects.keys().cloned().collect();
         for index in &order {
             store
-                .receive([index.get(&names).clone()].into(), &|name| prints.get(name).cloned(), Sender::Stranger)
+                .receive([*index.get(&names)].into(), &|name| prints.get(name).cloned(), Sender::Stranger)
                 .expect("receives");
         }
         store
@@ -342,7 +338,7 @@ proptest! {
         let store: MemoryStore<Event> = MemoryStore::default();
         let prints: BTreeMap<Hash, Vec<u8>> = objects
             .iter()
-            .map(|(name, object)| (name.clone(), canonical_envelope(object).into_bytes()))
+            .map(|(name, object)| (*name, canonical_envelope(object).into_bytes()))
             .collect();
         let taken = store
             .receive(dag.tips(), &|name| prints.get(name).cloned(), Sender::Stranger)
@@ -360,17 +356,17 @@ proptest! {
         let (geneses, objects) = realise(geneses, &drawn);
         let dag: Dag<Event> = objects.clone().into_iter().collect();
         for name in objects.keys() {
-            prop_assert_eq!(dag.closure([name.clone()]), down(&objects, [name.clone()]));
+            prop_assert_eq!(dag.closure([*name]), down(&objects, [*name]));
         }
         let gone = pick.get(&geneses);
         let without: Dag<Event> = objects
             .iter()
             .filter(|(name, _)| *name != gone)
-            .map(|(name, object)| (name.clone(), object.clone()))
+            .map(|(name, object)| (*name, object.clone()))
             .collect();
         let kept: BTreeSet<Hash> = objects
             .keys()
-            .filter(|name| !down(&objects, [(*name).clone()]).contains(gone))
+            .filter(|name| !down(&objects, [*(*name)]).contains(gone))
             .cloned()
             .collect();
         prop_assert_eq!(without.interior().objects().keys().cloned().collect::<BTreeSet<_>>(), kept);

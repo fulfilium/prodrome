@@ -196,7 +196,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
     /// record of heads is removed, so that the memory is never ahead of the
     /// disk while a record is due.
     fn take(&mut self, run: &mut Run, (verified, print): Printed<E>) -> Result<(), ProdromeError> {
-        let name = verified.name().clone();
+        let name = *verified.name();
         if self.memory.holds(&name) {
             return Ok(());
         }
@@ -214,7 +214,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             }
             return Err(ProdromeError::Store(format!(
                 "object {} exists with different bytes — sha256 collision or corruption",
-                name.as_str()
+                name.to_hex()
             )));
         }
         match run {
@@ -333,7 +333,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             Err(stopped) => (stopped.renamed, Some(stopped.why)),
         };
         let done: Vec<(Hash, HuskObject<E>)> = husks.into_iter().take(renamed).collect();
-        let names = done.iter().map(|(name, _)| name.clone()).collect();
+        let names = done.iter().map(|(name, _)| *name).collect();
         let now = SystemTime::now();
         let husked = done
             .into_iter()
@@ -385,7 +385,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
     /// one takes and places it ([`Decision::take`]): content-addressed and
     /// idempotent, and nothing is read back.
     pub(super) fn write(&mut self, printed: Printed<E>) -> Result<Hash, ProdromeError> {
-        let name = printed.0.name().clone();
+        let name = *printed.0.name();
         self.place(vec![printed])?;
         Ok(name)
     }

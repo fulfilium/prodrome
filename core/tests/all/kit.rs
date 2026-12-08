@@ -39,7 +39,7 @@ fn kept<E: Schema<Vocabulary: Default>>(
     let objects = history(&draw.events);
     let prints: Vec<(Hash, String)> = objects
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
     laws::printed::<E>(&E::Vocabulary::default(), &prints).map_err(failed)?;
     let (here, there) = draw.shuffle.halves(&objects).map_err(failed)?;
@@ -78,10 +78,10 @@ fn printed_finds_a_print_under_another_name() {
     let objects = history(&[(note::by_ada("n1", note::at(0), Entry::Viewed), 0)]);
     let mut prints: Vec<(Hash, String)> = objects
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
-    let first = prints[0].0.clone();
-    prints[0].0 = prints[1].0.clone();
+    let first = prints[0].0;
+    prints[0].0 = prints[1].0;
     prints[1].0 = first;
     let broken = laws::printed::<Note>(&Default::default(), &prints).expect_err("misnamed");
     assert_eq!(broken.law, 1);

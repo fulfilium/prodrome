@@ -290,7 +290,7 @@ where
 #[must_use]
 pub fn prodrome_of(genesis: Option<&prodrome_data::event::Hash>) -> fpl::Prodrome {
     match genesis {
-        Some(genesis) => fpl::Prodrome::Genesis(genesis.clone()),
+        Some(genesis) => fpl::Prodrome::Genesis(*genesis),
         None => fpl::Prodrome::Legacy,
     }
 }
@@ -315,7 +315,7 @@ mod tests {
         for event in log {
             let envelope = mk_sealed(prev, event.clone());
             let name = seal_hash(&envelope);
-            prev = Some(name.clone());
+            prev = Some(name);
             objects.push((name, envelope));
         }
         let dag: Dag<Event> = objects.into_iter().collect();

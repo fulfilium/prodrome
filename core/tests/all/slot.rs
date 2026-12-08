@@ -105,7 +105,7 @@ proptest! {
         prop_assert_eq!(keyring.read(&slot), Ok(Read::Open(content.clone())));
         prop_assert_eq!(
             opener(&keyring, &other, minute(at)).open(sealed(&slot)),
-            Err(NotOpened::OtherKey { slot: name.clone(), key: other })
+            Err(NotOpened::OtherKey { slot: name, key: other })
         );
         let print = print_literal(&slot.to_value());
         let start = print.find("box='").expect("a sealed slot prints its box") + "box='".len();
@@ -255,12 +255,7 @@ fn slots(store: &Store) -> Vec<(Hash, Slot)> {
     dag.objects()
         .iter()
         .filter_map(|(name, object)| Some((name, object.event()?)))
-        .flat_map(|(name, event)| {
-            event
-                .slots()
-                .iter()
-                .map(move |slot| (name.clone(), slot.clone()))
-        })
+        .flat_map(|(name, event)| event.slots().iter().map(move |slot| (*name, slot.clone())))
         .collect()
 }
 
@@ -272,11 +267,8 @@ fn files(store: &Store) -> Vec<(Hash, Vec<u8>)> {
         .objects()
         .keys()
         .map(|name| {
-            let path = store.root().join(format!("objects/{}.py", name.as_str()));
-            (
-                name.clone(),
-                std::fs::read(path).expect("a file of the store"),
-            )
+            let path = store.root().join(format!("objects/{}.py", name.to_hex()));
+            (*name, std::fs::read(path).expect("a file of the store"))
         })
         .collect()
 }
@@ -301,7 +293,7 @@ proptest! {
         let scratch = Scratch::new();
         let mut keys = keys(drawn);
         let (store, whole) = written(&scratch, &drafts, &keys);
-        let name = keys.names[erased].clone();
+        let name = keys.names[erased];
         let under: BTreeSet<Hash> = slots(&whole)
             .into_iter()
             .filter(|(_, slot)| slot.key() == &name)
@@ -372,7 +364,7 @@ proptest! {
         let scratch = Scratch::new();
         let mut keys = keys(drawn);
         let (store, whole) = written(&scratch, &drafts, &keys);
-        let name = keys.names[erased].clone();
+        let name = keys.names[erased];
         erase(&store, &mut keys.keyring, &name).expect("erases");
         let fresh = Store::new(store.root(), Untrusted::none());
         let folded = Registers::of(&whole.folded().expect("folds"));

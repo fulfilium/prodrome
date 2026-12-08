@@ -52,7 +52,7 @@ impl<A> BodyF<A> {
             BodyF::Kernel(layer) => BodyF::Kernel(layer.traverse(f)?),
             BodyF::Ref { todo } => BodyF::Ref { todo: *todo },
             BodyF::Call { definition, args } => BodyF::Call {
-                definition: definition.clone(),
+                definition: *definition,
                 args: traverse_args(args, &mut f)?,
             },
             BodyF::Arg(param) => BodyF::Arg(*param),

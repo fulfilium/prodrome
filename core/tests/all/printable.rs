@@ -59,7 +59,7 @@ fn every_char() -> impl Iterator<Item = char> {
 #[test]
 fn the_printable_set_has_the_digest_of_the_spec() {
     assert_eq!(printable::UNICODE_VERSION, "16.0.0");
-    assert_eq!(printable::digest().as_str(), DIGEST);
+    assert_eq!(printable::digest().to_hex(), DIGEST);
     assert_eq!(every_char().filter(|&c| is_printable(c)).count(), PRINTABLE);
 }
 

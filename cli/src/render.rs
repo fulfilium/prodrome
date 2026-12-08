@@ -373,7 +373,7 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
         entry
             .content()
             .iter()
-            .map(|hash| hash.as_str())
+            .map(|hash| hash.to_hex())
             .collect::<Vec<_>>()
             .join(" "),
     );
@@ -383,7 +383,7 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
             &format!("conflict:{}", Kind::as_str(*kind)),
             names
                 .iter()
-                .map(|name| name.as_str())
+                .map(|name| name.to_hex())
                 .collect::<Vec<_>>()
                 .join(" "),
         );
@@ -391,7 +391,7 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
     field(
         &mut out,
         "stream",
-        lines(entry.stream.iter().map(|name| name.as_str().to_owned())),
+        lines(entry.stream.iter().map(|name| name.to_hex())),
     );
     Some(out.join("\n"))
 }

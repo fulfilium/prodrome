@@ -30,7 +30,7 @@ fn layers(node: &Hashed, into: &mut Vec<(String, String)>) {
     for child in node.layer().children() {
         layers(child, into);
     }
-    into.push((hex(&own(node.layer())), node.hash().as_str().to_owned()));
+    into.push((hex(&own(node.layer())), node.hash().to_hex()));
 }
 
 /// The term of a case: a print that prints back byte for byte, or the normal
@@ -75,7 +75,7 @@ fn every_layer_has_the_bytes_and_the_hash_that_the_spec_gives() {
         let mut computed = Vec::new();
         layers(&Hashed::of(&term), &mut computed);
         assert_eq!(computed, expected, "{why}");
-        assert_eq!(term.hash().as_str(), text_at(case, "hash"), "{why}");
+        assert_eq!(term.hash().to_hex(), text_at(case, "hash"), "{why}");
     }
 }
 
@@ -427,7 +427,7 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
                     let mut args = args.clone();
                     args[index] = Argument::Number(beside(*number));
                     nudges.push(TermF::Call {
-                        definition: definition.clone(),
+                        definition: *definition,
                         args,
                     });
                 }
@@ -503,10 +503,10 @@ proptest! {
     #[test]
     fn equal_terms_hash_alike(term in a_term()) {
         let hash = term.hash();
-        prop_assert_eq!(term.clone().hash(), hash.clone());
+        prop_assert_eq!(term.clone().hash(), hash);
         let parsed = parse_term(&print_term(&term)).expect("a generated term prints");
         prop_assert_eq!(&parsed, &term);
-        prop_assert_eq!(parsed.hash(), hash.clone());
+        prop_assert_eq!(parsed.hash(), hash);
         let zeros = with_reals(&term, |x| if x < 0.3 { 0.0 } else { x });
         let minus = with_reals(&zeros, |x| if x == 0.0 { -0.0 } else { x });
         prop_assert_eq!(&minus, &zeros);

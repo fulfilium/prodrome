@@ -110,13 +110,13 @@ fn record(entity: usize, n: usize) -> Event {
 /// The object of change `n`, over `last`, the entity's last change.
 fn change(genesis: &Hash, last: Option<&Hash>, n: usize) -> Envelope<Event> {
     let deps = last.into_iter().cloned().collect();
-    Envelope::Change(mk_change(genesis.clone(), deps, record(n % ENTITIES, n)).expect("valid"))
+    Envelope::Change(mk_change(*genesis, deps, record(n % ENTITIES, n)).expect("valid"))
 }
 
 fn put(objects: &Path, object: &Envelope<Event>) -> Hash {
     let name = seal_hash(object);
     fs::write(
-        objects.join(format!("{}.py", name.as_str())),
+        objects.join(format!("{}.py", name.to_hex())),
         canonical_envelope(object),
     )
     .expect("writes");
@@ -174,7 +174,7 @@ fn tree(root: &Path) -> digest::Tree<Span> {
         .map(|(name, object)| {
             let bytes = canonical_envelope(object).len() as u64;
             Leaf {
-                name: name.clone(),
+                name: *name,
                 parents: parents_of(object),
                 bytes: u32::try_from(bytes).expect("a small object"),
                 measure: Span { objects: 1, bytes },

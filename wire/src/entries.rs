@@ -110,7 +110,7 @@ where
         .flat_map(|entry| entry.content())
         .filter_map(|name| {
             let record = authored(event_of(dag, name)?)?;
-            Some((name.as_str().to_owned(), json_record(record)))
+            Some((name.to_hex(), json_record(record)))
         })
         .collect();
     let created: Map<String, Value> = kept
@@ -269,7 +269,7 @@ mod tests {
                         .expect("an event"),
                 ] {
                     objects.push(Envelope::Change(
-                        mk_change(name.clone(), vec![], event).expect("a change"),
+                        mk_change(name, vec![], event).expect("a change"),
                     ));
                 }
             }

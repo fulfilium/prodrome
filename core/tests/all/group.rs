@@ -38,7 +38,7 @@ fn seeded(root: &Path, schema: &Declaration, objects: &[(Hash, Envelope<Declared
 fn put(root: &Path, dir: &str, name: &Hash, bytes: &[u8]) {
     let dir = root.join(dir);
     fs::create_dir_all(&dir).expect("the directory is made");
-    fs::write(dir.join(format!("{}.py", name.as_str())), bytes).expect("the file is written");
+    fs::write(dir.join(format!("{}.py", name.to_hex())), bytes).expect("the file is written");
 }
 
 /// Every file under `root`, by its path within it, with its bytes, but the
@@ -106,7 +106,7 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
     let (objects, at, mut arriving) = cut(schema, draw);
     let mut prints: BTreeMap<Hash, String> = arriving
         .iter()
-        .map(|(name, object)| (name.clone(), canonical_envelope(object)))
+        .map(|(name, object)| (*name, canonical_envelope(object)))
         .collect();
     let pick = |at: usize, arriving: &BTreeMap<Hash, Envelope<Declared>>| {
         arriving.keys().nth(at % arriving.len().max(1)).cloned()
@@ -123,7 +123,7 @@ fn posted(schema: &Declaration, draw: &Draw, drop: Drop) -> Option<Posted> {
         }
         Drop::Garble(at) => {
             if let Some(name) = pick(at, &arriving) {
-                prints.insert(name.clone(), "Garbled()".to_owned());
+                prints.insert(name, "Garbled()".to_owned());
                 unreadable = !history.objects().contains_key(&name);
             }
         }
@@ -194,7 +194,7 @@ proptest! {
                 prop_assert!(!posted.sound, "refused: {refused:?}");
                 prop_assert_eq!(&refused.unit, &posted.unit);
                 let object = match &refused.why {
-                    Why::Missing(object) | Why::Unread { object, .. } => Some(object.clone()),
+                    Why::Missing(object) | Why::Unread { object, .. } => Some(*object),
                     Why::Found { finding, .. } => finding.object().cloned(),
                     Why::Unordered(_) => None,
                 };
@@ -203,7 +203,7 @@ proptest! {
                 }
                 let held: BTreeSet<&Hash> = posted.history.iter().map(|(name, _)| name).collect();
                 for member in members.iter().filter(|member| !held.contains(*member)) {
-                    let file = root.join("objects").join(format!("{}.py", member.as_str()));
+                    let file = root.join("objects").join(format!("{}.py", member.to_hex()));
                     prop_assert!(!file.exists(), "{member} is not placed");
                     prop_assert!(!read.objects().contains_key(*member), "{member} is not read");
                 }

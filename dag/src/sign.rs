@@ -197,7 +197,7 @@ impl Proof {
                 let genesis = dag.prodrome(name, object);
                 signatures.get(name).is_some_and(|by| {
                     by.iter().any(|(signature, key)| {
-                        let whose = (genesis.clone(), event.actor(), *key);
+                        let whose = (genesis, event.actor(), *key);
                         keys.contains(&whose)
                             && revoked.get(&whose).is_none_or(|kept| {
                                 kept.iter().all(|past| past.contains(*signature))
@@ -205,7 +205,7 @@ impl Proof {
                     })
                 })
             })
-            .map(|(name, _)| name.clone())
+            .map(|(name, _)| *name)
             .partition(|name| dag.husks().contains(name));
         let keyed = keys
             .into_iter()
@@ -242,6 +242,6 @@ impl Proof {
     /// reports an unsigned one.
     #[must_use]
     pub fn keyed(&self, genesis: &Genesis, actor: &Actor) -> bool {
-        self.keyed.contains(&(genesis.clone(), actor.clone()))
+        self.keyed.contains(&(*genesis, actor.clone()))
     }
 }

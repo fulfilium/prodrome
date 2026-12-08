@@ -86,7 +86,7 @@ pub fn hex(bytes: &[u8]) -> String {
 /// a key that signs objects from signing anything else by accident.
 fn message(object: &Hash) -> Vec<u8> {
     let mut message = b"prodrome object ".to_vec();
-    message.extend_from_slice(object.as_str().as_bytes());
+    message.extend_from_slice(object.to_hex().as_bytes());
     message
 }
 
@@ -119,7 +119,7 @@ impl Signed {
         Value::call(
             "Signed",
             vec![
-                field("object", Value::str(self.object.as_str())),
+                field("object", Value::str(self.object.to_hex())),
                 field("key", Value::str(self.key.as_str())),
                 field("signature", Value::str(self.signature.as_str())),
             ],
@@ -150,7 +150,7 @@ impl KeyAdded {
         Value::call(
             "KeyAdded",
             vec![
-                field("genesis", Value::str(self.genesis.as_str())),
+                field("genesis", Value::str(self.genesis.to_hex())),
                 field("actor", Value::str(self.actor.as_str())),
                 field("key", Value::str(self.key.as_str())),
             ],
@@ -200,7 +200,7 @@ impl KeyRevoked {
         Value::call(
             "KeyRevoked",
             vec![
-                field("genesis", Value::str(self.genesis.as_str())),
+                field("genesis", Value::str(self.genesis.to_hex())),
                 field("deps", hashes_value(&self.deps)),
                 field("actor", Value::str(self.actor.as_str())),
                 field("key", Value::str(self.key.as_str())),
@@ -228,7 +228,7 @@ pub fn public_of(secret: &SigningKey) -> PublicKey {
 #[doc(hidden)]
 pub fn signed_by(secret: &SigningKey, object: &Hash) -> Signed {
     Signed {
-        object: object.clone(),
+        object: *object,
         key: public_of(secret),
         signature: Signature(hex(&secret.sign(&message(object)).to_bytes())),
     }

@@ -45,7 +45,7 @@ impl<E: Schema> Twins<E> {
             .iter()
             .filter_map(|(name, object)| Some((name, object.event()?)))
         {
-            twins.insert(event, name.clone());
+            twins.insert(event, *name);
         }
         twins
     }

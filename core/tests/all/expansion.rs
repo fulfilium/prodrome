@@ -258,7 +258,7 @@ fn call_literal(definition: &Hash, args: Vec<Value>) -> Value {
     Value::call(
         "Call",
         vec![
-            ("definition".to_owned(), Value::str(definition.as_str())),
+            ("definition".to_owned(), Value::str(definition.to_hex())),
             ("args".to_owned(), Value::Tuple(args)),
         ],
     )
@@ -432,7 +432,7 @@ fn inlined(value: &Value, bodies: &BTreeMap<String, Value>) -> Value {
 fn literals(drawn: &[Drawn]) -> BTreeMap<String, Value> {
     drawn
         .iter()
-        .map(|drawn| (drawn.body.hash().as_str().to_owned(), drawn.literal.clone()))
+        .map(|drawn| (drawn.body.hash().to_hex(), drawn.literal.clone()))
         .collect()
 }
 
@@ -818,7 +818,7 @@ struct Heavy {
 impl Heavy {
     fn new() -> Heavy {
         let family = family(5);
-        let d5 = family[5].hash().clone();
+        let d5 = *family[5].hash();
         let no_body = parse_body("Flat(value=Arg(index=0, sort='unit'))").expect("a body");
         let gate = parse_body(&format!(
             "Gate(gate=Call(definition='{d5}', args=(Arg(index=0, sort='term'),)), \
@@ -886,7 +886,7 @@ fn family(n: usize) -> Vec<Body> {
     .expect("not");
     let mut family = vec![not];
     for _ in 0..n {
-        let h = family.last().expect("a body").hash().clone();
+        let h = *family.last().expect("a body").hash();
         family.push(
             parse_body(&format!(
                 "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
@@ -1112,7 +1112,7 @@ fn mk_call_refuses_what_the_parse_of_a_call_admits() {
     assert_ne!(offset.hash(), unit.hash(), "two sorts, two hashes");
     let bodies = Bodies::new().with(offset.clone()).with(unit.clone());
     let flat = || Argument::Term(fpl::mk_flat(0.5).expect("a unit"));
-    let call = |body: &Body, args| mk_call(&bodies, body.hash().clone(), args);
+    let call = |body: &Body, args| mk_call(&bodies, *body.hash(), args);
     assert!(call(&offset, vec![Argument::Number(-0.5), flat()]).is_ok());
     assert!(matches!(
         call(&unit, vec![Argument::Number(-0.5), flat()]),
@@ -1144,8 +1144,8 @@ fn mk_call_refuses_what_the_parse_of_a_call_admits() {
     ));
     let absent = Bodies::new();
     assert_eq!(
-        mk_call(&absent, offset.hash().clone(), vec![]),
-        Err(Unexpanded::Undefined(offset.hash().clone()))
+        mk_call(&absent, *offset.hash(), vec![]),
+        Err(Unexpanded::Undefined(*offset.hash()))
     );
     let written = format!("Call(definition='{}', args=(-1.5, 0.25))", offset.hash());
     let read = parse_term(&written).expect("the reader's edge checks only the literal form");
@@ -1164,7 +1164,7 @@ fn the_bodies_and_calls_have_the_vectors_bytes_and_readings() {
         let text = text_at(case, "body");
         let body = parse_body(text).unwrap_or_else(|e| panic!("{text}: {e}"));
         assert_eq!(print_body(&body), text);
-        assert_eq!(body.hash().as_str(), text_at(case, "hash"), "{text}");
+        assert_eq!(body.hash().to_hex(), text_at(case, "hash"), "{text}");
         let mut computed = Vec::new();
         body_layers(body.draft(), &mut computed);
         let expected: Vec<(String, String)> = each(case, "layers")
@@ -1188,7 +1188,7 @@ fn the_bodies_and_calls_have_the_vectors_bytes_and_readings() {
         let text = text_at(case, "term");
         let term = parse_term(text).unwrap_or_else(|e| panic!("{why}: {e}"));
         assert_eq!(print_term(&term), text, "{why}");
-        assert_eq!(term.hash().as_str(), text_at(case, "hash"), "{why}");
+        assert_eq!(term.hash().to_hex(), text_at(case, "hash"), "{why}");
         let expanded = expand(&term, &bodies, LIMIT);
         let linked = link_term(&term, &Prodrome::Legacy, &stores);
         match maybe_text(field(case, "finding")) {
@@ -1228,7 +1228,7 @@ fn the_bodies_and_calls_have_the_vectors_bytes_and_readings() {
     let not = parse_body(text_at(&each(&data, "bodies")[0], "body")).expect("not");
     let mut family = vec![not];
     for _ in 0..6 {
-        let h = family.last().expect("a body").hash().clone();
+        let h = *family.last().expect("a body").hash();
         family.push(
             parse_body(&format!(
                 "Call(definition='{h}', args=(Call(definition='{h}', args=(Arg(index=0, sort='term'),)),))"
@@ -1268,5 +1268,5 @@ fn body_layers(draft: &Draft, into: &mut Vec<(String, String)>) {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    into.push((own, draft.hash().as_str().to_owned()));
+    into.push((own, draft.hash().to_hex()));
 }

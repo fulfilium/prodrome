@@ -45,7 +45,7 @@ fn a_store() -> PathBuf {
         Envelope::Genesis(mk_genesis("roadmap", &"0".repeat(32)).expect("a genesis"));
     let path = root
         .join("objects")
-        .join(format!("{}.py", seal_hash(&genesis).as_str()));
+        .join(format!("{}.py", seal_hash(&genesis).to_hex()));
     std::fs::write(path, canonical_envelope(&genesis)).expect("a genesis");
     root
 }

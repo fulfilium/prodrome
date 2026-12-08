@@ -68,7 +68,7 @@ pub fn define(
             ));
         }
     }
-    let hash = body.hash().clone();
+    let hash = *body.hash();
     let written = store.append(of_definitions(mk_defined(
         name.clone(),
         at,
@@ -77,7 +77,7 @@ pub fn define(
         &stamp.note,
     )))?;
     warnings.extend(replaced(store, &written, &name, &hash)?);
-    Ok(Outcome::said(hash.as_str()).warning(warnings))
+    Ok(Outcome::said(hash.to_hex()).warning(warnings))
 }
 
 /// What the `Defined` that the object `written` holds replaced, as the
@@ -99,7 +99,7 @@ fn replaced(store: &Store, written: &Hash, name: &Word, hash: &Hash) -> Result<V
         {
             let body = defined.body().body().hash();
             if !bodies.contains(body) {
-                bodies.push(body.clone());
+                bodies.push(*body);
             }
         }
     }
@@ -179,7 +179,7 @@ fn hashed(value: Value, words: &Words<'_>, resolved: &mut Vec<String>) -> Result
 /// itself where it is a hash, and the body of the word otherwise.
 fn definition(word: &str, words: &Words<'_>, resolved: &mut Vec<String>) -> Result<String, Error> {
     if let Ok(hash) = Hash::new(word) {
-        return Ok(hash.into_string());
+        return Ok(hash.to_hex());
     }
     let word = Word::new("Call.definition", word)?;
     let hash = words.named.resolve(&word).map_err(|why| {
@@ -192,7 +192,7 @@ fn definition(word: &str, words: &Words<'_>, resolved: &mut Vec<String>) -> Resu
     if !resolved.contains(&line) {
         resolved.push(line);
     }
-    Ok(hash.as_str().to_owned())
+    Ok(hash.to_hex())
 }
 
 /// Each call of the body whose arguments hold no parameter fits its callee

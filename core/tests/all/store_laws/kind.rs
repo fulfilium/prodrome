@@ -428,14 +428,14 @@ impl<E: Schema> WithDoors<E> for EventStore<E> {
     /// already lie under `<name>.py`, so that no bytes set aside are
     /// written over.
     fn receipt(&self, name: &Hash, bytes: &[u8]) -> String {
-        let first = format!("{}.py", name.as_str());
+        let first = format!("{}.py", name.to_hex());
         match self.aside().get(&first) {
             Some(held) if held.as_slice() != bytes => {
                 let computed: String = Sha256::digest(bytes)
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect();
-                format!("{}.{computed}.py", name.as_str())
+                format!("{}.{computed}.py", name.to_hex())
             }
             Some(_) | None => first,
         }
@@ -479,7 +479,7 @@ impl<E: Schema> Sibling<E> for EventStore<E> {
 
 /// The file of the object `name` in the store at `root`.
 fn file_of(root: &Path, name: &Hash) -> PathBuf {
-    root.join("objects").join(format!("{}.py", name.as_str()))
+    root.join("objects").join(format!("{}.py", name.to_hex()))
 }
 
 /// The files of `dir`, by name, with their bytes: none where `dir` is
@@ -515,11 +515,7 @@ pub(crate) fn begin<E: Schema>(replica: &(impl Replica<E> + ?Sized), label: &str
     let name = seal_hash(&genesis);
     let print = canonical_envelope(&genesis).into_bytes();
     replica
-        .receive(
-            [name.clone()].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
+        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
         .expect("begins");
     name
 }

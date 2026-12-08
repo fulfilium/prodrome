@@ -279,15 +279,15 @@ mod tests {
         let two = Heads::new([tip(2), tip(1)].into(), 3);
         let print = format!(
             "Heads(count=3, tips=('{}', '{}'))",
-            tip(1).as_str(),
-            tip(2).as_str()
+            tip(1).to_hex(),
+            tip(2).to_hex()
         );
         assert_eq!(two.print(), print);
         assert_eq!(Heads::parse(&print), Ok(two.clone()));
         let one = Heads::new([tip(7)].into(), 1);
         assert_eq!(
             one.print(),
-            format!("Heads(count=1, tips=('{}',))", tip(7).as_str())
+            format!("Heads(count=1, tips=('{}',))", tip(7).to_hex())
         );
         assert_eq!(
             Heads::new(BTreeSet::new(), 0).print(),
@@ -307,23 +307,23 @@ mod tests {
             ),
             format!(
                 "Heads(tips=('{}', '{}'), count=3)",
-                tip(1).as_str(),
-                tip(2).as_str()
+                tip(1).to_hex(),
+                tip(2).to_hex()
             ),
             format!(
                 "Heads(count=3, tips=['{}', '{}'])",
-                tip(1).as_str(),
-                tip(2).as_str()
+                tip(1).to_hex(),
+                tip(2).to_hex()
             ),
             format!(
                 "Heads(count=3, tips=('{}', '{}'), at=1)",
-                tip(1).as_str(),
-                tip(2).as_str()
+                tip(1).to_hex(),
+                tip(2).to_hex()
             ),
             format!(
                 "Heads(count=3, tips=('{}', '{}'))",
-                tip(2).as_str(),
-                tip(1).as_str()
+                tip(2).to_hex(),
+                tip(1).to_hex()
             ),
         ] {
             assert!(Heads::parse(&other).is_err(), "{other}");
