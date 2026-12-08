@@ -73,6 +73,7 @@ mod note;
 mod observe;
 mod order_laws;
 mod pieces;
+mod plan_laws;
 mod policy;
 mod printable;
 mod readable;

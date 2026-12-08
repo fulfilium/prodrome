@@ -7,6 +7,8 @@
 //!   instant against an [`fpl::Env`].
 //! - Observe: [`observe::next_change`] gives the first instant at which an
 //!   [`observe::Observation`] of the value changes.
+//! - Plan: [`plan::Objective`] values a plan over a tree of todos, and
+//!   prices each todo by it.
 //!
 //! [`fpl`] re-exports each item of `prodrome_term::fpl`, so a program that
 //! uses this crate names a constructor and the evaluator at one path.
@@ -14,11 +16,14 @@
 
 pub mod breaks;
 pub mod chain;
+mod course;
 pub mod fpl;
 mod lack;
 mod link;
+mod mean;
 mod node;
 pub mod observe;
+pub mod plan;
 mod snapshot;
 mod stores;
 mod unknown;
