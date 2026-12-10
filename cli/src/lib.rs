@@ -41,7 +41,10 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
     TodoId,
 };
+use prodrome::fold;
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
+use prodrome::group::Group;
+use prodrome::groups::{self, Plan, Root};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
 use prodrome::policy::Untrusted;
@@ -312,6 +315,48 @@ impl Reading {
     }
 }
 
+/// The groups of the reading, its root and its prices, read in the
+/// environment of the reading's prodrome.
+pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
+    let entries = reading.rows.entries();
+    let none = prodrome::fpl::Env::new();
+    let env = entries
+        .first()
+        .and_then(|entry| {
+            reading
+                .rows
+                .stores()
+                .member(&fold::prodrome_of(entry.genesis.as_ref()))
+        })
+        .map_or(&none, |member| &member.env);
+    Ok(Plan::read(
+        entries,
+        env,
+        prodrome::fpl::instant_of(reading.rows.at()),
+    )?)
+}
+
+/// The lines for the standard error where a reader of the groups cannot find
+/// the one root: the store holds several groups that no group names, or,
+/// for `list --groups`, no root at all.
+fn roots_unclear(plan: &Plan, asked: bool) -> Vec<String> {
+    match plan.root() {
+        Root::One(_) => Vec::new(),
+        Root::Several(roots) => {
+            let names: Vec<&str> = roots.iter().map(TodoId::as_str).collect();
+            vec![format!(
+                "the groups {} are each named by no group, so the store has no root and no todo has a price against one; name all but one of them in a group, with `prodrome revise GROUP --all-of TODO,…`",
+                names.join(", ")
+            )]
+        }
+        Root::Missing if asked => vec![
+            "the store has no root, so --groups lists the todos as `list` does; make a group with `prodrome add GROUP --body TEXT --all-of TODO,…`"
+                .to_owned(),
+        ],
+        Root::Missing => Vec::new(),
+    }
+}
+
 /// Fold the store at `at` under its own policy, with prices that read
 /// `others`, and gather what the renderers read.
 ///
@@ -471,6 +516,7 @@ fn require_known(store: &Store, id: &TodoId, at: Datetime) -> Result<Writable, E
 /// snapshot is taken by [`taken`], at the write's instant `at`.
 fn stated(
     store: &Store,
+    todo: &TodoId,
     price: &Price,
     writable: &Writable,
     at: Datetime,
@@ -492,8 +538,30 @@ fn stated(
         }
     };
     let take = |text: &str, target| taken(store, writable, &others.borrow(), text, target, at);
-    let stated = Stated::of(price, &writable.words(), resolve, take)?;
+    let base = if price.all_of.is_empty() {
+        None
+    } else {
+        group_of(store, todo, at)?
+    };
+    let stated = Stated::of(price, &writable.words(), base.as_ref(), resolve, take)?;
     Ok((stated, others.into_inner()))
+}
+
+/// The group that the todo `todo` is at `at`, where its spec in force is one.
+/// `--all-of` adds its members to this group.
+fn group_of(store: &Store, todo: &TodoId, at: Datetime) -> Result<Option<Group>, Error> {
+    let reading = read(store, at, Others::none())?;
+    Ok(reading
+        .rows
+        .entries()
+        .iter()
+        .find(|entry| &entry.key == todo)
+        .and_then(|entry| {
+            Group::of_term(groups::in_force(
+                entry.spec(),
+                prodrome::fpl::instant_of(at),
+            ))
+        }))
 }
 
 /// The refusal of the value `text` of `--snapshot-of`, which names the todo
@@ -672,6 +740,7 @@ fn admit(
         | Stated::As(_)
         | Stated::MostUrgentOf(_)
         | Stated::Call(_)
+        | Stated::Group(_)
         | Stated::Snapshot(_)
         | Stated::Term(_) => {}
     }
@@ -788,10 +857,10 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let todo = TodoId::new(id)?;
             let at = price::instant(stamp.at.as_deref())?;
             let writable = require_known(&store, &todo, at)?;
-            let (stated, others) = stated(&store, price, &writable, at, &with.dirs)?;
+            let (stated, others) = stated(&store, &todo, price, &writable, at, &with.dirs)?;
             let stated = stated.ok_or_else(|| {
                 Error::usage(
-                    "revise needs a new price: give --priority, --deadline, --as, --call, --snapshot-of or --term",
+                    "revise needs a new price: give --priority, --deadline, --as, --call, --all-of, --snapshot-of or --term",
                 )
             })?;
             let actor = actor_of(stamp)?;
@@ -812,15 +881,28 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             Ok(Outcome::said(digest.to_hex()).warning(warnings))
         }
 
-        Command::List { at, with, json } => {
+        Command::List {
+            at,
+            with,
+            json,
+            groups,
+        } => {
             let at = price::instant(at.as_deref())?;
             let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
                 return Ok(Outcome::said(json::list(&reading)?));
             }
+            let plan = plan_of(&reading)?;
             let mut waits = Waits::of(&reading, store.policy());
-            Ok(Outcome::said(render::list(&reading, &mut waits)).reading(&reading))
+            let text = if *groups {
+                render::groups(&reading, &plan, &mut waits)
+            } else {
+                render::list(&reading, &plan, &mut waits)
+            };
+            let mut outcome = Outcome::said(text).reading(&reading);
+            outcome.warnings.extend(roots_unclear(&plan, *groups));
+            Ok(outcome)
         }
 
         Command::Show { id, at, with, json } => {
@@ -834,8 +916,9 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
+            let plan = plan_of(&reading)?;
             let mut waits = Waits::of(&reading, store.policy());
-            render::show(&reading, &mut waits, &todo)
+            render::show(&reading, &plan, &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }
@@ -938,7 +1021,7 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let (stated, others) = stated(store, price_args, &writable, at, with)?;
+    let (stated, others) = stated(store, &todo, price_args, &writable, at, with)?;
     let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(""))?;

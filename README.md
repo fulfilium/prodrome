@@ -57,6 +57,8 @@ library or the law kit:
 | also writes the todo schema's events | the same two, and `prodrome-todo` |
 | evaluates a term | `prodrome-data`, `prodrome-term` and `prodrome-fpl` |
 | reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo` and `prodrome-reading`; it reads no store |
+| builds a group of todos, reads it back, and writes its rule in words | `prodrome-data`, `prodrome-term` and `prodrome-todo` |
+| reads the groups of a fold, its root, and the price of each open todo against the root | the crates of the row that reads a todo's price; it reads no store |
 | prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, which depends on `prodrome-data`, `prodrome-dag`, `prodrome-fpl`, `prodrome-reading` and `prodrome-todo`; it reads no store |
 | reads JSON into typed values, in a WebAssembly module of a small size | `prodrome-json`, with `#[derive(FromJson)]` from the declaration and the `#[serde]` options of each type; of the library, it depends only on `prodrome-derive` |
 | runs the law kit, or uses most of the library | `prodrome-core`, which re-exports every module of the other crates |
@@ -145,6 +147,88 @@ The value of the report falls as its deadline comes near, so the report
 moves to the top of the list. For the same example in Rust, see the
 [quick start](core/src/lib.rs) in the crate documentation. `cargo test` runs
 it.
+
+### Plan with groups
+
+A group is a todo that is made of other todos, its members. A group reads
+well only when its members read well: by default its rule is "all of", so
+the weakest member counts most. The root is the one group that no other
+group names. If the store has a root, `prodrome list` gives each open todo a
+price against the root. The price is the value of the root if every other
+todo were done, divided by the value of the root if every todo were done. The
+value looks at the next 32 days, and it gives less weight to the days that are
+further away. A low price means that the todo is urgent. A todo that no group
+names has the price 1, because it does not change the root.
+
+This example uses three todos, and one of them has a deadline. It makes two
+groups, `work` and `week`. The option `--all-of` names the members of a
+group. On `revise`, it adds members to the group. The option `--offset`
+sets the least value that a member gives to its group, so the member cannot
+pull the group below that value. The option `--weight` sets how much a
+member counts beside the other members. Both options apply to each todo that
+the same `--all-of` names.
+
+```console
+$ prodrome init plan && cd plan
+$ prodrome add write-the-report --body "write the report" \
+    --deadline 2026-09-15 --at 2026-09-08T09:00:00
+$ prodrome add book-the-hotel --body "book the hotel" \
+    --priority 60 --at 2026-09-08T09:00:00
+$ prodrome add water-the-plants --body "water the plants" \
+    --priority 80 --at 2026-09-08T09:00:00
+$ prodrome add work --body "work" \
+    --all-of write-the-report,book-the-hotel --at 2026-09-08T09:00:00
+$ prodrome add week --body "the week" \
+    --all-of work --at 2026-09-08T09:00:00
+$ prodrome revise week --all-of water-the-plants --offset 0.5 \
+    --at 2026-09-08T09:00:00
+$ prodrome list --at 2026-09-14
+5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week
+0.162  week              the week
+0.162  work              work
+0.163  write-the-report  write the report
+0.782  book-the-hotel    book the hotel
+0.943  water-the-plants  water the plants
+```
+
+The header of the list names the root. The report is urgent because its
+deadline is near, and it is a member of `work`, which is a member of the
+root. The plants have the highest price, because the group `week` reads the
+plants at 0.5 or more.
+
+`prodrome list --groups` follows the tree. Each group has one line with its
+rule, and with its reading in brackets. The reading is the value of the
+tree below the group. Under each group, its members come in the order of
+their prices. `prodrome show work` prints the line `rule` and the line `plan
+price`.
+
+```console
+$ prodrome list --groups --at 2026-09-14
+5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week — each group by its rule
+0.162  week  all of work, water-the-plants (offset 0.5)  [reads 0.162]
+0.162    work  all of write-the-report, book-the-hotel  [reads 0.137]
+0.163      write-the-report  write the report
+0.782      book-the-hotel  book the hotel
+0.943    water-the-plants  water the plants
+```
+
+When a todo is done, it reads 1, and the prices of the other todos change.
+After the report is done, the hotel is the most urgent todo of `work`:
+
+```console
+$ prodrome done write-the-report --at 2026-09-14T10:00:00
+$ prodrome list --groups --at 2026-09-14T12:00:00
+4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
+0.764  week  all of work, water-the-plants (offset 0.5)  [reads 0.764]
+0.782    work  all of write-the-report, book-the-hotel  [reads 0.692]
+0.782      book-the-hotel  book the hotel
+0.943    water-the-plants  water the plants
+```
+
+The command `prodrome list` without a root prints the list of the first
+example, and `--json` does not change. A program that uses the library reads
+the same groups with `prodrome::groups::Plan::read`, and it builds a group
+with `prodrome::group::Group`.
 
 ### Reading the store from a program
 

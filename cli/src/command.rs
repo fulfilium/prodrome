@@ -61,11 +61,12 @@ pub enum Command {
     /// Append a todo: a `Created`, the `SpecRevised` that prices it, and a
     /// content record when there is a `--detail` to record.
     ///
-    /// Give the price in one of six forms: a number (`--priority`), a
+    /// Give the price in one of seven forms: a number (`--priority`), a
     /// decay onto a day (`--deadline`), the price of another todo, of this
     /// store or of another store (`--as`), a call of a word that `define`
     /// gave the store (`--call`), the price of another todo as it stands
-    /// now (`--snapshot-of`), or a term (`--term`). With `--as`, the todo
+    /// now (`--snapshot-of`), a term (`--term`), or a group of todos
+    /// (`--all-of`). With `--as`, the todo
     /// reads the other todo's price at every instant, and nobody writes to
     /// it when that price changes. A todo of another store is read only
     /// where `list` and `show` are given that store with `--with`. With
@@ -281,6 +282,12 @@ pub enum Command {
 
     /// The open todos at an instant, most urgent first.
     ///
+    /// Where the store has one group that no group names, the root, each todo
+    /// has a price against it, and the list is in the order of these prices.
+    /// The header names the root. A todo that no group names has the price 1.
+    /// Where the store has no root, each todo has the price of its own
+    /// spec.
+    ///
     /// A todo whose references lead back to itself is on a loop: it reads `∅`,
     /// and its line ends with `[on a loop]`. A revise that removes a reference
     /// of the loop from the current spec of its todo ends the loop, and `show`
@@ -318,6 +325,12 @@ pub enum Command {
         /// Print JSON for a program, and not text for a person.
         #[arg(long)]
         json: bool,
+        /// Follow the tree of the root: each group, headed by its rule and
+        /// its reading, then its open members, most urgent first. A todo that
+        /// no group names comes last. Without a group, the list is the
+        /// list of the store. Not with `--json`.
+        #[arg(long, conflicts_with = "json")]
+        groups: bool,
     },
 
     /// One todo, as the folds see it at an instant.
@@ -328,6 +341,10 @@ pub enum Command {
     /// spec of its todo ends the loop. A step `read at another time` reads
     /// every spec that the next todo has had, so revise the todo before that
     /// step, and not the next todo.
+    ///
+    /// Where the store has one group that no group names, the root, the line
+    /// `plan price` gives the price of the todo against it, as `list`
+    /// prints it. For a group, the line `rule` gives its rule in words.
     ///
     /// The line `spec` prints each call of a word by the word: `claim(0.7,
     /// 0.4)`, and not the expansion of its body. A call whose body no word
@@ -477,20 +494,21 @@ pub struct Stamp {
     pub note: String,
 }
 
-/// What a todo is worth as a function of time, in the six forms a command
+/// What a todo is worth as a function of time, in the seven forms a command
 /// line can state: a constant, a decay onto a date, the price of other
 /// todos, a call of a word of this store, the price of a todo as it stands
-/// now, or a term.
+/// now, a term, or a group of todos.
 ///
-/// A GROUP AND NOT SIX OPTIONS: `--priority`, `--deadline`, `--as`,
-/// `--call`, `--snapshot-of` and `--term` are six ways to say one thing,
+/// A GROUP AND NOT SEVEN OPTIONS: `--priority`, `--deadline`, `--as`,
+/// `--call`, `--snapshot-of`, `--term` and `--all-of` are seven ways to say
+/// one thing,
 /// and clap refuses two of them at once rather than this code choosing a
 /// winner.
 /// [`crate::price::Stated::of`] parses the group once into one sum.
 ///
-/// The group holds the six forms and not `--start`, `--end`,
-/// `--lead-up-days` and `--arg`, which only refine `--deadline` and
-/// `--call`: each option names the group itself, and the group that clap
+/// The group holds the seven forms and not `--start`, `--end`,
+/// `--lead-up-days`, `--arg`, `--weight` and `--offset`, which only refine
+/// `--deadline`, `--call` and `--all-of`: each option names the group itself, and the group that clap
 /// makes from those names takes at most one of them.
 #[derive(Debug, Clone, Args)]
 #[group(skip)]
@@ -560,6 +578,33 @@ pub struct Price {
     /// parse. Each refusal names the instants and what to type instead.
     #[arg(long = "snapshot-of", group = "price", value_name = "[DIR/]TODO")]
     pub snapshot_of: Option<String>,
+
+    /// A group: this todo is priced as all of the todos TODO,… Each member
+    /// is a todo of this store that the store holds. The weakest member
+    /// counts most (a mean of exponent -4). On `revise`, the todos are added
+    /// to the group that the todo is now, and a member that the group holds
+    /// takes the new `--weight` and `--offset`. On a todo that is not a
+    /// group, the group holds only these members. `list` prices every todo
+    /// against the one group that no group names, the root.
+    #[arg(
+        long = "all-of",
+        group = "price",
+        value_name = "TODO,…",
+        value_delimiter = ','
+    )]
+    pub all_of: Vec<String>,
+
+    /// How much each todo of `--all-of` counts beside the other members: a
+    /// number above 0, 1 by default. Only with `--all-of`.
+    #[arg(long, requires = "all_of", value_name = "W")]
+    pub weight: Option<f64>,
+
+    /// The least that each todo of `--all-of` reads to the group, 0 to 1,
+    /// 0 by default: the group reads `d + (1 - d)·x` where the todo reads
+    /// `x`. A todo of offset 0.3 never pulls the group below 0.3. Only with
+    /// `--all-of`.
+    #[arg(long, requires = "all_of", value_name = "D")]
+    pub offset: Option<f64>,
 
     /// Priced by the term TERM, written in the grammar of SPEC §2, such as
     /// `Flat(value=0.705)`. The term holds no reference and no call: to

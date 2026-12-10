@@ -2769,7 +2769,30 @@ done now and `x` as it is in `P`, divided by the value with every todo done
 now. It is 1 where the divisor is not counted or 0, or where the dividend is
 not counted.
 
-Laws 146 to 151, and 154.
+The price of the todos `X` together is the same quotient, with every todo
+done now except each todo of `X`, which is as it is in `P`. The price of one
+todo is the price of the set that holds it. A program prices a group by the
+todos below it.
+
+A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
+the todos of its store, its members. A member is a reference, or a reference
+under an `Offset` with `δ` in `[0, 1]`. The weight of the member is the
+weight of its row, and its offset is `δ`. The reference of a member that is
+a group stands for the term of that group, and so the tree of a group is a
+term whose references name the todos that are not groups. A group that is
+its own member, at any depth, reads `∅` in its own place. The ROOT of a store
+is the one group that no group names as a member. A store has no root where
+it has no group, where each group is named, or where two or more groups are
+not named. The exponent −4 is the rule "all of", and the exponent 0 is the
+rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
+(`groups`) build the term of a group, read it back, and give the price of
+each open todo against the root. A todo that is not open reads 1 in the tree,
+as the price of a resolved todo is a flat 1.0. An open todo that is not a
+group reads its function at the instant of the reading. Where that function
+does not link, the todo has no price. A todo that no group names has the
+price 1.
+
+Laws 146 to 151, 154, 157 and 158.
 
 ## 8. Types an implementation must have
 
@@ -5184,7 +5207,7 @@ ready.
     one.
     `slot.rs::a_husk_and_its_sealed_slots_fold_to_the_same_state`.
 
-Laws 146 to 151 are the value of a plan and the price of a todo (§7.6),
+Laws 146 to 151, and 157, are the value of a plan and the price of a todo (§7.6),
 over generated courses, environments, plans and trees whose references name
 four todos. Laws 147, 149 and 150 hold where doing a todo never lowers a
 reading of the tree, so their trees hold no todo under the gate of a `Gate`,
@@ -5265,6 +5288,21 @@ writes that it has not posted.
     the store in the store's linear order. It reaches every object, and so
     lacks none, when the names include every tip of the store.
     `frontier_reach.rs::law_156_a_pull_by_tips_lacks_what_is_outside_their_closure`.
+
+157. **The price of todos together is at most the price of a part.** Where
+    doing a todo never lowers a reading of the tree, for any plan and any
+    todos `X` and any part `Y` of `X`, the price of `X` together is at most
+    the price of `Y` together. The price of the one todo of a set of one is
+    the price of that todo.
+    `plan_laws.rs::law_157_the_price_of_todos_together_is_at_most_the_price_of_a_part`.
+
+158. **A group is read back from its term.** For any exponent in `[-32, 0]`
+    and any distinct members, each with a weight above 0 and an offset in
+    `[0, 1]`, the group that its term gives is the group, and so is the
+    group that the print of its term parses to. Attaching the members that
+    the group holds changes nothing. The rule of the group names each member
+    in the order of the term.
+    `plan_groups.rs::law_158_a_group_is_read_back_from_its_term`.
 
 ## 10. Non-goals
 

@@ -254,6 +254,30 @@ proptest! {
         }
     }
 
+    /// Law 157: the price of some todos together is at most the price of
+    /// any part of them.
+    #[test]
+    fn law_157_the_price_of_todos_together_is_at_most_the_price_of_a_part(
+        tree in a_tree(true),
+        todos in some_todos(),
+        env in common::terms::an_env(),
+        plan in a_plan(),
+        together in prop::sample::subsequence(TODOS.to_vec(), 0..=TODOS.len()),
+        cut in 0usize..=TODOS.len(),
+        now in hours(),
+        exponent in an_exponent(),
+    ) {
+        let keys: Vec<Key> = together.iter().map(|todo| key(todo)).collect();
+        let part = &keys[..cut.min(keys.len())];
+        let at = objective(&tree, &todos, &env, moment(now), exponent);
+        let whole = at.price_of(&plan, &keys);
+        let less = at.price_of(&plan, part);
+        prop_assert!(whole <= less + 1e-12, "{whole} > {less}");
+        if let [one] = &keys[..] {
+            prop_assert_eq!(whole, at.price(&plan, one));
+        }
+    }
+
     /// Law 151: a tree that reads one number `c` at every instant has the
     /// value `c` at every exponent.
     #[test]

@@ -3624,3 +3624,151 @@ fn restate_is_refused_on_an_unknown_id_and_on_an_empty_body() {
     assert_eq!(status, 2);
     assert_eq!(objects(&root), before);
 }
+
+/// A store of three todos at the instant of the reading: the report is due
+/// on the 15th, and the other two have a priority.
+fn planned() -> PathBuf {
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    for (id, price) in [
+        ("report", ["--deadline", "2026-09-15"]),
+        ("hotel", ["--priority", "60"]),
+        ("plants", ["--priority", "80"]),
+    ] {
+        said(
+            &root,
+            &[
+                "add",
+                id,
+                "--body",
+                id,
+                price[0],
+                price[1],
+                "--actor",
+                "ada",
+                "--at",
+                "2026-09-08T09:00:00",
+            ],
+        );
+    }
+    root
+}
+
+#[test]
+fn a_store_with_no_group_lists_as_a_list_without_a_root() {
+    let root = planned();
+    let list = said(&root, &["list", "--at", "2026-09-14"]);
+    assert!(!list.contains("priced against"), "{list}");
+    // The row's own reading is the number, as before groups existed.
+    assert!(list
+        .lines()
+        .nth(1)
+        .expect("a row")
+        .starts_with("0.335  report"));
+    let outcome = prodrome(&root, &["list", "--groups", "--at", "2026-09-14"]).expect("answers");
+    assert_eq!(outcome.text, list, "with no group, --groups is the list");
+    assert!(outcome.warnings.iter().any(|line| line.contains("no root")));
+}
+
+#[test]
+fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root() {
+    let root = planned();
+    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
+    let with = |args: &[&'static str]| [args, &AT[..]].concat();
+    said(
+        &root,
+        &with(&["add", "work", "--body", "work", "--all-of", "report"]),
+    );
+    said(
+        &root,
+        &with(&[
+            "add", "home", "--body", "home", "--all-of", "plants", "--offset", "0.5",
+        ]),
+    );
+    said(
+        &root,
+        &with(&["add", "week", "--body", "week", "--all-of", "work,home"]),
+    );
+    // `revise` adds a member to the group, and a second one with a weight.
+    said(
+        &root,
+        &with(&["revise", "work", "--all-of", "hotel", "--weight", "2"]),
+    );
+
+    let list = said(&root, &["list", "--at", "2026-09-14"]);
+    let header = list.lines().next().expect("a header");
+    assert!(header.ends_with("priced against the root week"), "{header}");
+    let order: Vec<&str> = list
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    // The price of a group is the price of the todos below it together, so
+    // it is at most the price of any of them.
+    assert_eq!(order.first(), Some(&"week"), "{list}");
+    assert_eq!(order.last(), Some(&"plants"), "{list}");
+
+    let tree = said(&root, &["list", "--groups", "--at", "2026-09-14"]);
+    assert!(
+        tree.contains("work  all of report, hotel (weight 2)  [reads "),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("home  all of plants (offset 0.5)  [reads "),
+        "{tree}"
+    );
+    let shown = said(&root, &["show", "work", "--at", "2026-09-14"]);
+    assert!(
+        shown.contains("rule       all of report, hotel (weight 2)"),
+        "{shown}"
+    );
+    assert!(shown.contains("plan price"), "{shown}");
+
+    // Doing the report changes the prices, and the report leaves the tree.
+    said(
+        &root,
+        &[
+            "done",
+            "report",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-09-14T10:00:00",
+        ],
+    );
+    let after = said(&root, &["list", "--groups", "--at", "2026-09-14T12:00:00"]);
+    // The rule still names the report. Its line is gone from the tree.
+    assert!(!after.contains("  report  report"), "{after}");
+    assert_ne!(after.lines().nth(1), tree.lines().nth(1));
+}
+
+#[test]
+fn a_group_refuses_a_loop_a_missing_member_and_a_flag_without_all_of() {
+    let root = planned();
+    said(
+        &root,
+        &[
+            "add",
+            "work",
+            "--body",
+            "work",
+            "--all-of",
+            "report",
+            "--at",
+            "2026-09-08T10:00:00",
+            "--actor",
+            "ada",
+        ],
+    );
+    let refused = |args: &[&str]| {
+        let args = [args, &["--actor", "ada"]].concat();
+        prodrome(&root, &args)
+            .expect_err("the verb refuses")
+            .to_string()
+    };
+    assert!(refused(&["revise", "report", "--all-of", "work"]).contains("on a loop"));
+    assert!(refused(&["add", "bad", "--body", "x", "--all-of", "ghost"])
+        .contains("holds no todo ghost"));
+    assert!(refused(&["revise", "work", "--all-of", "hotel", "--weight", "0"]).contains("weight"));
+    assert!(Cli::try_parse_from(["prodrome", "add", "x", "--body", "x", "--weight", "2"]).is_err());
+}

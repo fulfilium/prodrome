@@ -10,6 +10,7 @@ use prodrome::fpl::{
     self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref,
     mk_ref_in, Closed, Delta, Instant,
 };
+use prodrome::group::{Edge, Group, ALL_OF};
 use prodrome::literal::Datetime;
 use prodrome::names::Unresolved;
 use prodrome::term::{mk_call, Argument, KernelF, Sort, Term, TermF};
@@ -58,6 +59,11 @@ pub enum Stated {
     /// as one term with no reference and no call (SPEC §7.2, "A
     /// snapshot").
     Snapshot(Taken),
+    /// `--all-of A,B,C`, with its `--weight` and `--offset`: a group, a
+    /// weighted mean over references to its members. It holds the members
+    /// of the group that the todo is now, and the members that the command
+    /// names.
+    Group(Group),
     /// `--term TERM`: a term with no reference and no call, as its literal
     /// writes it.
     Term(Term),
@@ -355,6 +361,7 @@ impl Stated {
     pub fn of(
         price: &Price,
         words: &Words<'_>,
+        base: Option<&Group>,
         mut resolve: impl FnMut(&'static str, &str, Named) -> Result<Target, Error>,
         take: impl FnOnce(&str, Target) -> Result<Taken, Error>,
     ) -> Result<Option<Stated>, Error> {
@@ -364,6 +371,9 @@ impl Stated {
         }
         if let Some(text) = price.term.as_deref() {
             return Stated::literal(text).map(Some);
+        }
+        if !price.all_of.is_empty() {
+            return Stated::group(price, base).map(Some);
         }
         match (
             price.priority,
@@ -398,6 +408,39 @@ impl Stated {
                 Ok(Some(Stated::MostUrgentOf(Several(targets))))
             }
         }
+    }
+
+    /// `--all-of`: the group that holds the members of `base`, the group that
+    /// the todo is now, and the todos that the command names, each with the
+    /// `--weight` and the `--offset` of the command. Where the todo is no
+    /// group, `base` is `None`, and the group holds only the named todos,
+    /// with the rule "all of".
+    ///
+    /// # Errors
+    ///
+    /// A todo id that is no id, a todo named twice, a weight that is not
+    /// finite and above 0, and an offset outside `[0, 1]`.
+    pub fn group(price: &Price, base: Option<&Group>) -> Result<Stated, Error> {
+        let refused =
+            |why: String| Error::Usage(format!("--all-of {}: {why}", price.all_of.join(",")));
+        let edges = price
+            .all_of
+            .iter()
+            .map(|text| {
+                Ok(Edge {
+                    member: TodoId::new(text.as_str())?,
+                    weight: price.weight.unwrap_or(1.0),
+                    offset: price.offset.unwrap_or(0.0),
+                })
+            })
+            .collect::<Result<Vec<_>, Error>>()?;
+        let group = match base {
+            Some(base) => base.with(edges),
+            None => Group::new(ALL_OF, edges),
+        };
+        group
+            .map(Stated::Group)
+            .map_err(|why| refused(why.to_string()))
     }
 
     /// `--term text`: the term that `text` writes, where it holds no
@@ -524,6 +567,7 @@ impl Stated {
                     .collect::<Result<_, _>>()?,
             )?,
             Stated::Call(called) => called.term.clone(),
+            Stated::Group(group) => group.term().clone(),
             Stated::Snapshot(taken) => taken.term.clone(),
             Stated::Term(term) => term.clone(),
         })
@@ -548,6 +592,7 @@ impl Stated {
             | Stated::As(_)
             | Stated::MostUrgentOf(_)
             | Stated::Call(_)
+            | Stated::Group(_)
             | Stated::Term(_) => note.to_owned(),
         }
     }
@@ -645,26 +690,29 @@ impl Stated {
     /// reference.
     pub fn references(&self) -> Vec<&Target> {
         match self {
-            Stated::Priority(_) | Stated::Deadline(_) | Stated::Snapshot(_) | Stated::Term(_) => {
-                Vec::new()
-            }
+            Stated::Priority(_)
+            | Stated::Deadline(_)
+            | Stated::Group(_)
+            | Stated::Snapshot(_)
+            | Stated::Term(_) => Vec::new(),
             Stated::As(target) => vec![target],
             Stated::MostUrgentOf(targets) => targets.targets().collect(),
             Stated::Call(called) => called.targets.iter().collect(),
         }
     }
 
-    /// The todos of this store that the entity arguments of a call name:
-    /// none for the other forms.
-    pub fn entities(&self) -> &[TodoId] {
+    /// The todos of this store that the entity arguments of a call name, or
+    /// that a group names as its members: none for the other forms.
+    pub fn entities(&self) -> Vec<&TodoId> {
         match self {
             Stated::Priority(_)
             | Stated::Deadline(_)
             | Stated::As(_)
             | Stated::MostUrgentOf(_)
             | Stated::Snapshot(_)
-            | Stated::Term(_) => &[],
-            Stated::Call(called) => &called.entities,
+            | Stated::Term(_) => Vec::new(),
+            Stated::Call(called) => called.entities.iter().collect(),
+            Stated::Group(group) => group.edges().iter().map(|edge| &edge.member).collect(),
         }
     }
 
@@ -702,6 +750,7 @@ impl Stated {
             | Stated::As(_)
             | Stated::MostUrgentOf(_)
             | Stated::Call(_)
+            | Stated::Group(_)
             | Stated::Snapshot(_)
             | Stated::Term(_) => Vec::new(),
         }
@@ -715,6 +764,7 @@ impl Stated {
                 "--as"
             }
             Stated::Call(_) => "--arg",
+            Stated::Group(_) => "--all-of",
             Stated::Snapshot(_) => "--snapshot-of",
             Stated::Term(_) => "--term",
         }
@@ -856,6 +906,14 @@ impl fmt::Display for Stated {
                 }
                 Ok(())
             }
+            Stated::Group(group) => {
+                let members: Vec<&str> = group
+                    .edges()
+                    .iter()
+                    .map(|edge| edge.member.as_str())
+                    .collect();
+                write!(f, "--all-of {}", members.join(","))
+            }
             Stated::Snapshot(taken) => write!(f, "--snapshot-of {}", taken.of),
             // The print in single quotes, as a POSIX shell reads one word,
             // with each quote of the print closed, escaped and opened again.
@@ -922,6 +980,9 @@ mod tests {
             args: Vec::new(),
             snapshot_of: None,
             term: None,
+            all_of: Vec::new(),
+            weight: None,
+            offset: None,
         }
     }
 
@@ -981,7 +1042,7 @@ mod tests {
     }
 
     fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-        Stated::of(price, &words(), resolve, take)?
+        Stated::of(price, &words(), None, resolve, take)?
             .map(|stated| stated.term())
             .transpose()
     }
@@ -1316,6 +1377,7 @@ mod tests {
                     ..price()
                 },
                 &words,
+                None,
                 resolve,
                 take,
             )
@@ -1493,7 +1555,7 @@ mod tests {
         /// store are its genesis form.
         #[test]
         fn the_words_write_the_term_that_they_state(price in a_price()) {
-            let Ok(Some(stated)) = Stated::of(&price, &words(), resolve, take) else {
+            let Ok(Some(stated)) = Stated::of(&price, &words(), None, resolve, take) else {
                 // A refused value writes nothing, so it has no words.
                 return Ok(());
             };
@@ -1508,7 +1570,7 @@ mod tests {
             let mut argv = vec!["words".to_owned()];
             argv.extend(shell_words(&said));
             let parsed = Group::try_parse_from(argv).expect("the words parse");
-            let again = Stated::of(&parsed.price, &words(), resolve, take)
+            let again = Stated::of(&parsed.price, &words(), None, resolve, take)
                 .expect("the words are admitted")
                 .expect("the words state a price")
                 .term()

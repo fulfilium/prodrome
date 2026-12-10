@@ -420,7 +420,17 @@ impl<P: Payload> Entry<TodoEvent<P>> {
 /// The list order of SPEC §6.7: ascending in value, ties by (genesis, id),
 /// then every row with no number, by (genesis, id).
 pub fn list_order<E: Row>(a: &Entry<E>, b: &Entry<E>) -> Ordering {
-    let number = |entry: &Entry<E>| entry.value().ok().flatten();
+    list_order_by(|entry| entry.value().ok().flatten(), a, b)
+}
+
+/// The list order of [`list_order`], with the number of each row given by
+/// `number`: a program that lists rows by another number than the row's own
+/// value, such as a price in a plan, gives it here.
+pub fn list_order_by<E: Row>(
+    number: impl Fn(&Entry<E>) -> Option<f64>,
+    a: &Entry<E>,
+    b: &Entry<E>,
+) -> Ordering {
     match (number(a), number(b)) {
         (Some(x), Some(y)) => x.total_cmp(&y),
         (Some(_), None) => Ordering::Less,
