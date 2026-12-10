@@ -97,12 +97,25 @@ impl Objective<'_> {
     /// Its negative logarithm is the unbounded form of the price.
     #[must_use]
     pub fn price(&self, plan: &Plan, todo: &Key) -> f64 {
+        self.price_of(plan, std::slice::from_ref(todo))
+    }
+
+    /// The price of the todos `left` together: the value with every todo of
+    /// `self.todos` done now, except that each of `left` is as it is in
+    /// `plan`, divided by the value with every todo done. The price of one
+    /// todo is the price of the slice of that todo. A program prices a group
+    /// by the todos under it, and a todo that no part of the tree names has
+    /// the price 1, as it changes no value.
+    #[must_use]
+    pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
         let mut done: Plan = self.todos.keys().map(|key| (key.clone(), 0)).collect();
         let full = self.value(&done);
-        match plan.get(todo) {
-            Some(day) => done.insert(todo.clone(), *day),
-            None => done.remove(todo),
-        };
+        for todo in left {
+            match plan.get(todo) {
+                Some(day) => done.insert(todo.clone(), *day),
+                None => done.remove(todo),
+            };
+        }
         match (self.value(&done), full) {
             (Some(left), Some(full)) if full > 0.0 => left / full,
             _ => 1.0,

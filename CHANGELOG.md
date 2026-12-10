@@ -41,6 +41,27 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **Groups of todos, a price against the root, and the verbs for them**
+  (laws 157 and 158, section 11 of `docs/design-plan-value.md`). A group is
+  an ordinary todo whose spec is a `Mean` over references to its members;
+  NO STORED BYTE CHANGES AND NO CONSTRUCTOR IS ADDED. The crate
+  `prodrome-todo` has `group::Group`, which builds the term of a group
+  (weights, offsets and the exponent, with "all of" at −4 as the default),
+  reads it back, and writes the group's rule in words. The crate
+  `prodrome-reading` has `groups::Plan::read`, which reads the groups of a
+  fold, finds the root (the one group that no group names), and gives each
+  open todo its price against the root, and each group its reading. The
+  kernel has `plan::Objective::price_of`, the price of several todos
+  together, and `view::list_order_by`, the order of `list_order` by another
+  number. The facade has the modules `group` and `groups`. The command
+  `prodrome` has `--all-of TODO,…` with `--weight` and `--offset` on `add`
+  and `revise` (on `revise`, the todos are added to the group), `list` that
+  orders by price and says so in its header where the store has a root,
+  `list --groups` that follows the tree, and the lines `rule` and
+  `plan price` of `show`. A store with no root lists as before, and `--json`
+  does not change. `Stated::of` of `prodrome-cli` takes the group that the
+  todo is now.
+
 - **A pull can name the replica's tips** (laws 155 and 156,
   `docs/design-frontier-tips.md`). `store::frontier::Since` has the variant
   `Tips(BTreeSet<Hash>)`. When the store of record does not know a token, the

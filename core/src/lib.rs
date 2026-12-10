@@ -145,6 +145,10 @@
 //! - `definitions`: the schema of definitions (§4, §7.5)
 //! - `sides`: the side that a reader of one schema reads (§4)
 //! - `payload`: the fields of the record kind (§4)
+//! - `group`: a group of todos as a weighted mean over references to its
+//!   members, and its rule in words (§7.6)
+//! - `groups`: the groups of a fold, its root, and the price of each open
+//!   todo against the root (§7.6)
 //! - `event`: event kinds, envelopes and hashing (§3, §4)
 //! - `genesis`, `change`, `snapshot`: objects of a prodrome (§3)
 //! - `sign`: signatures, keys and their proof (§3, §5)
@@ -184,7 +188,7 @@ pub struct GuideAStoreYouCanShareLater;
 // The readings of a schema's history and their instances for the todo
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
-pub use prodrome_reading::{fold, join, names, schema, sides, todo, view, waits, words};
+pub use prodrome_reading::{fold, groups, join, names, schema, sides, todo, view, waits, words};
 
 // The terms of FPL, from `prodrome-term`, and the evaluator, from
 // `prodrome-fpl`, at the paths that a program has always named. `fpl`
@@ -198,7 +202,7 @@ pub use prodrome_term::{definitions, schedule, term, word};
 // its vocabulary and its registers with the readings of a todo.
 #[cfg(feature = "reference")]
 pub use prodrome_todo::reference;
-pub use prodrome_todo::{composed, event, payload};
+pub use prodrome_todo::{composed, event, group, payload};
 
 // The modules of `prodrome-data` that the core does not extend, at the
 // paths that a program has always named.

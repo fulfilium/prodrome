@@ -537,3 +537,32 @@ and 9. Section 8 gives the next stage: stage 2 moves the plan to form C.
   long a todo takes.
 - **The count of stored trees.** Section 8 lists the trees to count before
   stage 2.
+
+## 11. Groups of todos, and the root
+
+The todo schema stores a group as an ordinary todo whose spec is a `Mean`
+over references to its members. The weight of a member is the weight of its
+row, and the offset of a member is an `Offset` around its reference, with
+`δ` in `[0, 1]`. The exponent −4 is the default, and it reads as "all of":
+the weakest member counts most. The exponent 0 reads as "most of". The
+module `prodrome::group` builds this term, reads it back, and writes the
+rule of the group in words (law 158).
+
+The root of a store is the one group that no group names. The module
+`prodrome::groups` replaces each reference to a group in the tree of the
+root by the term of that group, so that the references that remain name the
+todos that are not groups. It reads each todo that is not open as done, and
+each open todo as the function that the fold links for it. Then it calls
+`Objective::price_of` once for each open todo. The price of a group is the
+price of the todos below it together (law 157). The module adds no
+evaluator.
+
+**Any of.** The module does not build "any of". Its definition is the De
+Morgan dual of "all of":
+
+```
+any(x₁ … xₙ) = 1 − all(1 − x₁ … 1 − xₙ)
+```
+
+with the same weights and offsets. The kernel has no constructor that reads
+`1 − x`, so a program cannot write this term yet.

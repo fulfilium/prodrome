@@ -3,12 +3,16 @@
 //! Every function here is total and returns a `String`: the binary is the only
 //! thing that writes to a stream, so a test drives a verb and reads its answer.
 
+use std::collections::BTreeSet;
+
 use prodrome::event::TodoId;
 use prodrome::fold::Kind;
-use prodrome::fpl::{mk_absent, Lack, Prodrome};
+use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
+use prodrome::group::Group;
+use prodrome::groups::{in_force, Plan, Root, Shape};
 use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
-use prodrome::view::{list_order, Confidence, Loop, Price, Provisional, Standing, Unlinked};
+use prodrome::view::{list_order_by, Confidence, Loop, Price, Provisional, Standing, Unlinked};
 use prodrome::waits::On;
 use prodrome::words::{calls, short};
 
@@ -30,13 +34,24 @@ fn said(price: &Price, home: &Genesis, names: &Named) -> String {
     }
 }
 
-/// A price in `list`'s column, five wide: `∅` for absent, `—` for a function
-/// that does not link.
-fn column(entry: &Row) -> String {
-    match entry.value() {
-        Ok(Some(value)) => format!("{value:.3}"),
-        Ok(None) => "  ∅  ".to_owned(),
-        Err(_) => "  —  ".to_owned(),
+/// A price in `list`'s column, five wide: the price against the root where
+/// the plan has one, else the row's own reading: `∅` for absent, `—` for a
+/// function that does not link.
+fn column(plan: &Plan, entry: &Row) -> String {
+    match (plan.price(&entry.key), entry.value()) {
+        (Some(price), _) => format!("{price:.3}"),
+        (None, Ok(Some(value))) => format!("{value:.3}"),
+        (None, Ok(None)) => "  ∅  ".to_owned(),
+        (None, Err(_)) => "  —  ".to_owned(),
+    }
+}
+
+/// The number that orders a row in `list`: its price against the root where
+/// the store has a root, else the row's own reading.
+fn number(plan: &Plan, entry: &Row) -> Option<f64> {
+    match plan.root() {
+        Root::One(_) => plan.price(&entry.key),
+        Root::Several(_) | Root::Missing => entry.value().ok().flatten(),
     }
 }
 
@@ -96,21 +111,9 @@ fn under(untrusted: &[String]) -> String {
 /// and whose outcome at `t` is nothing.
 ///
 /// [`Entry::exists_at`]: prodrome::view::Entry::exists_at
-pub fn list(reading: &Reading, waits: &mut Waits) -> String {
-    let mut rows: Vec<&Row> = reading
-        .rows
-        .entries()
-        .iter()
-        .filter(|entry| entry.is_open() && entry.exists_at(reading.rows.at()))
-        .collect();
-    rows.sort_by(|a, b| list_order(a, b));
-
-    let mut out = vec![format!(
-        "{} open at {} — {}",
-        rows.len(),
-        iso(reading.rows.at()),
-        under(&reading.untrusted)
-    )];
+pub fn list(reading: &Reading, plan: &Plan, waits: &mut Waits) -> String {
+    let rows = open_rows(reading, plan);
+    let mut out = vec![header(reading, plan, rows.len(), "")];
     let width = rows
         .iter()
         .map(|entry| entry.key.as_str().len())
@@ -119,7 +122,7 @@ pub fn list(reading: &Reading, waits: &mut Waits) -> String {
     for entry in rows {
         out.push(format!(
             "{}  {:width$}  {}{}{}{}",
-            column(entry),
+            column(plan, entry),
             entry.key.as_str(),
             reading.body(&entry.key),
             looped(entry),
@@ -129,6 +132,137 @@ pub fn list(reading: &Reading, waits: &mut Waits) -> String {
     }
     out.extend(defined(reading));
     out.join("\n")
+}
+
+/// The open rows of the reading, in the order of `list`.
+fn open_rows<'a>(reading: &'a Reading, plan: &Plan) -> Vec<&'a Row> {
+    let mut rows: Vec<&Row> = reading
+        .rows
+        .entries()
+        .iter()
+        .filter(|entry| entry.is_open() && entry.exists_at(reading.rows.at()))
+        .collect();
+    rows.sort_by(|a, b| list_order_by(|entry| number(plan, entry), a, b));
+    rows
+}
+
+/// The first line of `list`: the count, the instant, the roster, and where
+/// the store has a root, the root that the prices are against. `then` ends
+/// the line, after the root.
+fn header(reading: &Reading, plan: &Plan, open: usize, then: &str) -> String {
+    let priced = match plan.root() {
+        Root::One(root) => format!(" — priced against the root {root}"),
+        Root::Several(_) | Root::Missing => String::new(),
+    };
+    format!(
+        "{open} open at {} — {}{priced}{then}",
+        iso(reading.rows.at()),
+        under(&reading.untrusted)
+    )
+}
+
+/// The tree of the root, as `list --groups` says it. A group is a line with
+/// its price against the root, its rule in one line, and its own reading:
+/// the value of the tree below it over the next 32 days. Below it, its open
+/// members, most urgent first, each indented under it. The open todos that
+/// no group names come last. Where the store has no root, this is the list
+/// of [`list`].
+pub fn groups(reading: &Reading, plan: &Plan, waits: &mut Waits) -> String {
+    let tops: Vec<&TodoId> = match plan.root() {
+        Root::One(root) => vec![root],
+        Root::Several(roots) => roots.iter().collect(),
+        Root::Missing => return list(reading, plan, waits),
+    };
+    let rows = open_rows(reading, plan);
+    let mut out = vec![header(
+        reading,
+        plan,
+        rows.len(),
+        " — each group by its rule",
+    )];
+    let mut shown = BTreeSet::new();
+    for top in tops {
+        if let Some(shape) = plan.shape(top) {
+            tree(reading, plan, waits, &shape, 0, &mut shown, &mut out);
+        }
+    }
+    let rest: Vec<&Row> = rows
+        .into_iter()
+        .filter(|entry| !shown.contains(&entry.key))
+        .collect();
+    if !rest.is_empty() {
+        out.push("not in the tree:".to_owned());
+        for entry in rest {
+            out.push(leaf(reading, plan, waits, entry, 1));
+        }
+    }
+    out.extend(defined(reading));
+    out.join("\n")
+}
+
+/// The lines of `shape` and of what is below it, each `depth` levels in.
+fn tree(
+    reading: &Reading,
+    plan: &Plan,
+    waits: &mut Waits,
+    shape: &Shape,
+    depth: usize,
+    shown: &mut BTreeSet<TodoId>,
+    out: &mut Vec<String>,
+) {
+    let indent = "  ".repeat(depth);
+    let entry = reading
+        .rows
+        .entries()
+        .iter()
+        .find(|entry| &entry.key == shape.id());
+    match (shape, entry) {
+        (Shape::Group { id, group, members }, Some(entry)) => {
+            shown.insert(id.clone());
+            let read = plan
+                .reading(id)
+                .map_or("∅".to_owned(), |value| format!("{value:.3}"));
+            out.push(format!(
+                "{}  {indent}{id}  {}  [reads {read}]{}",
+                column(plan, entry),
+                group.rule(),
+                provisional(entry)
+            ));
+            let mut below: Vec<&Shape> = members.iter().collect();
+            below.sort_by(|a, b| {
+                let price = |shape: &Shape| plan.price(shape.id()).unwrap_or(f64::INFINITY);
+                price(a)
+                    .total_cmp(&price(b))
+                    .then_with(|| a.id().cmp(b.id()))
+            });
+            for member in below {
+                tree(reading, plan, waits, member, depth + 1, shown, out);
+            }
+        }
+        (Shape::Leaf(id), Some(entry)) if entry.is_open() => {
+            shown.insert(id.clone());
+            out.push(leaf(reading, plan, waits, entry, depth));
+        }
+        (Shape::Loop(id), _) => {
+            out.push(format!("       {indent}{id}  [on a loop of groups]"));
+        }
+        // A member that is done, cancelled, or that the store does not hold.
+        (Shape::Group { .. } | Shape::Leaf(_), _) => {}
+    }
+}
+
+/// The line of an open todo that is not a group, `depth` levels in.
+fn leaf(reading: &Reading, plan: &Plan, waits: &mut Waits, entry: &Row, depth: usize) -> String {
+    format!(
+        "{}  {}{}  {}{}{}{}",
+        column(plan, entry),
+        "  ".repeat(depth),
+        entry.key,
+        reading.body(&entry.key),
+        looped(entry),
+        not_read(waits, entry),
+        provisional(entry)
+    )
 }
 
 /// The words of the store, as the last lines of `list` say them: one line
@@ -302,12 +436,14 @@ fn priced_by(waits: &Waits<'_>, row: &Row, words: &prodrome::words::Words<'_>) -
 ///
 /// The spec prints each call by the word that names its body
 /// ([`prodrome::words::Shown`]), and the line `calls` says, for each body
-/// that the spec calls, which word names it, or why none does. Then three
-/// lines read the todo's references: `stated`, the words that write its
+/// that the spec calls, which word names it, or why none does. Where the store
+/// has a root, the line `plan price` gives the price against it, and where the
+/// todo is a group, the line `rule` gives its rule in words. Then three lines
+/// read the todo's references: `stated`, the words that write its
 /// spec again; `waits on`, what each todo that it reads
 /// reads; and `waited on by`, the todos of the stores of the reading that
 /// read it.
-pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<String> {
+pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) -> Option<String> {
     let rows = reading.rows.entries();
     let entry = rows.iter().find(|entry| &entry.key == todo)?;
     let mut out = Vec::new();
@@ -331,7 +467,21 @@ pub fn show(reading: &Reading, waits: &mut Waits, todo: &TodoId) -> Option<Strin
         "price",
         said(&entry.price, &entry.genesis, words.named),
     );
+    field(
+        &mut out,
+        "plan price",
+        match (plan.root(), plan.price(todo)) {
+            (Root::One(root), Some(price)) => format!("{price:.3} against the root {root}"),
+            (Root::One(_) | Root::Several(_) | Root::Missing, _) => String::new(),
+        },
+    );
     field(&mut out, "spec", words.shown(entry.spec()).to_string());
+    field(
+        &mut out,
+        "rule",
+        Group::of_term(in_force(entry.spec(), instant_of(reading.rows.at())))
+            .map_or(String::new(), |group| group.rule()),
+    );
     field(
         &mut out,
         "calls",

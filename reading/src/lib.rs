@@ -10,6 +10,8 @@
 //! - List: [`view::entries`] and [`view::list_order`]; the one list of
 //!   several stores, [`join::group`] and [`join::list`]; what a todo waits
 //!   on, [`waits::on`].
+//! - Plan: [`groups::Plan`] reads the groups of a fold, its root, and the price
+//!   of each open todo against the root.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
 //!   under a policy, and [`words`] prints a call by its name, for the
 //!   command line, the wire and the viewer.
@@ -26,6 +28,7 @@
 
 mod declared;
 pub mod fold;
+pub mod groups;
 pub mod join;
 pub mod names;
 pub mod schema;
