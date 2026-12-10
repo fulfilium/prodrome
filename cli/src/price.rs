@@ -623,6 +623,7 @@ impl Stated {
                 }
                 | KernelF::Curve { .. }
                 | KernelF::Conj { .. }
+                | KernelF::Mean { .. }
                 | KernelF::Offset { .. }
                 | KernelF::Gate { .. }
                 | KernelF::Shift { .. }

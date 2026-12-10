@@ -7,7 +7,9 @@
 
 use std::num::NonZeroU32;
 
-use crate::common::terms::{a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok};
+use crate::common::terms::{
+    a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok, Kinds,
+};
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Outcome};
 use prodrome::observe::{next_change, observed, NextChange, Observation, Rounding};
@@ -78,7 +80,7 @@ fn a_percent_is_a_hundred_steps_to_the_nearest() {
 /// A term the dense samplings below can afford: every constructor, and at
 /// most one `Within` (nested windows multiply their 65 samples).
 fn a_sampled_term() -> impl Strategy<Value = Term> {
-    let small = || grown_to(a_closed_leaf(), 3, 16, false);
+    let small = || grown_to(a_closed_leaf(), 3, 16, Kinds::NoWithin);
     prop_oneof![
         3 => small(),
         1 => (1i64..72, prop::sample::select(vec![-4.0, -1.0, 0.0]), small())

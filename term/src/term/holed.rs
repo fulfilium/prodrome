@@ -17,7 +17,7 @@ use super::fix::infallible;
 use super::scalars::{At, Number, Param, Span};
 use super::{
     expand, mk_body, Argument, Bodies, BodyF, CurvePoint, Draft, Expanded, ExpandedF, Given, Holed,
-    KernelF, Term, TermF, Unexpanded, Unfit,
+    KernelF, Member, Term, TermF, Unexpanded, Unfit,
 };
 use crate::cases::cases;
 use crate::fpl::{made, Delta, Instant};
@@ -167,6 +167,17 @@ fn a_term() -> impl Strategy<Value = Term> {
                 .prop_map(move |(terms, p)| kernel(KernelF::Conj { terms, p })),
             prop::collection::vec(inner.clone(), 1..3)
                 .prop_map(move |terms| kernel(KernelF::Least { terms })),
+            (
+                prop::collection::vec((a_number(), inner.clone()), 1..3),
+                a_number()
+            )
+                .prop_map(move |(members, p)| kernel(KernelF::Mean {
+                    members: members
+                        .into_iter()
+                        .map(|(weight, term)| Member { weight, term })
+                        .collect(),
+                    p,
+                })),
             (a_number(), inner.clone())
                 .prop_map(move |(delta, term)| kernel(KernelF::Offset { delta, term })),
             two.clone()

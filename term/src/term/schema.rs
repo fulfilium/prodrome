@@ -9,7 +9,7 @@ use crate::schedule::Schedule;
 
 use super::body::BodyF;
 use super::scalars::{Given, Hole, Holed, Scalars};
-use super::{Argument, CurvePoint, KernelF, Term, TermF};
+use super::{Argument, CurvePoint, KernelF, Member, Term, TermF};
 
 /// One field of a layer. Every format renders and reads a layer's fields
 /// through this type, so it is the one place where the fields are named.
@@ -208,6 +208,27 @@ pub fn kernel_fields<A, S: Scalars>(layer: &KernelF<A, S>) -> (&'static str, Fie
             ],
         ),
         KernelF::Least { terms } => ("Least", vec![("terms", Children(terms.iter().collect()))]),
+        KernelF::Mean { members, p } => (
+            "Mean",
+            vec![
+                (
+                    "members",
+                    Rows(
+                        "Member",
+                        members
+                            .iter()
+                            .map(|member| {
+                                vec![
+                                    ("weight", S::number_slot(&member.weight)),
+                                    ("term", Child(&member.term)),
+                                ]
+                            })
+                            .collect(),
+                    ),
+                ),
+                ("p", S::number_slot(p)),
+            ],
+        ),
         KernelF::Offset { delta, term } => (
             "Offset",
             vec![("delta", S::number_slot(delta)), ("term", Child(term))],
@@ -399,7 +420,7 @@ type Builder<F> =
 
 /// Each constructor read in declared order; the defaults are what a
 /// hand-written literal may leave out.
-fn builders<F: FieldSource>() -> [(&'static str, Builder<F>); 19] {
+fn builders<F: FieldSource>() -> [(&'static str, Builder<F>); 20] {
     fn kernel<C, S: Scalars>(layer: KernelF<C, S>) -> Result<Written<C, S>, FplError> {
         Ok(Written::Kernel(layer))
     }
@@ -442,6 +463,19 @@ fn builders<F: FieldSource>() -> [(&'static str, Builder<F>); 19] {
         ("Least", |s| {
             kernel(KernelF::Least {
                 terms: s.children("terms").need()?,
+            })
+        }),
+        ("Mean", |s| {
+            kernel(KernelF::Mean {
+                members: s
+                    .rows("members", "Member", |member| {
+                        Ok(Member {
+                            weight: member.real("weight").need()?,
+                            term: member.child("term").need()?,
+                        })
+                    })
+                    .need()?,
+                p: s.real("p").need()?,
             })
         }),
         ("Offset", |s| {
@@ -696,6 +730,7 @@ mod tests {
              Periodic(period=timedelta(days=7), anchor={at}, term=Absent()), \
              Piecewise(head=Absent(), pieces=(Piece(at={at}, term=Flat(value=0.5)),)), \
              OffsetBy(delta=Absent(), term=Absent()), Least(terms=(Absent(),)), \
+             Mean(members=(Member(weight=2.0, term=Absent()),), p=-1.0), \
              RefIn(store='todos', entity='a')), p=-4.0)"
         ))
         .expect("a term");
@@ -709,6 +744,7 @@ mod tests {
         });
         seen.push(("CurvePoint", vec!["at", "value", "label"]));
         seen.push(("Piece", vec!["at", "term"]));
+        seen.push(("Member", vec!["weight", "term"]));
         for (kind, names) in seen {
             assert_eq!(
                 signatures().signature(kind),
@@ -716,6 +752,6 @@ mod tests {
                 "{kind}"
             );
         }
-        assert_eq!(signatures().0.len(), 22);
+        assert_eq!(signatures().0.len(), 24);
     }
 }

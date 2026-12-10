@@ -101,6 +101,7 @@ impl Read {
             | KernelF::Absent
             | KernelF::Conj { .. }
             | KernelF::Least { .. }
+            | KernelF::Mean { .. }
             | KernelF::Offset { .. }
             | KernelF::Importance { .. }
             | KernelF::Gate { .. }

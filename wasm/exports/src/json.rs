@@ -54,10 +54,33 @@ pub fn explanation_json(node: &Explanation) -> Value {
                     children.into_iter().map(explanation_json).collect(),
                 );
             }
+            // The members of a `Mean`: each row's fields, its child explained.
+            // A `Piecewise` explains its piece in force in `head`, and its
+            // `pieces` are empty, so they hold no term.
+            Slot::Rows(_, rows) if rows.iter().flatten().any(|(_, slot)| slot.holds_term()) => {
+                out.insert(name.into(), rows.into_iter().map(explained_row).collect());
+            }
             _ => {}
         }
     }
     Value::Object(out)
+}
+
+/// A row of a layer of an explanation: its scalar fields, and its child
+/// explained.
+fn explained_row(row: Fields<&Explanation>) -> Value {
+    Value::Object(
+        row.into_iter()
+            .filter_map(|(name, slot)| {
+                let key = wire_key(name, matches!(slot, Slot::Span(_)));
+                let value = match slot {
+                    Slot::Child(child) => explanation_json(child),
+                    leaf => scalar_json(&scalar(&leaf)?),
+                };
+                Some((key, value))
+            })
+            .collect(),
+    )
 }
 
 pub fn explain(term: &Closed, now: Instant, env: &Env) -> Value {
@@ -480,6 +503,37 @@ mod tests {
         let tree = explain(&Closed::of(&term).expect("closed"), at, &Env::new());
         assert_eq!(tree["value"], 0.25);
         assert_eq!(tree["terms"][0]["value"], 0.25);
+    }
+
+    /// A `Mean` crosses as its kind, its members and its exponent, and its
+    /// explanation holds each member's weight and the explanation of its
+    /// term.
+    #[test]
+    fn mean_crosses_as_its_kind_and_its_members() {
+        let term = parse_term(
+            "Mean(members=(Member(weight=2.0, term=Flat(value=0.25)), \
+             Member(weight=0.5, term=Absent())), p=-1.0)",
+        )
+        .expect("a term");
+        let json = to_json(&term);
+        assert_eq!(
+            json,
+            serde_json::json!({"kind": "mean", "p": -1.0, "members": [
+                {"weight": 2.0, "term": {"kind": "flat", "value": 0.25}},
+                {"weight": 0.5, "term": {"kind": "absent"}}
+            ]})
+        );
+        assert_eq!(from_json(&json).expect("a term"), term);
+        let at = parse_iso("2026-09-01T00:00:00").expect("an instant");
+        let tree = explain(&Closed::of(&term).expect("closed"), at, &Env::new());
+        assert_eq!(tree["value"], 0.25);
+        assert_eq!(
+            tree["members"],
+            serde_json::json!([
+                {"weight": 2.0, "term": {"kind": "flat", "value": 0.25}},
+                {"weight": 0.5, "term": {"kind": "absent", "value": null}}
+            ])
+        );
     }
 
     /// A qualified reference crosses as `refIn`, beside `ref`.

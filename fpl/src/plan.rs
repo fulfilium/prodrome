@@ -14,8 +14,9 @@ use std::convert::Infallible;
 
 use prodrome_term::term::{Expanded, ExpandedF};
 
-pub use crate::course::{Answer, Course, Todo};
+pub use crate::course::{due, progress, Answer, Course, Todo};
 use crate::fpl::{advance, eval_layer, weighted_power_mean, Delta, Env, Instant};
+pub use crate::translate::translate;
 
 /// The days after now at which a plan reads the tree.
 pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];
@@ -51,16 +52,15 @@ fn after(now: Instant, day: u32) -> Instant {
 /// that its references name, the environment of the tree and of each
 /// course, the instant now, and the exponent of the mean over the days.
 ///
-/// A reference reads `∅`, which is "not counted", in these cases:
-///
-/// - the todo is done, or its course answers missed now;
-/// - the reference names no todo of `todos`;
-/// - the leaf is a call that did not expand.
+/// A reference to a todo that is done reads 1 at every instant. A
+/// reference reads `∅`, which is "not counted", where it names no todo of
+/// `todos`, and a call that did not expand reads `∅`.
 ///
 /// Otherwise the reference reads 1 at each instant from the instant at
 /// which the todo is done in the plan, if the course answers ongoing at
 /// that instant. At each other instant it reads the reading of the
-/// course's answer.
+/// course's answer. So a todo whose course answers missed now reads the
+/// missed reading of its course at every instant.
 #[derive(Debug, Clone, Copy)]
 pub struct Objective<'a> {
     pub tree: &'a Expanded,
@@ -133,20 +133,16 @@ impl Objective<'_> {
     /// The reading at `at` of `todo`, which is done in the plan `day` days
     /// after now, or is not done in it.
     fn todo(&self, todo: &Todo, day: Option<u32>, at: Instant) -> Option<f64> {
-        let Todo::Live(course) = todo else {
-            return None;
+        let course = match todo {
+            Todo::Done => return Some(1.0),
+            Todo::Live(course) => course,
         };
-        match course.answer(self.now, self.env) {
-            Answer::Missed(_) => None,
-            Answer::Ongoing(_) => {
-                let done = day.map(|day| after(self.now, day)).filter(|done| {
-                    *done <= at && matches!(course.answer(*done, self.env), Answer::Ongoing(_))
-                });
-                match done {
-                    Some(_) => Some(1.0),
-                    None => course.answer(at, self.env).reading(),
-                }
-            }
+        let done = day.map(|day| after(self.now, day)).filter(|done| {
+            *done <= at && matches!(course.answer(*done, self.env), Answer::Ongoing(_))
+        });
+        match done {
+            Some(_) => Some(1.0),
+            None => course.answer(at, self.env).reading(),
         }
     }
 }

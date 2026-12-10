@@ -21,6 +21,7 @@ pub(crate) fn layer(layer: KernelF<Closed>) -> Closed {
         },
         layer @ (KernelF::Conj { .. }
         | KernelF::Least { .. }
+        | KernelF::Mean { .. }
         | KernelF::Offset { .. }
         | KernelF::Gate { .. }
         | KernelF::Importance { .. }

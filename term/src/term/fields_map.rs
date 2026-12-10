@@ -4,7 +4,7 @@
 //! (`docs/design-kernel-definitions.md`, section 3).
 
 use super::scalars::Scalars;
-use super::{CurvePoint, KernelF};
+use super::{CurvePoint, KernelF, Member};
 use crate::schedule::Schedule;
 
 /// A map from each field of `S` to the field of `T` of the same kind, which
@@ -69,6 +69,18 @@ impl<A, S: Scalars> KernelF<A, S> {
                 p: map.number(p)?,
             },
             KernelF::Least { terms } => KernelF::Least { terms },
+            KernelF::Mean { members, p } => KernelF::Mean {
+                members: members
+                    .into_iter()
+                    .map(|member| {
+                        Ok(Member {
+                            weight: map.number(member.weight)?,
+                            term: member.term,
+                        })
+                    })
+                    .collect::<Result<_, _>>()?,
+                p: map.number(p)?,
+            },
             KernelF::Offset { delta, term } => KernelF::Offset {
                 delta: map.number(delta)?,
                 term,

@@ -61,6 +61,7 @@ mod literal_parser;
 mod literals;
 mod loop_vectors;
 mod manifest;
+mod mean;
 mod memo;
 mod memo_balance;
 mod memo_entities;

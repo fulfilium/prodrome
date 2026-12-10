@@ -23,7 +23,7 @@ pub use depth::DEPTH;
 pub use expand::expand_counted;
 pub use expand::{expand, mk_call, Bodies, LIMIT};
 pub use expanded::{Expanded, ExpandedF, Said, Unexpanded, Unfit};
-pub use functor::{Argument, CurvePoint, KernelF, Term, TermF};
+pub use functor::{Argument, CurvePoint, KernelF, Member, Term, TermF};
 pub use gas::gas;
 pub use hash::Hashed;
 pub use scalars::{At, Given, Hole, Holed, Number, Param, Scalars, Sort, Span};

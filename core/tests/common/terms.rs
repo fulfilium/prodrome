@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use chrono::{Duration, NaiveDate};
 use prodrome::fpl::{self, mk_piecewise, Env, Instant, Outcome};
-use prodrome::term::{CurvePoint, Term};
+use prodrome::term::{CurvePoint, Member, Term};
 use proptest::prelude::*;
 
 pub const EVENTS: [&str; 3] = ["alpha", "beta", "gamma"];
@@ -84,7 +84,7 @@ pub fn a_spec_onto(todos: Vec<&'static str>) -> BoxedStrategy<Term> {
     } else {
         prop_oneof![2 => a_closed_leaf(), 1 => refs_onto(todos)].boxed()
     };
-    grown_to(leaf, 3, 12, false)
+    grown_to(leaf, 3, 12, Kinds::NoWithin)
 }
 
 /// One spec per todo in `TODOS`, each referring only to the todos after it,
@@ -173,17 +173,31 @@ pub fn an_exact_term() -> impl Strategy<Value = Term> {
 
 /// Every constructor over `leaf`, four levels deep.
 pub fn grown(leaf: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
-    grown_to(leaf, 4, 48, true)
+    grown_to(leaf, 4, 48, Kinds::Every)
 }
 
-/// Every constructor over `leaf`, `Within` only where `windows`: a linked term
-/// nests its specs, and windows nested through several references multiply
-/// their 65 samples into a case that never finishes.
+/// The constructors that [`grown_to`] draws.
+#[derive(Debug, Clone, Copy)]
+pub enum Kinds {
+    /// Every constructor.
+    Every,
+    /// Every constructor but `Within`. A linked term nests its specs, and
+    /// windows nested through several references multiply their 65 samples
+    /// into a case that never finishes.
+    NoWithin,
+    /// Every constructor but `Within` and `Mean`: the specs of the sets of
+    /// `common::standing`, whose tests count the shapes of the link that the
+    /// sets draw from a fixed seed. The walk of the link reads a `Mean` as
+    /// it reads a `Conj`.
+    LinkShapes,
+}
+
+/// The constructors of `kinds` over `leaf`.
 pub fn grown_to(
     leaf: BoxedStrategy<Term>,
     depth: u32,
     size: u32,
-    windows: bool,
+    kinds: Kinds,
 ) -> BoxedStrategy<Term> {
     leaf.prop_recursive(depth, size, 3, move |inner| {
         let mut arms: Vec<BoxedStrategy<Term>> = vec![
@@ -243,16 +257,31 @@ pub fn grown_to(
                 })
                 .boxed(),
         ];
-        if windows {
-            arms.push(
-                (1i64..72, prop::sample::select(vec![-4.0, -1.0, 0.0]), inner)
-                    .prop_map(|(w, p, t)| ok(fpl::mk_within(Duration::hours(w), p, t)))
-                    .boxed(),
-            );
+        let mean = (
+            prop::collection::vec((0.25f64..4.0, inner.clone()), 1..3),
+            prop::sample::select(vec![-8.0, -4.0, -1.0, 0.0]),
+        )
+            .prop_map(|(members, p)| ok(fpl::mk_mean(members_of(members), p)))
+            .boxed();
+        let within = (1i64..72, prop::sample::select(vec![-4.0, -1.0, 0.0]), inner)
+            .prop_map(|(w, p, t)| ok(fpl::mk_within(Duration::hours(w), p, t)))
+            .boxed();
+        match kinds {
+            Kinds::Every => arms.extend([mean, within]),
+            Kinds::NoWithin => arms.push(mean),
+            Kinds::LinkShapes => {}
         }
         prop::strategy::Union::new(arms)
     })
     .boxed()
+}
+
+/// The members of a `Mean`, each a weight and a term.
+pub fn members_of(members: Vec<(f64, Term)>) -> Vec<Member<Term>> {
+    members
+        .into_iter()
+        .map(|(weight, term)| Member { weight, term })
+        .collect()
 }
 
 /// Each of `EVENTS` bound or not, sometimes to a conflict of candidates, and

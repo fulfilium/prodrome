@@ -47,6 +47,7 @@ pub(crate) fn own<A>(layer: &KernelF<A>) -> usize {
         | KernelF::Curve { .. }
         | KernelF::Conj { .. }
         | KernelF::Least { .. }
+        | KernelF::Mean { .. }
         | KernelF::Offset { .. }
         | KernelF::Gate { .. }
         | KernelF::Shift { .. }

@@ -45,9 +45,9 @@ writes=(Write(event='Aimed', field='term'),)), \
 Register(name='terms', order=Inclusion(), inflationary=True, \
 writes=(Write(event='Weighed', field='terms'),))))";
 
-/// The 22 constructors of SPEC §7 that a field of a term may hold, and that
+/// The 24 constructors of SPEC §7 that a field of a term may hold, and that
 /// no event of a schema with a term field may take as its name.
-const CONSTRUCTORS: [&str; 22] = [
+const CONSTRUCTORS: [&str; 24] = [
     "Absent",
     "After",
     "Arg",
@@ -60,6 +60,8 @@ const CONSTRUCTORS: [&str; 22] = [
     "Gate",
     "Importance",
     "Least",
+    "Mean",
+    "Member",
     "Offset",
     "OffsetBy",
     "Periodic",
@@ -485,7 +487,7 @@ fn a_term_field_names_no_object_and_a_reader_links_it() {
 }
 
 /// Law 125 with law 112: a schema with a term field is refused under the
-/// unique law where an event takes the name of any of the 22 constructors of
+/// unique law where an event takes the name of any of the 24 constructors of
 /// a term, and the same schema with no term field keeps every name it had.
 /// A term field may not write a register under an order that reads numbers,
 /// states or sets, nor an inflationary one under `Discrete()`.

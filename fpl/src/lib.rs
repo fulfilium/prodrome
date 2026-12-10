@@ -26,6 +26,7 @@ pub mod observe;
 pub mod plan;
 mod snapshot;
 mod stores;
+mod translate;
 mod unknown;
 mod walk;
 

@@ -7,7 +7,7 @@ use super::fix::{self, infallible, Fix};
 use super::scalars::{Given, Scalars};
 use crate::schedule::Schedule;
 
-/// One layer of the kernel: the 16 constructs that a reader of a closed term
+/// One layer of the kernel: the 17 constructs that a reader of a closed term
 /// evaluates. Every child position is an `A`, and every other field takes
 /// its type from `S` (`docs/design-kernel-definitions.md`, section 2).
 #[derive(Debug, Clone, PartialEq)]
@@ -32,6 +32,12 @@ pub enum KernelF<A, S: Scalars = Given> {
     /// The least of the members that have a value; `∅` when none does.
     Least {
         terms: Vec<A>,
+    },
+    /// The power mean, with exponent `p` and the weight of each member, of
+    /// the members that have a value; `∅` when none does.
+    Mean {
+        members: Vec<Member<A, S>>,
+        p: S::Number,
     },
     Offset {
         delta: S::Number,
@@ -148,6 +154,14 @@ pub(crate) fn traverse_args<'a, A, B, E, S: Scalars>(
     args.iter().map(|arg| arg.traverse(&mut *f)).collect()
 }
 
+/// A member of a `Mean`: a weight and a term. Only `mk_mean` checks the
+/// weight.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member<A, S: Scalars = Given> {
+    pub weight: S::Number,
+    pub term: A,
+}
+
 /// A named landmark on a `Curve`. Only `mk_curve` checks it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CurvePoint<S: Scalars = Given> {
@@ -191,6 +205,18 @@ impl<A, S: Scalars> KernelF<A, S> {
             },
             KernelF::Least { terms } => KernelF::Least {
                 terms: terms.iter().map(f).collect::<Result<_, _>>()?,
+            },
+            KernelF::Mean { members, p } => KernelF::Mean {
+                members: members
+                    .iter()
+                    .map(|member| {
+                        Ok(Member {
+                            weight: member.weight.clone(),
+                            term: f(&member.term)?,
+                        })
+                    })
+                    .collect::<Result<_, _>>()?,
+                p: p.clone(),
             },
             KernelF::Offset { delta, term } => KernelF::Offset {
                 delta: delta.clone(),
@@ -275,6 +301,7 @@ impl<A, S: Scalars> KernelF<A, S> {
             | KernelF::Curve { .. }
             | KernelF::Absent => {}
             KernelF::Conj { terms, .. } | KernelF::Least { terms } => terms.iter().for_each(f),
+            KernelF::Mean { members, .. } => members.iter().for_each(|member| f(&member.term)),
             KernelF::Offset { term, .. }
             | KernelF::Shift { term, .. }
             | KernelF::Within { term, .. }
@@ -304,6 +331,7 @@ impl<A, S: Scalars> KernelF<A, S> {
             KernelF::Curve { .. } => "curve",
             KernelF::Conj { .. } => "conj",
             KernelF::Least { .. } => "least",
+            KernelF::Mean { .. } => "mean",
             KernelF::Offset { .. } => "offset",
             KernelF::Gate { .. } => "gate",
             KernelF::Shift { .. } => "shift",

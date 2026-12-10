@@ -2,9 +2,9 @@
 //! todo is done, or it has a course. A course is a function from an instant
 //! to a reading that is marked ongoing or missed.
 
-use prodrome_term::term::Closed;
+use prodrome_term::term::{Closed, KernelF};
 
-use crate::fpl::{fulfillment, Env, Instant};
+use crate::fpl::{fulfillment, Delta, Env, FplError, Instant};
 
 /// The state of a todo, as a plan reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,4 +64,34 @@ impl Course {
             }
         }
     }
+}
+
+/// The course of an open todo whose own state is the progress `f`:
+/// `Open(Flat(f))`, which reads `f` at every instant and is never missed.
+///
+/// # Errors
+///
+/// Refuses an `f` outside `[0, 1]`, as `mk_flat` does.
+pub fn progress(f: f64) -> Result<Course, FplError> {
+    Ok(Course::Open(Closed::checked(KernelF::Flat { value: f })?))
+}
+
+/// The course of a todo that is due at `deadline`, whose work takes the
+/// lead time `lead`: `Missable` over `Decay(0.98, 0, deadline, lead)`. It
+/// reads 0.98 until `lead` before the deadline, and then falls in a line to
+/// 0 at the deadline. After the deadline it is missed, and it reads 0.
+///
+/// # Errors
+///
+/// Refuses a `lead` that is not positive and an instant that the grammar
+/// cannot print, as `mk_decay` does.
+pub fn due(deadline: Instant, lead: Delta) -> Result<Course, FplError> {
+    let term = Closed::checked(KernelF::Decay {
+        start: 0.98,
+        end: 0.0,
+        end_date: deadline,
+        lead_up: lead,
+        start_date: None,
+    })?;
+    Ok(Course::Missable { term, deadline })
 }

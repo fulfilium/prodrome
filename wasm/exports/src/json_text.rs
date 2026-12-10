@@ -30,9 +30,11 @@ pub const LAYERS: usize = 2 * (DEPTH + 1);
 /// child (`crate::json`). A piece of a `Piecewise` takes three: the array
 /// `pieces`, the object of the piece, and the object of the term. A term
 /// argument of a call takes three: the array `args`, the object
-/// `{"term": …}`, and the object of the term. The members of a `Least` or a
-/// `Conj` take two: the array `terms` and the object of the term. Each
-/// other child, and the head of a `Piecewise`, takes one.
+/// `{"term": …}`, and the object of the term. A member of a `Mean` takes
+/// three: the array `members`, the object of the member, and the object of
+/// the term. The members of a `Least` or a `Conj` take two: the array
+/// `terms` and the object of the term. Each other child, and the head of a
+/// `Piecewise`, takes one.
 const PER_LAYER: usize = 3;
 
 /// The most levels of JSON that a leaf opens below its own object. The
@@ -330,7 +332,7 @@ mod tests {
     use prodrome::fpl::Standing;
     use prodrome::fpl::{self, delta_from_hours, parse_iso, Closed, Instant, Linked, Prodrome};
     use prodrome::schedule::Schedule;
-    use prodrome::term::{Argument, CurvePoint, KernelF, Term, TermF};
+    use prodrome::term::{Argument, CurvePoint, KernelF, Member, Term, TermF};
     use proptest::prelude::*;
 
     /// `f` on a thread with a stack of one MiB, the stack of a program built
@@ -372,6 +374,7 @@ mod tests {
     enum Layer {
         Least,
         Conj,
+        Mean,
         Offset,
         Gate,
         Shift,
@@ -384,9 +387,10 @@ mod tests {
         Call,
     }
 
-    const LAYERS_DRAWN: [Layer; 12] = [
+    const LAYERS_DRAWN: [Layer; 13] = [
         Layer::Least,
         Layer::Conj,
+        Layer::Mean,
         Layer::Offset,
         Layer::Gate,
         Layer::Shift,
@@ -415,6 +419,19 @@ mod tests {
         let built = match layer {
             Layer::Least => fpl::mk_least(vec![flat(), inner]),
             Layer::Conj => fpl::mk_conj(vec![inner, flat()], -2.0),
+            Layer::Mean => fpl::mk_mean(
+                vec![
+                    Member {
+                        weight: 0.5,
+                        term: flat(),
+                    },
+                    Member {
+                        weight: 2.0,
+                        term: inner,
+                    },
+                ],
+                -2.0,
+            ),
             Layer::Offset => fpl::mk_offset(0.125, inner),
             Layer::Gate => fpl::mk_gate(flat(), inner),
             Layer::Shift => fpl::mk_shift(span, inner),

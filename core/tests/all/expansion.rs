@@ -128,6 +128,10 @@ struct Holer<'c> {
     earlier: &'c [Drawn],
 }
 
+/// The row constructors of a term: a row is a part of its constructor, and
+/// not a term.
+const ROWS: [&str; 3] = ["CurvePoint", "Piece", "Member"];
+
 impl Holer<'_> {
     /// `value`, the literal of a term, as a literal of a body.
     fn term(&mut self, value: &Value) -> Value {
@@ -201,9 +205,7 @@ impl Holer<'_> {
                         items
                             .iter()
                             .map(|item| match item {
-                                Value::Call(row)
-                                    if row.name == "CurvePoint" || row.name == "Piece" =>
-                                {
+                                Value::Call(row) if ROWS.contains(&row.name.as_str()) => {
                                     Value::Call(self.fields(row))
                                 }
                                 term => self.term(term),
@@ -442,7 +444,7 @@ fn nodes(value: &Value) -> u128 {
     match value {
         Value::Call(call) if call.name == "Call" => 1,
         Value::Call(call) => {
-            let own = u128::from(call.name != "CurvePoint" && call.name != "Piece");
+            let own = u128::from(!ROWS.contains(&call.name.as_str()));
             own + call
                 .fields
                 .iter()

@@ -32,6 +32,17 @@ impl Closed {
         }
     }
 
+    /// A closed term of one layer, if the layer keeps the bounds of SPEC §7
+    /// that the `mk_*` constructors check: the smart constructor of a closed
+    /// term.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the layer's smart constructor.
+    pub fn checked(layer: KernelF<Closed>) -> Result<Closed, FplError> {
+        made(layer)
+    }
+
     #[inline]
     pub fn out(&self) -> &KernelF<Closed> {
         &self.layer
