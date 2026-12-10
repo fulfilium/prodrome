@@ -9,7 +9,7 @@ use prodrome_data::segment::Segment;
 use super::{admit_span, datetime_of, err, iso, Delta, FplError, Instant, PRIORITY_POWER};
 use crate::schedule::Schedule;
 use crate::term::schema::Written;
-use crate::term::{CurvePoint, Given, KernelF, Stage, Term, TermF, DEPTH};
+use crate::term::{CurvePoint, Given, KernelF, Member, Stage, Term, TermF, DEPTH};
 
 /// The instant, if the grammar can print it: a year in 1..=9999 (SPEC §2).
 /// The literal reader accepts an instant only under this rule, so a term never
@@ -77,6 +77,13 @@ pub fn least_of<T: Stage>(terms: Vec<T>) -> Result<T, FplError> {
         Ok([one]) => Ok(one),
         Err(many) => made(KernelF::Least { terms: many }),
     }
+}
+
+/// The weighted power mean of `members` with the exponent `p`. It refuses
+/// an empty `members`, as `mk_least` does, a weight that is not finite and
+/// greater than 0, and a `p` outside `[-32, 0]`, as `mk_conj` does.
+pub fn mk_mean(members: Vec<Member<Term>>, p: f64) -> Result<Term, FplError> {
+    made(KernelF::Mean { members, p })
 }
 
 pub fn mk_offset(delta: f64, term: Term) -> Result<Term, FplError> {
@@ -191,7 +198,7 @@ pub(crate) fn term_of(written: Written<Term, Given>) -> Result<Term, FplError> {
 }
 
 /// The layer, if its fields keep the bounds of SPEC §7. The children are not
-/// read, except to count the members of a `Least`.
+/// read, except to count the members of a `Least` and a `Mean`.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
     Ok(match layer {
@@ -249,13 +256,28 @@ pub(crate) fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
             }
             KernelF::Curve { points }
         }
-        KernelF::Conj { terms, p } => {
-            // ≤ 0: FPL conjunctions only. ≥ −32: overflow guard under the
-            // 0.001 clamp.
-            if !(-32.0..=0.0).contains(&p) {
-                return err(format!("Conj.p must be in [-32, 0], got {p}"));
+        KernelF::Conj { terms, p } => KernelF::Conj {
+            terms,
+            p: conjunctive("Conj.p", p)?,
+        },
+        KernelF::Mean { members, p } => {
+            if members.is_empty() {
+                return err("Mean needs a member");
             }
-            KernelF::Conj { terms, p }
+            for member in &members {
+                // Stated as what the weight MUST be, so that a NaN is
+                // refused, as for `Importance.w`.
+                if !(member.weight.is_finite() && member.weight > 0.0) {
+                    return err(format!(
+                        "Mean member weight must be finite and greater than 0, got {}",
+                        member.weight
+                    ));
+                }
+            }
+            KernelF::Mean {
+                members,
+                p: conjunctive("Mean.p", p)?,
+            }
         }
         KernelF::Least { terms } => {
             if terms.is_empty() {
@@ -363,6 +385,16 @@ pub(crate) fn admit<A>(layer: KernelF<A>) -> Result<KernelF<A>, FplError> {
         }
         layer @ (KernelF::Gate { .. } | KernelF::OffsetBy { .. } | KernelF::Absent) => layer,
     })
+}
+
+/// The exponent `p` of a conjunctive power mean, if it lies in `[-32, 0]`:
+/// at most 0, so that the mean is a conjunction, and at least −32, so that a
+/// power of a value clamped to 0.001 does not overflow.
+fn conjunctive(name: &str, p: f64) -> Result<f64, FplError> {
+    if !(-32.0..=0.0).contains(&p) {
+        return err(format!("{name} must be in [-32, 0], got {p}"));
+    }
+    Ok(p)
 }
 
 /// A reference to the fulfillment of todo `todo`. It refuses a `todo` that

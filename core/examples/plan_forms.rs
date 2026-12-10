@@ -4,12 +4,14 @@
 //! `cargo test` runs it. It prints Markdown tables, which the design note
 //! quotes.
 //!
-//! FORM A is the module `plan`: a leaf is a course that holds both how done
-//! the todo is and how much it matters. The program reads the tree at each of
-//! the seven instants of `HORIZON`, and joins the seven readings of the root
-//! by a weighted power mean at exponent 0.5. The price of a todo is the value
-//! with every other todo done and this one left, divided by the value with
-//! every todo done.
+//! FORM A is stage 1 of the module `plan`: a leaf is a course that holds
+//! both how done the todo is and how much it matters, and a done todo and a
+//! todo that is missed now read `∅`. The program writes `Absent()` in place
+//! of the reference to such a todo, and reads the tree with the module
+//! `plan`. It reads the tree at each of the seven instants of `HORIZON`, and
+//! joins the seven readings of the root by a weighted power mean at exponent
+//! 0.5. The price of a todo is the value with every other todo done and this
+//! one left, divided by the value with every todo done.
 //!
 //! FORM B reads each todo's own state first. A leaf is 1 when the todo is
 //! done, its progress when it is open, and it falls toward its progress over
@@ -22,7 +24,9 @@
 //! `∂ln F/∂r` are the derivatives of `log F` by the log of the todo's read
 //! and by the read itself, under `B1`.
 //!
-//! FORM C takes the leaves and the edges of form B, reads the tree at each
+//! FORM C is stage 2 of the module `plan`. It takes the leaves and the edges
+//! of form B: a group is a `Mean` of the kernel, and a leaf is a course of
+//! the builders `plan::progress` and `plan::due`. It reads the tree at each
 //! of the seven instants and joins the readings as form A does, and takes
 //! the price of form A. The column `C marginal` is the marginal price of
 //! form C: the value as it is, divided by the value with this todo done
@@ -30,16 +34,16 @@
 //!
 //! A low price means an urgent todo, and rank 1 is the most urgent todo.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use chrono::{Duration, NaiveDate};
 use prodrome::fpl::{
-    self, mk_conj, mk_curve, mk_decay, mk_flat, mk_offset, mk_ref, weighted_power_mean, Closed,
-    Env, Instant,
+    self, mk_absent, mk_conj, mk_curve, mk_decay, mk_flat, mk_mean, mk_offset, mk_ref,
+    weighted_power_mean, Closed, Env, Instant,
 };
 use prodrome::plan::{self, Course, Objective, Plan, Todos, HORIZON, PLAN_EXPONENT};
-use prodrome::term::{expand, Bodies, CurvePoint, Expanded, Term, LIMIT};
+use prodrome::term::{self as kernel, expand, Bodies, CurvePoint, Expanded, KernelF, Term, LIMIT};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -53,10 +57,9 @@ enum Own {
     Done,
     /// Open, with a progress in `[0, 1]`.
     Open(f64),
-    /// Open with a progress, due `days` after the origin, and the work
-    /// needs `lead` days.
+    /// Open at progress 0, due `days` after the origin, and the work needs
+    /// `lead` days.
     Due {
-        progress: f64,
         days: f64,
         lead: f64,
     },
@@ -173,19 +176,15 @@ fn dip(origin: Instant, day: u32) -> Res<Term> {
 
 /// The course of a todo in form A: the authored term holds the importance.
 /// A priority is a flat reading `[progress]_d`, and a deadline is the CLI's
-/// decay from 0.55 to `[progress]_d` over the lead time.
+/// decay from 0.55 to `d` over the lead time.
 fn course_a(todo: &Todo, origin: Instant) -> Res<plan::Todo> {
     let own = |progress: f64| mk_offset(todo.d, mk_flat(progress)?);
     Ok(match todo.own {
         Own::Done => plan::Todo::Done,
         Own::Open(progress) => plan::Todo::Live(Course::Open(closed(&own(progress)?)?)),
-        Own::Due {
-            progress,
-            days,
-            lead,
-        } => {
+        Own::Due { days, lead } => {
             let deadline = at_days(origin, days);
-            let end = fpl::offset(progress, todo.d);
+            let end = todo.d;
             let term = mk_decay(DEADLINE_START.max(end), end, deadline, span(lead), None)?;
             plan::Todo::Live(Course::Missable {
                 term: closed(&term)?,
@@ -199,66 +198,114 @@ fn course_a(todo: &Todo, origin: Instant) -> Res<plan::Todo> {
     })
 }
 
-/// The course of a todo in form B: its own state only. A done todo reads 1.
-/// A deadline is the builder `due(lead)`: the leaf
-/// reads 0.98 until the lead time before the deadline, falls to its progress
-/// at the deadline, and is missed at its progress after it.
-fn course_b(todo: &Todo, origin: Instant) -> Res<plan::Todo> {
+/// The course of a todo in forms B and C: its own state only, from the
+/// builders of the module `plan`. A deadline is the builder `due`: the leaf
+/// reads 0.98 until the lead time before the deadline, falls to 0 at the
+/// deadline, and is missed at 0 after it.
+fn course_own(todo: &Todo, origin: Instant) -> Res<plan::Todo> {
     Ok(match todo.own {
         Own::Done => plan::Todo::Done,
-        Own::Open(progress) => plan::Todo::Live(Course::Open(closed(&mk_flat(progress)?)?)),
-        Own::Due {
-            progress,
-            days,
-            lead,
-        } => {
-            let deadline = at_days(origin, days);
-            let term = mk_decay(0.98, progress, deadline, span(lead), None)?;
-            plan::Todo::Live(Course::Missable {
-                term: closed(&term)?,
-                deadline,
-            })
-        }
+        Own::Open(progress) => plan::Todo::Live(plan::progress(progress)?),
+        Own::Due { days, lead } => plan::Todo::Live(plan::due(at_days(origin, days), span(lead))?),
         Own::Dip(day) => plan::Todo::Live(Course::Open(closed(&dip(origin, day)?)?)),
     })
 }
 
 /// The tree of form A: a group is a `Conj`, and an offset is an `Offset`.
-/// A `Conj` has no weights, so form A drops them.
-fn tree_a(shape: &Shape) -> Res<Term> {
+/// A `Conj` has no weights, so form A drops them. The reference to a todo of
+/// `unread` is `Absent()`.
+fn tree_a(shape: &Shape, unread: &BTreeSet<String>) -> Res<Term> {
     Ok(match shape {
+        Shape::Todo(name) if unread.contains(name) => mk_absent(),
         Shape::Todo(name) => mk_ref(name.clone())?,
         Shape::Group { p, members } => mk_conj(
             members
                 .iter()
-                .map(|member| mk_offset(member.offset, tree_a(&member.shape)?).map_err(Into::into))
+                .map(|member| {
+                    mk_offset(member.offset, tree_a(&member.shape, unread)?).map_err(Into::into)
+                })
                 .collect::<Res<Vec<_>>>()?,
             *p,
         )?,
     })
 }
 
-// --- Form A ------------------------------------------------------------------
+/// The tree of form C: a group is a `Mean` whose members are under their
+/// offsets, and a todo is its reference under its importance `d`.
+fn tree_c(shape: &Shape, d: &BTreeMap<String, f64>) -> Res<Term> {
+    Ok(match shape {
+        Shape::Todo(name) => mk_offset(d[name], mk_ref(name.clone())?)?,
+        Shape::Group { p, members } => mk_mean(
+            members
+                .iter()
+                .map(|member| {
+                    Ok(kernel::Member {
+                        weight: member.weight,
+                        term: mk_offset(member.offset, tree_c(&member.shape, d)?)?,
+                    })
+                })
+                .collect::<Res<Vec<_>>>()?,
+            *p,
+        )?,
+    })
+}
 
-/// A store as form A reads it: the expanded tree and the course of each
-/// todo.
-struct FormA {
+// --- Forms A and C: the module `plan` ------------------------------------------
+
+/// A store as the module `plan` reads it: the expanded tree and the course
+/// of each todo.
+struct Kernel {
     tree: Expanded,
     todos: Todos,
     env: Env,
 }
 
-impl FormA {
-    fn new(store: &Store, origin: Instant) -> Res<FormA> {
-        Ok(FormA {
-            tree: expand(&tree_a(&store.root)?, &Bodies::default(), LIMIT),
-            todos: store
-                .todos
-                .iter()
-                .map(|todo| Ok(((None, todo.name.clone()), course_a(todo, origin)?)))
-                .collect::<Res<_>>()?,
+impl Kernel {
+    fn new(tree: &Term, todos: Vec<(String, plan::Todo)>) -> Kernel {
+        Kernel {
+            tree: expand(tree, &Bodies::default(), LIMIT),
+            todos: todos
+                .into_iter()
+                .map(|(name, todo)| ((None, name), todo))
+                .collect(),
             env: Env::default(),
-        })
+        }
+    }
+
+    /// The store of form A at `now`: each todo that is done or missed now
+    /// is `Absent()` in the tree.
+    fn form_a(store: &Store, origin: Instant, now: Instant) -> Res<Kernel> {
+        let todos = store
+            .todos
+            .iter()
+            .map(|todo| Ok((todo.name.clone(), course_a(todo, origin)?)))
+            .collect::<Res<Vec<_>>>()?;
+        let env = Env::default();
+        let unread = todos
+            .iter()
+            .filter(|(_, todo)| match todo {
+                plan::Todo::Done => true,
+                plan::Todo::Live(course) => {
+                    matches!(course.answer(now, &env), plan::Answer::Missed(_))
+                }
+            })
+            .map(|(name, _)| name.clone())
+            .collect();
+        Ok(Kernel::new(&tree_a(&store.root, &unread)?, todos))
+    }
+
+    fn form_c(store: &Store, origin: Instant) -> Res<Kernel> {
+        let d = store
+            .todos
+            .iter()
+            .map(|todo| (todo.name.clone(), todo.d))
+            .collect();
+        let todos = store
+            .todos
+            .iter()
+            .map(|todo| Ok((todo.name.clone(), course_own(todo, origin)?)))
+            .collect::<Res<Vec<_>>>()?;
+        Ok(Kernel::new(&tree_c(&store.root, &d)?, todos))
     }
 
     fn objective(&self, now: Instant) -> Objective<'_> {
@@ -271,6 +318,11 @@ impl FormA {
         }
     }
 
+    /// The value of the empty plan, which is counted in every case here.
+    fn value(&self, now: Instant) -> f64 {
+        self.objective(now).value(&Plan::new()).unwrap_or(f64::NAN)
+    }
+
     /// The price of each todo under the empty plan.
     fn prices(&self, now: Instant) -> BTreeMap<String, f64> {
         let objective = self.objective(now);
@@ -279,9 +331,27 @@ impl FormA {
             .map(|key| (key.1.clone(), objective.price(&Plan::new(), key)))
             .collect()
     }
+
+    /// The marginal price of each todo: the value of the empty plan, divided
+    /// by the value of the plan that does this todo now.
+    fn marginal(&self, now: Instant) -> BTreeMap<String, f64> {
+        let objective = self.objective(now);
+        let value = objective.value(&Plan::new());
+        self.todos
+            .keys()
+            .map(|key| {
+                let done = objective.value(&[(key.clone(), 0)].into());
+                let price = match (value, done) {
+                    (Some(value), Some(done)) if done > 0.0 => value / done,
+                    _ => 1.0,
+                };
+                (key.1.clone(), price)
+            })
+            .collect()
+    }
 }
 
-// --- Forms B and C: a leaf is the todo's own state ------------------------
+// --- Form B: a leaf is the todo's own state, read over the days first ------
 
 /// How a scene reads one todo: as it is, or done now.
 #[derive(Debug, Clone, Copy)]
@@ -290,15 +360,11 @@ enum Now {
     Done,
 }
 
-/// A state of the whole store that a price compares.
+/// A state of the whole store that a price of form B compares.
 #[derive(Debug, Clone, Copy)]
 enum Scene<'a> {
     /// Every todo as it is.
     AsIs,
-    /// Every todo done now.
-    AllDone,
-    /// Every todo done now but this one, which is as it is.
-    OnlyLeft(&'a str),
     /// Every todo as it is but this one, which is done now.
     OnlyDone(&'a str),
 }
@@ -307,16 +373,13 @@ impl Scene<'_> {
     fn of(self, name: &str) -> Now {
         match self {
             Scene::AsIs => Now::AsIs,
-            Scene::AllDone => Now::Done,
-            Scene::OnlyLeft(left) if left == name => Now::AsIs,
-            Scene::OnlyLeft(_) => Now::Done,
             Scene::OnlyDone(done) if done == name => Now::Done,
             Scene::OnlyDone(_) => Now::AsIs,
         }
     }
 }
 
-/// A store whose leaves hold the own state of each todo (forms B and C).
+/// A store whose leaves hold the own state of each todo (form B).
 struct OwnStore<'a> {
     root: &'a Shape,
     todos: BTreeMap<String, plan::Todo>,
@@ -330,7 +393,7 @@ impl OwnStore<'_> {
             todos: store
                 .todos
                 .iter()
-                .map(|todo| Ok((todo.name.clone(), course_b(todo, origin)?)))
+                .map(|todo| Ok((todo.name.clone(), course_own(todo, origin)?)))
                 .collect::<Res<_>>()?,
             d: store
                 .todos
@@ -384,53 +447,6 @@ impl OwnStore<'_> {
             })
             .collect()
     }
-
-    /// The value of form C in `scene`: the tree read at each of the seven
-    /// days, and the readings of the root joined as form A joins them.
-    fn value_c(&self, scene: Scene<'_>, now: Instant) -> f64 {
-        let days = HORIZON.iter().map(|&day| {
-            let readings = self.readings(scene, now, at_days(now, f64::from(day)));
-            (weight(day), eval_b(self.root, &readings, &self.d).0)
-        });
-        weighted_power_mean(days, PLAN_EXPONENT).unwrap_or(1.0)
-    }
-}
-
-/// The two prices of form C: the price of form A (only this todo left,
-/// against all done) and the marginal price (as it is, against this todo
-/// done).
-struct PricesC {
-    value: f64,
-    prices: BTreeMap<String, f64>,
-    marginal: BTreeMap<String, f64>,
-}
-
-fn prices_c(store: &Store, origin: Instant, now: Instant) -> Res<PricesC> {
-    let own = OwnStore::new(store, origin)?;
-    let ratio = |over: f64, under: f64| if under > 0.0 { over / under } else { 1.0 };
-    let value = own.value_c(Scene::AsIs, now);
-    let full = own.value_c(Scene::AllDone, now);
-    let prices = own
-        .todos
-        .keys()
-        .map(|name| {
-            let left = own.value_c(Scene::OnlyLeft(name), now);
-            (name.clone(), ratio(left, full))
-        })
-        .collect();
-    let marginal = own
-        .todos
-        .keys()
-        .map(|name| {
-            let done = own.value_c(Scene::OnlyDone(name), now);
-            (name.clone(), ratio(value, done))
-        })
-        .collect();
-    Ok(PricesC {
-        value,
-        prices,
-        marginal,
-    })
 }
 
 /// The value of the tree of form B over `reads`, and the derivative
@@ -514,10 +530,11 @@ fn prices_b(store: &Store, origin: Instant, now: Instant, time: TimeRead) -> Res
 // --- Rows, ranks and tables --------------------------------------------------
 
 fn rows(store: &Store, origin: Instant, now: Instant) -> Res<Vec<Row>> {
-    let a = FormA::new(store, origin)?.prices(now);
+    let a = Kernel::form_a(store, origin, now)?.prices(now);
     let b1 = prices_b(store, origin, now, TimeRead::Plain)?;
     let b_half = prices_b(store, origin, now, TimeRead::Half)?;
-    let c = prices_c(store, origin, now)?;
+    let c = Kernel::form_c(store, origin)?;
+    let (c, c_marginal) = (c.prices(now), c.marginal(now));
     Ok(store
         .todos
         .iter()
@@ -529,8 +546,8 @@ fn rows(store: &Store, origin: Instant, now: Instant) -> Res<Vec<Row>> {
             a: a[&todo.name],
             b1: b1.prices[&todo.name],
             b_half: b_half.prices[&todo.name],
-            c: c.prices[&todo.name],
-            c_marginal: c.marginal[&todo.name],
+            c: c[&todo.name],
+            c_marginal: c_marginal[&todo.name],
             elastic: b1.elastic[&todo.name],
             slope: b1.slope[&todo.name],
         })
@@ -549,13 +566,19 @@ fn own_text(own: Own) -> String {
     match own {
         Own::Done => "done".to_owned(),
         Own::Open(progress) => format!("open {progress}"),
-        Own::Due {
-            progress,
-            days,
-            lead,
-        } => format!("open {progress}, due day {days}, lead {lead}"),
+        Own::Due { days, lead } => format!("open 0, due day {days}, lead {lead}"),
         Own::Dip(day) => format!("bad on day {day}"),
     }
+}
+
+/// The start of the decay under the offset of a translated deadline.
+fn decay_start(term: &Closed) -> Option<f64> {
+    if let KernelF::Offset { term, .. } = term.out() {
+        if let KernelF::Decay { start, .. } = term.out() {
+            return Some(*start);
+        }
+    }
+    None
 }
 
 fn table(headers: &[&str], rows: &[Vec<String>]) {
@@ -800,7 +823,6 @@ fn case_7() -> Store {
             todo(
                 "due",
                 Own::Due {
-                    progress: 0.0,
                     days: 8.0,
                     lead: 3.0,
                 },
@@ -1007,7 +1029,9 @@ fn main() -> Res<()> {
             ]
             .into_iter()
             .collect();
-            let value = FormA::new(&case_7(), origin)?.objective(now).value(&plan);
+            let value = Kernel::form_a(&case_7(), origin, now)?
+                .objective(now)
+                .value(&plan);
             Ok(format!("{:.4}", value.unwrap_or(f64::NAN)))
         };
         lines.push(vec![
@@ -1054,20 +1078,16 @@ fn main() -> Res<()> {
             let store = case_days(first, second, p);
             let b1 = prices_b(&store, origin, origin, TimeRead::Plain)?;
             let b_half = prices_b(&store, origin, origin, TimeRead::Half)?;
-            let c = prices_c(&store, origin, origin)?;
             lines.push(vec![
                 format!("{p}"),
                 format!("{first} and {second}"),
                 format!(
                     "{:.4}",
-                    FormA::new(&store, origin)?
-                        .objective(origin)
-                        .value(&Plan::new())
-                        .unwrap_or(f64::NAN)
+                    Kernel::form_a(&store, origin, origin)?.value(origin)
                 ),
                 format!("{:.4}", b1.value),
                 format!("{:.4}", b_half.value),
-                format!("{:.4}", c.value),
+                format!("{:.4}", Kernel::form_c(&store, origin)?.value(origin)),
             ]);
         }
     }
@@ -1091,7 +1111,6 @@ fn main() -> Res<()> {
             todo(
                 "ddl",
                 Own::Due {
-                    progress: 0.0,
                     days: 8.0,
                     lead: 3.0,
                 },
@@ -1117,7 +1136,7 @@ fn main() -> Res<()> {
         if let plan::Todo::Live(course) = course_a(todo, origin)? {
             lines.push([vec![format!("A {words}")], readings(&course, 0.0)].concat());
         }
-        if let plan::Todo::Live(course) = course_b(todo, origin)? {
+        if let plan::Todo::Live(course) = course_own(todo, origin)? {
             lines.push(
                 [
                     vec![format!("B and C: offset {} on the leaf", todo.d)],
@@ -1127,25 +1146,25 @@ fn main() -> Res<()> {
             );
         }
         // A stored decay from `start` to `end` keeps its meaning as the leaf
-        // `Decay(s, 0)` under the offset `end`, with `[s]_end = start`.
-        if let Own::Due { days, lead, .. } = todo.own {
-            let deadline = at_days(origin, days);
-            let start = (DEADLINE_START - todo.d) / (1.0 - todo.d);
-            let term = mk_decay(start, 0.0, deadline, span(lead), None)?;
-            let course = Course::Missable {
-                term: closed(&term)?,
-                deadline,
-            };
-            lines.push(
-                [
-                    vec![format!(
-                        "C: the stored decay as Decay({start:.4}, 0) with offset {}",
-                        todo.d
-                    )],
-                    readings(&course, todo.d),
-                ]
-                .concat(),
-            );
+        // `Decay(s, 0)` under the offset `end`, with `[s]_end = start`: the
+        // translation of `plan::translate`.
+        if let plan::Todo::Live(Course::Missable { term, deadline }) = course_a(todo, origin)? {
+            if let Some((start, term)) = plan::translate(&term).and_then(|term| {
+                let start = decay_start(&term)?;
+                Some((start, term))
+            }) {
+                let course = Course::Missable { term, deadline };
+                lines.push(
+                    [
+                        vec![format!(
+                            "C: the stored decay as Decay({start:.4}, 0) with offset {}",
+                            todo.d
+                        )],
+                        readings(&course, 0.0),
+                    ]
+                    .concat(),
+                );
+            }
         }
     }
     table(&["form", "day 0", "4", "5", "6", "7", "8", "16"], &lines);

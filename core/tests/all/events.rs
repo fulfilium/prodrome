@@ -215,6 +215,8 @@ fn the_vocabulary_is_exactly_the_spec_s() {
             "KeyAdded",
             "KeyRevoked",
             "Least",
+            "Mean",
+            "Member",
             "Note",
             "Offset",
             "OffsetBy",

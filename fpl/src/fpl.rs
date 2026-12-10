@@ -20,7 +20,7 @@ pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::schema::{self, Fields, Slot};
 pub use prodrome_term::term::Closed;
-use prodrome_term::term::{CurvePoint, KernelF};
+use prodrome_term::term::{self as kernel, CurvePoint, KernelF};
 
 use span::{ratio, rem_euclid, within_instants};
 
@@ -47,7 +47,20 @@ pub fn holds_absent(term: &Closed) -> bool {
 /// clamped to at least 0.001, and 0.5 for no value. The clamp is a floor,
 /// not the slack form.
 pub fn power_mean(values: &[f64], p: f64) -> f64 {
-    weighted_power_mean(values.iter().map(|v| (1.0, v.max(0.001))), p).unwrap_or(0.5)
+    mean(values.iter().map(|v| (1.0, Some(*v))), p).unwrap_or(0.5)
+}
+
+/// The power mean that `Mean` reads, with exponent `p`, of the members
+/// that have a value, each a weight and a value: [`weighted_power_mean`]
+/// over the values clamped to at least 0.001, and `∅` where no member has
+/// a value. With every weight 1 it is the power mean of `Conj`.
+pub(crate) fn mean(members: impl IntoIterator<Item = (f64, Option<f64>)>, p: f64) -> Option<f64> {
+    weighted_power_mean(
+        members
+            .into_iter()
+            .filter_map(|(weight, value)| Some((weight, value?.max(0.001)))),
+        p,
+    )
 }
 
 /// The offset `[φ]_δ` in its corrected form, `x·(1−|δ|) + max(0, δ)`.
@@ -127,8 +140,10 @@ pub fn phase(period: Delta, anchor: Instant, now: Instant) -> Instant {
 /// has no member to be absent — so only a conjunction whose members are all
 /// absent is `∅`.
 fn conj(values: &[Option<f64>], p: f64) -> Option<f64> {
-    let present: Vec<f64> = values.iter().flatten().copied().collect();
-    (values.is_empty() || !present.is_empty()).then(|| power_mean(&present, p))
+    match values {
+        [] => Some(power_mean(&[], p)),
+        values => mean(values.iter().map(|value| (1.0, *value)), p),
+    }
 }
 
 /// The fulfillment of a closed term at `now` against `env`, with `None` for
@@ -215,6 +230,13 @@ pub(crate) fn eval_layer<A, E>(
             conj(&vs, *p)
         }
         KernelF::Least { terms } => least(terms.iter().map(|t| read(t, now)))?,
+        KernelF::Mean { members, p } => {
+            let members = members
+                .iter()
+                .map(|member| Ok((member.weight, read(&member.term, now)?)))
+                .collect::<Result<Vec<_>, _>>()?;
+            mean(members, *p)
+        }
         KernelF::Offset { delta, term } => read(term, now)?.map(|x| offset(x, *delta)),
         // An absent gate is no gate; an absent body is `∅`.
         KernelF::Gate { gate, body } => match read(body, now)? {
@@ -462,6 +484,16 @@ fn explain(term: &Closed, now: Instant, env: &Env) -> Explanation {
         }
         KernelF::Least { terms } => KernelF::Least {
             terms: terms.iter().map(|t| explain(t, now, env)).collect(),
+        },
+        KernelF::Mean { members, p } => KernelF::Mean {
+            members: members
+                .iter()
+                .map(|member| kernel::Member {
+                    weight: member.weight,
+                    term: explain(&member.term, now, env),
+                })
+                .collect(),
+            p: *p,
         },
         KernelF::Offset { delta, term } => KernelF::Offset {
             delta: *delta,

@@ -258,6 +258,7 @@ fn resolve(term: &Closed, env: &Env, links: &mut Vec<Link>) -> Closed {
         | KernelF::Curve { .. }
         | KernelF::Conj { .. }
         | KernelF::Least { .. }
+        | KernelF::Mean { .. }
         | KernelF::Offset { .. }
         | KernelF::Gate { .. }
         | KernelF::Shift { .. }

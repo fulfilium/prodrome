@@ -132,7 +132,10 @@ fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
                 Breaks::sampled()
             }
         }
-        layer @ (KernelF::Conj { .. } | KernelF::Gate { .. } | KernelF::Importance { .. }) => {
+        layer @ (KernelF::Conj { .. }
+        | KernelF::Mean { .. }
+        | KernelF::Gate { .. }
+        | KernelF::Importance { .. }) => {
             if layer
                 .children()
                 .into_iter()

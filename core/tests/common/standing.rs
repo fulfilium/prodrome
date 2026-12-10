@@ -22,7 +22,7 @@ use prodrome::term::{Stage, Term, TermF};
 use prodrome_fpl::standing::{standing, Standing};
 use proptest::prelude::*;
 
-use super::terms::{a_closed_leaf, an_env, grown_to, moment, ok, refs_in, refs_onto};
+use super::terms::{a_closed_leaf, an_env, grown_to, moment, ok, refs_in, refs_onto, Kinds};
 
 /// The keys of each store. Both stores hold the same keys, so a node is told
 /// from another by its prodrome.
@@ -381,7 +381,7 @@ fn a_spec(refs: BoxedStrategy<Term>) -> BoxedStrategy<Term> {
         prop_oneof![2 => a_closed_leaf(), 2 => refs.clone(), 1 => on_the_grid(refs)].boxed(),
         3,
         10,
-        false,
+        Kinds::LinkShapes,
     );
     // A window samples 65 instants, so it is drawn at the top of a spec and
     // seldom: windows nested through several references multiply.

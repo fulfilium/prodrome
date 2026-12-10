@@ -31,9 +31,41 @@ constructor's fields never change, in any release.
 
   A program that has 32 bytes makes a name with `Hash::of_digest`, with no
   hex. `Hash::new` still takes text.
+- **`KernelF` has the variant `Mean { members, p }`.** Each member is a
+  `prodrome::term::Member { weight, term }`. A `match` on `KernelF` or
+  `TermF` without a `_` arm needs an arm for it. A `Mean` reads as a `Conj`
+  with a weight on each member (see "Added").
 
 ### Added
 
+- **A weighted power mean in the kernel, and the value of a plan in form C**
+  (laws 152 to 154, stage 2 of `docs/design-plan-value.md`). THE STORED
+  FORMAT GAINS A CONSTRUCTOR OF A TERM, `Mean(members, p)`, whose members
+  are the rows `Member(weight, term)`. It reads as `Conj` reads, with the
+  weight of each member: the power mean, with the exponent `p` in
+  `[-32, 0]`, of the members that have a value, each value clamped to at
+  least 0.001, and `∅` where no member has a value. The smart constructor
+  `fpl::mk_mean` refuses a `Mean` with no member, and a weight that is not
+  finite and greater than 0. With every weight 1, a `Mean` reads as `Conj`
+  reads (law 152). `Conj` and every other stored constructor keep their
+  encoding and their meaning. `conformance/hash.py` holds the bytes and the
+  hash of a `Mean`. Because the term vocabulary holds the names `Mean` and
+  `Member`, a declared schema with a term field may not name an event
+  `Mean` or `Member`: the unique law refuses such a declaration, which an
+  earlier version admitted. The JSON of a `Mean` at the wasm boundary is
+  `{"kind": "mean", "members": [{"weight": …, "term": …}], "p": …}`, and its
+  explanation holds the explanation of each member's term.
+- **The value of a plan reads a done todo as 1.** THE VALUE OF A TREE WITH
+  A DONE TODO UNDER A MEAN CHANGES. In a plan, a reference to a done todo
+  reads 1, where it read `∅` before and its mean left it out. A reference
+  to a todo whose course is missed now reads the missed reading of its
+  course, where it read `∅` before. The price of a todo is defined as
+  before. The module `plan` gains the builders `progress(f)`, which is
+  `Open(Flat(f))`, and `due(deadline, lead)`, which is `Missable` over
+  `Decay(0.98, 0, deadline, lead)`, and the function `translate`, which
+  gives the leaf of a todo's own state for a priority or a deadline of the
+  command line (law 154). The new function `Closed::checked` builds a
+  closed term of one layer through the checks of the smart constructors.
 - **The value of a plan, and the price of a todo** (laws 146 to 151). The
   new module `prodrome::plan` reads a tree of todos at seven instants, now
   and 1, 2, 4, 8, 16 and 32 days after now, under a plan that gives a day

@@ -1383,10 +1383,12 @@ prints, which prints alike whatever the order of the list. A term keeps
 todo's spec holds. No other order reads a term.
 
 The admitted schema's vocabulary is its events and, where a field is a
-term, the 22 constructors of §7: `Absent`, `After`, `Arg`, `Call`, `Conj`,
+term, the 24 constructors of §7: `Absent`, `After`, `Arg`, `Call`, `Conj`,
 `Curve`, `CurvePoint`, `Decay`, `Flat`, `Gate`, `Importance`, `Least`,
-`Offset`, `OffsetBy`, `Periodic`, `Piece`, `Piecewise`, `Recur`, `Ref`,
-`RefIn`, `Shift` and `Within`. The unique law keeps the two sets apart, so
+`Mean`, `Member`, `Offset`, `OffsetBy`, `Periodic`, `Piece`, `Piecewise`,
+`Recur`, `Ref`, `RefIn`, `Shift` and `Within`. So a declaration with a
+term field that names an event `Mean` or `Member` is refused under the
+unique law. The unique law keeps the two sets apart, so
 a schema with a term field names no event with one of these names, and a
 schema whose events already take one of them cannot gain a term field: it
 keeps its text, and a new schema with new event names holds the terms. A
@@ -1762,12 +1764,14 @@ Flat(value) | Decay(start, end, end_date, lead_up, start_date?) | Curve(points)
 | Conj(terms, p) | Offset(delta, a) | Gate(gate, body) | Shift(delta, a)
 | Within(window, p, a) | Importance(w, a) | After(event, anchor, term, pending, needs?)
 | Recur(todo, anchor, term, pending) | Periodic(period, anchor, term)
-| Piecewise(head, pieces) | OffsetBy(delta, term) | Least(terms) | Ref(todo)
-| RefIn(store, entity) | Absent | Call(definition, args)
+| Piecewise(head, pieces) | OffsetBy(delta, term) | Least(terms)
+| Mean(members, p) | Ref(todo) | RefIn(store, entity) | Absent
+| Call(definition, args)
 ```
 
-In the reference, `TermF a` is `Kernel(KernelF a) | Ref | Call`: `KernelF
-a` holds the 16 constructors that are not references and not calls, `Ref`
+A member of a `Mean` is the row `Member(weight, term)`. In the reference,
+`TermF a` is `Kernel(KernelF a) | Ref | Call`: `KernelF a` holds the 17
+constructors that are not references and not calls, `Ref`
 holds both `Ref` and `RefIn`, and `Call` is the call of a body (§7.5). A
 closed term (§7.2) is the fixed point of `KernelF` alone. The split is a
 property of the reference's types and changes no print, byte, hash or
@@ -1799,6 +1803,15 @@ lowers anything it is composed with.
   semilattice. It is how a conflict prices (§6.4), since min cannot be
   written with the other constructors — `Conj`'s `p → −∞` limit is min, but
   `inf` is not storable, and `Gate` is a max.
+- `Mean`: the weighted power mean, with exponent `p`, of the members that
+  have a value, each value clamped to at least 0.001:
+  `(Σ wᵢ·xᵢᵖ / Σ wᵢ)^(1/p)`, and `exp(Σ wᵢ·ln xᵢ / Σ wᵢ)` at `p = 0`, where
+  `wᵢ` is the weight of the member. It is `∅` when no member has a value.
+  It has at least one member, each weight is finite and greater than 0, and
+  `p` lies in `[-32, 0]`, as `Conj`'s does; `mk_mean` refuses the rest. With
+  every weight 1 it reads as `Conj` reads (law 152), and scaling every
+  weight by one factor greater than 0 does not change its reading (law
+  153). A weight of 2 counts a member twice.
 - `After`: unbound, `⟦pending⟧(now)`; `Completed(done)`, `⟦term⟧(now − (done
   − anchor))`; `Cancelled`, 1.0, whatever `term` reads. A binding counts only
   when `done <= now`. `pending` may be `Absent`, as `Recur`'s may. Where the
@@ -1823,7 +1836,7 @@ lowers anything it is composed with.
 - **Normal form** (`mk_piecewise`): no pieces means the head; nested pieces
   are spliced; no adjacent equal pieces; instants strictly increasing.
   `Absent` is a leaf and `normalize` leaves it where it is. `normalize`
-  pushes `Conj`, `Least`, `Offset`, `Gate`, `Importance` and `OffsetBy`
+  pushes `Conj`, `Least`, `Mean`, `Offset`, `Gate`, `Importance` and `OffsetBy`
   under `Piecewise` over the merged partition, translates instants under
   `Shift`, and leaves `Within`, `After`, `Recur` and `Periodic` in place: a
   window, a lookup and a fold of time onto one cycle do not commute with a
@@ -1834,7 +1847,7 @@ lowers anything it is composed with.
   members that have a value, an absent member's 0, both omitted where the
   conjunction is `∅`; `Within`: peak instant and share over the samples that
   have a value, omitted where none does, the subterm then explained at `now`;
-  `After`:
+  `Mean`: none, its members explained at `now`; `After`:
   bound; `Recur`: bound — `pending` or `tended` — and, when tended, the last
   tending and the hours since it; `Periodic`: the start of the cycle in
   force; `Piecewise`: since, pieces). A serialization of one is the term's own
@@ -2113,8 +2126,10 @@ boundary writes it, takes these levels:
 - From the object of a layer to the object of its child: three for a piece
   of a `Piecewise` (the array `pieces`, the object of the piece, the
   object of the term) and for a term argument of a call (the array
-  `args`, the object `{"term": …}`, the object of the term); two for a
-  member of a `Least` or a `Conj`; one for any other child.
+  `args`, the object `{"term": …}`, the object of the term) and for a
+  member of a `Mean` (the array `members`, the object of the member, the
+  object of the term); two for a member of a `Least` or a `Conj`; one for
+  any other child.
 - Below the object of a leaf: two for the points of a `Curve` and for the
   arguments of a call with no term argument (the array, and the object of
   a point or of an argument); none for any other leaf.
@@ -2429,7 +2444,7 @@ bytes, big-endian. Each tag is one ASCII letter.
 | an optional field that is not set | `N` | none |
 | a child | `C` | none: the child's hash follows in the list of `name` |
 | a tuple of children | `L` | the count of the children |
-| a tuple of rows | `W` | the name of the row constructor (`CurvePoint` or `Piece`), the count of the rows, then each row's fields in this same encoding, with no constructor name before each row |
+| a tuple of rows | `W` | the name of the row constructor (`CurvePoint`, `Piece` or `Member`), the count of the rows, then each row's fields in this same encoding, with no constructor name before each row |
 
 `Ref(todo)` and `RefIn(store, entity)` are two constructors, and each text
 field is a `T`. `Absent` is its name alone. An optional field that is set is
@@ -2460,9 +2475,9 @@ For example, `Flat(value=0.5)` has `own` of 20 bytes,
 `04 466c6174 05 76616c7565 52 3fe0000000000000` in hex, and no child. Its
 hash is the SHA-256 of the ASCII `memo 20:` and those 20 bytes:
 `be5c6a29a5d78a2afd3beef0051414f43fac7cf3bafb014379056a8e28eb29a0`.
-`conformance/hash.py` holds fourteen terms with `own` and the hash of each
+`conformance/hash.py` holds fifteen terms with `own` and the hash of each
 layer, one for each kind of field, one with an instant in the year 10000,
-and one with a `Piecewise`. `conformance/bodies.py` holds the same for
+one with a `Piecewise`, and one with a `Mean`. `conformance/bodies.py` holds the same for
 seven bodies and eleven calls (§7.5).
 
 **What is canonical.**
@@ -2706,7 +2721,8 @@ Laws 100 to 103 and law 118.
 
 A program values a PLAN over a TREE of todos, and prices each todo by it
 (`docs/design-plan-value.md`). The module `plan` holds the types and the
-functions. They change no stored byte.
+functions. They change no stored byte. A program weights the members of a
+group of the tree with `Mean` (§7).
 
 A todo is `Done`, or `Live` with a course. A course has a closed term and
 answers, at each instant, `Ongoing(r)` or `Missed(r)`, where `r` is a
@@ -2718,12 +2734,25 @@ with the reading of the term at `deadline`. No other course answers
 
 The tree is an expanded term (§7.5). Each reference names a todo by its
 store, `None` for a `Ref`, and its entity. A plan maps a todo to a number of
-days after now. A reference reads `∅` at every instant where its todo is
-done, where the course answers `Missed` now, or where the objective holds no
-such todo; a call that did not expand reads `∅`. Otherwise, at the instant
-`t`, it reads 1 where the todo is done in the plan at an instant `s ≤ t`
-and the course answers `Ongoing` at `s`, and else the reading of the
-course's answer at `t`. Each layer of the kernel reads as §7 defines it.
+days after now. A reference to a todo that is done reads 1 at every
+instant. A reference reads `∅` at every instant where the objective holds no
+such todo, and a call that did not expand reads `∅`. Otherwise, at the
+instant `t`, it reads 1 where the todo is done in the plan at an instant
+`s ≤ t` and the course answers `Ongoing` at `s`, and else the reading of
+the course's answer at `t`. So a todo whose course answers `Missed` now
+reads the missed reading of its course at every instant, in every plan.
+Each layer of the kernel reads as §7 defines it.
+
+Two builders give a course of the todo's own state. `progress(f)` is
+`Open(Flat(f))`. `due(deadline, lead)` is `Missable` over `Decay(0.98, 0,
+deadline, lead)` with that deadline. The function `translate` gives, for a
+term that the command line writes, the leaf of the todo's own state under
+the offset of its importance: a priority `Flat(p)` becomes `Offset(p,
+Flat(0))`, and a decay `Decay(s, e, D, L)` with `e ≤ s` becomes `Offset(e,
+Decay((s − e)/(1 − e), 0, D, L))`, with the same start date. Where the
+decay reads 0.98, before its lead-up, the translation reads `0.98 +
+0.02·e`; elsewhere it reads as the decay (law 154). `translate` gives no
+leaf for any other term.
 
 The value of a plan is the weighted power mean, with an exponent that the
 program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
@@ -2737,7 +2766,7 @@ done now and `x` as it is in `P`, divided by the value with every todo done
 now. It is 1 where the divisor is not counted or 0, or where the dividend is
 not counted.
 
-Laws 146 to 151.
+Laws 146 to 151, and 154.
 
 ## 8. Types an implementation must have
 
@@ -4760,7 +4789,7 @@ law 125.
     call; and a reader that links the term steps to each node that it
     names, names each store that the set lacks, and reads `∅` for a node on
     a loop. Where a field is a term, an event that takes the name of any of
-    the 22 constructors of §7 is refused under the unique law, a register
+    the 24 constructors of §7 is refused under the unique law, a register
     over a term under `Total()` under the typing law, and an inflationary
     one under `Discrete()` under the bottom law. Such a schema nests the
     constructors of §7 with the fields of the todo schema, so the two
@@ -5185,6 +5214,33 @@ and their courses read a number at every instant.
 151. **A constant tree has its constant as its value.** A tree that reads
     the number `c` at every instant has the value `c` at every exponent.
     `plan_laws.rs::law_151_a_constant_tree_has_its_constant_as_its_value`.
+
+Laws 152 and 153 are `Mean` (§7), over generated closed terms, weights,
+exponents and environments. `conformance/hash.py` holds the bytes of its
+stored encoding (law 99).
+
+152. **A `Mean` with every weight 1 reads as `Conj`.** For any terms `t₁ …
+    tₙ` with `n ≥ 1`, any `p` in `[-32, 0]`, environment and instant,
+    `Mean([Member(1, t₁) … Member(1, tₙ)], p)` reads bit for bit as
+    `Conj([t₁ … tₙ], p)`, `∅` included.
+    `mean.rs::law_152_a_mean_with_every_weight_1_reads_as_conj`.
+
+153. **Scaling every weight keeps the reading.** For any `Mean` and any
+    factor `c > 0`, the `Mean` whose every weight is multiplied by `c`
+    reads as the first, to a relative error of 1e-12, and is `∅` exactly
+    where the first is.
+    `mean.rs::law_153_scaling_every_weight_keeps_the_reading`.
+
+154. **The translation of an authored term reads as the term.** For any
+    priority `p` in `[0, 1]`, the course `Open(translate(Flat(p)))` answers
+    as `Open(Flat(p))` at each of the seven instants of a plan. For any
+    decay `Decay(s, e, D, L)` with `e ≤ s ≤ 0.98`, with or without a start
+    date, the course `Missable` over its translation with the deadline `D`
+    answers as the course over the decay, to 1e-12, at each of the seven
+    instants, except where the decay reads 0.98: there the translation
+    reads `0.98 + 0.02·e`. The gap is at most 0.0196, and it is 0.001 for
+    the end 0.05 (0.981 against 0.980).
+    `plan_laws.rs::law_154_the_translation_reads_as_the_authored_term`.
 
 ## 10. Non-goals
 

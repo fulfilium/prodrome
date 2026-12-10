@@ -1,10 +1,11 @@
 # Design: the value of a plan over a tree of todos, and the price of a todo
 
 This note was written with stage 1 of the change, and describes what
-stage 1 implements and the stages after it. For what was implemented, see
-`SPEC.md` (section 7.6 and laws 146 to 151) and `CHANGELOG.md`. Section 10
-compares the form of stage 1 with two other forms on generated stores, and
-records which form we choose.
+stage 1 implements and the stages after it. Stages 1 and 2 are
+implemented. For what was implemented, see `SPEC.md` (section 7.6, the
+constructor `Mean` of section 7, and laws 146 to 154) and `CHANGELOG.md`.
+Section 10 compares the form of stage 1 with two other forms on generated
+stores, and records which form we choose.
 
 ## 1. The goal
 
@@ -62,11 +63,13 @@ The program reads the tree at seven instants: now, and 1, 2, 4, 8, 16 and
 
 **A reference to a todo** reads, at the instant `t`:
 
-1. `∅` at every instant if the todo is done, or if its course answers
-   missed now. A reading of `∅` is "not counted": the means of SPEC §7
-   leave it out.
+1. 1 at every instant if the todo is done. A todo whose course answers
+   missed now reads the missed reading of its course at every instant, by
+   rules 3 and 4, because the course answers ongoing at no instant from now
+   on. (Stage 1 read both as `∅`. Stage 2 changed this rule.)
 2. `∅` if the reference names no todo of the objective. A call that did not
-   expand also reads `∅`.
+   expand also reads `∅`. A reading of `∅` is "not counted": the means of
+   SPEC §7 leave it out.
 3. 1 if the todo is done in the plan at an instant `s ≤ t`, and the course
    answers ongoing at `s`. So a missed todo cannot be done in a plan, and
    a program that makes a plan must read the deadline of a missable todo.
@@ -170,8 +173,9 @@ The test `plan_laws::the_worked_example_of_the_design_note` in
 
 ## 6. The laws
 
-SPEC section 9 states the laws, and `core/tests/all/plan_laws.rs` checks
-each one over generated trees, courses, environments and plans:
+SPEC section 9 states the laws, and `core/tests/all/plan_laws.rs` and
+`core/tests/all/mean.rs` check each one over generated trees, courses,
+environments and plans:
 
 - Law 146: a course never answers ongoing after it answered missed, and
   its missed reading does not change.
@@ -182,6 +186,12 @@ each one over generated trees, courses, environments and plans:
 - Law 150: every price is at least the value of the plan.
 - Law 151: a tree that reads the constant `c` at every instant has the
   value `c` at every exponent.
+- Law 152: a `Mean` with every weight 1 reads as `Conj` reads.
+- Law 153: scaling every weight of a `Mean` by one factor greater than 0
+  does not change its reading.
+- Law 154: the translation of a priority and of a deadline (section 10.5)
+  reads as the authored term at the seven instants, except 0.98 + 0.02·e in
+  place of 0.98 before the lead-up of a deadline with the end `e`.
 
 ## 7. What stage 1 changed from the proposed shape
 
@@ -215,7 +225,10 @@ prodrome. That is a later change, when an application needs it.
 
 **Stage 2: leaves of own state, and weighted groups (form C of section
 10).** This stage changes the stored format and the meaning of a
-reference in a plan:
+reference in a plan. Stage 2 is implemented: the constructor is
+`Mean(members, p)`, each member the row `Member(weight, term)`, and the
+module `plan` holds `progress`, `due` and `translate`. The program
+`core/examples/plan_forms.rs` computes form C with these pieces.
 
 1. The kernel gets a new constructor for a weighted power mean: a list of
    members, each a weight and a term, and an exponent in `[-32, 0]`. Each
@@ -238,12 +251,12 @@ reference in a plan:
    lead-up.
 5. The price does not change.
 
-Before this stage, count the stored trees that it changes: the trees in
-which a reference to a todo that can be done stands under a mean (their
-value changes, because a done todo reads 1 and not `∅`), the trees with a
-todo under the gate of a `Gate`, and the prices of todos that are not a
-priority or a deadline (`--as`, `--call`, `--term`), which section 10.5
-does not translate.
+Before an application moves to this stage, it counts the stored trees
+that the stage changes: the trees in which a reference to a todo that can
+be done stands under a mean (their value changes, because a done todo
+reads 1 and not `∅`), the trees with a todo under the gate of a `Gate`,
+and the prices of todos that are not a priority or a deadline (`--as`,
+`--call`, `--term`), which section 10.5 does not translate.
 
 **Stage 3: recurrence as occurrences.** This stage waits until a stored
 recurring todo has a deadline. A todo with one deadline does not need it:
@@ -489,6 +502,7 @@ deadline keeps its meaning as the leaf `Decay((s − e)/(1 − e), 0, D, L)`
 under the offset `e`, because `[(s − e)/(1 − e)]_e = s`. That leaf reads as
 the stored decay, except 0.981 in place of 0.980 before the lead-up. The
 builder `due(lead)` is for a new todo; the translation is for a stored one.
+The function `plan::translate` computes the translation (law 154).
 
 ### 10.6 Which form is simpler
 

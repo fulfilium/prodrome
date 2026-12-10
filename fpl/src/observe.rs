@@ -8,7 +8,7 @@ use chrono::{Duration, Timelike};
 
 use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{
-    advance, delta_of_us, div_delta, eval, offset, phase, power_mean, retreat, us_of, Closed,
+    advance, delta_of_us, div_delta, eval, mean, offset, phase, power_mean, retreat, us_of, Closed,
     Delta, Env, Instant, Linked, Outcome, Standing, Unknown, LAST, WITHIN_SAMPLES,
 };
 use prodrome_term::schedule::Schedule;
@@ -468,6 +468,13 @@ fn range(term: &Closed, span: Span, env: &Env) -> Range {
     match term.out() {
         KernelF::Conj { terms, p } => conj_range(terms.iter().map(|t| range(t, span, env)), *p),
         KernelF::Least { terms } => least_range(terms.iter().map(|t| range(t, span, env))),
+        KernelF::Mean { members, p } => mean_range(
+            &members
+                .iter()
+                .map(|member| (member.weight, range(&member.term, span, env)))
+                .collect::<Vec<_>>(),
+            *p,
+        ),
         KernelF::Offset { delta, term } => range(term, span, env).map(|x| offset(x, *delta)),
         KernelF::Importance { w, term } => range(term, span, env).map(|x| x.powf(*w)),
         KernelF::Shift { delta, term } => range(term, span.shifted(*delta), env),
@@ -628,32 +635,43 @@ fn exact_range(term: &Closed, span: Span, env: &Env, breaks: &Breaks) -> Range {
     hull_of(at.into_iter().map(|t| Range::point(eval(term, t, env))))
 }
 
-/// `Conj`: the power mean of the members that have a value. With every member
-/// valued throughout, it is monotone in each; otherwise it lies between the
-/// least and greatest of whichever are present, each clamped up to 0.001.
+/// `Conj`: the power mean of the members that have a value, as [`mean_range`]
+/// encloses it with every weight 1. `Conj([])` reads 0.5.
 fn conj_range(members: impl Iterator<Item = Range>, p: f64) -> Range {
-    let members: Vec<Range> = members.collect();
+    let members: Vec<(f64, Range)> = members.map(|member| (1.0, member)).collect();
     if members.is_empty() {
         return Range::point(Some(power_mean(&[], p)));
     }
-    let absent = members.iter().all(|member| member.absent);
-    let bounds: Vec<(f64, f64)> = members.iter().filter_map(|member| member.values).collect();
+    mean_range(&members, p)
+}
+
+/// `Mean`: the weighted power mean of the members that have a value, each a
+/// weight and a range. With every member valued throughout, it is monotone in
+/// each; otherwise it lies between the least and greatest of whichever are
+/// present, each clamped up to 0.001.
+fn mean_range(members: &[(f64, Range)], p: f64) -> Range {
+    let absent = members.iter().all(|(_, member)| member.absent);
+    let bounds: Vec<(f64, (f64, f64))> = members
+        .iter()
+        .filter_map(|(weight, member)| Some((*weight, member.values?)))
+        .collect();
     if bounds.is_empty() {
         return Range::ABSENT;
     }
-    let values = if members.iter().any(|member| member.absent) {
-        (
-            bounds.iter().map(|b| b.0).fold(f64::INFINITY, f64::min),
-            bounds.iter().map(|b| b.1).fold(0.001, f64::max),
-        )
+    let values = if members.iter().any(|(_, member)| member.absent) {
+        Some((
+            bounds
+                .iter()
+                .map(|(_, b)| b.0)
+                .fold(f64::INFINITY, f64::min),
+            bounds.iter().map(|(_, b)| b.1).fold(0.001, f64::max),
+        ))
     } else {
-        let (lows, highs): (Vec<f64>, Vec<f64>) = bounds.into_iter().unzip();
-        (power_mean(&lows, p), power_mean(&highs, p))
+        let low = mean(bounds.iter().map(|(weight, b)| (*weight, Some(b.0))), p);
+        let high = mean(bounds.iter().map(|(weight, b)| (*weight, Some(b.1))), p);
+        low.zip(high)
     };
-    Range {
-        absent,
-        values: Some(values),
-    }
+    Range { absent, values }
 }
 
 /// `Least`: the least of the members that have a value. Its floor is the

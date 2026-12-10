@@ -502,11 +502,11 @@ have a conflict. The store refuses to append an event whose object would
 nest deeper than a reader parses: a term in a field nests at most 126
 levels, and one level less in a list.
 
-Where a field is a term, no event can take the name of one of the 22
+Where a field is a term, no event can take the name of one of the 24
 constructors of a term: `Absent`, `After`, `Arg`, `Call`, `Conj`, `Curve`,
-`CurvePoint`, `Decay`, `Flat`, `Gate`, `Importance`, `Least`, `Offset`,
-`OffsetBy`, `Periodic`, `Piece`, `Piecewise`, `Recur`, `Ref`, `RefIn`,
-`Shift` and `Within`. A program of a version before `Term()` refuses a
+`CurvePoint`, `Decay`, `Flat`, `Gate`, `Importance`, `Least`, `Mean`,
+`Member`, `Offset`, `OffsetBy`, `Periodic`, `Piece`, `Piecewise`, `Recur`,
+`Ref`, `RefIn`, `Shift` and `Within`. A program of a version before `Term()` refuses a
 schema text that names `Term()`, so publish such a schema only to readers
 of this version or later.
 
@@ -517,7 +517,7 @@ the text. A reader then reads both events: it parses the old text with
 `fpl::parse_term`, and it takes the term of the new event as the parse gives
 it. To move an entity to the new form, append the new event for it. Its
 old events stay in the store unchanged. If an event of the old text takes
-one of the 22 names above, the new text cannot keep it beside a term field.
+one of the 24 names above, the new text cannot keep it beside a term field.
 Then keep the old store at its old schema, and write the new events, with
 new names, in a new store at the new schema.
 

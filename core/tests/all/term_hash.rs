@@ -12,7 +12,7 @@ use prodrome::fpl::{mk_conj, mk_least, parse_term, print_term};
 use prodrome::memo::{self, fold, Algebra, File, Holder, Memory, Outcome, Tree};
 use prodrome::schedule::Schedule;
 use prodrome::term::hash::{own, stored};
-use prodrome::term::{Argument, Closed, CurvePoint, Hashed, KernelF, Term, TermF};
+use prodrome::term::{Argument, Closed, CurvePoint, Hashed, KernelF, Member, Term, TermF};
 use proptest::prelude::*;
 use proptest::sample::Index;
 
@@ -59,7 +59,7 @@ fn term_of(value: &prodrome::literal::Value) -> Term {
 fn every_layer_has_the_bytes_and_the_hash_that_the_spec_gives() {
     let data = vectors("hash.py");
     let cases = each(&data, "cases");
-    assert_eq!(cases.len(), 14, "the vector file lost cases");
+    assert_eq!(cases.len(), 15, "the vector file lost cases");
     for case in cases {
         let why = text_at(case, "why");
         let term = term_of(field(case, "term"));
@@ -182,6 +182,16 @@ fn map_reals(layer: TermF<Term>, f: &impl Fn(f64) -> f64) -> TermF<Term> {
         TermF::Kernel(KernelF::Conj { terms, p }) => {
             TermF::Kernel(KernelF::Conj { terms, p: f(p) })
         }
+        TermF::Kernel(KernelF::Mean { members, p }) => TermF::Kernel(KernelF::Mean {
+            members: members
+                .into_iter()
+                .map(|member| Member {
+                    weight: f(member.weight),
+                    term: member.term,
+                })
+                .collect(),
+            p: f(p),
+        }),
         TermF::Kernel(KernelF::Offset { delta, term }) => TermF::Kernel(KernelF::Offset {
             delta: f(delta),
             term,
@@ -300,6 +310,22 @@ fn nudges(layer: &TermF<Term>) -> Vec<TermF<Term>> {
         TermF::Kernel(KernelF::Least { terms }) => vec![TermF::Kernel(KernelF::Least {
             terms: one_more(terms),
         })],
+        TermF::Kernel(KernelF::Mean { members, p }) => {
+            let mean =
+                |members: Vec<Member<Term>>, p: f64| TermF::Kernel(KernelF::Mean { members, p });
+            let mut longer = members.clone();
+            longer.push(Member {
+                weight: 1.0,
+                term: absent(),
+            });
+            let mut nudges = vec![mean(members.clone(), beside(*p)), mean(longer, *p)];
+            nudges.extend((0..members.len()).map(|at| {
+                let mut members = members.clone();
+                members[at].weight = beside(members[at].weight);
+                mean(members, *p)
+            }));
+            nudges
+        }
         TermF::Kernel(KernelF::Offset { delta, term }) => vec![TermF::Kernel(KernelF::Offset {
             delta: beside(*delta),
             term: term.clone(),
