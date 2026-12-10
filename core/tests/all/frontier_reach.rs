@@ -1,5 +1,6 @@
 //! Law 64 (SPEC §9): an answer reads a frontier's reach as positions in the
-//! store's linear order, and that reading is the walk over names.
+//! store's linear order, and that reading is the walk over names. Laws 155
+//! and 156 read the same answer for a pull that names the replica's tips.
 //!
 //! The walk over names is the specification, and this file keeps it for
 //! itself: the closure of a set of names (`Dag::closure`), and the members
@@ -61,6 +62,36 @@ fn tips(dag: &Dag<Event>, held: &BTreeSet<Hash>) -> BTreeSet<Hash> {
         .flat_map(parents_of)
         .collect();
     held.difference(&named).cloned().collect()
+}
+
+/// The objects that `reached` reaches in `dag`: every object for
+/// `Reached::Everything`, and none can be unknown for a pull that holds tips.
+fn reached_names(dag: &Dag<Event>, reached: &Reached) -> Result<BTreeSet<Hash>, TestCaseError> {
+    match reached {
+        Reached::Everything => Ok(dag.objects().keys().cloned().collect()),
+        Reached::Known(reach) => Ok(reach.iter().cloned().collect()),
+        Reached::Unknown => Err(TestCaseError::fail(
+            "the pull is not a token that is unknown",
+        )),
+    }
+}
+
+/// A store of the generated history, and `picks` as names of its objects,
+/// each pick the place in the linear order that the pick says.
+fn picked(
+    (shared, mine, theirs): (Vec<Event>, Vec<Event>, Vec<Event>),
+    picks: &[prop::sample::Index],
+) -> (MemoryStore<Event>, BTreeSet<Hash>) {
+    let store = begun();
+    for event in shared.into_iter().chain(mine).chain(theirs) {
+        // A write that the store refuses, for example a revision of a todo
+        // it lacks, writes nothing, and the law holds over what it holds.
+        let _refused = store.append(event);
+    }
+    let dag = dag(&store);
+    let order = dag.linearise().expect("a store is closed under parents");
+    let names = picks.iter().map(|pick| *pick.get(order)).collect();
+    (store, names)
 }
 
 /// One step of a pull: an answer and its record, or a growth of the store.
@@ -165,5 +196,76 @@ proptest! {
             prop_assert_eq!(recorded.count, now.len(), "the record's count");
             since = Since::Frontier(recorded.token);
         }
+    }
+}
+
+/// A name that no store holds.
+fn foreign() -> Hash {
+    Hash::new("f".repeat(64)).expect("64 hex digits are a name")
+}
+
+proptest! {
+    #![proptest_config(common::cases::cases(64))]
+
+    /// Law 155: for a known token, the answer to its tips is the answer to
+    /// the token. The token is the one that a `record_with` of any names
+    /// recorded, so its tips are the tips of a down-set. Both answers reach
+    /// the same objects, and lack the same objects in the same order.
+    #[test]
+    fn law_155_the_answer_to_tips_is_the_answer_to_their_token(
+        history in two_writers(),
+        picks in prop::collection::vec(any::<prop::sample::Index>(), 0..8),
+    ) {
+        let (store, taken) = picked(history, &picks);
+        let dag = dag(&store);
+        let frontiers = Frontiers::remembered(KEPT);
+        let recorded = frontiers
+            .answer(STORE, &Since::Nothing, &dag)
+            .expect("memory reads")
+            .record_with(taken.clone())
+            .expect("memory keeps");
+        let named = tips(&dag, &dag.closure(taken));
+        prop_assert_eq!(&recorded.token, &Token::of(&named));
+        let by_token = frontiers
+            .answer(STORE, &Since::Frontier(recorded.token), &dag)
+            .expect("memory reads");
+        let by_tips = frontiers
+            .answer(STORE, &Since::Tips(named), &dag)
+            .expect("memory reads");
+        prop_assert_eq!(
+            reached_names(&dag, &by_tips.reached())?,
+            reached_names(&dag, &by_token.reached())?
+        );
+        let names = |lacking: &[(&Hash, &Envelope<Event>)]| -> Vec<Hash> {
+            lacking.iter().map(|(name, _)| *(*name)).collect()
+        };
+        prop_assert_eq!(names(by_tips.lacking()), names(by_token.lacking()));
+    }
+
+    /// Law 156: for any names of the store's objects, and names that the
+    /// store does not hold, the answer to the pull that names them as tips
+    /// reaches the closure of the names that the store holds, and lacks the
+    /// other objects in the store's linear order. A name that the store
+    /// does not hold changes nothing.
+    #[test]
+    fn law_156_a_pull_by_tips_lacks_what_is_outside_their_closure(
+        history in two_writers(),
+        picks in prop::collection::vec(any::<prop::sample::Index>(), 0..8),
+        strangers in 0..3usize,
+    ) {
+        let (store, held) = picked(history, &picks);
+        let dag = dag(&store);
+        let mut named = held.clone();
+        named.extend((0..strangers).map(|_| foreign()));
+        let frontiers = Frontiers::remembered(KEPT);
+        let lacking = frontiers
+            .answer(STORE, &Since::Tips(named), &dag)
+            .expect("memory reads");
+        let closure = dag.closure(held);
+        prop_assert_eq!(reached_names(&dag, &lacking.reached())?, closure.clone());
+        let order = dag.linearise().expect("a store is closed under parents");
+        let outside: Vec<&Hash> = order.iter().filter(|name| !closure.contains(*name)).collect();
+        let listed: Vec<&Hash> = lacking.lacking().iter().map(|(name, _)| *name).collect();
+        prop_assert_eq!(listed, outside);
     }
 }

@@ -55,14 +55,20 @@ impl Token {
     }
 }
 
-/// What the replica holds, as its pull names it: nothing, or the frontier
-/// that an earlier answer named.
+/// What the replica holds, as its pull names it: nothing, the frontier
+/// that an earlier answer named, or the replica's own tips.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Since {
     /// The replica holds nothing of the store.
     Nothing,
     /// The frontier that an answer of the store of record named.
     Frontier(Token),
+    /// The tips of the objects that the replica holds and the store of
+    /// record holds. A name that the store does not hold is passed over, so
+    /// the set can include the replica's own writes that it has not posted.
+    /// The answer reaches the closure of the tips that the store holds, and
+    /// it is never [`Reached::Unknown`].
+    Tips(BTreeSet<Hash>),
 }
 
 /// What a [`Since`] reaches in the store's objects.
@@ -77,6 +83,8 @@ pub enum Reached<'d> {
     Known(&'d Reach<'d>),
     /// The store of record does not hold the token, or the store no longer
     /// holds one of the frontier's tips. The answer starts from nothing.
+    /// Only a [`Since::Frontier`] reads as unknown: a replica that gets
+    /// this answer can ask again with [`Since::Tips`].
     Unknown,
 }
 
@@ -172,8 +180,8 @@ impl Frontiers {
     }
 
     /// The pull from `since` in `store`, whose objects are `dag`: what
-    /// `since` reaches (SPEC law 47(a)), and the objects outside it in
-    /// `dag`'s linear order.
+    /// `since` reaches (SPEC law 47(a), laws 155 and 156), and the objects
+    /// outside it in `dag`'s linear order.
     ///
     /// The recorded tips are checked against the token, so that a torn or
     /// misplaced record cannot widen what a token reaches, and against
@@ -194,17 +202,15 @@ impl Frontiers {
         let held = match since {
             Since::Nothing => Held::Known(dag.reach().map_err(Unanswered::Unordered)?),
             Since::Frontier(token) => match self.records.tips(store, token)? {
-                Some(named) if Token::of(&named) == *token && named == tips => Held::Everything,
                 Some(named)
                     if Token::of(&named) == *token
                         && named.iter().all(|tip| dag.get(tip).is_some()) =>
                 {
-                    let mut reach = dag.reach().map_err(Unanswered::Unordered)?;
-                    reach.close(&named);
-                    Held::Known(reach)
+                    Self::resting_on(dag, &tips, &named)?
                 }
                 Some(_) | None => Held::Unknown(dag.reach().map_err(Unanswered::Unordered)?),
             },
+            Since::Tips(named) => Self::resting_on(dag, &tips, named)?,
         };
         let (places, outside) = match &held {
             Held::Everything => (Vec::new(), Vec::new()),
@@ -222,6 +228,22 @@ impl Frontiers {
             places,
             outside,
         })
+    }
+
+    /// What the objects that rest on `named` reach in `dag`, whose tips are
+    /// `tips`. It is every object when `named` holds every tip of `dag`,
+    /// and then no object is walked.
+    fn resting_on<'a, E: Schema>(
+        dag: &'a Dag<E>,
+        tips: &BTreeSet<Hash>,
+        named: &BTreeSet<Hash>,
+    ) -> Result<Held<'a>, Unanswered> {
+        if tips.is_subset(named) {
+            return Ok(Held::Everything);
+        }
+        let mut reach = dag.reach().map_err(Unanswered::Unordered)?;
+        reach.close(named);
+        Ok(Held::Known(reach))
     }
 
     /// Record `tips` as the newest frontier of `store`, and answer its
