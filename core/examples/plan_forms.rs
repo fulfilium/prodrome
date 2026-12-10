@@ -1,4 +1,4 @@
-//! Two forms of the value of a plan over a tree of todos, compared on the
+//! Three forms of the value of a plan over a tree of todos, compared on the
 //! same generated stores (`docs/design-plan-value.md`, section 10). Run it BY
 //! HAND (`cargo run --example plan_forms -p prodrome-core`); nothing under
 //! `cargo test` runs it. It prints Markdown tables, which the design note
@@ -21,6 +21,12 @@
 //! by the value with this todo done now. The columns `∂ln F/∂ln r` and
 //! `∂ln F/∂r` are the derivatives of `log F` by the log of the todo's read
 //! and by the read itself, under `B1`.
+//!
+//! FORM C takes the leaves and the edges of form B, reads the tree at each
+//! of the seven instants and joins the readings as form A does, and takes
+//! the price of form A. The column `C marginal` is the marginal price of
+//! form C: the value as it is, divided by the value with this todo done
+//! now.
 //!
 //! A low price means an urgent todo, and rank 1 is the most urgent todo.
 
@@ -116,6 +122,8 @@ struct Row {
     a: f64,
     b1: f64,
     b_half: f64,
+    c: f64,
+    c_marginal: f64,
     elastic: f64,
     slope: f64,
 }
@@ -273,39 +281,156 @@ impl FormA {
     }
 }
 
-// --- Form B ------------------------------------------------------------------
+// --- Forms B and C: a leaf is the todo's own state ------------------------
 
-/// What a leaf of form B reads: the time read of its course, and the read
-/// when the todo is done now. A course that is missed now keeps its read.
+/// How a scene reads one todo: as it is, or done now.
 #[derive(Debug, Clone, Copy)]
-struct Leaf {
-    read: f64,
-    done: f64,
+enum Now {
+    AsIs,
+    Done,
 }
 
-fn leaf_b(todo: &plan::Todo, now: Instant, time: TimeRead) -> Leaf {
-    let env = Env::default();
-    match todo {
-        plan::Todo::Done => Leaf {
-            read: 1.0,
-            done: 1.0,
-        },
-        plan::Todo::Live(course) => {
-            let days = HORIZON.iter().map(|&day| {
-                let reading = course
-                    .answer(at_days(now, f64::from(day)), &env)
-                    .reading()
-                    .unwrap_or(0.0);
-                (weight(day), reading)
-            });
-            let read = weighted_power_mean(days, time.exponent()).unwrap_or(0.0);
-            let done = match course.answer(now, &env) {
-                plan::Answer::Ongoing(_) => 1.0,
-                plan::Answer::Missed(_) => read,
-            };
-            Leaf { read, done }
+/// A state of the whole store that a price compares.
+#[derive(Debug, Clone, Copy)]
+enum Scene<'a> {
+    /// Every todo as it is.
+    AsIs,
+    /// Every todo done now.
+    AllDone,
+    /// Every todo done now but this one, which is as it is.
+    OnlyLeft(&'a str),
+    /// Every todo as it is but this one, which is done now.
+    OnlyDone(&'a str),
+}
+
+impl Scene<'_> {
+    fn of(self, name: &str) -> Now {
+        match self {
+            Scene::AsIs => Now::AsIs,
+            Scene::AllDone => Now::Done,
+            Scene::OnlyLeft(left) if left == name => Now::AsIs,
+            Scene::OnlyLeft(_) => Now::Done,
+            Scene::OnlyDone(done) if done == name => Now::Done,
+            Scene::OnlyDone(_) => Now::AsIs,
         }
     }
+}
+
+/// A store whose leaves hold the own state of each todo (forms B and C).
+struct OwnStore<'a> {
+    root: &'a Shape,
+    todos: BTreeMap<String, plan::Todo>,
+    d: BTreeMap<String, f64>,
+}
+
+impl OwnStore<'_> {
+    fn new(store: &Store, origin: Instant) -> Res<OwnStore<'_>> {
+        Ok(OwnStore {
+            root: &store.root,
+            todos: store
+                .todos
+                .iter()
+                .map(|todo| Ok((todo.name.clone(), course_b(todo, origin)?)))
+                .collect::<Res<_>>()?,
+            d: store
+                .todos
+                .iter()
+                .map(|todo| (todo.name.clone(), todo.d))
+                .collect(),
+        })
+    }
+
+    /// The reading at `at` of each todo in `scene`. A done todo reads 1. A
+    /// todo done now reads 1, unless its course is missed now: then doing it
+    /// changes nothing, and it keeps the reading of its course.
+    fn readings(&self, scene: Scene<'_>, now: Instant, at: Instant) -> BTreeMap<String, f64> {
+        let env = Env::default();
+        self.todos
+            .iter()
+            .map(|(name, todo)| {
+                let reading = match todo {
+                    plan::Todo::Done => 1.0,
+                    plan::Todo::Live(course) => match (scene.of(name), course.answer(now, &env)) {
+                        (Now::Done, plan::Answer::Ongoing(_)) => 1.0,
+                        (Now::Done, plan::Answer::Missed(_))
+                        | (Now::AsIs, plan::Answer::Ongoing(_) | plan::Answer::Missed(_)) => {
+                            course.answer(at, &env).reading().unwrap_or(0.0)
+                        }
+                    },
+                };
+                (name.clone(), reading)
+            })
+            .collect()
+    }
+
+    /// The read of each todo in form B: the weighted mean of its readings over
+    /// the seven days, with the exponent of `time`.
+    fn reads(&self, scene: Scene<'_>, now: Instant, time: TimeRead) -> BTreeMap<String, f64> {
+        let days: Vec<(f64, BTreeMap<String, f64>)> = HORIZON
+            .iter()
+            .map(|&day| {
+                (
+                    weight(day),
+                    self.readings(scene, now, at_days(now, f64::from(day))),
+                )
+            })
+            .collect();
+        self.todos
+            .keys()
+            .map(|name| {
+                let members = days.iter().map(|(w, readings)| (*w, readings[name]));
+                let read = weighted_power_mean(members, time.exponent()).unwrap_or(0.0);
+                (name.clone(), read)
+            })
+            .collect()
+    }
+
+    /// The value of form C in `scene`: the tree read at each of the seven
+    /// days, and the readings of the root joined as form A joins them.
+    fn value_c(&self, scene: Scene<'_>, now: Instant) -> f64 {
+        let days = HORIZON.iter().map(|&day| {
+            let readings = self.readings(scene, now, at_days(now, f64::from(day)));
+            (weight(day), eval_b(self.root, &readings, &self.d).0)
+        });
+        weighted_power_mean(days, PLAN_EXPONENT).unwrap_or(1.0)
+    }
+}
+
+/// The two prices of form C: the price of form A (only this todo left,
+/// against all done) and the marginal price (as it is, against this todo
+/// done).
+struct PricesC {
+    value: f64,
+    prices: BTreeMap<String, f64>,
+    marginal: BTreeMap<String, f64>,
+}
+
+fn prices_c(store: &Store, origin: Instant, now: Instant) -> Res<PricesC> {
+    let own = OwnStore::new(store, origin)?;
+    let ratio = |over: f64, under: f64| if under > 0.0 { over / under } else { 1.0 };
+    let value = own.value_c(Scene::AsIs, now);
+    let full = own.value_c(Scene::AllDone, now);
+    let prices = own
+        .todos
+        .keys()
+        .map(|name| {
+            let left = own.value_c(Scene::OnlyLeft(name), now);
+            (name.clone(), ratio(left, full))
+        })
+        .collect();
+    let marginal = own
+        .todos
+        .keys()
+        .map(|name| {
+            let done = own.value_c(Scene::OnlyDone(name), now);
+            (name.clone(), ratio(value, done))
+        })
+        .collect();
+    Ok(PricesC {
+        value,
+        prices,
+        marginal,
+    })
 }
 
 /// The value of the tree of form B over `reads`, and the derivative
@@ -358,24 +483,9 @@ struct PricesB {
 }
 
 fn prices_b(store: &Store, origin: Instant, now: Instant, time: TimeRead) -> Res<PricesB> {
-    let leaves: BTreeMap<String, Leaf> = store
-        .todos
-        .iter()
-        .map(|todo| {
-            let leaf = leaf_b(&course_b(todo, origin)?, now, time);
-            Ok((todo.name.clone(), leaf))
-        })
-        .collect::<Res<_>>()?;
-    let d: BTreeMap<String, f64> = store
-        .todos
-        .iter()
-        .map(|todo| (todo.name.clone(), todo.d))
-        .collect();
-    let reads: BTreeMap<String, f64> = leaves
-        .iter()
-        .map(|(name, leaf)| (name.clone(), leaf.read))
-        .collect();
-    let (value, slopes) = eval_b(&store.root, &reads, &d);
+    let own = OwnStore::new(store, origin)?;
+    let reads = own.reads(Scene::AsIs, now, time);
+    let (value, slopes) = eval_b(own.root, &reads, &own.d);
     let slope: BTreeMap<String, f64> = slopes
         .into_iter()
         .map(|(name, s)| (name, s / value))
@@ -384,12 +494,12 @@ fn prices_b(store: &Store, origin: Instant, now: Instant, time: TimeRead) -> Res
         .iter()
         .map(|(name, s)| (name.clone(), s * reads[name]))
         .collect();
-    let prices = leaves
-        .iter()
-        .map(|(name, leaf)| {
-            let mut done = reads.clone();
-            done.insert(name.clone(), leaf.done);
-            let (with, _) = eval_b(&store.root, &done, &d);
+    let prices = own
+        .todos
+        .keys()
+        .map(|name| {
+            let done = own.reads(Scene::OnlyDone(name), now, time);
+            let (with, _) = eval_b(own.root, &done, &own.d);
             (name.clone(), if with > 0.0 { value / with } else { 1.0 })
         })
         .collect();
@@ -407,6 +517,7 @@ fn rows(store: &Store, origin: Instant, now: Instant) -> Res<Vec<Row>> {
     let a = FormA::new(store, origin)?.prices(now);
     let b1 = prices_b(store, origin, now, TimeRead::Plain)?;
     let b_half = prices_b(store, origin, now, TimeRead::Half)?;
+    let c = prices_c(store, origin, now)?;
     Ok(store
         .todos
         .iter()
@@ -418,6 +529,8 @@ fn rows(store: &Store, origin: Instant, now: Instant) -> Res<Vec<Row>> {
             a: a[&todo.name],
             b1: b1.prices[&todo.name],
             b_half: b_half.prices[&todo.name],
+            c: c.prices[&todo.name],
+            c_marginal: c.marginal[&todo.name],
             elastic: b1.elastic[&todo.name],
             slope: b1.slope[&todo.name],
         })
@@ -455,12 +568,12 @@ fn table(headers: &[&str], rows: &[Vec<String>]) {
 }
 
 /// The rank under each form of each row, in the order of [`FORMS`].
-fn ranked(rows: &[Row]) -> [Vec<usize>; 3] {
+fn ranked(rows: &[Row]) -> [Vec<usize>; 4] {
     FORMS.map(|form| ranks(&rows.iter().map(|row| form.price(row)).collect::<Vec<_>>()))
 }
 
 /// The price and the rank of the row `i` under each form.
-fn cells(rows: &[Row], ranked: &[Vec<usize>; 3], i: usize) -> Vec<String> {
+fn cells(rows: &[Row], ranked: &[Vec<usize>; 4], i: usize) -> Vec<String> {
     FORMS
         .iter()
         .zip(ranked)
@@ -478,7 +591,11 @@ fn price_table(rows: &[Row], shown: &[&str]) {
             [
                 vec![row.name.clone(), own_text(row.own), format!("{}", row.d)],
                 cells(rows, &ranked, i),
-                vec![format!("{:.3}", row.elastic), format!("{:.3}", row.slope)],
+                vec![
+                    format!("{:.4}", row.c_marginal),
+                    format!("{:.3}", row.elastic),
+                    format!("{:.3}", row.slope),
+                ],
             ]
             .concat()
         })
@@ -486,7 +603,7 @@ fn price_table(rows: &[Row], shown: &[&str]) {
     let headers = [
         vec!["todo", "own state", "d"],
         FORMS.map(Form::name).to_vec(),
-        vec!["∂ln F/∂ln r", "∂ln F/∂r"],
+        vec!["C marginal", "∂ln F/∂ln r", "∂ln F/∂r"],
     ]
     .concat();
     table(&headers, &lines);
@@ -498,9 +615,10 @@ enum Form {
     A,
     B1,
     BHalf,
+    C,
 }
 
-const FORMS: [Form; 3] = [Form::A, Form::B1, Form::BHalf];
+const FORMS: [Form; 4] = [Form::A, Form::B1, Form::BHalf, Form::C];
 
 impl Form {
     fn name(self) -> &'static str {
@@ -508,6 +626,7 @@ impl Form {
             Form::A => "A",
             Form::B1 => "B1",
             Form::BHalf => "B½",
+            Form::C => "C",
         }
     }
 
@@ -516,6 +635,7 @@ impl Form {
             Form::A => row.a,
             Form::B1 => row.b1,
             Form::BHalf => row.b_half,
+            Form::C => row.c,
         }
     }
 }
@@ -792,6 +912,7 @@ fn main() -> Res<()> {
             "A: strict / lenient: first",
             "B1",
             "B½",
+            "C",
         ],
         &lines,
     );
@@ -820,7 +941,7 @@ fn main() -> Res<()> {
             lines.push([vec![format!("{progress}")], prices.to_vec()].concat());
         }
     }
-    table(&["progress of x", "A", "B1", "B½"], &lines);
+    table(&["progress of x", "A", "B1", "B½", "C"], &lines);
 
     println!("## Case 6: doing the first-ranked todo, and pricing again\n");
     let before = case_6();
@@ -868,7 +989,7 @@ fn main() -> Res<()> {
     }
     table(
         &[
-            "day", "A wish", "A due", "B1 wish", "B1 due", "B½ wish", "B½ due",
+            "day", "A wish", "A due", "B1 wish", "B1 due", "B½ wish", "B½ due", "C wish", "C due",
         ],
         &lines,
     );
@@ -926,13 +1047,14 @@ fn main() -> Res<()> {
     }
     println!();
 
-    println!("## The loss of form B: bad on the same day, or on different days\n");
+    println!("## Bad on the same day, or on different days\n");
     let mut lines = Vec::new();
     for p in [0.0, -4.0] {
         for (first, second) in [(1, 1), (1, 2), (2, 1)] {
             let store = case_days(first, second, p);
             let b1 = prices_b(&store, origin, origin, TimeRead::Plain)?;
             let b_half = prices_b(&store, origin, origin, TimeRead::Half)?;
+            let c = prices_c(&store, origin, origin)?;
             lines.push(vec![
                 format!("{p}"),
                 format!("{first} and {second}"),
@@ -945,6 +1067,7 @@ fn main() -> Res<()> {
                 ),
                 format!("{:.4}", b1.value),
                 format!("{:.4}", b_half.value),
+                format!("{:.4}", c.value),
             ]);
         }
     }
@@ -955,6 +1078,7 @@ fn main() -> Res<()> {
             "A value",
             "B1 value",
             "B½ value",
+            "C value",
         ],
         &lines,
     );
@@ -996,7 +1120,28 @@ fn main() -> Res<()> {
         if let plan::Todo::Live(course) = course_b(todo, origin)? {
             lines.push(
                 [
-                    vec![format!("B offset {} on the leaf", todo.d)],
+                    vec![format!("B and C: offset {} on the leaf", todo.d)],
+                    readings(&course, todo.d),
+                ]
+                .concat(),
+            );
+        }
+        // A stored decay from `start` to `end` keeps its meaning as the leaf
+        // `Decay(s, 0)` under the offset `end`, with `[s]_end = start`.
+        if let Own::Due { days, lead, .. } = todo.own {
+            let deadline = at_days(origin, days);
+            let start = (DEADLINE_START - todo.d) / (1.0 - todo.d);
+            let term = mk_decay(start, 0.0, deadline, span(lead), None)?;
+            let course = Course::Missable {
+                term: closed(&term)?,
+                deadline,
+            };
+            lines.push(
+                [
+                    vec![format!(
+                        "C: the stored decay as Decay({start:.4}, 0) with offset {}",
+                        todo.d
+                    )],
                     readings(&course, todo.d),
                 ]
                 .concat(),
