@@ -58,7 +58,7 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   the page finds a store's objects, trust, and one list of several stores.
 - [`design-plan-value.md`](design-plan-value.md): a design for the value
   of a plan over a tree of todos at seven instants, the price of a todo by
-  it, and the laws of both.
+  it, the laws of both, and a comparison of two forms of the value.
 - [`design-cli-references.md`](design-cli-references.md): a design for
   the words with which the command line prices a todo by another todo, in
   its own store or in another store, and for how `list` and `show` read

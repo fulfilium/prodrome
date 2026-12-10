@@ -2,7 +2,9 @@
 
 This note was written with stage 1 of the change, and describes what
 stage 1 implements and the stages after it. For what was implemented, see
-`SPEC.md` (section 7.6 and laws 146 to 151) and `CHANGELOG.md`.
+`SPEC.md` (section 7.6 and laws 146 to 151) and `CHANGELOG.md`. Section 10
+compares the form of stage 1 with two other forms on generated stores, and
+records which form we choose.
 
 ## 1. The goal
 
@@ -211,7 +213,39 @@ prodrome. That is a later change, when an application needs it.
 
 ## 8. The stages after this one
 
-**Stage 2: recurrence as occurrences.** This stage waits until a stored
+**Stage 2: leaves of own state, and weighted groups (form C of section
+10).** This stage changes the stored format and the meaning of a
+reference in a plan:
+
+1. The kernel gets a new constructor for a weighted power mean: a list of
+   members, each a weight and a term, and an exponent in `[-32, 0]`. Each
+   weight is finite and greater than 0. It reads as `Conj` does, with the
+   weights of `weighted_power_mean`, and it leaves `∅` out. A law states
+   that with every weight 1 it reads as `Conj` reads. `Conj` stays, and no
+   stored constructor changes. The offset of a member is the existing
+   `Offset` with `δ ≥ 0`.
+2. In a plan, a reference to a done todo reads 1, not `∅`. A reference to
+   a todo whose course is missed now reads the missed reading of its
+   course. Section 3, rule 1, and SPEC §7.6 change with it.
+3. The module `plan` gets two builders of a course that holds only the
+   todo's own state: `progress(f)`, which is `Open(Flat(f))`, and
+   `due(deadline, lead)`, which is `Missable` over `Decay(0.98, 0,
+   deadline, lead)`.
+4. A program translates the authored terms as section 10.5 shows. A
+   priority `p` is `Offset(p, Flat(0))`. A deadline that decays from `s` to
+   `e` over the lead-up `L` is `Offset(e, Decay((s − e)/(1 − e), 0, D,
+   L))`. It reads as before, except 0.981 in place of 0.980 before the
+   lead-up.
+5. The price does not change.
+
+Before this stage, count the stored trees that it changes: the trees in
+which a reference to a todo that can be done stands under a mean (their
+value changes, because a done todo reads 1 and not `∅`), the trees with a
+todo under the gate of a `Gate`, and the prices of todos that are not a
+priority or a deadline (`--as`, `--call`, `--term`), which section 10.5
+does not translate.
+
+**Stage 3: recurrence as occurrences.** This stage waits until a stored
 recurring todo has a deadline. A todo with one deadline does not need it:
 the `Missable { term, deadline }` course of stage 1 holds that deadline, and
 an application can use it now. A recurring todo becomes a rule
@@ -241,3 +275,251 @@ dynamic program finds the best plan. A program can compare plans with
 The kernel does not share work between prices, and it does not add
 machinery for very large stores. The plain evaluation, with a cost
 quadratic in the number of open todos in a store, is the design.
+
+## 10. Three forms of the value, compared
+
+This section compares the form of stage 1 with two other forms on the same
+generated stores, and records the decision. The program
+`core/examples/plan_forms.rs` prints every table. Run it with
+`cargo run --example plan_forms -p prodrome-core`.
+
+### 10.1 The forms
+
+**Form A** is stage 1. (A1) A leaf is a course that holds both how done
+the todo is and how much it matters: a priority `p` is `Flat(p)`, and a
+deadline is the decay of the command line. (A2) A done todo and a todo
+that is missed now read `∅`. (A3) The program reads the tree at each of
+the seven instants, and joins the seven readings of the root (section 3).
+(A4) The price of a todo is the value with every other todo done, divided
+by the value with every todo done.
+
+**Form B** changes each step:
+
+1. A leaf reads only the todo's own state: 1 when it is done, its progress
+   when it has one, and 0 otherwise. The builder `due(lead)` reads 0.98
+   until `lead` before the deadline, falls in a line to the progress at
+   the deadline, and after the deadline it is missed and keeps that
+   reading. A done todo reads 1, and a missed todo keeps its reading.
+2. Importance is on the edge from a member to its group: a weight, and an
+   offset `[x]_d = d + (1 − d)·x`, the kernel's `Offset` with `δ ≥ 0`. With
+   the offset `d`, a member cannot pull its group below `d`. Offsets nest:
+   `[[x]_d]_e = [x]_(1 − (1 − d)(1 − e))`, which the program checks. So one
+   offset on a category makes the category matter less.
+3. The program reads each leaf over the seven instants first, to one
+   number, and the value is a function of these numbers. `B1` takes the
+   mean over the days at exponent 1, and `B½` at exponent 0.5.
+4. The price is marginal: the value as it is, divided by the value with
+   this todo done now. A todo that is missed now keeps its reading when it
+   is done, so its price is 1. The program also prints `∂ ln F / ∂ ln read`
+   and `∂ ln F / ∂ read` for `B1`, by the chain rule down the path.
+
+**Form C** takes steps 1 and 2 of form B, and steps A3 and A4 of form A.
+The tables print the marginal price of form C as a second column, without
+a rank.
+
+In each table, a cell holds the price and, in brackets, the rank; rank 1
+is the most urgent. The column `d` is the importance as an offset: form A
+puts it in the leaf, and forms B and C put it on the edge. Every tree is a
+`Conj` at exponent 0 over its objectives unless a case says otherwise. The
+kernel's `Conj` takes exponents in `[-32, 0]` only, so every form uses
+exponents in that range.
+
+### 10.2 The cases
+
+**Case 1: one open todo under each of five objectives** with the exponents
+0, -0.5, -1, -2 and -4. Each objective holds three done todos and one open
+todo at progress 0 and importance 0.3.
+
+| todo | A | B½ | C | C marginal |
+|---|---|---|---|---|
+| open0 (p = 0) | 0.7860 (1) | 0.9416 (5) | 0.9416 (5) | 0.9416 |
+| open2 (p = -1) | 0.7860 (1) | 0.9122 (3) | 0.9122 (3) | 0.9122 |
+| open4 (p = -4) | 0.7860 (1) | 0.8414 (1) | 0.8414 (1) | 0.8414 |
+
+In form A each objective counts only its open todo, because a done todo
+reads `∅`, so the exponent has no effect. Forms B and C rank the todo of
+the strictest objective first.
+
+**Case 2: the crossover between a strict and a lenient objective.** A
+strict objective (-4) and a lenient one (0) each hold three open todos at
+progress 0.9 and one todo under study, at progress 0 in the lenient one. In
+every form the lenient todo ranks first once the strict todo passes a
+progress between 0.1 and 0.2.
+
+**Case 3: a bad todo alone, and among 30 good siblings.** The two bad todos
+are at progress 0.1, and the siblings at 0.9. In every form the lone todo
+ranks first (0.3162). Among the siblings, the bad todo costs 0.9635 at
+objective exponent 0, and at exponent -4 it costs 0.4856 (A and C) or
+0.5110 (B).
+
+**Case 4: a crowded and a sparse objective** (20 and 2 open todos, each
+objective at exponent -1). In every form a sparse todo ranks first (A and
+C: 0.6794 against 0.9463; B: 0.8062 against 0.9823).
+
+**Case 5: lowering one leaf.** As the progress of `x` falls from 1 to 0
+under an objective at exponent -2, its price falls in every form: from 1 to
+0.3333 in A and C, and to 0.4994 in B.
+
+**Case 6: doing the first-ranked todo, and pricing again.** The objective
+`work` (-2) holds `ada`, `bob` and `cyd`, and `home` (0) holds `dot` and
+`eve`.
+
+| todo | own state, d | A | B½ | C | C marginal | C after `ada` |
+|---|---|---|---|---|---|---|
+| ada | open 0, 0 | 0.0416 (1) | 0.0548 (1) | 0.0416 (1) | 0.0548 | done |
+| bob | open 0.5, 0 | 0.8409 (4) | 1.0000 (4) | 0.8409 (4) | 1.0000 | 0.8409 (3) |
+| cyd | open 0, 0.5 | 0.8409 (4) | 1.0000 (4) | 0.8409 (4) | 1.0000 | 0.8409 (3) |
+| dot | open 0, 0.2 | 0.6687 (2) | 0.6687 (2) | 0.6687 (2) | 0.6687 | 0.6687 (1) |
+| eve | open 0.3, 0 | 0.7401 (3) | 0.7401 (3) | 0.7401 (3) | 0.7401 | 0.7401 (2) |
+
+The ranks agree. A marginal price is 1 for `bob` and `cyd` while `ada` is
+at 0: under the exponent -2 the worst member decides the objective. The
+price of form C does not depend on the state of `ada`, so it does not move
+when `ada` is done. In form A it moves to 0.7953, because the done `ada`
+leaves the mean.
+
+**Case 7: a wish, and a todo of the same importance due in 8 days.** The
+todo `due` has a lead time of 3 days. Both todos have the importance 0.3
+and progress 0, beside one open todo at progress 0.5.
+
+| day | wish, every form | A due | B1 due | B½ due | C due |
+|---|---|---|---|---|---|
+| 0 | 0.6694 (1) | 0.9179 (3) | 0.9427 (3) | 0.8969 (3) | 0.9194 (3) |
+| 3 | 0.6694 (1) | 0.8402 (2) | 0.9133 (3) | 0.8660 (2) | 0.8884 (3) |
+| 4 | 0.6694 (1) | 0.7876 (2) | 0.8795 (3) | 0.8108 (2) | 0.8480 (2) |
+| 5 | 0.6694 (1) | 0.7341 (2) | 0.8384 (2) | 0.7781 (2) | 0.8126 (2) |
+| 7 | 0.6694 (1) | 0.6818 (2) | 0.7051 (2) | 0.6776 (2) | 0.6991 (2) |
+| 8 | 0.6694 (1) | 0.6694 (1) | 0.6694 (1) | 0.6694 (1) | 0.6694 (1) |
+| 9 | A: 0.5477 (1); B, C: 0.6694 (1) | 1.0000 (3) | 1.0000 (3) | 1.0000 (3) | 1.0000 (3) |
+
+In every form the price of `due` falls as its day nears, and its rank rises
+from 3 to 2 to 1. It reaches rank 2 on day 3 (A, `B½`), day 4 (C) or day 5
+(`B1`). The builder `due(3)` of forms B and C reads 0.98 up to the lead
+time, where the decay of form A drops to 0.55 (section 10.5). In no form does `due` pass the wish before the deadline
+day: the wish costs at each of the seven instants, and `due` costs fully
+only from its deadline. While both todos fit before the deadline, this
+order is right. The value of form A prefers the wish first on each day that the
+program prints, 0 and 4 to 7 (for example 0.8650 against 0.7980 on day 0). The order is wrong
+when the work on `due` takes longer than the time left after the wish, and
+no form knows how long a todo takes. On day 9 `due` is missed. Form A
+leaves it out of the mean, so the wish becomes more urgent. Forms B and C
+keep its reading in the tree.
+
+**Case 8: one todo split in two.** The todo `whole` (progress 0,
+importance 0.2) stands beside three siblings under an objective at
+exponent -1. Then the same work is split into two halves, each with the
+weight 1/2 in forms B and C.
+
+| todo | whole: A | whole: C | split: A | split: B½ | split: C |
+|---|---|---|---|---|---|
+| sib1 | 0.8000 (3) | 0.8000 (3) | 0.8333 (4) | 0.9189 (4) | 0.8000 (4) |
+| sib3 | 0.6316 (2) | 0.6316 (2) | 0.6818 (3) | 0.8108 (1) | 0.6316 (1) |
+| whole | 0.5000 (1) | 0.5000 (1) | | | |
+| half1 | | | 0.5556 (1) | 0.8378 (2) | 0.6667 (2) |
+
+A `Conj` has no weights, so in form A the split makes every sibling less
+urgent. With the weights, forms B and C keep the price of every sibling
+exactly as it was (B½: 0.9189 and 0.8108 before and after).
+
+**Case 9: a category made unimportant by one offset.** The categories `a`,
+`b` and `c` (each at exponent -1) hold the same three todos; `c` has the
+offset 0.7. In every form, each todo of `c` ranks below the todos of `a`
+and `b` with the same own state. Forms A and C give the same prices. Form B
+ranks `c1` (0.9407) before `a2` (0.9992), because a marginal price of `a2`
+is near 1 while `a1` is at 0, as in case 6.
+
+### 10.3 Where the forms differ, and why
+
+| difference | the step that causes it | the order a maintainer wants |
+|---|---|---|
+| case 1 | a done todo reads 1 (step 1) | B and C |
+| case 7, day 9 | a missed todo keeps its reading (step 1) | B and C |
+| case 8 | weights on the edges (step 2) | B and C |
+| cases 6 and 9 | the marginal price (step 4) | not settled; C prints both prices |
+
+The leaves of cases 1 to 6, 8 and 9 are constant in time, so in these cases
+the reading of each leaf over time first (step 3) has no effect. Every
+order that a maintainer clearly wants comes from steps 1 and 2, which forms
+B and C share.
+
+### 10.4 What each form loses
+
+**Two todos bad on the same day, against on different days.** Each todo
+reads 0 on one day, and 1 half a day before and after it:
+
+| root exponent | bad days | A value | B1 value | B½ value | C value |
+|---|---|---|---|---|---|
+| 0 | 1 and 1 | 0.6414 | 0.7943 | 0.6310 | 0.6414 |
+| 0 | 1 and 2 | 0.4537 | 0.8015 | 0.6423 | 0.4537 |
+| -4 | 1 and 1 | 0.6414 | 0.7943 | 0.6310 | 0.6414 |
+| -4 | 1 and 2 | 0.3803 | 0.8013 | 0.6419 | 0.3803 |
+
+Forms A and C read the tree at one instant, and see one bad day against
+two. Form B reads each todo alone and sees almost no difference. For an
+objective that needs a joint state at one instant (for example "every part
+is ready on the day of a release"), forms A and C are right and form B is
+wrong.
+
+**The layers that read another instant.** `Shift`, `Within`, `After`,
+`Recur` and `Periodic` read their child at other instants. Forms A and C
+read the tree instant by instant, so such a layer above a reference keeps
+its meaning of SPEC §7. Form B reads time only in a leaf, so its tree
+cannot hold such a layer above a todo.
+
+**A price for each todo alone.** The marginal price of form B is 1 for each
+member of a strict group except the worst (cases 6 and 9). Forms A and C
+give each todo a price that does not depend on the other todos.
+
+**The start of a deadline's lead-up.** See section 10.5.
+
+### 10.5 The authored terms in forms B and C
+
+A priority `p` on an open todo is the offset `p` on a leaf at 0, and reads
+`p` at every instant, as `Flat(p)` does. A deadline of the command line
+decays from the start `s` to the end `e` over the lead-up:
+
+| leaf | day 0 | 4 | 5 | 6 | 7 | 8 | 16 |
+|---|---|---|---|---|---|---|---|
+| A: `--deadline` day 8, end 5, lead-up 3 | 0.980 | 0.980 | 0.550 | 0.383 | 0.217 | 0.050 | 0.050 |
+| B and C: `due(3)` with the offset 0.05 | 0.981 | 0.981 | 0.981 | 0.671 | 0.360 | 0.050 | 0.050 |
+| C: `Decay(0.5263, 0)` with the offset 0.05 | 0.981 | 0.981 | 0.550 | 0.383 | 0.217 | 0.050 | 0.050 |
+
+The builder `due(lead)` has one parameter, so it drops the start. A stored
+deadline keeps its meaning as the leaf `Decay((s − e)/(1 − e), 0, D, L)`
+under the offset `e`, because `[(s − e)/(1 − e)]_e = s`. That leaf reads as
+the stored decay, except 0.981 in place of 0.980 before the lead-up. The
+builder `due(lead)` is for a new todo; the translation is for a stored one.
+
+### 10.6 Which form is simpler
+
+Form B is the simplest to state and to evaluate. Its tree has 2 cases (a
+todo, a group), its value is a function of one number for each todo, and
+the explanation of a price is a derivative along one path. Form C reads
+the tree at the seven instants, as form A does, so a derivative is a sum
+over the instants. If the weighted group is a constructor of the kernel,
+form C needs no new evaluator: `eval_layer` reads the group, and the 16
+layers of the kernel keep their meaning. Form A needs no new constructor,
+but it cannot weight a member.
+
+### 10.7 The decision
+
+We choose form C. It keeps every order of section 10.3 that a maintainer
+clearly wants, because these orders come from steps 1 and 2. It loses
+nothing in section 10.4 that form A keeps: it keeps the joint reading at
+one instant, the layers that read another instant, and a price for each
+todo alone. The start of a lead-up is kept by the translation of section
+10.5. Form B is simpler, but step 3 causes its one loss of meaning and
+gains no order in the cases, and step 4 causes the prices of 1 in cases 6
+and 9. Section 8 gives the next stage: stage 2 moves the plan to form C.
+
+### 10.8 What we could not settle
+
+- **Cases 6 and 9.** We do not know whether a maintainer wants the next
+  step (the marginal price) or the importance of each todo alone (the
+  price of form A). Form C keeps the second, and a program can compute the
+  first with `Objective::value`.
+- **Durations.** In case 7, the order of a wish and a todo due later is
+  right only while the work fits before the deadline. No form knows how
+  long a todo takes.
+- **The count of stored trees.** Section 8 lists the trees to count before
+  stage 2.
