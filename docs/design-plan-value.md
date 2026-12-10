@@ -211,7 +211,10 @@ prodrome. That is a later change, when an application needs it.
 
 ## 8. The stages after this one
 
-**Stage 2: recurrence as occurrences.** A recurring todo becomes a rule
+**Stage 2: recurrence as occurrences.** This stage waits until a stored
+recurring todo has a deadline. A todo with one deadline does not need it:
+the `Missable { term, deadline }` course of stage 1 holds that deadline, and
+an application can use it now. A recurring todo becomes a rule
 that yields one-shot occurrences. Each occurrence is a `Missable` course
 with its own deadline, and its own end, after which the occurrence leaves
 the tree. The kernel's `Recur` and `Periodic` are the older model: one
@@ -228,17 +231,13 @@ reading that repeats. They move as follows:
 Stage 1 does not remove `Recur` or `Periodic`. How many stored terms change
 in a move is a question for each application, not for the kernel.
 
-**Stage 3, only if a measurement asks for it: shared work between prices.**
-The prices of `n` todos read the tree about `2n` times, at seven instants
-each. A program can keep, at each mean, the weighted sum of the powers of
-its members. Then a change of one leaf updates the sums on the path from
-the leaf to the root, and does not read the rest of the tree again. Stage 1
-does not do this, because no measurement shows that the plain evaluation is
-too slow.
-
 ## 9. Out of scope
 
 The best order of the todos over the days is not part of this design. The
 value of a plan is not a sum over days of a cost of one day, so no exact
 dynamic program finds the best plan. A program can compare plans with
 `Objective::value`, and it can choose the next todo by its price.
+
+The kernel does not share work between prices, and it does not add
+machinery for very large stores. The plain evaluation, with a cost
+quadratic in the number of open todos in a store, is the design.
