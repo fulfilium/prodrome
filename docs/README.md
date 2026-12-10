@@ -39,6 +39,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   term that has no value, and for the two layers of the store.
 - [`design-change-identity.md`](design-change-identity.md): a design in which
   a change is named by its event and by the writes that it replaces.
+- [`design-frontier-tips.md`](design-frontier-tips.md): a design for a
+  pull that names the replica's tips when the store of record does not
+  hold its token.
 - [`design-register-types.md`](design-register-types.md): a design for typed
   registers. Events are stored without a schema, and a program applies a
   schema when it reads the events.

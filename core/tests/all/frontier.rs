@@ -111,6 +111,9 @@ impl Model {
                 .find(|(kept, _)| kept == token)
                 .filter(|(_, tips)| tips.iter().all(|tip| dag.get(tip).is_some()))
                 .map(|(_, tips)| dag.closure(tips.iter().cloned())),
+            Since::Tips(named) => {
+                Some(dag.closure(named.iter().filter(|tip| dag.get(tip).is_some()).cloned()))
+            }
         }
     }
 

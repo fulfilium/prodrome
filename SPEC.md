@@ -939,7 +939,10 @@ since this grammar has tuples and no mapping.
   it when it holds every one of those tips. It reads any other token, one
   it never recorded, let go or forgot, or one that names a tip it no
   longer holds, as unknown, and answers that pull as one from a replica
-  that holds nothing (law 47).
+  that holds nothing (law 47). A pull can instead name the replica's tips
+  as a set of names. The store of record reads the tips that it holds as
+  the token's tips, never reads the pull as unknown, and passes over each
+  name that it does not hold (laws 155 and 156).
 - **A pull in pieces** is an answer that a store of record sends as
   several pieces, each a part of the list of the objects that the replica
   lacks, in the list's order. The store library cuts the list
@@ -5241,6 +5244,27 @@ stored encoding (law 99).
     reads `0.98 + 0.02·e`. The gap is at most 0.0196, and it is 0.001 for
     the end 0.05 (0.981 against 0.980).
     `plan_laws.rs::law_154_the_translation_reads_as_the_authored_term`.
+
+Laws 155 and 156 are a pull that names the replica's tips (§3, "A
+frontier token"), over the generated two-writer histories, with names of
+the store's objects drawn by place in its linear order. The tips of a pull
+can include names that the store does not hold, such as the replica's own
+writes that it has not posted.
+
+155. **The answer to tips is the answer to their token.** For any names of
+    the store's objects, the tips of their closure are the tips that the
+    store of record recorded under a token. The answer to a pull that names
+    those tips reaches the same objects as the answer to a pull that names
+    the token, and lacks the same objects in the same order.
+    `frontier_reach.rs::law_155_the_answer_to_tips_is_the_answer_to_their_token`.
+
+156. **A pull by tips lacks what is outside their closure.** For any names
+    of the store's objects, and any number of names that the store does not
+    hold, the answer to the pull that names all of them as tips reaches the
+    closure of the names that the store holds. It lacks the other objects of
+    the store in the store's linear order. It reaches every object, and so
+    lacks none, when the names include every tip of the store.
+    `frontier_reach.rs::law_156_a_pull_by_tips_lacks_what_is_outside_their_closure`.
 
 ## 10. Non-goals
 

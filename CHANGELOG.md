@@ -31,12 +31,25 @@ constructor's fields never change, in any release.
 
   A program that has 32 bytes makes a name with `Hash::of_digest`, with no
   hex. `Hash::new` still takes text.
+- **`Since` has the variant `Tips(BTreeSet<Hash>)`.** A `match` on
+  `prodrome::store::frontier::Since` without a `_` arm needs an arm for it
+  (see "Added").
 - **`KernelF` has the variant `Mean { members, p }`.** Each member is a
   `prodrome::term::Member { weight, term }`. A `match` on `KernelF` or
   `TermF` without a `_` arm needs an arm for it. A `Mean` reads as a `Conj`
   with a weight on each member (see "Added").
 
 ### Added
+
+- **A pull can name the replica's tips** (laws 155 and 156,
+  `docs/design-frontier-tips.md`). `store::frontier::Since` has the variant
+  `Tips(BTreeSet<Hash>)`. When the store of record does not know a token, the
+  replica can name the tips of the objects that it holds. `Frontiers::answer`
+  then reaches the closure of the named tips that the store holds, passes
+  over each name that it does not hold, and lacks only the other objects. An
+  unknown token lacked every object. The answer to `Tips` is never
+  `Reached::Unknown`. No record, token or stored byte changes. The library
+  has no pull client, so a host owns the request and the retry.
 
 - **A weighted power mean in the kernel, and the value of a plan in form C**
   (laws 152 to 154, stage 2 of `docs/design-plan-value.md`). THE STORED
