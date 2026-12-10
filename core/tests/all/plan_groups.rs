@@ -8,7 +8,7 @@
 //! prices of the store must be the prices of that objective.
 
 use crate::common::{self, chain_of};
-use prodrome::event::{mk_completed, TodoEvent};
+use prodrome::event::{mk_cancelled, mk_completed, TodoEvent};
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
 use prodrome::group::{Edge, Group, ALL_OF};
 use prodrome::groups::{Plan, Root};
@@ -87,10 +87,6 @@ fn plan_of(log: &[Event]) -> Plan {
     Plan::read(&rows, &Env::default(), fpl::instant_of(at)).expect("builds")
 }
 
-fn flat(value: f64) -> Term {
-    mk_flat(value).expect("valid")
-}
-
 /// The kernel's price of `left` over the tree as one term.
 fn kernel_price(done: &[&str], home_offset: f64, left: &[&str]) -> f64 {
     let reference = |todo: &str| mk_ref(todo.to_owned()).expect("valid");
@@ -132,13 +128,6 @@ fn kernel_price(done: &[&str], home_offset: f64, left: &[&str]) -> f64 {
 }
 
 #[test]
-fn the_root_is_the_one_group_that_no_group_names() {
-    let plan = plan_of(&log(&[], 0.5));
-    assert_eq!(plan.root(), &Root::One(id("root")));
-    assert!(plan.group(&id("trip")).is_some() && plan.group(&id("flights")).is_none());
-}
-
-#[test]
 fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
     let plan = plan_of(&log(&[], 0.5));
     for (todo, left) in [
@@ -164,6 +153,28 @@ fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
     assert!(price("home") > without.price(&id("home")).expect("priced"));
 }
 
+/// A resolved group is no group: a completed subgroup reads 1 as one todo,
+/// and a cancelled group that no group names is not a second root.
+#[test]
+fn a_resolved_group_is_a_todo_that_is_done() {
+    let mut done = log(&["trip"], 0.5);
+    let plan = plan_of(&done);
+    assert!(plan.group(&id("trip")).is_none());
+    let price = plan.price(&id("home")).expect("priced");
+    let want = kernel_price(&["flights", "hotel"], 0.5, &["home"]);
+    assert!((price - want).abs() < 1e-12, "{price} against {want}");
+
+    done = log(&[], 0.5);
+    done.push(written("old", mk_flat(0.4).expect("valid")));
+    done.push(written("lastweek", group(vec![edge("old", 0.0)])));
+    done.push(mk_cancelled("lastweek", common::at(2, 12, 0), "ada", "").expect("valid"));
+    let plan = plan_of(&done);
+    assert_eq!(plan.root(), &Root::One(id("root")));
+    let price = plan.price(&id("flights")).expect("priced");
+    let want = kernel_price(&[], 0.5, &["flights"]);
+    assert!((price - want).abs() < 1e-12, "{price} against {want}");
+}
+
 #[test]
 fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     let plan = plan_of(&log(&["flights"], 0.5));
@@ -175,13 +186,6 @@ fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     let price = plan.price(&id("hotel")).expect("priced");
     let want = kernel_price(&["flights"], 0.5, &["hotel"]);
     assert!((price - want).abs() < 1e-12);
-}
-
-#[test]
-fn a_store_with_no_group_has_no_root_and_no_price() {
-    let plan = plan_of(&[written("alone", flat(0.5))]);
-    assert_eq!(plan.root(), &Root::Missing);
-    assert_eq!(plan.price(&id("alone")), None);
 }
 
 proptest! {

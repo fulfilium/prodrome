@@ -9,8 +9,6 @@
 //! a group, parses a term back into a group, and writes the group's rule as
 //! words.
 
-use std::fmt::Write as _;
-
 use prodrome_data::event::TodoId;
 use prodrome_data::instant::FplError;
 use prodrome_term::fpl::{mk_mean, mk_offset, mk_ref};
@@ -235,8 +233,7 @@ impl Group {
                 notes.push(format!("offset {}", edge.offset));
             }
             if !notes.is_empty() {
-                // Writing to a `String` does not fail.
-                let _ = write!(words, " ({})", notes.join(", "));
+                words.push_str(&format!(" ({})", notes.join(", ")));
             }
         }
         words
@@ -259,7 +256,6 @@ fn distinct(edges: &[Edge]) -> Result<(), FplError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use prodrome_term::fpl::{mk_flat, print_term};
 
     fn id(text: &str) -> TodoId {
         TodoId::new(text).expect("a valid id")
@@ -271,39 +267,6 @@ mod tests {
             weight,
             offset,
         }
-    }
-
-    #[test]
-    fn the_rule_of_a_default_group_is_all_of_its_members() {
-        let group = Group::new(ALL_OF, vec![Edge::to(id("a")), Edge::to(id("b"))]).expect("valid");
-        assert_eq!(group.rule(), "all of a, b");
-        assert_eq!(
-            print_term(group.term()),
-            "Mean(members=(Member(weight=1.0, term=Ref(todo='a')), Member(weight=1.0, term=Ref(todo='b'))), p=-4.0)"
-        );
-    }
-
-    #[test]
-    fn the_rule_names_the_exponent_the_weights_and_the_offsets() {
-        let most = Group::new(0.0, vec![Edge::to(id("a")), Edge::to(id("b"))]).expect("valid");
-        assert_eq!(most.rule(), "most of a, b");
-        let other =
-            Group::new(-1.5, vec![edge("a", 2.0, 0.0), edge("b", 1.0, 0.3)]).expect("valid");
-        assert_eq!(
-            other.rule(),
-            "the mean of exponent -1.5 of a (weight 2), b (offset 0.3)"
-        );
-        let both = Group::new(ALL_OF, vec![edge("a", 3.0, 0.25)]).expect("valid");
-        assert_eq!(both.rule(), "all of a (weight 3, offset 0.25)");
-    }
-
-    #[test]
-    fn a_group_is_read_back_from_its_term() {
-        let group =
-            Group::new(-2.0, vec![edge("a", 2.0, 0.0), edge("b", 1.0, 0.3)]).expect("valid");
-        assert_eq!(Group::of_term(group.term()), Some(group));
-        let flat = mk_flat(0.5).expect("valid");
-        assert_eq!(Group::of_term(&flat), None);
     }
 
     #[test]

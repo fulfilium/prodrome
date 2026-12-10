@@ -137,6 +137,7 @@ impl Plan {
     ) -> Result<Plan, FplError> {
         let groups: BTreeMap<TodoId, Group> = entries
             .iter()
+            .filter(|entry| entry.is_open())
             .filter_map(|entry| {
                 let group = Group::of_term(in_force(entry.spec(), now))?;
                 Some((entry.key.clone(), group))
