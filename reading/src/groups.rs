@@ -100,6 +100,8 @@ impl Shape {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     groups: BTreeMap<TodoId, Group>,
+    /// For each todo, the groups whose own term names it as a member.
+    above: BTreeMap<TodoId, BTreeSet<TodoId>>,
     root: Root,
     prices: BTreeMap<TodoId, f64>,
     readings: BTreeMap<TodoId, Option<f64>>,
@@ -143,7 +145,8 @@ impl Plan {
                 Some((entry.key.clone(), group))
             })
             .collect();
-        let root = root_of(&groups);
+        let above = above_of(&groups);
+        let root = root_of(&groups, &above);
         let todos = todos_of(entries, &groups, now);
         let none = kernel::Plan::new();
         let tree_of = |id: &TodoId| -> Result<Expanded, FplError> {
@@ -180,6 +183,7 @@ impl Plan {
         }
         Ok(Plan {
             groups,
+            above,
             root,
             prices,
             readings,
@@ -196,6 +200,13 @@ impl Plan {
     #[must_use]
     pub fn group(&self, id: &TodoId) -> Option<&Group> {
         self.groups.get(id)
+    }
+
+    /// The groups that name the todo `id` as a member, in id order. These are
+    /// the groups directly above it, not every ancestor. A todo that no group
+    /// names has none.
+    pub fn groups_of(&self, id: &TodoId) -> impl Iterator<Item = &TodoId> {
+        self.above.get(id).into_iter().flatten()
     }
 
     /// The tree below the group `id`, where `id` is a group.
@@ -248,14 +259,24 @@ fn shape(groups: &BTreeMap<TodoId, Group>, id: &TodoId, path: &mut Vec<TodoId>) 
     }
 }
 
-fn root_of(groups: &BTreeMap<TodoId, Group>) -> Root {
-    let named: BTreeSet<&TodoId> = groups
-        .values()
-        .flat_map(|group| group.edges().iter().map(|edge| &edge.member))
-        .collect();
+/// For each todo that a group names, the groups that name it.
+fn above_of(groups: &BTreeMap<TodoId, Group>) -> BTreeMap<TodoId, BTreeSet<TodoId>> {
+    let mut above: BTreeMap<TodoId, BTreeSet<TodoId>> = BTreeMap::new();
+    for (id, group) in groups {
+        for edge in group.edges() {
+            above
+                .entry(edge.member.clone())
+                .or_default()
+                .insert(id.clone());
+        }
+    }
+    above
+}
+
+fn root_of(groups: &BTreeMap<TodoId, Group>, above: &BTreeMap<TodoId, BTreeSet<TodoId>>) -> Root {
     let roots: Vec<TodoId> = groups
         .keys()
-        .filter(|id| !named.contains(id))
+        .filter(|id| !above.contains_key(id))
         .cloned()
         .collect();
     match roots.as_slice() {

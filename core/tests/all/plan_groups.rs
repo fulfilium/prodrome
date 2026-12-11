@@ -175,6 +175,25 @@ fn a_resolved_group_is_a_todo_that_is_done() {
     assert!((price - want).abs() < 1e-12, "{price} against {want}");
 }
 
+/// A todo that two groups name has both groups, in id order. A group
+/// has the groups that name it, and a todo that no group names has none.
+#[test]
+fn a_todo_has_every_group_that_names_it_in_id_order() {
+    let mut shared = log(&[], 0.5);
+    shared.push(written("alpha", group(vec![edge("flights", 0.0)])));
+    let plan = plan_of(&shared);
+    let above = |todo: &str| -> Vec<String> {
+        plan.groups_of(&id(todo))
+            .map(|group| group.as_str().to_owned())
+            .collect()
+    };
+    assert_eq!(above("flights"), ["alpha", "trip"]);
+    assert_eq!(above("hotel"), ["trip"]);
+    assert_eq!(above("trip"), ["root"]);
+    assert!(above("root").is_empty());
+    assert!(above("unknown").is_empty());
+}
+
 #[test]
 fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     let plan = plan_of(&log(&["flights"], 0.5));

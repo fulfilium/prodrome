@@ -10,6 +10,14 @@ constructor's fields never change, in any release.
 
 ### Changed: calls that no longer compile (a minor change below 1.0)
 
+- **`view::list_order_by` takes a tie key.** The function has a new second
+  argument, `tie: impl Fn(&Entry<E>) -> K` with `K: Ord`. The order compares
+  the number, then the tie key, then `(genesis, key)`. `list_order` passes a
+  tie key that is always `()`, so its order does not change. A call that gave
+  no tie key adds `|_| ()` as the second argument. A program that lists the
+  rows of several stores gives the place of the row's store as the tie key.
+  NO STORED BYTE CHANGES.
+
 - **`Hash` is a `Copy` value of 32 bytes.** `prodrome_data::event::Hash`
   held its 32 bytes and a `String` of their 64 hex digits, so each copy of
   a name into a map or a set allocated. It now holds the 32 bytes alone,
@@ -40,6 +48,12 @@ constructor's fields never change, in any release.
   with a weight on each member (see "Added").
 
 ### Added
+
+- **`groups::Plan::groups_of`** gives, for a todo id, each open group whose
+  own term names the todo as a member, in id order. It gives the groups
+  directly above the todo, not every ancestor, and nothing for a todo that
+  no group names. `Plan::read` builds the map once from the groups it holds.
+  NO STORED BYTE CHANGES.
 
 - **Groups of todos, a price against the root, and the verbs for them**
   (laws 157 and 158, section 11 of `docs/design-plan-value.md`). A group is

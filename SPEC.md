@@ -1574,7 +1574,8 @@ FPL, below. A content record joins whoever wrote it.
    at `t`. A
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
-   or not linking, by `(genesis, id)`.
+   or not linking, by `(genesis, id)`. A reader may give a tie key: it
+   compares after the number and before `(genesis, id)`.
    THE WORDS OF A ROW name each call of its `spec` (§7.5) by the names of
    its own prodrome (§6, "The registers of a name"), read under the policy
    over every write; they change no value, and a name of another prodrome
