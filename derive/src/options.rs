@@ -34,6 +34,7 @@ enum Key {
     With,
     Sum,
     Crate,
+    Event,
 }
 
 impl Table for Key {
@@ -48,10 +49,11 @@ impl Table for Key {
         Key::With,
         Key::Sum,
         Key::Crate,
+        Key::Event,
     ];
     const UNKNOWN: &'static str = "unknown option of #[literal]: write one of `rename = \"...\"`, \
-                                   `new = path`, `default`, `skip`, `with = path`, `sum` or \
-                                   `crate = path`";
+                                   `new = path`, `default`, `skip`, `with = path`, `sum`, \
+                                   `crate = path` or `key = \"...\"`";
 
     fn word(self) -> &'static str {
         match self {
@@ -62,6 +64,7 @@ impl Table for Key {
             Key::With => "with",
             Key::Sum => "sum",
             Key::Crate => "crate",
+            Key::Event => "key",
         }
     }
 
@@ -71,6 +74,7 @@ impl Table for Key {
             Key::New => "a struct",
             Key::Default | Key::Skip | Key::With | Key::Sum => "a named field",
             Key::Crate => "a struct or an enum",
+            Key::Event => "an enum",
         }
     }
 
@@ -78,7 +82,7 @@ impl Table for Key {
         match place {
             Place::Record => &[Key::Rename, Key::New, Key::Crate],
             Place::Newtype => &[Key::New, Key::Crate],
-            Place::Sum => &[Key::Crate],
+            Place::Sum => &[Key::Crate, Key::Event],
             Place::Inner => &[],
             Place::Variant => &[Key::Rename],
             Place::Field => &[Key::Rename, Key::Default, Key::Skip, Key::With, Key::Sum],
@@ -110,6 +114,9 @@ pub struct Options {
     /// The path of the crate of the codec, for a program that does not
     /// import it as `prodrome`.
     pub krate: Option<Path>,
+    /// The stored name of the key's field, for an enum that is the body of
+    /// an event.
+    pub key: Option<LitStr>,
 }
 
 impl Options {
@@ -131,6 +138,7 @@ impl Options {
                 Key::Skip => set(&mut options.skip, span, word, span),
                 Key::Sum => set(&mut options.sum, span, word, span),
                 Key::Crate => set(&mut options.krate, meta.value()?.parse()?, word, span),
+                Key::Event => set(&mut options.key, meta.value()?.parse()?, word, span),
             }
         })?;
         Ok(options)

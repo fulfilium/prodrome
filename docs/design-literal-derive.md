@@ -61,13 +61,14 @@ floats differ from CPython's `repr`, which SPEC §2 requires.
   (`CONSTRUCTOR`), the values of the fields, and a read of a call whatever
   its name (`from_call`), which the event layer uses for a payload's record.
 - An enum has one constructor for each variant. A variant has named fields
-  or none, or it holds one record in its one unnamed field. A variant that
-  holds a record prints and reads as the record's call: `Email(Draft)`
-  prints `Email(to='ada')` when the constructor of `Draft` is `Email`. The
-  record's constructor is the variant's, so `rename` does not apply to
-  such a variant. The derive of the enum does not see the record's name,
-  so a check that the compiler evaluates refuses two variants whose
-  constructors have one name (`codec::distinct`).
+  or none, or it holds one record or one sum in its one unnamed field. A
+  variant that holds a record prints and reads as the record's call:
+  `Email(Draft)` prints `Email(to='ada')` when the constructor of `Draft` is
+  `Email`. The record's constructor is the variant's, so `rename` does not
+  apply to such a variant. The derive of the enum does not see the held
+  type's constructors, so a check that the compiler evaluates refuses two
+  variants whose constructors have one name (`codec::distinct`). A variant
+  that holds a sum is described in "A variant that holds a sum".
 - A struct with one unnamed field is a newtype, and its literal is its
   field's.
 
@@ -92,7 +93,7 @@ other than one record, an enum without variants, a union, two constructors of on
 two fields of one constructor with one name, a stored name that the
 grammar cannot read, two fields marked `sum` in one struct, a field name
 that is both the struct's and a variant's, and two variants that hold
-records with one constructor's name.
+types with a constructor of one name.
 
 ## The path of the core
 
@@ -206,8 +207,8 @@ in parallel with the core's other dependencies.
 
 The event layer (`TodoEvent` and the envelopes) stays hand-written. It is
 generic over the payload, and its record kind takes its name from the
-payload. A derive for a generic type, and for the head of an event in
-`schema::headed`, is left for later work.
+payload. A derive for a generic type is left for later work. The derive writes the
+stored form of a body of `schema::headed` (see "The body of an event" below).
 
 ## Additions for a host's hand-written codecs
 
@@ -256,21 +257,131 @@ the derive would need to take it.
   that a set has one print. A read in any order accepts more literals,
   which is a second language. A host gives such a field its own codec with
   `#[literal(with = path)]`, which the derive takes today.
-- **An event head, a body of `schema::headed`.** A record with a
-  `#[literal(sum)]` field prints the same calls as an `Event<B>`. The
-  derive does not write `Body`: its `EVENTS`, `fields` and `parse`. It
-  would need an impl of those three from a derived `Sum`: `EVENTS` from
-  `headed_table` with the key's fields, `at` and `actor` as the head;
-  `fields` from `Sum::arm`; and `parse` from `Sum::from_arm` and three
-  reads of the head. `writes`, `asks` and `admits` stay the host's.
 - **A generic record, such as `Patch<A>`.** The derive refuses a generic
   type. It would need to add the bound `A: Literal` to each type parameter
   of the impls. A record with a sum would also need its compile-time check
   of field names moved into an associated constant, because a `const _`
   item cannot name a type parameter.
-- **A sum where one variant prints two constructors.** A variant prints
-  one constructor, or the one constructor of the record that it holds. A
-  variant that holds a sum, and prints that sum's constructors, would need
-  the held sum's table in the outer sum's `CONSTRUCTORS`, which a `const`
-  function can join as `headed_table` does, and a read that asks the held
-  sum's table for the name of the call.
+
+## A variant that holds a sum
+
+A variant of a derived sum can hold one value whose type is a derived
+record or a derived sum. The variant prints and reads as the held value's
+calls. The held sum keeps its own constructors, so one variant can print
+several constructors. For example, `Asked(AskKind)` prints
+`AskedForget(...)`, `AskedRetract(...)` and every other constructor of
+`AskKind`.
+
+The derive of the outer sum does not see the declaration of the held type,
+so it asks the held type for everything:
+
+1. **The table.** The outer sum's `CONSTRUCTORS` is the list of the
+   constructors of each variant in order. A variant with fields of its own
+   gives one constructor, and a variant that holds a type gives that type's
+   `CONSTRUCTORS`. `codec::joined_len` and `codec::joined` build the list
+   when the program compiles, as `headed_table` builds the table of a
+   record with a sum. They need no allocation and no run-time work.
+2. **The print.** The variant prints with `Sum::arm` of the held value, and
+   its `Sum::position` is the number of constructors of the variants before
+   it, plus the position in the held value.
+3. **The read.** An arm of the read matches a call whose name is in the held
+   type's `CONSTRUCTORS`, and reads the call with `Sum::from_arm` of the
+   held type. The held sum refuses a call whose fields do not read.
+4. **The check.** `codec::distinct` runs on the joined table in a `const`
+   item. Two variants whose tables share a constructor name are refused
+   when the program compiles.
+
+A held record is the case of a sum with one constructor. The core gives
+every `Record` a `Sum` impl (`arm` is `CONSTRUCTOR` with `values`,
+`position` is 0, and `from_arm` is `from_call`), so the derive has one code path for a held
+record and a held sum, and it does not need to know which one the field's
+type is. A type that implements `Record` by hand must list its constructor
+in `Literal::CONSTRUCTORS`, as a derived record does. The read of a variant
+that holds a type uses that list to choose the variant.
+
+`rename` does not apply to a variant that holds a type, because the held
+type gives the names. The print, the stored form and the accepted language
+of every type that exists today do not change: a held record has the same
+table, the same print and the same read as before.
+
+## The body of an event
+
+A body of `schema::headed` is a type `B: Body`. An `Event<B>` prints as
+`Constructor(<key>, at, actor, <body fields>)`. A host with a body enum
+wrote three items of `Body` by hand for it: `EVENTS`, `fields` and
+`parse`. All three follow from the enum's `Sum` and from the stored name of
+the key's field. The derive writes them from the enum:
+
+```rust
+#[derive(Literal)]
+#[literal(key = "note")]
+enum Said {
+    Remembered { text: String },
+    #[literal(rename = "Gone")]
+    Forgotten { why: String },
+}
+```
+
+The option `key = "name"` on an enum says that the enum is the body of
+events whose key is stored as `name`. The head of each constructor is then
+`name`, `at` and `actor`, followed by the variant's fields. The derive
+writes `Sum` as before, and it also writes an impl of
+`schema::headed::Stored`. A trait is needed because Rust has no partial
+impl of `Body`: `Body` also holds `writes`, `asks`, `admits` and four
+associated types, which only the host knows.
+
+`Stored: Body + Sum` holds:
+
+- `KEY`, the stored name of the key's field.
+- `HEADED`, which the derive builds with `headed_table`, with the head
+  `[KEY, "at", "actor"]` and the constructors of the sum. A `const` item
+  next to the impl refuses a variant that has a field named `KEY`, `at` or
+  `actor`, as the derive of a record with a sum does. The host gives
+  `HEADED` to `Body::EVENTS`.
+- `headed_arm`, one function of the core for every body: the constructor
+  of the variant from `HEADED`, and the values of the variant's fields. The
+  host gives it to `Body::fields`. A print of an event needs the
+  constructor with the head, and `Sum::arm` gives the constructor without
+  it. `headed_arm` finds the entry of `HEADED` with `Sum::position`, a new
+  method of `Sum` that gives the place of the variant's constructor in
+  `Literal::CONSTRUCTORS`. A name lookup would need a case for a missing
+  name, and the position has no such case.
+- `parse_event`, one function of the core for every body: it reads the body
+  with `Sum::from_arm`, then the three head fields with `Fields::get`, and
+  builds the event with `Event::new`. Its bound is `Self::Key: Literal`. The
+  host gives it to `Body::parse`.
+
+The host's `Body` impl forwards three items, and keeps the rest:
+
+```rust
+impl Body for Said {
+    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
+    fn fields(&self) -> (Constructor, Vec<Value>) { self.headed_arm() }
+    fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+        <Self as Stored>::parse_event(fields)
+    }
+    // type Key, Register, Registers, Refusal, NAME, writes, asks, admits
+}
+```
+
+The key is one field with a `Literal` type. A key of several fields
+(`KeyFields` implemented by hand) is not a shape of this derive: the host
+writes `Body` by hand for it. A host does not call `headed_table`,
+`headed_names` or `headed_len`; they stay `#[doc(hidden)]`.
+
+The refusals are the ones that the hand-written body gave. A call whose
+name no variant has is refused as `<Name> is not one of <Sum>'s
+constructors`, and a missing field is refused as `C(...) is missing f`.
+A read reads the body first, as the read of a record with a sum does, then
+`key`, `at` and `actor` in this order. A call that lacks the key and a field
+of the body therefore refuses the body's field first.
+
+### How it is tested
+
+- A property over the derived examples: for every constructor in the
+  derived table, the print of a value reads back as the same value, and the
+  value prints to the same bytes (`derive.rs`).
+- Golden lines for one body, written by hand and not by the derive. The
+  test compares the derive's prints and reads with these lines.
+- A `const` assertion is the check for two held sums that share a
+  constructor name; the derive's page has a `compile_fail` example of it.

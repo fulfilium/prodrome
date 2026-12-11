@@ -24,7 +24,9 @@ pub use pinned::assert_pinned;
 pub use prodrome_derive::Literal;
 pub(crate) use record::required;
 pub use record::{call, call_of, read, read_or_default, Reader, Record, Site};
-pub use sum::{distinct, headed_len, headed_names, headed_table, names_field, Sum};
+pub use sum::{
+    distinct, headed_len, headed_names, headed_table, joined, joined_len, lists, names_field, Sum,
+};
 
 /// A constructor's name and its fields in printed order.
 pub type Constructor = (&'static str, &'static [&'static str]);
@@ -98,7 +100,7 @@ impl<'v> Fields<'v> {
         constructors: &[Constructor],
     ) -> Result<Self, ProdromeError> {
         let call = call(value)?;
-        if constructors.iter().any(|(name, _)| *name == call.name) {
+        if lists(constructors, &call.name) {
             Ok(Self { call })
         } else {
             Err(no_arm(sum, &call.name))

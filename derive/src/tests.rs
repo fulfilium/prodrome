@@ -22,20 +22,20 @@ fn a_variant_with_other_than_one_unnamed_field_is_refused() {
     ] {
         assert_eq!(
             refusal(&input),
-            "a variant with unnamed fields holds exactly one record: write \
-             `Circle(Record)`, or name the fields as `Circle { name: Type }`"
+            "a variant with unnamed fields holds exactly one record or sum: write \
+             `Circle(Held)`, or name the fields as `Circle { name: Type }`"
         );
     }
 }
 
 #[test]
-fn a_variant_that_holds_a_record_takes_its_constructor() {
+fn a_variant_that_holds_a_type_takes_its_constructors() {
     assert_eq!(
         refusal(&parse_quote! {
             enum Proposal { #[literal(rename = "Mail")] Email(Draft) }
         }),
-        "`Email` holds a record, and the record's constructor is the variant's: \
-         remove `rename`, and rename the record instead"
+        "`Email` holds a type, and the type's constructors are the variant's: \
+         remove `rename`, and rename the type's constructor instead"
     );
     assert_eq!(
         refusal(&parse_quote! { enum Proposal { Email(#[literal(default)] Draft) } }),
@@ -217,5 +217,39 @@ fn the_crate_option_applies_to_a_type_only() {
             #[literal(crate = core_lib, crate = core_lib)] struct Review { by: String }
         }),
         "`crate` is given twice"
+    );
+}
+
+#[test]
+fn the_key_option_names_the_key_of_the_body_of_an_event() {
+    assert_eq!(
+        refusal(&parse_quote! { #[literal(key = "note")] struct Review { by: String } }),
+        "`key` does not apply to a struct with named fields; it applies to an enum"
+    );
+    assert_eq!(
+        refusal(&parse_quote! {
+            #[literal(key = "note", key = "note")] enum Said { Gone }
+        }),
+        "`key` is given twice"
+    );
+    for name in ["at", "actor"] {
+        assert_eq!(
+            refusal(
+                &syn::parse_str(&format!(
+                    "#[literal(key = \"{name}\")] enum Said {{ Gone }}"
+                ))
+                .expect("an enum")
+            ),
+            format!(
+                "`{name}` is a field of the head of every event, beside the key: give the key \
+                 of `Said` another name"
+            )
+        );
+    }
+    assert_eq!(
+        refusal(&parse_quote! { #[literal(key = "2nd")] enum Said { Gone } }),
+        "`2nd` cannot be a stored name: a stored name is ASCII letters, digits and `_`, does \
+         not start with a digit, and is not `None`, `True`, `False`, `datetime` or \
+         `timedelta`. Give another name with #[literal(rename = \"...\")]"
     );
 }
