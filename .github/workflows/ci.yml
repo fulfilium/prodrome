@@ -11,9 +11,9 @@
 #   main and in the nightly run each runs its full count, the nightly with
 #   fresh seeds. Then the binary those tests ran reads the roadmap.
 # - `nix`: the gate, `nix flake check`, in the sandbox: the same suites at
-#   their full counts, the wasm, the viewer, Typst and the release binaries.
+#   their full counts, the wasm and the release binaries.
 #   It runs on pull requests too, slower and beside the loop, so a change
-#   that breaks only the wasm or the viewer is seen before the merge, and its
+#   that breaks only the wasm is seen before the merge, and its
 #   store paths reach the public bmabsout.cachix.org cache, so main's run of
 #   the merged tree finds them built. Not in the nightly run: a check is a
 #   function of its sources, and main's run already holds the verdict.
@@ -139,5 +139,5 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
       # `cargo test` over the workspace and clippy at -D warnings, both in the
       # sandbox (checks.prodrome-workspace), and every package built as a
-      # check: the wasm, the viewer, Typst, and the two release binaries.
+      # check: the wasm and the two release binaries.
       - run: nix flake check --print-build-logs

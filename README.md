@@ -298,7 +298,8 @@ documentation lists the forms and the options.
   [`roadmap-data`](https://github.com/fulfilium/prodrome/tree/roadmap-data)
   branch.
 - [The viewer](docs/viewer.md) shows the roadmap in the browser, on
-  [GitHub Pages](https://fulfilium.github.io/prodrome/).
+  [GitHub Pages](https://fulfilium.github.io/prodrome/), with the Prosopon
+  store viewer.
 - Run `cargo doc --open` to read the API documentation.
 
 ## Contributing

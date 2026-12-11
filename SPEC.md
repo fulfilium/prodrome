@@ -4071,13 +4071,11 @@ Law 87 is §6.7's existence of a todo, read by every list.
     instant of the events that name its todo; the rows that exist at `t`
     are exactly the todos that an event dated at or before `t` names, a
     `Created`, a content record or any other kind; and every row whose
-    outcome binds at `t` exists at `t`. The command line's `list` and the
-    viewer's list keep exactly these rows, open and closed.
+    outcome binds at `t` exists at `t`. A list keeps
+    exactly these rows, open and closed.
     `fold_laws.rs::an_item_exists_from_its_first_event_whatever_its_kind`;
     at the command line,
-    `cli/tests/verbs.rs::an_item_made_by_content_records_alone_is_listed`;
-    in the viewer, the store `delta` of `viewer/test/stores.mjs`, and the
-    hosted build's `viewer/test/smoke.mjs`.
+    `cli/tests/verbs.rs::an_item_made_by_content_records_alone_is_listed`.
 
 Laws 88 to 91 are a digest's view under two waters (design §6.5, the
 replay above law 46), over the generated logs, summaries and costs of
@@ -5158,15 +5156,14 @@ objects are written, removed and damaged between the writes of the manifest.
     an array of object names gives one `manifest` finding and no other
     finding of the manifest. A store with no `index.json` has no finding of
     the manifest, and `manifest()` changes no file of `objects/` and no
-    finding of any other kind. The viewer's reader of `index.json` reads
+    finding of any other kind. A reader of `index.json` reads
     the file as exactly the names that `objects/` held when it was written.
     `manifest.rs::law_141_the_manifest_and_verify_agree_on_the_files_of_objects`,
     `manifest.rs::a_store_with_no_manifest_verifies_as_before`,
     `verbs.rs::manifest_writes_the_sorted_names_of_the_objects`,
     `verbs.rs::verify_refuses_an_object_that_the_manifest_does_not_list`,
     `verbs.rs::verify_refuses_a_name_that_the_manifest_lists_and_the_store_lacks`,
-    `finding_kinds.rs::the_finding_vectors_read_as_frozen`,
-    `viewer/test/manifest.test.ts`.
+    `finding_kinds.rs::the_finding_vectors_read_as_frozen`.
 
 Laws 142 to 145 are the sealed slots (§3, "A sealed slot"), over the
 deposit schema of the tests, whose events hold slots. Laws 143 and 145 run

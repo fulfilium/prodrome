@@ -54,7 +54,7 @@ UNTRACKED = {
 
 # A path that a design note names as it was when the note was written. The
 # value is where the file is now, or `None` for a file that a note proposed
-# and no commit made.
+# and no commit made, or that a commit deleted.
 HISTORICAL = {
     "core/src/registers.rs": "dag/src/registers.rs",
     "core/src/fold.rs": "reading/src/fold.rs",
@@ -70,6 +70,11 @@ HISTORICAL = {
     "store/husk.rs": "data/src/husk.rs",
     "fold/write.rs": "todo/src/todo/write.rs",
     "store/directory.rs": None,
+    "viewer/assemble.sh": ".github/scripts/assemble-site.sh",
+    # Deleted with this repository's own viewer.
+    "typst/": None,
+    "typst/lib.typ": None,
+    "/data.json": None,
 }
 
 

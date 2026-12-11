@@ -43,7 +43,7 @@ toolchain.
   full number of cases. The nightly run also uses new random seeds.
 - The `nix` job is the gate. It runs `nix flake check`. This runs all of the
   checks above with the full number of cases, in the nix sandbox. It also
-  builds the wasm, the viewer, the Typst package, and the release binaries.
+  builds the wasm and the release binaries.
   The job runs on pull requests and on main, and it uploads its results to
   the public `bmabsout` Cachix cache.
 
@@ -164,19 +164,14 @@ wasm/         prodrome-wasm, the core compiled for the browser with the
 conformance/  the vectors, in the grammar of SPEC section 2
 docs/         the guide, the design notes, and these pages
 .github/      the CI, the workflows that mirror and price issues, and the
-              workflow that publishes the viewer
+              workflow that publishes the Prosopon viewer with the roadmap
 SPEC.md       the specification
 
               OPTIONAL PARTS. Nothing above depends on them:
 github/       prodrome-github, the binary that mirrors GitHub issues into a store
-typst-wasm/   Typst compiled for the browser, in its own workspace
-typst/        prodrome-typst, the Typst package of page layouts
-viewer/       the static web app that GitHub Pages publishes
 ```
 
 **The core does not depend on a markup language.** `core/` and `cli/` store
 the text of a record as an opaque string. They never parse it as Typst,
 Markdown, or any other format. The issue mirror writes issue titles as
-plain text. The viewer displays a store whose items contain Typst. The
-viewer is an optional part on top of the core, and an example of how to use
-the core.
+plain text.

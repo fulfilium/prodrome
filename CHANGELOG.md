@@ -8,6 +8,22 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Removed: this repository's own viewer
+
+- **The GitHub Pages site shows the Prosopon store viewer.** The workflow
+  `.github/workflows/pages.yml` builds the `prosopon-viewer` package of the
+  repository `fulfilium/prosopon` at a fixed revision, and copies the objects of
+  `roadmap-data` beside it. This repository no longer holds a viewer: the
+  directories `viewer/`, `typst-wasm/` and `typst/`, the flake packages
+  `prodrome-viewer`, `prodrome-typst-wasm`, `prodrome-typst-wasm-views`,
+  `prodrome-typst-wasm-editor` and `prodrome-typst-examples`, the checks of
+  the Typst code, and the flake input `typst-design` are deleted. The
+  script that puts the objects beside the page is now
+  `.github/scripts/assemble-site.sh`. Links to the old site keep working: the
+  address grammar is the same. The new page has no editor on the item page,
+  no selection of text by dragging, and no glyphs outside the Latin, Greek
+  and Cyrillic ranges. NO STORED BYTE CHANGES.
+
 ### Changed: calls that no longer compile (a minor change below 1.0)
 
 - **`codec::Sum` has a required method `position`.** The method gives the
