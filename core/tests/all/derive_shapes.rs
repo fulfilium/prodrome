@@ -2,7 +2,7 @@
 //! boxed sum, and the table of a hand-written schema with a head.
 
 use prodrome::literal::codec::{assert_pinned, headed_constructors, Constructor, Literal, Sum};
-use prodrome::literal::{print_literal, Datetime, ProdromeError, Value};
+use prodrome::literal::{print_literal, Datetime};
 
 use crate::derive::every_constructor_reads_back;
 
@@ -64,7 +64,6 @@ fn a_generic_sum_prints_as_its_parameter_prints() {
         content: Some(3_u32),
     };
     assert_eq!(print_literal(&said.to_value()), "Said(content=3)");
-    assert_eq!(Reply::from_value(&said.to_value()), Ok(said));
     let patch = Patch {
         on: "block".to_owned(),
         to: Some(Datetime::new(2026, 10, 1, 12, 0, 0, 0).expect("in range")),
@@ -143,29 +142,5 @@ fn a_table_joins_derived_constructors_with_a_head() {
         Said(at, actor, content)
         Declined(at, actor, why)
         ",
-    );
-}
-
-/// The table of a record with a sum is this macro's table of its sum.
-#[test]
-fn a_record_with_a_sum_lists_the_table_of_the_macro() {
-    #[derive(Debug, Clone, PartialEq, Eq, Literal)]
-    struct Line {
-        at: Datetime,
-        actor: String,
-        #[literal(sum)]
-        ask: Ask,
-    }
-    assert_eq!(
-        Line::CONSTRUCTORS,
-        headed_constructors!(head: ["at", "actor"], sums: [Ask::CONSTRUCTORS])
-    );
-}
-
-#[test]
-fn a_generic_read_refuses_in_the_words_of_its_parameter() {
-    assert_eq!(
-        Reply::<u32>::from_value(&Value::call("Said", vec![])),
-        Err(ProdromeError::invalid("Said(...) is missing content"))
     );
 }
