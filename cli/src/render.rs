@@ -142,7 +142,7 @@ fn open_rows<'a>(reading: &'a Reading, plan: &Plan) -> Vec<&'a Row> {
         .iter()
         .filter(|entry| entry.is_open() && entry.exists_at(reading.rows.at()))
         .collect();
-    rows.sort_by(|a, b| list_order_by(|entry| number(plan, entry), a, b));
+    rows.sort_by(|a, b| list_order_by(|entry| number(plan, entry), |_| (), a, b));
     rows
 }
 

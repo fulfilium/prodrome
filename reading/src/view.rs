@@ -420,14 +420,18 @@ impl<P: Payload> Entry<TodoEvent<P>> {
 /// The list order of SPEC §6.7: ascending in value, ties by (genesis, id),
 /// then every row with no number, by (genesis, id).
 pub fn list_order<E: Row>(a: &Entry<E>, b: &Entry<E>) -> Ordering {
-    list_order_by(|entry| entry.value().ok().flatten(), a, b)
+    list_order_by(|entry| entry.value().ok().flatten(), |_| (), a, b)
 }
 
 /// The list order of [`list_order`], with the number of each row given by
-/// `number`: a program that lists rows by another number than the row's own
-/// value, such as a price in a plan, gives it here.
-pub fn list_order_by<E: Row>(
+/// `number` and a tie key given by `tie`. A program that lists rows by
+/// another number than the row's own value, such as a price in a plan, gives
+/// it as `number`. A program that lists the rows of several stores gives the
+/// place of the row's store as `tie`. The order compares the number first,
+/// then `tie`, then `(genesis, key)`.
+pub fn list_order_by<E: Row, K: Ord>(
     number: impl Fn(&Entry<E>) -> Option<f64>,
+    tie: impl Fn(&Entry<E>) -> K,
     a: &Entry<E>,
     b: &Entry<E>,
 ) -> Ordering {
@@ -437,6 +441,7 @@ pub fn list_order_by<E: Row>(
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     }
+    .then_with(|| tie(a).cmp(&tie(b)))
     .then_with(|| (&a.genesis, &a.key).cmp(&(&b.genesis, &b.key)))
 }
 
