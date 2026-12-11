@@ -97,6 +97,25 @@ constructor's fields never change, in any release.
   the terms in force builds a `Groups` in place of a `Plan`.
   NO STORED BYTE CHANGES.
 
+- **`#[derive(Literal)]` takes a type with type parameters.** Each impl
+  bounds each type parameter by `Literal`, so `Reply<C>` derives and prints
+  as the same sum with the type of `C` in its fields. The derive refuses a
+  variant that holds a type that names a parameter, and a field marked
+  `sum` whose type names one, because the length of a table of constructors
+  cannot depend on a parameter. A body of an event, with `key`, takes no
+  parameter. NO STORED BYTE CHANGES.
+- **`Box<T>` is a `Literal`, and a variant of a derived sum can hold a
+  `Box`.** A box prints and reads as the value in it, and takes the
+  constructors of that value. A variant `Asked(Box<S>)` prints and reads as
+  `Asked(S)` does. NO STORED BYTE CHANGES.
+- **`codec::headed_constructors!` lists derived constructors with a head.**
+  The macro gives a `&'static [Constructor]`: the constructors of the given
+  sums, one after the other, each with the head fields in front of its own
+  fields. A hand-written `Schema` gives the table to its own `Body::EVENTS`
+  or vocabulary and does not copy the constructors. The program does not
+  compile if a head field has the name of a field of a constructor. The
+  derive of a record with a sum and of a body uses the same macro. NO STORED
+  BYTE CHANGES.
 - **The derive writes the stored form of a body of `schema::headed`.** An
   enum with `#[literal(key = "name")]` is the body of events whose key is
   stored as `name`. The derive writes `schema::headed::Stored`, whose

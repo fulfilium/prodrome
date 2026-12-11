@@ -87,13 +87,14 @@ floats differ from CPython's `repr`, which SPEC §2 requires.
   field name that is both the struct's and a variant's is refused by a
   check that the compiler evaluates, and not by the macro.
 
-The derive refuses, with a message that says what to write: a generic type,
-a struct with two or more unnamed fields, a variant with unnamed fields
+The derive refuses, with a message that says what to write: a struct with
+two or more unnamed fields, a variant with unnamed fields
 other than one record, an enum without variants, a union, two constructors of one sum with one name,
 two fields of one constructor with one name, a stored name that the
 grammar cannot read, two fields marked `sum` in one struct, a field name
-that is both the struct's and a variant's, and two variants that hold
-types with a constructor of one name.
+that is both the struct's and a variant's, two variants that hold
+types with a constructor of one name, a held type or a sum field whose type
+names a type parameter, and a body of an event with a type parameter.
 
 ## The path of the core
 
@@ -207,8 +208,7 @@ in parallel with the core's other dependencies.
 
 The event layer (`TodoEvent` and the envelopes) stays hand-written. It is
 generic over the payload, and its record kind takes its name from the
-payload. A derive for a generic type is left for later work. The derive writes the
-stored form of a body of `schema::headed` (see "The body of an event" below).
+payload.
 
 ## Additions for a host's hand-written codecs
 
@@ -257,11 +257,71 @@ the derive would need to take it.
   that a set has one print. A read in any order accepts more literals,
   which is a second language. A host gives such a field its own codec with
   `#[literal(with = path)]`, which the derive takes today.
-- **A generic record, such as `Patch<A>`.** The derive refuses a generic
-  type. It would need to add the bound `A: Literal` to each type parameter
-  of the impls. A record with a sum would also need its compile-time check
-  of field names moved into an associated constant, because a `const _`
-  item cannot name a type parameter.
+- **A type whose table of constructors depends on a type parameter.** A
+  variant that holds `Wrapped<C>`, and a field marked `sum` of the type
+  `Kind<A>`, take the constructors of a type that names a parameter. The
+  table is an array, and the compiler must know the length of an array
+  without the parameter. A table with a length that the compiler can find
+  for each parameter needs a feature of Rust that is not stable.
+- **A body of an event with a type parameter.** The table of the body and
+  its head is built from the body's own constructors, which a `const` item
+  cannot name where the body has a parameter.
+
+## A type with parameters
+
+A type with type parameters derives. The derive gives each impl the
+parameters of the type, and it adds the bound `Literal` to each type
+parameter, besides the bounds that the type declares. The print and the
+read of a field of the type `C` call `C`'s impl, so `Reply<String>` prints
+as the same sum with a `String` in place of `C`, and the stored form of a
+generic type is the form of each type that it names.
+
+The tables are `const` items. A `const` item inside an impl cannot name the
+impl's parameters. A table that holds the constructors of the variants'
+own fields does not name them, because a field's type is not in the table.
+A table that lists the constructors of a held type, or of the type of a
+field marked `sum`, calls that type's `CONSTRUCTORS`. The length of that
+list is a type of an array, so a type parameter in the held type would make
+the length depend on the parameter. The derive refuses this case with a
+message, and the case stays in the list above. The check of two constructors
+of one name does not name the type, so it works for a generic type.
+
+## A variant that holds a box
+
+`Box<T>` has a `Literal` impl: it prints and reads as the `T` in it, and
+its `CONSTRUCTORS` are those of `T`. A variant that holds a box needs more
+than this impl. The variant calls `Sum` of the held type, and the core gives
+`Sum` to every `Record` with one blanket impl. A second blanket impl of
+`Sum` for `Box<S>` would overlap the first, because `Box` is a fundamental
+type, and a program that depends on the core could implement `Record` for a
+`Box` of its own type. The derive instead takes the type inside a variant's
+`Box`, reads and prints with that type's `Sum`, and builds the variant with
+`Into`, which gives a `Box` from its content. A variant `Asked(Box<S>)`
+therefore has the table, the print, the position and the read of
+`Asked(S)`.
+
+## A table with a head
+
+An event that a `Body` prints starts with a head of fields: the key, `at`
+and `actor`. The derive of a record with a sum and of a body builds the
+table of such constructors with the head in front of each constructor's own
+fields. A hand-written schema over derived sums needs the same table for its
+own head, and it must not copy the constructors. The macro
+`codec::headed_constructors!` builds the table when the program compiles:
+
+```rust
+const EVENTS: &[Constructor] = headed_constructors!(
+    head: ["at", "actor"],
+    sums: [Ask::CONSTRUCTORS, Reply::CONSTRUCTORS],
+);
+```
+
+The `sums` are lists of constructors, joined one after the other, and the
+head fields are string literals. The compiler refuses a head field that is
+also a field of a constructor. The derive uses this macro, so a derived
+table and a hand-written one come from the same code. The `const` functions
+that the macro calls (`joined`, `headed_names` and the others) stay
+`#[doc(hidden)]`, and a host calls only the macro.
 
 ## A variant that holds a sum
 
@@ -367,7 +427,9 @@ impl Body for Said {
 The key is one field with a `Literal` type. A key of several fields
 (`KeyFields` implemented by hand) is not a shape of this derive: the host
 writes `Body` by hand for it. A host does not call `headed_table`,
-`headed_names` or `headed_len`; they stay `#[doc(hidden)]`.
+`headed_names` or `headed_len`; they stay `#[doc(hidden)]`. A host that
+writes `Body` by hand, and whose events print with a head, builds its table
+with `headed_constructors!` (see "A table with a head").
 
 The refusals are the ones that the hand-written body gave. A call whose
 name no variant has is refused as `<Name> is not one of <Sum>'s

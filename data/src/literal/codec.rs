@@ -15,11 +15,13 @@ use chrono::NaiveDate;
 use super::{Call, Datetime, Int, ProdromeError, Value};
 
 pub mod blank_field;
+mod head;
 mod pinned;
 mod record;
 mod sum;
 pub mod text_field;
 
+pub use crate::headed_constructors;
 pub use pinned::assert_pinned;
 pub use prodrome_derive::Literal;
 pub(crate) use record::required;
@@ -381,6 +383,23 @@ impl<T: Literal> Literal for Option<T> {
             Value::None => Ok(None),
             other => T::from_field(other, context).map(Some),
         }
+    }
+}
+
+/// A box prints and reads as the value in it.
+impl<T: Literal> Literal for Box<T> {
+    const CONSTRUCTORS: &'static [Constructor] = T::CONSTRUCTORS;
+
+    fn to_value(&self) -> Value {
+        T::to_value(self)
+    }
+
+    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+        T::from_value(value).map(Box::new)
+    }
+
+    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+        T::from_field(value, context).map(Box::new)
     }
 }
 

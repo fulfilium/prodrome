@@ -4,11 +4,13 @@
 
 use std::collections::BTreeSet;
 
-use proc_macro2::{Ident, Span};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+use quote::ToTokens;
 use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{
-    parse_quote, Data, DeriveInput, Error, Fields, FieldsUnnamed, LitStr, Path, Result, Type,
+    parse_quote, Data, DeriveInput, Error, Fields, FieldsUnnamed, GenericArgument, GenericParam,
+    Generics, LitStr, Path, PathArguments, Result, Type,
 };
 
 use crate::options::{Options, Place};
@@ -19,6 +21,9 @@ pub struct Derived {
     /// The path of the crate of the codec: `::prodrome`, or the path that
     /// `#[literal(crate = path)]` gives.
     pub root: Path,
+    /// The parameters of the type. The impls bound each type parameter by
+    /// `Literal`.
+    pub generics: Generics,
     pub shape: Shape,
 }
 
@@ -77,8 +82,9 @@ pub struct Variant {
 pub enum Arm {
     /// A constructor of its own, with the variant's named fields.
     Own(Constructor),
-    /// The calls of the record or sum of this type, the variant's one
-    /// unnamed field: that type's constructors, with their fields.
+    /// The calls of the record or sum of this type: that type's
+    /// constructors, with their fields. The type is the variant's one
+    /// unnamed field, or the type in its `Box`.
     Holds(Type),
 }
 
@@ -152,16 +158,6 @@ impl Derived {
     /// does not apply. Each message says what to write instead.
     pub fn parse(input: &DeriveInput) -> Result<Derived> {
         let ident = input.ident.clone();
-        if !input.generics.params.is_empty() {
-            return Err(Error::new(
-                input.generics.span(),
-                format!(
-                    "#[derive(Literal)] does not support a generic type: implement \
-                     `Literal` for `{ident}` by hand, or derive it for a type without \
-                     parameters"
-                ),
-            ));
-        }
         let (root, shape) = match &input.data {
             Data::Struct(data) => match &data.fields {
                 Fields::Named(_) | Fields::Unit => {
@@ -191,10 +187,21 @@ impl Derived {
                 distinct_constructors(&ident, &variants)?;
                 let shape = match options.key {
                     None => Shape::Sum(variants),
-                    Some(key) => Shape::Body(Body {
-                        variants,
-                        key: event_key(&ident, key)?,
-                    }),
+                    Some(key) => {
+                        if !input.generics.params.is_empty() {
+                            return Err(Error::new(
+                                input.generics.span(),
+                                format!(
+                                    "the body of an event has no parameters: make `{ident}` a \
+                                     type without parameters"
+                                ),
+                            ));
+                        }
+                        Shape::Body(Body {
+                            variants,
+                            key: event_key(&ident, key)?,
+                        })
+                    }
                 };
                 (root, shape)
             }
@@ -205,8 +212,68 @@ impl Derived {
                 ))
             }
         };
-        Ok(Derived { ident, root, shape })
+        let generics = input.generics.clone();
+        for held in tabled(&shape) {
+            parameter_free(&ident, &generics, held)?;
+        }
+        Ok(Derived {
+            ident,
+            root,
+            generics,
+            shape,
+        })
     }
+}
+
+/// The types whose constructors the table of the derived type lists: the
+/// types that its variants hold, and the type of its field marked `sum`.
+fn tabled(shape: &Shape) -> Vec<&Type> {
+    match shape {
+        Shape::Sum(variants) | Shape::Body(Body { variants, .. }) => variants
+            .iter()
+            .filter_map(|variant| match &variant.arm {
+                Arm::Holds(held) => Some(held),
+                Arm::Own(_) => None,
+            })
+            .collect(),
+        Shape::Headed(headed) => vec![&headed.sum.ty],
+        Shape::Record(_) | Shape::Newtype(_) => Vec::new(),
+    }
+}
+
+/// Refuses a type `held` that names a type or const parameter of `generics`.
+/// The table of constructors is an array whose length the compiler must know
+/// without the parameter, and the length of the held type's table can depend
+/// on it.
+fn parameter_free(ident: &Ident, generics: &Generics, held: &Type) -> Result<()> {
+    let params: BTreeSet<&Ident> = generics
+        .params
+        .iter()
+        .filter_map(|param| match param {
+            GenericParam::Type(param) => Some(&param.ident),
+            GenericParam::Const(param) => Some(&param.ident),
+            GenericParam::Lifetime(_) => None,
+        })
+        .collect();
+    match named(held.to_token_stream(), &params) {
+        None => Ok(()),
+        Some(param) => Err(Error::new(
+            held.span(),
+            format!(
+                "the constructors of `{ident}` are a table whose length cannot depend on the \
+                 parameter `{param}`: use a type that does not name `{param}` here"
+            ),
+        )),
+    }
+}
+
+/// The first of `params` that `tokens` name.
+fn named(tokens: TokenStream, params: &BTreeSet<&Ident>) -> Option<Ident> {
+    tokens.into_iter().find_map(|token| match token {
+        TokenTree::Ident(ident) => params.contains(&ident).then_some(ident),
+        TokenTree::Group(group) => named(group.stream(), params),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => None,
+    })
 }
 
 /// The options of the type `input`, which stands at `place`, and the path
@@ -277,7 +344,7 @@ fn variant(variant: &syn::Variant) -> Result<Variant> {
                         ),
                     ));
                 }
-                Arm::Holds(field.ty.clone())
+                Arm::Holds(held_type(&field.ty))
             }
             _ => {
                 return Err(Error::new(
@@ -304,6 +371,25 @@ fn variant(variant: &syn::Variant) -> Result<Variant> {
         ident: tag.clone(),
         arm,
     })
+}
+
+/// The type whose constructors a variant that holds `ty` prints: the type
+/// in a `Box`, which prints as its content, or else `ty`.
+fn held_type(ty: &Type) -> Type {
+    if let Type::Path(path) = ty {
+        if let Some(last) = path.path.segments.last() {
+            if let (true, PathArguments::AngleBracketed(arguments)) =
+                (last.ident == "Box", &last.arguments)
+            {
+                if let [GenericArgument::Type(inner)] =
+                    arguments.args.iter().collect::<Vec<_>>().as_slice()
+                {
+                    return inner.clone();
+                }
+            }
+        }
+    }
+    ty.clone()
 }
 
 /// The shape of the struct `ident` with named fields: a record, or a record

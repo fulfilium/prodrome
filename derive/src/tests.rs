@@ -53,11 +53,29 @@ fn a_struct_with_two_unnamed_fields_is_refused() {
 }
 
 #[test]
-fn a_generic_type_is_refused() {
+fn a_table_that_depends_on_a_parameter_is_refused() {
     assert_eq!(
-        refusal(&parse_quote! { struct Wrapped<T> { value: T } }),
-        "#[derive(Literal)] does not support a generic type: implement `Literal` for \
-         `Wrapped` by hand, or derive it for a type without parameters"
+        refusal(&parse_quote! { enum Reply<C> { Held(Wrapped<C>) } }),
+        "the constructors of `Reply` are a table whose length cannot depend on the \
+         parameter `C`: use a type that does not name `C` here"
+    );
+    assert_eq!(
+        refusal(&parse_quote! {
+            struct Line<A> { at: A, #[literal(sum)] kind: Kind<A> }
+        }),
+        "the constructors of `Line` are a table whose length cannot depend on the \
+         parameter `A`: use a type that does not name `A` here"
+    );
+}
+
+#[test]
+fn a_body_with_a_parameter_is_refused() {
+    assert_eq!(
+        refusal(&parse_quote! {
+            #[literal(key = "note")]
+            enum Said<C> { Told { text: C } }
+        }),
+        "the body of an event has no parameters: make `Said` a type without parameters"
     );
 }
 

@@ -32,6 +32,7 @@ mod depth;
 mod depth_calls;
 mod depth_readers;
 mod derive;
+mod derive_shapes;
 mod digest;
 mod digest_reference;
 mod digest_waters;
