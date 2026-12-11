@@ -828,3 +828,163 @@ figures, and it is the second item of the list below.
 
 A program that needs one of these reopens issue #82, which stays open with
 this list.
+
+## 10. A store of files kept in git, at 100,000 to 1,000,000 objects
+
+Section 9 measured the store of files at 50,000 objects. This section
+measures how its costs grow when the store holds up to 1,000,000 objects,
+and whether a fanned layout of `objects/` changes the growth. This is a
+measurement. It changes no stored byte, no SPEC law and no store code.
+
+**The layouts.** In the flat layout, every object is one file in one
+directory: `objects/<name>.py`. This is the layout that the library reads.
+In the fanned layout, the file of an object is in a subdirectory that is
+named by the first two hex digits of the object's name:
+`objects/ab/<name>.py`. The measuring script makes the fanned layout by
+moving the generated files. The library does not read a fanned store, so
+the figures of the fanned layout are those of git and of the file system
+only.
+
+**The data.** The store is the one of section 2.1, laid out by
+`store_doors gen <dir> <objects>`: one `Genesis` and the other objects as
+`Change` objects of the reference todo schema, with a mean print of 472
+bytes. One entity has 5,000 writes, and the other writes are spread over
+500 entities, so at 1,000,000 objects each of those entities has about
+2,000 writes. For the generator to give each object its own instant past
+86,400 objects, the instants run on into the next day and, after 28 days,
+into the next month. The 50,000 objects of section 9 are the same as
+before.
+
+**The machine.** A virtual machine with 4 virtual CPUs (Intel Xeon at 2.1
+GHz) and 16 GiB of memory. The disk is a virtio block device with ext4 (4
+KiB blocks). The kernel is Linux 6.18, git is 2.43.0, and Rust is 1.97. A
+`fsync` on a virtual disk may cost less than on real hardware.
+
+**The method.** Each figure is the median of 5 runs, with the page cache
+warm. The script `core/examples/store_scale.sh` does these steps for one
+layout and one size:
+
+1. It lays out the store, and in the fanned layout it moves the files into
+   their subdirectories.
+2. It runs `git init`, `git add -A` and `git commit`, then `git gc`. Git's
+   automatic `gc` is off (`gc.auto 0`), so that no commit starts a `gc`
+   in the middle of a run.
+3. It measures `du` of `objects/` and of `.git`, the time to list every
+   object name, and `git status` on the clean repository.
+4. In the flat layout, it runs the library's first read and one
+   `Doors::Alone` append. Each run is a new process (`store_doors first`).
+5. It writes one new file of 472 bytes, named by its hash, then times
+   `git add` of that file plus `git commit`. It does this 5 times, so the
+   repository grows by 5 objects. After each commit it adds up the size of
+   the tree objects that the commit wrote (`git cat-file -s`): the root
+   tree, and each tree on the path of the new file.
+
+A tree object is the git object that lists the entries of one directory.
+Git writes a new tree object for each directory on the path of a changed
+file, and it writes the whole list of the directory again. The index is the
+file `.git/index`, where git keeps one record for each file of the working
+tree.
+
+All 1,000,000 objects fit the disk, so the sizes 100,000 and 1,000,000 are
+measured directly. The sizes 150,000, 200,000, 250,000 and 500,000 were
+measured as well, to find where the commit passes one second.
+
+### 10.1 The figures
+
+One new object, committed (`git add` plus `git commit`), and `git status`
+on a clean repository. Times are in milliseconds. A dash means that the
+size was not measured in the fanned layout.
+
+| Objects | Commit, flat | Commit, fanned | Trees written, flat | Trees written, fanned | `git status`, flat | `git status`, fanned |
+|---|---|---|---|---|---|---|
+| 100,000 | 719 | 314 | 9.06 MiB | 45 KiB | 165 | 163 |
+| 150,000 | 949 | - | 13.59 MiB | - | 227 | - |
+| 200,000 | 1,237 | - | 18.12 MiB | - | 306 | - |
+| 250,000 | 1,602 | 676 | 22.65 MiB | 101 KiB | 399 | 421 |
+| 500,000 | 3,193 | 1,136 | 45.30 MiB | 185 KiB | 949 | 860 |
+| 1,000,000 | 6,201 | 2,196 | 90.60 MiB | 371 KiB | 1,844 | 1,614 |
+
+Bytes on disk, from `du` in MiB. The `.git` figure is the size after `git
+gc` and before the 5 timed commits.
+
+| Objects | `objects/`, flat | `objects/`, fanned | `.git`, flat | `.git`, fanned |
+|---|---|---|---|---|
+| 100,000 | 401 | 413 | 34 | 34 |
+| 150,000 | 602 | - | 52 | - |
+| 200,000 | 803 | - | 69 | - |
+| 250,000 | 1,003 | 1,031 | 86 | 86 |
+| 500,000 | 2,006 | 2,060 | 172 | 172 |
+| 1,000,000 | 4,012 | 4,119 | 344 | 344 |
+
+The library's first read on a new handle (the open, then `folded()`, of a
+store opened as alone), one `Doors::Alone` append on that handle, and the
+time to list every object name (`read_dir`, and for the fanned layout, each
+subdirectory too). Times are in milliseconds.
+
+| Objects | First read, flat | `Doors::Alone` append, flat | List names, flat | List names, fanned |
+|---|---|---|---|---|
+| 100,000 | 1,996 | 4.1 | 40 | 44 |
+| 150,000 | 2,910 | 49.8 | 59 | - |
+| 200,000 | 4,131 | 66.1 | 78 | - |
+| 250,000 | 5,399 | 84.3 | 99 | 107 |
+| 500,000 | 12,764 | 204 | 196 | 201 |
+| 1,000,000 | 25,516 | 357 | 407 | 392 |
+
+### 10.2 What the figures show
+
+- The commit of one object grows in proportion to the size of the store,
+  in both layouts: about 6 microseconds for each object in the flat layout,
+  and about 2 microseconds in the fanned layout.
+- In the flat layout, one commit writes a new tree object of the whole of
+  `objects/`: 95 bytes for each object, so 90.6 MiB at 1,000,000 objects.
+  In the fanned layout, the same commit writes 371 KiB, which is a factor
+  of 250 less.
+- The fanned commit is 2.3 to 2.8 times faster than the flat commit at each
+  size where both were measured, and it is not constant. At 1,000,000
+  objects it takes 2.2 seconds. The index of the repository is 144 MB at
+  1,000,000 objects in both layouts, and 14 MB at 100,000 objects in the
+  flat layout. A commit reads and writes the index. I did not profile the time, so this document does not say
+  how much of the remaining 2.2 seconds is the index.
+- `git status` is about the same in both layouts, and it also grows in
+  proportion to the size: 1.6 to 1.8 seconds at 1,000,000 objects.
+- The fan-out changes the bytes on disk by 3% or less. Each 472-byte file
+  takes one 4 KiB block in either layout, so `objects/` takes 4 GiB at
+  1,000,000 objects.
+- Listing the names takes 0.4 seconds at 1,000,000 objects, in both
+  layouts. It is not the cost of the first read, which takes 25.5 seconds at
+  that size. The first read takes 2.0 seconds at 100,000 objects, so it
+  grows faster than the size.
+- The `Doors::Alone` append on a handle that has read the store takes 4 ms
+  at 100,000 objects and 357 ms at 1,000,000 objects. I did not look for the
+  reason for the jump between 100,000 and 150,000 objects.
+
+### 10.3 The commands
+
+Build the example, then run the script once for each layout and size, with
+a directory that does not exist yet. The script removes nothing. Each run
+at 1,000,000 objects needs about 4.5 GiB of disk. In this measurement, a flat run
+at 1,000,000 objects took 11 minutes, and a fanned run took 37 minutes.
+
+```console
+$ cargo build --release --example store_doors -p prodrome-core
+$ core/examples/store_scale.sh flat 1000000 /scratch/flat-1m
+$ core/examples/store_scale.sh fan 1000000 /scratch/fan-1m
+```
+
+The script prints one line with the medians of the run: `commit_ms`,
+`tree_bytes`, `objects_du_kib`, `git_du_kib`, `list_ms`, `status_ms`,
+`first_read_ms` and `first_append_ms`. The last two are `-` in the fanned
+layout.
+
+The one-object commit of the flat layout first passes 1 second between
+150,000 objects (0.95 seconds) and 200,000 objects (1.24 seconds). The
+fanned layout moves that size to between 250,000 objects (0.68 seconds) and
+500,000 objects (1.14 seconds), which is about 2.5 times as many objects. I
+measured no size between those two. The fan-out does not remove the growth:
+at 1,000,000 objects the fanned commit still takes 2.2 seconds, and the
+fan-out changes neither the first read of the library, nor the bytes on
+disk, nor `git status`. So a store kept in git needs the fan-out if it is to
+hold more than about 150,000 objects with a commit under one second, and the
+fan-out alone is not enough for a store that holds 500,000 objects or more.
+The store code does not read a fanned layout, and this note does not build
+one.
