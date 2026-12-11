@@ -11,7 +11,8 @@
 //!   several stores, [`join::group`] and [`join::list`]; what a todo waits
 //!   on, [`waits::on`].
 //! - Plan: [`groups::Plan`] reads the groups of a fold, its root, and the price
-//!   of each open todo against the root.
+//!   of each open todo against the root. [`groups::Groups`] reads the groups,
+//!   the groups above each todo and the root from the terms in force alone.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
 //!   under a policy, and [`words`] prints a call by its name, for the
 //!   command line, the wire and the viewer.

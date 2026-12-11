@@ -26,6 +26,10 @@ use prodrome_todo::payload::Payload;
 
 use crate::view::Entry;
 
+mod set;
+
+pub use set::Groups;
+
 /// The group that no group names.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Root {
@@ -99,10 +103,7 @@ impl Shape {
 /// the root, and the reading of each group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
-    groups: BTreeMap<TodoId, Group>,
-    /// For each todo, the groups whose own term names it as a member.
-    above: BTreeMap<TodoId, BTreeSet<TodoId>>,
-    root: Root,
+    groups: Groups,
     prices: BTreeMap<TodoId, f64>,
     readings: BTreeMap<TodoId, Option<f64>>,
 }
@@ -137,16 +138,12 @@ impl Plan {
         env: &Env,
         now: Instant,
     ) -> Result<Plan, FplError> {
-        let groups: BTreeMap<TodoId, Group> = entries
-            .iter()
-            .filter(|entry| entry.is_open())
-            .filter_map(|entry| {
-                let group = Group::of_term(in_force(entry.spec(), now))?;
-                Some((entry.key.clone(), group))
-            })
-            .collect();
-        let above = above_of(&groups);
-        let root = root_of(&groups, &above);
+        let groups = Groups::of(
+            entries
+                .iter()
+                .filter(|entry| entry.is_open())
+                .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
+        );
         let todos = todos_of(entries, &groups, now);
         let none = kernel::Plan::new();
         let tree_of = |id: &TodoId| -> Result<Expanded, FplError> {
@@ -154,16 +151,16 @@ impl Plan {
             Ok(expand(&term, Bodies::none(), LIMIT))
         };
         let mut readings = BTreeMap::new();
-        for id in groups.keys() {
+        for id in groups.ids() {
             let tree = tree_of(id)?;
             readings.insert(id.clone(), objective(&tree, &todos, env, now).value(&none));
         }
         let mut prices = BTreeMap::new();
-        if let Root::One(top) = &root {
+        if let Root::One(top) = groups.root() {
             let tree = tree_of(top)?;
             let objective = objective(&tree, &todos, env, now);
             for entry in entries.iter().filter(|entry| entry.is_open()) {
-                let is_group = groups.contains_key(&entry.key);
+                let is_group = groups.group(&entry.key).is_some();
                 let below = if is_group {
                     shape(&groups, &entry.key, &mut Vec::new()).leaves()
                 } else {
@@ -183,8 +180,6 @@ impl Plan {
         }
         Ok(Plan {
             groups,
-            above,
-            root,
             prices,
             readings,
         })
@@ -193,26 +188,25 @@ impl Plan {
     /// The group that no group names.
     #[must_use]
     pub fn root(&self) -> &Root {
-        &self.root
+        self.groups.root()
     }
 
     /// The group that the todo is, where it is one.
     #[must_use]
     pub fn group(&self, id: &TodoId) -> Option<&Group> {
-        self.groups.get(id)
+        self.groups.group(id)
     }
 
-    /// The groups that name the todo `id` as a member, in id order. These are
-    /// the groups directly above it, not every ancestor. A todo that no group
-    /// names has none.
+    /// The groups that name the todo `id` as a member, in id order. See
+    /// [`Groups::groups_of`].
     pub fn groups_of(&self, id: &TodoId) -> impl Iterator<Item = &TodoId> {
-        self.above.get(id).into_iter().flatten()
+        self.groups.groups_of(id)
     }
 
     /// The tree below the group `id`, where `id` is a group.
     #[must_use]
     pub fn shape(&self, id: &TodoId) -> Option<Shape> {
-        self.groups.contains_key(id).then(|| self.shape_of(id))
+        self.groups.group(id).is_some().then(|| self.shape_of(id))
     }
 
     /// The price of the open todo `id` against the root. A low price means
@@ -238,8 +232,8 @@ impl Plan {
 }
 
 /// The shape below `id`, where `path` holds the groups from the top to it.
-fn shape(groups: &BTreeMap<TodoId, Group>, id: &TodoId, path: &mut Vec<TodoId>) -> Shape {
-    match groups.get(id) {
+fn shape(groups: &Groups, id: &TodoId, path: &mut Vec<TodoId>) -> Shape {
+    match groups.group(id) {
         None => Shape::Leaf(id.clone()),
         Some(_) if path.contains(id) => Shape::Loop(id.clone()),
         Some(group) => {
@@ -256,33 +250,6 @@ fn shape(groups: &BTreeMap<TodoId, Group>, id: &TodoId, path: &mut Vec<TodoId>) 
                 members,
             }
         }
-    }
-}
-
-/// For each todo that a group names, the groups that name it.
-fn above_of(groups: &BTreeMap<TodoId, Group>) -> BTreeMap<TodoId, BTreeSet<TodoId>> {
-    let mut above: BTreeMap<TodoId, BTreeSet<TodoId>> = BTreeMap::new();
-    for (id, group) in groups {
-        for edge in group.edges() {
-            above
-                .entry(edge.member.clone())
-                .or_default()
-                .insert(id.clone());
-        }
-    }
-    above
-}
-
-fn root_of(groups: &BTreeMap<TodoId, Group>, above: &BTreeMap<TodoId, BTreeSet<TodoId>>) -> Root {
-    let roots: Vec<TodoId> = groups
-        .keys()
-        .filter(|id| !above.contains_key(id))
-        .cloned()
-        .collect();
-    match roots.as_slice() {
-        [] => Root::Missing,
-        [one] => Root::One(one.clone()),
-        _ => Root::Several(roots),
     }
 }
 
@@ -309,13 +276,13 @@ fn key_of(id: &TodoId) -> kernel::Key {
 /// The state of each todo that is not a group, as the kernel reads it.
 fn todos_of<P: Payload>(
     entries: &[Entry<TodoEvent<P>>],
-    groups: &BTreeMap<TodoId, Group>,
+    groups: &Groups,
     now: Instant,
 ) -> kernel::Todos {
     let mut todos = kernel::Todos::new();
     for entry in entries
         .iter()
-        .filter(|entry| !groups.contains_key(&entry.key))
+        .filter(|entry| groups.group(&entry.key).is_none())
     {
         if !entry.is_open() {
             todos.insert(key_of(&entry.key), kernel::Todo::Done);

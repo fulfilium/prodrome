@@ -11,7 +11,7 @@ use crate::common::{self, chain_of};
 use prodrome::event::{mk_cancelled, mk_completed, TodoEvent};
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
 use prodrome::group::{Edge, Group, ALL_OF};
-use prodrome::groups::{Plan, Root};
+use prodrome::groups::{in_force, Groups, Plan, Root};
 use prodrome::plan::{self, Objective, Todo, Todos, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
@@ -207,8 +207,59 @@ fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     assert!((price - want).abs() < 1e-12);
 }
 
+/// A store of the four todos of `common::terms::TODOS`. Each todo is a flat
+/// todo or a group of some of the others (a group may name itself or form a
+/// loop), and some todos are completed.
+fn a_store() -> impl Strategy<Value = Vec<Event>> {
+    let todo = (
+        prop::option::of(prop::sample::subsequence(
+            common::terms::TODOS.to_vec(),
+            1..=4,
+        )),
+        any::<bool>(),
+    );
+    prop::collection::vec(todo, common::terms::TODOS.len()).prop_map(|todos| {
+        let mut log = Vec::new();
+        for (name, (members, done)) in common::terms::TODOS.iter().zip(&todos) {
+            let spec = match members {
+                None => mk_flat(0.5).expect("valid"),
+                Some(members) => group(members.iter().map(|member| edge(member, 0.0)).collect()),
+            };
+            log.push(written(name, spec));
+            if *done {
+                log.push(mk_completed(name, common::at(2, 12, 0), "ada", "").expect("valid"));
+            }
+        }
+        log
+    })
+}
+
 proptest! {
     #![proptest_config(common::cases::cases(256))]
+
+    /// Law 159: the groups of the terms in force alone are the groups of the
+    /// plan of the fold. For every todo, `Groups::of` the terms in force of
+    /// the open todos gives the same root, group and groups above as
+    /// `Plan::read`.
+    #[test]
+    fn law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan(log in a_store()) {
+        let at = common::at(9, 12, 0);
+        let rows = entries(&chain_of(&log), &fpl::Library::new(), at, &Untrusted::none())
+            .expect("folds");
+        let now = fpl::instant_of(at);
+        let plan = Plan::read(&rows, &Env::default(), now).expect("builds");
+        let groups = Groups::of(
+            rows.iter()
+                .filter(|entry| entry.is_open())
+                .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
+        );
+        prop_assert_eq!(groups.root(), plan.root());
+        for name in common::terms::TODOS.iter().chain(&["unknown"]) {
+            let todo = id(name);
+            prop_assert_eq!(groups.group(&todo), plan.group(&todo));
+            prop_assert!(groups.groups_of(&todo).eq(plan.groups_of(&todo)));
+        }
+    }
 
     /// Law 158: a group is read back from its term, also from the print of
     /// its term, and attaching the members that it holds changes nothing.
