@@ -8,6 +8,22 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Removed: this repository's own viewer
+
+- **The GitHub Pages site shows the Prosopon store viewer.** The workflow
+  `.github/workflows/pages.yml` builds the `prosopon-viewer` package of the
+  repository `fulfilium/prosopon` at a fixed revision, and copies the objects of
+  `roadmap-data` beside it. This repository no longer holds a viewer: the
+  directories `viewer/`, `typst-wasm/` and `typst/`, the flake packages
+  `prodrome-viewer`, `prodrome-typst-wasm`, `prodrome-typst-wasm-views`,
+  `prodrome-typst-wasm-editor` and `prodrome-typst-examples`, the checks of
+  the Typst code, and the flake input `typst-design` are deleted. The
+  script that puts the objects beside the page is now
+  `.github/scripts/assemble-site.sh`. Links to the old site keep working: the
+  address grammar is the same. The new page has no editor on the item page,
+  no selection of text by dragging, and no glyphs outside the Latin, Greek
+  and Cyrillic ranges. NO STORED BYTE CHANGES.
+
 ### Changed: calls that no longer compile (a minor change below 1.0)
 
 - **`codec::Sum` has a required method `position`.** The method gives the
@@ -56,6 +72,22 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **`prodrome add` and `revise` write the exponent of a group, and `revise`
+  takes members out of a group.** The option `--exponent P` goes with
+  `--all-of`. It sets the exponent of the mean of the group, from -32 to 0.
+  Without it, a new group has the exponent -4 ("all of"), and a group that
+  `revise` changes keeps its exponent. At 0 ("most of"), the readings of the
+  members multiply. The command refuses an exponent outside -32 to 0, and an
+  exponent given without `--all-of`. The option `--without TODO,…` is a form
+  of the price of `revise`, so the command refuses it beside another form.
+  The todo becomes the group that it is now, without the named members. The
+  members that stay keep their weights, offsets and order, and the exponent
+  does not change. The command refuses a todo that is not a group, a member
+  that the group does not hold, a member named twice, and a removal that
+  leaves no member. `prodrome_todo::group::Group` has the method `without`.
+  The words of a group (`Stated`'s `Display`) write `--exponent P` where the
+  exponent is not -4. NO STORED BYTE CHANGES: both options write a group
+  that `Group::new` could already build.
 - **`groups::Groups`** (law 159) reads the groups of a store from the term in
   force of each todo, without a fold or an environment. `Groups::of` takes
   pairs of a todo id and its term in force. The value has `root`, `group`,

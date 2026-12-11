@@ -18,7 +18,7 @@ doctests) and `test` (every other test). `.github/workflows/ci.yml` runs
 no cargo or python command that the script does not run. Do not add a
 command to the workflow. Add it to `scripts/check.sh`.
 
-If you change the wasm, the viewer, `typst/` or `flake.nix`, also run
+If you change the wasm or `flake.nix`, also run
 `nix flake check`.
 
 If your change alters what a program can observe (a value, a stored byte,

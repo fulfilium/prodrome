@@ -21,8 +21,7 @@ path = "src/lib.rs"
 # A cdylib and nothing else: this crate is a MODULE, not a library anything
 # links against. The library is `prodrome-wasm-exports`, which this module,
 # like a host's, instantiates; the wire shapes are pinned where a JavaScript
-# reader meets them, by the snapshot of every export and by the viewer that
-# drives the built module.
+# reader meets them, by the snapshot of every export.
 crate-type = ["cdylib"]
 
 [dependencies]

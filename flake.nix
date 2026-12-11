@@ -5,16 +5,9 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     crane.url = "github:ipetkov/crane";
-    # THE OWNER'S DESIGN SYSTEM, a Typst package (`@local/typst-design`):
-    # the Typst package and the viewer take their look from it. Its source
-    # only, so its own flake's inputs never enter this lock.
-    typst-design = {
-      url = "github:bmabsout/typst-design";
-      flake = false;
-    };
   };
 
-  outputs = { self, nixpkgs, flake-utils, crane, typst-design }:
+  outputs = { self, nixpkgs, flake-utils, crane }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         inherit (nixpkgs) lib;
@@ -198,7 +191,7 @@
         # and that bindgen makes both glues of it, in the dev profile, with no
         # wasm-opt. Fat LTO and one codegen unit buy the published module its
         # size and cost the check most of its time; they are the published
-        # package's concern, and Pages builds that. No wasm32 artefact is
+        # package's concern, and `nix build .#prodrome-wasm` builds that. No wasm32 artefact is
         # shared with `prodrome-wasm`: cargo keeps each profile's apart.
         prodrome-wasm-check = craneLib.mkCargoDerivation (wasmArgs "dev" // {
           pname = "prodrome-wasm-check";
@@ -212,185 +205,6 @@
             done
           '';
         });
-
-        # TYPST FOR THE BROWSER (`nix build .#prodrome-typst-wasm`) — an
-        # OPTIONAL EXTRA, outside the core's workspace and its lock file.
-        #
-        # `typst-wasm/` is its own cargo workspace with its own `Cargo.lock`,
-        # so the typesetter's ~290 crates never enter the tree `prodrome-core`
-        # and `prodrome-cli` are built from, and the sources above never see
-        # it. Built the way `prodrome-wasm` is — vendored, offline, its
-        # dependencies built once, the same pinned wasm-bindgen, `wasm-opt
-        # -Os` — with the `web/` glue only: its one consumer is the viewer.
-        # `SIZES` records the module raw and brotli-compressed, since the size
-        # is what a first visit pays, and `web/typst_bg.wasm.br` is that
-        # brotli file, quality 11.
-        typstCommon = {
-          version = "0.1.0";
-          src = lib.fileset.toSource {
-            root = ./typst-wasm;
-            fileset = lib.fileset.unions [
-              ./typst-wasm/Cargo.toml
-              ./typst-wasm/Cargo.lock
-              ./typst-wasm/src
-            ];
-          };
-          cargoVendorDir = craneLib.vendorCargoDeps { cargoLock = ./typst-wasm/Cargo.lock; };
-          preBuild = remapVendorDir;
-          strictDeps = true;
-        };
-
-        # ONE BUILD PER FEATURE SET. The viewer's module is the crate's
-        # default features: the compiler, `compile_html`, and the editor's
-        # highlighting, completion and hover. A host that compiles views over
-        # its state takes `prodrome-typst-wasm-views`: the compiler, the
-        # persistent `Project` and `highlight`, which is the parser Typst
-        # already holds; and its editor `prodrome-typst-wasm-editor`, the same
-        # with typst-ide's completion and hover. All three share one
-        # dependency build: typst-ide is the only crate a feature adds, and it
-        # changes no other crate's features.
-        typstWasmArgs = features: typstCommon // {
-          nativeBuildInputs = [ pkgs.lld ];
-          doCheck = false;
-          buildPhaseCargoCommand = ''
-            cargo build --offline --frozen ${features} \
-              --profile wasm-release --target wasm32-unknown-unknown
-          '';
-        };
-
-        typstWasmDeps = craneLib.buildDepsOnly (typstWasmArgs "" // { pname = "prodrome-typst-wasm"; });
-
-        typstWasm = { pname, features, description }: craneLib.mkCargoDerivation (typstWasmArgs features // {
-          inherit pname;
-          cargoArtifacts = typstWasmDeps;
-
-          nativeBuildInputs = [
-            pkgs.lld
-            pkgs.wasm-bindgen-cli_0_2_127
-            pkgs.binaryen
-            pkgs.brotli
-          ];
-
-          doInstallCargoArtifacts = false;
-
-          installPhaseCommand = ''
-            wasm=target/wasm32-unknown-unknown/wasm-release/prodrome_typst_wasm.wasm
-            features="--enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext"
-            features="$features --enable-nontrapping-float-to-int --enable-mutable-globals"
-            features="$features --enable-multivalue --enable-reference-types"
-            wasm-bindgen --target web --out-dir "$out/web" --out-name typst "$wasm"
-            # shellcheck disable=SC2086
-            wasm-opt -Os $features -o "$out/web/typst_bg.wasm" "$out/web/typst_bg.wasm"
-            # PRECOMPRESSED, so a host serves `typst_bg.wasm.br` with
-            # `Content-Encoding: br` and never compresses 20 MB per request,
-            # nor settles for the quality an on-the-fly compressor can afford.
-            brotli -q 11 -o "$out/web/typst_bg.wasm.br" "$out/web/typst_bg.wasm"
-            raw=$(stat -c %s "$out/web/typst_bg.wasm")
-            brotli=$(stat -c %s "$out/web/typst_bg.wasm.br")
-            printf 'typst_bg.wasm\t%s bytes raw\t%s bytes brotli\n' "$raw" "$brotli" | tee "$out/SIZES"
-          '';
-
-          meta = {
-            inherit description;
-            license = with lib.licenses; [ mit asl20 ];
-          };
-        });
-
-        prodrome-typst-wasm = typstWasm {
-          pname = "prodrome-typst-wasm";
-          features = "";
-          description = "Typst 0.15.1 as WebAssembly: HTML export, highlighting and completion";
-        };
-
-        prodrome-typst-wasm-views = typstWasm {
-          pname = "prodrome-typst-wasm-views";
-          features = "--no-default-features --features highlight";
-          description = "Typst 0.15.1 as WebAssembly for views: HTML export over a persistent world";
-        };
-
-        prodrome-typst-wasm-editor = typstWasm {
-          pname = "prodrome-typst-wasm-editor";
-          features = "--no-default-features --features highlight,ide";
-          description = "Typst 0.15.1 as WebAssembly for a views editor: the views module and completion";
-        };
-
-        # THE TYPST PACKAGES ON A PACKAGE PATH, as `typst compile
-        # --package-path` and typst-wasm find them: `local/<name>/<version>`,
-        # the Prodrome's beside the design system it imports. Each is as
-        # Typst installs it, its name, version and contents read from its own
-        # manifest: its source without what the manifest excludes (examples,
-        # tests, a gallery, a flake). The pictures of the Prodrome's examples
-        # are not in its source at all: they are made from it.
-        typstSrc = lib.fileset.toSource {
-          root = ./typst;
-          fileset = lib.fileset.difference ./typst (lib.fileset.fileFilter (file: file.hasExt "png") ./typst);
-        };
-        typstPackage = src:
-          let
-            manifest = (builtins.fromTOML (builtins.readFile "${src}/typst.toml")).package;
-          in
-          {
-            name = "local/${manifest.name}/${manifest.version}";
-            path = pkgs.runCommand "${manifest.name}-${manifest.version}" { } ''
-              cp -r ${src} $out
-              chmod -R u+w $out
-              cd $out
-              rm -rf ${lib.escapeShellArgs (manifest.exclude or [ ])}
-            '';
-          };
-        typstPackages = pkgs.linkFarm "typst-packages" (map typstPackage [ typstSrc typst-design ]);
-
-        # THE VIEWER (`nix build .#prodrome-viewer`): the static app — no
-        # data in it — that folds a store with prodrome-wasm and typesets it
-        # with prodrome-typst-wasm and the `typst/` package. An EXAMPLE host.
-        # TypeScript typechecked by nixpkgs' `tsc` and bundled by its
-        # `esbuild`, so nothing comes from npm; `viewer/build.sh` is the whole
-        # recipe, and `viewer/assemble.sh` puts a store's objects beside it.
-        viewer = { pname, wasm }: pkgs.stdenv.mkDerivation {
-          inherit pname;
-          version = "0.1.0";
-          src = lib.fileset.toSource { root = ./.; fileset = ./viewer; };
-          nativeBuildInputs = [ pkgs.esbuild pkgs.typescript pkgs.typst pkgs.jq pkgs.nodejs ];
-          buildPhase = ''
-            runHook preBuild
-            sh viewer/build.sh "$out" ${wasm}/web ${prodrome-typst-wasm}/web ${typstPackages} \
-              ${pkgs.libertinus}/share/fonts ${pkgs.source-serif}/share/fonts
-            runHook postBuild
-          '';
-          dontInstall = true;
-          meta = {
-            description = "A read-only Prodrome viewer: folded and typeset in the browser";
-            license = with lib.licenses; [ mit asl20 ];
-          };
-        };
-
-        prodrome-viewer = viewer { pname = "prodrome-viewer"; wasm = prodrome-wasm; };
-
-        # Every Typst compilation here: no system font, so a picture is the
-        # same on every machine, but the design system's faces (`faces` in
-        # its `type.typ`: Source Serif 4, Crimson Pro, Source Sans 3), and
-        # the packages on their path.
-        typstCompile = ''
-          typst compile --ignore-system-fonts --package-path ${typstPackages} \
-            ${lib.concatMapStringsSep " " (font: "--font-path ${font}/share/fonts")
-              [ pkgs.source-serif pkgs.crimson-pro pkgs.source-sans ]}'';
-
-        # THE EXAMPLES AS PICTURES (`nix build .#prodrome-typst-examples`):
-        # each example's one page as a PNG. `typst/examples/*.png` are these
-        # pictures, committed so a reader sees the layouts without
-        # compiling, and `checks.prodrome-typst` recomputes them: a picture
-        # is a cache of a compilation, verified by compiling again (design
-        # §6.2).
-        prodrome-typst-examples = pkgs.runCommand "prodrome-typst-examples"
-          { nativeBuildInputs = [ pkgs.typst ]; } ''
-          mkdir -p $out
-          cp -r ${typstSrc}/examples examples
-          chmod -R u+w examples
-          cd examples
-          for doc in roadmap item; do
-            ${typstCompile} --ppi 144 "$doc.typ" "$out/$doc.png"
-          done
-        '';
 
         # THE CORE AND THE CLI IN RELEASE, COMPILED ONCE. `prodrome-github`
         # links the same two crates with the same features, so both packages
@@ -437,8 +251,7 @@
       in
       {
         packages = {
-          inherit prodrome-cli prodrome-github prodrome-wasm prodrome-typst-wasm prodrome-typst-wasm-views
-            prodrome-typst-wasm-editor prodrome-typst-examples prodrome-viewer;
+          inherit prodrome-cli prodrome-github prodrome-wasm;
           default = prodrome-cli;
         };
 
@@ -463,106 +276,10 @@
             doInstallCargoArtifacts = false;
             installPhaseCommand = "touch $out";
           });
-          # typst-wasm's own tests (offsets, errors as values, packages, the
-          # persistent world, highlighting, completion), natively: a separate
-          # workspace, so a separate check. Clippy, pedantic, over every
-          # feature set, since each must stand alone with no dead code; the
-          # tests over the two that are built.
-          prodrome-typst-wasm-tests = craneLib.mkCargoDerivation (typstCommon // {
-            pname = "prodrome-typst-wasm-tests";
-            cargoArtifacts = craneLib.buildDepsOnly (typstCommon // {
-              pname = "prodrome-typst-wasm-tests";
-              doCheck = false;
-              buildPhaseCargoCommand = ''
-                cargo check --release --locked --all-targets
-                cargo test --release --locked --no-run
-                cargo test --release --locked --no-run --no-default-features
-              '';
-            });
-            nativeBuildInputs = [ pkgs.clippy ];
-            buildPhaseCargoCommand = ''
-              for features in "" oneshot highlight ide oneshot,highlight oneshot,ide highlight,ide \
-                  oneshot,highlight,ide; do
-                cargo clippy --release --locked --all-targets --no-default-features --features "$features" \
-                  -- -D warnings -W clippy::pedantic
-              done
-              cargo test --release --locked
-              cargo test --release --locked --no-default-features
-            '';
-            doInstallCargoArtifacts = false;
-            installPhaseCommand = "touch $out";
-          });
-          # What a host recompiling its views pays, old export against new,
-          # on the published modules (`typst-wasm/bench/views.mjs`): a
-          # verdict that every compilation it times answers the HTML it
-          # should, and the timings and memory as its output, `$out/BENCH`.
-          prodrome-typst-wasm-bench = pkgs.runCommand "prodrome-typst-wasm-bench"
-            { nativeBuildInputs = [ pkgs.nodejs ]; } ''
-            mkdir -p $out
-            node ${./typst-wasm/bench/views.mjs} ${prodrome-typst-wasm}/web ${prodrome-typst-wasm-views}/web \
-              > $out/BENCH
-            cat $out/BENCH
-          '';
-          # The Typst package compiles its examples with the typst the
-          # pinned nixpkgs ships — 0.15.1, the version typst-wasm pins — to
-          # PDF and to HTML, so a layout that breaks either target fails here,
-          # and compiles its laws (`tests/laws.typ`), which fail the compile
-          # when an assert does not hold. The committed pictures of the
-          # examples must be what they render. The rasteriser's output is
-          # not the same bytes on every machine (two builds of one
-          # derivation differed in a few pixels, a normalised RMSE of
-          # 0.0004), so the pictures are compared as pixels: the RMSE must
-          # be at most 0.002, which three wholly changed pixels exceed.
-          prodrome-typst = pkgs.runCommand "prodrome-typst-check"
-            { nativeBuildInputs = [ pkgs.typst pkgs.imagemagick ]; } ''
-            cp -r ${typstSrc} typst
-            chmod -R u+w typst
-            cd typst
-            ${typstCompile} tests/laws.typ "$NIX_BUILD_TOP/laws.pdf"
-            cd examples
-            for doc in roadmap item; do
-              ${typstCompile} "$doc.typ" "$doc.pdf"
-              ${typstCompile} --features html --format html "$doc.typ" "$doc.html"
-              # `compare` prints `<absolute> (<normalised>)` and exits 1 for
-              # any difference; no figure (two sizes, a file that is no
-              # picture) is a failure too.
-              far=$(compare -metric RMSE ${prodrome-typst-examples}/$doc.png \
-                ${./typst/examples}/$doc.png null: 2>&1 || true)
-              far=$(printf '%s\n' "$far" | sed -nE 's/^[0-9.e+-]+ \(([0-9.e+-]+)\)$/\1/p')
-              { [ -n "$far" ] && awk -v far="$far" 'BEGIN { exit !(far + 0 <= 0.002) }'; } || {
-                echo "typst/examples/$doc.png is not what $doc.typ renders (RMSE ''${far:-none}):" >&2
-                echo "  nix build .#prodrome-typst-examples && cp result/*.png typst/examples/" >&2
-                exit 1
-              }
-            done
-            grep -q 'href="#/todo/ship-the-viewer"' roadmap.html
-            grep -q '<strong>the viewer</strong>' roadmap.html
-            grep -q '<svg' item.html
-            # The link back to the list shows `back-title`, and "Roadmap"
-            # when the caller gives none.
-            grep -q '← Roadmap</a>' item.html
-            printf '%s\n' '#import "@local/prodrome-typst:0.1.0": item' \
-              '#let data = json("data.json")' \
-              '#item(data, data.focus, back-title: [Claims])' > titled.typ
-            ${typstCompile} --features html --format html titled.typ titled.html
-            grep -q '← Claims</a>' titled.html
-            ! grep -q 'Roadmap' titled.html
-            touch $out
-          '';
-          # The package compiles in typst-wasm's restricted project, whose
-          # library has no `html` and no `plugin`, as in an open one: a
-          # host may typeset a store with it for markup it does not trust.
-          prodrome-typst-restricted = pkgs.runCommand "prodrome-typst-restricted"
-            { nativeBuildInputs = [ pkgs.nodejs ]; } ''
-            node ${typstSrc}/tests/restricted.mjs ${prodrome-typst-wasm}/web ${typstPackages} ${typstSrc}/examples
-            touch $out
-          '';
-          # The wasm and the viewer as checks are the cheap wasm build: the
-          # published pair differs only in the profile and in wasm-opt.
+          # The wasm as a check is the cheap wasm build: the published module
+          # differs only in the profile and in wasm-opt.
           prodrome-wasm = prodrome-wasm-check;
-          prodrome-viewer = viewer { pname = "prodrome-viewer-check"; wasm = prodrome-wasm-check; };
-          inherit prodrome-cli prodrome-github prodrome-typst-wasm prodrome-typst-wasm-views
-            prodrome-typst-wasm-editor;
+          inherit prodrome-cli prodrome-github;
         };
 
         # `nix develop` — the toolchain the checks above use, plus the editor's
