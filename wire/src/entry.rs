@@ -373,8 +373,7 @@ mod tests {
     }
 
     /// The `"loop"` of three loops: two todos, a loop through a moved step,
-    /// and a loop across two prodromes. `viewer/test/view.test.ts` reads
-    /// these three objects as the wire gives them.
+    /// and a loop across two prodromes.
     #[test]
     fn three_loops_cross_with_their_steps_and_their_text() {
         let spec = |key: &str, term| (key.to_owned(), term);

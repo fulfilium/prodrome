@@ -19,7 +19,7 @@ $ nix develop
 
 If you do not use nix, install Rust 1.85 or later with rustup. You can then
 build and test the Rust crates with cargo. You need nix to build the wasm
-package, the viewer, and the Typst package.
+package.
 
 ## Test your change
 

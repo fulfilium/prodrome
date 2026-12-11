@@ -1,9 +1,6 @@
 [workspace]
 resolver = "2"
 members = ["cli", "core", "dag", "data", "declared", "derive", "digest", "fpl", "github", "json", "memo", "nest", "reading", "slot", "store", "tags", "term", "todo", "wasm", "wasm/exports", "wire"]
-# Typst lives outside the core's workspace, with its own lock file: the
-# viewer's optional extra, never a dependency of `core/` or `cli/`.
-exclude = ["typst-wasm"]
 
 [workspace.package]
 version = "0.12.0"

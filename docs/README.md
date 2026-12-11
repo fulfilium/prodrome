@@ -24,7 +24,7 @@ specification.
   conformance vectors, and the layout of the repository.
 - [`roadmap.md`](roadmap.md) describes the roadmap branch, how issues become
   roadmap items, and how to add items.
-- [`viewer.md`](viewer.md) describes the browser viewer and GitHub Pages.
+- [`viewer.md`](viewer.md) describes how GitHub Pages publishes the Prosopon store viewer with the roadmap.
 - [`script-law.md`](script-law.md) describes how to run the script law
   (SPEC law 68) over an application's own schema.
 - [`github-agent.md`](github-agent.md) describes the issue mirror and the

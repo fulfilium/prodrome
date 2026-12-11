@@ -1,6 +1,7 @@
-# THE VIEWER, PUBLISHED: the app built from `main`, the objects from
-# `roadmap-data`, deployed to GitHub Pages. The site is static — the reader's
-# browser folds and typesets it — so publishing is copying files.
+# THE VIEWER, PUBLISHED: the Prosopon store viewer, built at a fixed
+# revision of the public repository fulfilium/prosopon, with the objects
+# from `roadmap-data`, deployed to GitHub Pages. The site is static: the
+# reader's browser computes every page, so publishing is copying files.
 #
 # TWO BRANCHES FEED IT, AND ONLY ONE CAN TRIGGER IT DIRECTLY. For a push,
 # GitHub reads the workflow files in the PUSHED commit's own tree, and
@@ -60,9 +61,14 @@ jobs:
         with:
           name: bmabsout
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      # The app: prodrome-wasm, prodrome-typst-wasm, the fonts and the
-      # TypeScript, with no data in it.
-      - run: nix build .#prodrome-viewer -o result-viewer --print-build-logs
+      # The app, with no data in it: the `prosopon-viewer` package of
+      # Prosopon, at the merged commit below. To publish a newer viewer,
+      # change the hash in a pull request. This repository does not depend
+      # on Prosopon in any other place.
+      - run: >-
+          nix build
+          github:fulfilium/prosopon/aec9a726517fa0d5bd4b3e3c45d5660c0c52e16c#prosopon-viewer
+          -o result-viewer --print-build-logs
       # The data: exactly the commit verify checked when this run came from
       # it, the branch's tip otherwise. The head of a `completes` run is a
       # commit of main, so its data is the branch's tip.
@@ -73,7 +79,7 @@ jobs:
       # Verify before publishing, with the binary built from the same main.
       - run: nix build .#prodrome-cli -o result-cli --print-build-logs
       - run: ./result-cli/bin/prodrome verify --store roadmap-data/roadmap
-      - run: sh viewer/assemble.sh result-viewer roadmap-data/roadmap site result-cli/bin/prodrome
+      - run: sh .github/scripts/assemble-site.sh result-viewer roadmap-data/roadmap site result-cli/bin/prodrome
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

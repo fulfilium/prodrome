@@ -1,14 +1,15 @@
 #!/bin/sh
 # Put a store's objects beside the viewer's app, making a site.
 #
-#   viewer/assemble.sh APP STORE SITE PRODROME
+#   .github/scripts/assemble-site.sh APP STORE SITE PRODROME
 #
-# APP is `nix build .#prodrome-viewer`'s output, STORE a Prodrome store (the
+# APP is the output of the Prosopon viewer's build (`prosopon-viewer`, see
+# .github/workflows/pages.yml), STORE a Prodrome store (the
 # `roadmap/` directory of the roadmap-data branch), SITE the directory to
 # write, PRODROME the command line (`nix build .#prodrome-cli`'s
 # `bin/prodrome`). The objects are copied as they are on disk — each file
-# named by the hash of its bytes, which is what lets the service worker keep
-# them forever — and `prodrome manifest` writes `index.json`, which lists
+# named by the hash of its bytes, so a cache can keep each one for ever —
+# and `prodrome manifest` writes `index.json`, which lists
 # their names. The Pages workflow runs exactly this.
 set -eu
 
