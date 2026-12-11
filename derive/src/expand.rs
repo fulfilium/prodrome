@@ -12,8 +12,8 @@ use quote::{format_ident, quote, ToTokens};
 use syn::Path;
 
 use crate::shape::{
-    Absent, Arm, Build, Codec, Constructor, Derived, Field, Headed, Newtype, Record, Role, Shape,
-    Variant,
+    Absent, Arm, Body, Build, Codec, Constructor, Derived, Field, Headed, Newtype, Record, Role,
+    Shape, Variant,
 };
 
 /// The impls for `derived`.
@@ -24,6 +24,7 @@ pub fn expand(derived: &Derived) -> TokenStream {
         Shape::Record(record) => expand_record(&core, ident, record),
         Shape::Headed(headed) => expand_headed(&core, ident, headed),
         Shape::Sum(variants) => expand_sum(&core, ident, variants),
+        Shape::Body(body) => expand_body(&core, ident, body),
         Shape::Newtype(newtype) => expand_newtype(&core, ident, newtype),
     }
 }
@@ -34,6 +35,8 @@ struct Core {
     codec: TokenStream,
     /// `literal`.
     literal: TokenStream,
+    /// `schema::headed`.
+    headed: TokenStream,
 }
 
 impl Core {
@@ -41,12 +44,13 @@ impl Core {
         Core {
             codec: quote!(#root::literal::codec),
             literal: quote!(#root::literal),
+            headed: quote!(#root::schema::headed),
         }
     }
 }
 
 fn expand_record(core: &Core, ident: &Ident, record: &Record) -> TokenStream {
-    let Core { codec, literal } = core;
+    let Core { codec, literal, .. } = core;
     let name = &record.constructor.name;
     let table = table(&record.constructor);
     let prints = record.constructor.fields.iter().filter_map(|field| {
@@ -97,11 +101,21 @@ fn expand_record(core: &Core, ident: &Ident, record: &Record) -> TokenStream {
 }
 
 fn expand_sum(core: &Core, ident: &Ident, variants: &[Variant]) -> TokenStream {
-    let Core { codec, literal } = core;
-    let tables = variants.iter().map(|variant| match &variant.arm {
-        Arm::Own(constructor) => table(constructor),
-        Arm::Holds(record) => quote!(<#record as #codec::Record>::CONSTRUCTOR),
-    });
+    let Core { codec, literal, .. } = core;
+    let parts: Vec<TokenStream> = variants
+        .iter()
+        .map(|variant| match &variant.arm {
+            Arm::Own(constructor) => {
+                let table = table(constructor);
+                quote!(&[#table])
+            }
+            Arm::Holds(held) => quote!(<#held as #codec::Literal>::CONSTRUCTORS),
+        })
+        .collect();
+    let positions = variants
+        .iter()
+        .enumerate()
+        .map(|(index, variant)| arm_position(core, index, variant));
     let arms_print = variants.iter().map(|variant| arm_print(core, variant));
     let arms_read = variants.iter().map(|variant| arm_read(core, variant));
     let sum = ident.to_string();
@@ -116,6 +130,13 @@ fn expand_sum(core: &Core, ident: &Ident, variants: &[Variant]) -> TokenStream {
                 }
             }
 
+            fn position(&self) -> usize {
+                const PARTS: &[&[#codec::Constructor]] = &[#(#parts),*];
+                match self {
+                    #(#positions)*
+                }
+            }
+
             fn from_arm(
                 call: &#literal::Call,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
@@ -127,7 +148,12 @@ fn expand_sum(core: &Core, ident: &Ident, variants: &[Variant]) -> TokenStream {
         }
 
         impl #codec::Literal for #ident {
-            const CONSTRUCTORS: &'static [#codec::Constructor] = &[#(#tables),*];
+            const CONSTRUCTORS: &'static [#codec::Constructor] = {
+                const PARTS: &[&[#codec::Constructor]] = &[#(#parts),*];
+                const TABLE: [#codec::Constructor; #codec::joined_len(PARTS)] =
+                    #codec::joined(PARTS);
+                &TABLE
+            };
 
             fn to_value(&self) -> #literal::Value {
                 let (constructor, values) = <Self as #codec::Sum>::arm(self);
@@ -160,14 +186,29 @@ fn arm_print(core: &Core, variant: &Variant) -> TokenStream {
                 Self::#tag { #(#binds,)* .. } => (#table, ::std::vec![#(#prints),*]),
             }
         }
-        Arm::Holds(record) => {
-            let held = local(0);
-            quote! {
-                Self::#tag(#held) => (
-                    <#record as #codec::Record>::CONSTRUCTOR,
-                    <#record as #codec::Record>::values(#held),
-                ),
-            }
+        Arm::Holds(held) => quote! {
+            Self::#tag(inner) => <#held as #codec::Sum>::arm(inner),
+        },
+    }
+}
+
+/// The arm of `Sum::position` for `variant`, the variant at `index`: the
+/// number of constructors of the variants before it, and its place in its
+/// own constructors.
+fn arm_position(core: &Core, index: usize, variant: &Variant) -> TokenStream {
+    let codec = &core.codec;
+    let tag = &variant.ident;
+    let (pattern, within) = match &variant.arm {
+        Arm::Own(_) => (quote!(Self::#tag { .. }), quote!()),
+        Arm::Holds(held) => (
+            quote!(Self::#tag(inner)),
+            quote!(+ <#held as #codec::Sum>::position(inner)),
+        ),
+    };
+    quote! {
+        #pattern => {
+            const BEFORE: usize = #codec::joined_len(PARTS.split_at(#index).0);
+            BEFORE #within
         }
     }
 }
@@ -193,17 +234,17 @@ fn arm_read(core: &Core, variant: &Variant) -> TokenStream {
                 }
             }
         }
-        Arm::Holds(record) => quote! {
-            name if name == <#record as #codec::Record>::CONSTRUCTOR.0 => {
-                <#record as #codec::Record>::from_call(call).map(Self::#tag)
+        Arm::Holds(held) => quote! {
+            name if #codec::lists(<#held as #codec::Literal>::CONSTRUCTORS, name) => {
+                <#held as #codec::Sum>::from_arm(call).map(Self::#tag)
             }
         },
     }
 }
 
-/// Where a variant holds a record, a check that the compiler evaluates:
-/// the constructors of the sum have distinct names. The name of a held
-/// record is a constant of its type, which the macro does not see.
+/// Where a variant holds a type, a check that the compiler evaluates: the
+/// constructors of the sum have distinct names. The constructors of a held
+/// type are a constant of its type, which the macro does not see.
 fn distinct_check(core: &Core, ident: &Ident, variants: &[Variant]) -> Option<TokenStream> {
     let codec = &core.codec;
     variants
@@ -213,7 +254,7 @@ fn distinct_check(core: &Core, ident: &Ident, variants: &[Variant]) -> Option<To
             let message = format!(
                 "two variants of `{ident}` print constructors of one name, so a read could \
                  not tell them apart: give one of them another name with \
-                 #[literal(rename = \"...\")] on its variant or on its record"
+                 #[literal(rename = \"...\")] on its variant, or in the held type"
             );
             quote! {
                 const _: () = ::std::assert!(
@@ -225,7 +266,7 @@ fn distinct_check(core: &Core, ident: &Ident, variants: &[Variant]) -> Option<To
 }
 
 fn expand_headed(core: &Core, ident: &Ident, headed: &Headed) -> TokenStream {
-    let Core { codec, literal } = core;
+    let Core { codec, literal, .. } = core;
     let sum = &headed.sum.ty;
     let sum_member = &headed.sum.ident;
     let stored: Vec<(&Field, &String)> = headed
@@ -236,24 +277,14 @@ fn expand_headed(core: &Core, ident: &Ident, headed: &Headed) -> TokenStream {
             Role::Skipped => None,
         })
         .collect();
-    let head_names = stored.iter().map(|(_, name)| name);
+    let names: Vec<&String> = stored.iter().map(|(_, name)| *name).collect();
     let head = stored.iter().map(|(field, name)| {
         let member = &field.ident;
         let value = print(core, field, &quote!(&self.#member));
         quote!((#name, #value))
     });
-    let checks = stored.iter().map(|(_, name)| {
-        let message = format!(
-            "the field `{name}` of `{ident}` is also a field of a variant of its sum: \
-             give one of them another name with #[literal(rename = \"...\")]"
-        );
-        quote! {
-            ::std::assert!(
-                !#codec::names_field(<#sum as #codec::Literal>::CONSTRUCTORS, #name),
-                #message
-            );
-        }
-    });
+    let checks = head_checks(core, ident, &names, &quote!(#sum));
+    let table = headed_table_of(core, &names, &quote!(#sum));
     let reads = reads(core, &headed.fields);
     let sum_local = format_ident!("field_sum");
     let build = build(
@@ -267,20 +298,10 @@ fn expand_headed(core: &Core, ident: &Ident, headed: &Headed) -> TokenStream {
         &headed.build,
     );
     quote! {
-        const _: () = {
-            #(#checks)*
-        };
+        #checks
 
         impl #codec::Literal for #ident {
-            const CONSTRUCTORS: &'static [#codec::Constructor] = {
-                const ARMS: &[#codec::Constructor] = <#sum as #codec::Literal>::CONSTRUCTORS;
-                const HEAD: &[&str] = &[#(#head_names),*];
-                const NAMES: [&str; #codec::headed_len(HEAD, ARMS)] =
-                    #codec::headed_names(HEAD, ARMS);
-                const TABLE: [#codec::Constructor; ARMS.len()] =
-                    #codec::headed_table(&NAMES, HEAD.len(), ARMS);
-                &TABLE
-            };
+            const CONSTRUCTORS: &'static [#codec::Constructor] = #table;
 
             fn to_value(&self) -> #literal::Value {
                 let (constructor, values) = <#sum as #codec::Sum>::arm(&self.#sum_member);
@@ -299,8 +320,68 @@ fn expand_headed(core: &Core, ident: &Ident, headed: &Headed) -> TokenStream {
     }
 }
 
+/// An enum that is the body of an event: the impls of a sum, and `Stored`,
+/// whose head is the key's field, `at` and `actor`.
+fn expand_body(core: &Core, ident: &Ident, body: &Body) -> TokenStream {
+    let Core { codec, headed, .. } = core;
+    let key = &body.key;
+    let (at, actor) = ("at".to_owned(), "actor".to_owned());
+    let names = [key, &at, &actor];
+    let sum = expand_sum(core, ident, &body.variants);
+    let checks = head_checks(core, ident, &names, &quote!(#ident));
+    let table = headed_table_of(core, &names, &quote!(#ident));
+    quote! {
+        #sum
+
+        #checks
+
+        impl #headed::Stored for #ident {
+            const KEY: &'static str = #key;
+            const HEADED: &'static [#codec::Constructor] = #table;
+        }
+    }
+}
+
+/// The table of the constructors of the sum `sum`, each with the fields
+/// `head` before its own. The derive of one type does not see the declaration
+/// of another, so `const` functions build the table when the program compiles.
+fn headed_table_of(core: &Core, head: &[&String], sum: &TokenStream) -> TokenStream {
+    let codec = &core.codec;
+    quote! {{
+        const ARMS: &[#codec::Constructor] = <#sum as #codec::Literal>::CONSTRUCTORS;
+        const HEAD: &[&str] = &[#(#head),*];
+        const NAMES: [&str; #codec::headed_len(HEAD, ARMS)] = #codec::headed_names(HEAD, ARMS);
+        const TABLE: [#codec::Constructor; ARMS.len()] =
+            #codec::headed_table(&NAMES, HEAD.len(), ARMS);
+        &TABLE
+    }}
+}
+
+/// A check that the compiler evaluates: no variant of the sum `sum` has a
+/// field named like one of the `head` fields of `ident`.
+fn head_checks(core: &Core, ident: &Ident, head: &[&String], sum: &TokenStream) -> TokenStream {
+    let codec = &core.codec;
+    let checks = head.iter().map(|name| {
+        let message = format!(
+            "the field `{name}` of the head of `{ident}` is also a field of a variant of its \
+             sum: give one of them another name with #[literal(rename = \"...\")]"
+        );
+        quote! {
+            ::std::assert!(
+                !#codec::names_field(<#sum as #codec::Literal>::CONSTRUCTORS, #name),
+                #message
+            );
+        }
+    });
+    quote! {
+        const _: () = {
+            #(#checks)*
+        };
+    }
+}
+
 fn expand_newtype(core: &Core, ident: &Ident, newtype: &Newtype) -> TokenStream {
-    let Core { codec, literal } = core;
+    let Core { codec, literal, .. } = core;
     let inner = &newtype.inner;
     let build = match &newtype.build {
         Build::Fields => quote!(::std::result::Result::Ok(Self(inner))),

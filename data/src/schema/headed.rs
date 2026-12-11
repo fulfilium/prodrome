@@ -11,6 +11,8 @@
 #![doc = concat!("```\n", include_str!("headed/example.rs"), "```")]
 #![warn(clippy::pedantic)]
 
+mod stored;
+
 use std::convert::Infallible;
 use std::fmt::{Debug, Display};
 use std::marker::PhantomData;
@@ -21,6 +23,8 @@ use crate::literal::codec::{record, Constructor, Fields, Literal};
 use crate::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use crate::schema::both::Listed;
 use crate::schema::Schema;
+
+pub use stored::Stored;
 
 /// One event: a key, an instant, a writer and a body.
 #[derive(Debug, Clone, PartialEq, Eq)]

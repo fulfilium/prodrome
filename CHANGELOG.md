@@ -10,6 +10,13 @@ constructor's fields never change, in any release.
 
 ### Changed: calls that no longer compile (a minor change below 1.0)
 
+- **`codec::Sum` has a required method `position`.** The method gives the
+  place of the constructor of a value in `Literal::CONSTRUCTORS`. The derive
+  writes it. A program that implements `Sum` by hand adds the method, and a
+  program that implements `Record` by hand gets `Sum` and does not
+  implement it. A hand-written `Record` lists its constructor in
+  `Literal::CONSTRUCTORS`, as a derived one does. NO STORED BYTE CHANGES.
+
 - **`view::list_order_by` takes a tie key.** The function has a new second
   argument, `tie: impl Fn(&Entry<E>) -> K` with `K: Ord`. The order compares
   the number, then the tie key, then `(genesis, key)`. `list_order` passes a
@@ -48,6 +55,22 @@ constructor's fields never change, in any release.
   with a weight on each member (see "Added").
 
 ### Added
+
+- **The derive writes the stored form of a body of `schema::headed`.** An
+  enum with `#[literal(key = "name")]` is the body of events whose key is
+  stored as `name`. The derive writes `schema::headed::Stored`, whose
+  `HEADED`, `headed_arm` and `parse_event` give the host's `Body` impl its
+  `EVENTS`, `fields` and `parse`. The host keeps the key's type, the
+  registers, `writes`, `asks` and `admits`. A host calls none of
+  `headed_table`, `headed_names` and `headed_len`. The key is one field whose
+  type is a `Literal`. NO STORED BYTE CHANGES.
+- **A variant of a derived sum can hold a sum.** A variant whose one unnamed
+  field is a derived sum prints and reads as the calls of that sum, so one
+  variant can print several constructors. The constructors of the outer sum
+  are the constructors of its variants in order, and a read asks the held
+  sum's table for the name of the call. Two variants whose tables share a
+  constructor name are refused when the program compiles. A variant that
+  holds a record reads as before. NO STORED BYTE CHANGES.
 
 - **`groups::Plan::groups_of`** gives, for a todo id, each open group whose
   own term names the todo as a member, in id order. It gives the groups

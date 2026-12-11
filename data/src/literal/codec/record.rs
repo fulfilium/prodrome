@@ -11,7 +11,9 @@ use std::fmt::{self, Display};
 use super::{Constructor, Literal};
 use crate::literal::{Call, ProdromeError, Value};
 
-/// A type whose literal is a call of one constructor.
+/// A type whose literal is a call of one constructor. `Literal::CONSTRUCTORS`
+/// lists that constructor, as the derive writes it: a variant that holds the
+/// type reads a call by looking for its name there.
 pub trait Record: Literal {
     const CONSTRUCTOR: Constructor;
 

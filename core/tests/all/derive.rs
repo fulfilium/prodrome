@@ -3,11 +3,18 @@
 //! of a review.
 
 use std::collections::BTreeSet;
+use std::convert::Infallible;
+use std::fmt::Debug;
 
 use prodrome::event::{Actor, Hash, TodoId};
-use prodrome::literal::codec::{assert_pinned, text_field, Constructor, Fields, Literal, Record};
+use prodrome::fold::sole::{One, Only, Whole};
+use prodrome::literal::codec::{
+    assert_pinned, text_field, Constructor, Fields, Literal, Record, Sum,
+};
 use prodrome::literal::{parse_literal, print_literal, Datetime, ProdromeError, Table, Value};
 use prodrome::reference::{Note, Source, SubTodo, Todo};
+use prodrome::schema::headed::{Body, Constructors, Event, Stored};
+use prodrome::schema::Schema;
 use proptest::prelude::*;
 
 /// The constructors of the reference payload, each with its fields in print
@@ -818,4 +825,371 @@ proptest! {
         };
         prop_assert_eq!(read, by_name);
     }
+}
+
+// --- a sum whose variant holds a sum, and the body of an event ---------------
+
+/// What a question asks for: two constructors, stored as `AskedForget` and
+/// `AskedRetract`.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+enum AskKind {
+    #[literal(rename = "AskedForget")]
+    Forget { topic: String },
+    #[literal(rename = "AskedRetract")]
+    Retract { topic: String, why: Option<String> },
+}
+
+/// How a question was answered: two constructors, stored as `AnsweredDone`
+/// and `AnsweredLater`.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+enum AnswerKind {
+    #[literal(rename = "AnsweredDone")]
+    Done,
+    #[literal(rename = "AnsweredLater")]
+    Later { until: Datetime },
+}
+
+/// A refusal of a question: one constructor.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+#[literal(rename = "Refused")]
+struct Refusal {
+    reason: String,
+}
+
+/// What an event of a conversation says: a variant that holds a sum of two
+/// constructors, one that holds another sum, and one that holds a record.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+enum Said {
+    Asked(AskKind),
+    Answered(AnswerKind),
+    Refused(Refusal),
+}
+
+/// A line of a conversation: its head, and what it says.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+struct Turn {
+    note: String,
+    at: Datetime,
+    actor: Actor,
+    #[literal(sum)]
+    said: Said,
+}
+
+/// What an event of a notebook says of its note. The derive writes the
+/// stored form, and the host writes the rest of the body.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+#[literal(key = "note")]
+enum Memory {
+    Remembered {
+        text: String,
+        #[literal(rename = "because")]
+        reason: String,
+    },
+    #[literal(rename = "Gone")]
+    Forgotten {
+        why: String,
+    },
+    Consolidated {
+        into: String,
+    },
+}
+
+type Notebook = Event<Memory>;
+
+impl Body for Memory {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = One<'a, Whole<Notebook>>;
+    type Refusal = Infallible;
+
+    const NAME: &'static str = "Memory";
+
+    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        Some(Only).into_iter()
+    }
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        self.headed_arm()
+    }
+
+    fn parse(fields: &Fields<'_>) -> Result<Notebook, ProdromeError> {
+        <Self as Stored>::parse_event(fields)
+    }
+}
+
+fn ada() -> Actor {
+    Actor::new("ada").expect("a valid actor")
+}
+
+fn noon() -> Datetime {
+    Datetime::new(2026, 10, 1, 12, 0, 0, 0).expect("in range")
+}
+
+/// One value of each constructor of the sum `Said`, with the constructors of
+/// the two sums that it holds.
+fn each_said() -> Vec<Said> {
+    vec![
+        Said::Asked(AskKind::Forget {
+            topic: "tea".to_owned(),
+        }),
+        Said::Asked(AskKind::Retract {
+            topic: "tea".to_owned(),
+            why: Some("stale".to_owned()),
+        }),
+        Said::Answered(AnswerKind::Done),
+        Said::Answered(AnswerKind::Later { until: noon() }),
+        Said::Refused(Refusal {
+            reason: "no".to_owned(),
+        }),
+    ]
+}
+
+fn each_memory() -> Vec<Memory> {
+    vec![
+        Memory::Remembered {
+            text: "tea".to_owned(),
+            reason: "asked".to_owned(),
+        },
+        Memory::Forgotten {
+            why: "stale".to_owned(),
+        },
+        Memory::Consolidated {
+            into: "n2".to_owned(),
+        },
+    ]
+}
+
+fn each_turn() -> Vec<Turn> {
+    each_said()
+        .into_iter()
+        .map(|said| Turn {
+            note: "n1".to_owned(),
+            at: noon(),
+            actor: ada(),
+            said,
+        })
+        .collect()
+}
+
+fn each_event() -> Vec<Notebook> {
+    each_memory()
+        .into_iter()
+        .map(|memory| Event::of("n1".to_owned(), noon(), ada(), memory))
+        .collect()
+}
+
+/// The contract of `Literal`, over a derived table: each constructor that
+/// the table lists has an example, each example prints as a call of a listed
+/// constructor with its fields in order, and the print reads back as the
+/// example and prints to the same bytes. `print` and `read` are the type's own
+/// print and read.
+fn every_constructor_reads_back<T: Debug + PartialEq>(
+    table: &'static [Constructor],
+    examples: &[T],
+    print: impl Fn(&T) -> Value,
+    read: impl Fn(&Value) -> Result<T, ProdromeError>,
+) {
+    let vocabulary = Table(table);
+    let mut shown = BTreeSet::new();
+    for example in examples {
+        let value = print(example);
+        let call = value.as_call().expect("a print is a call");
+        let (_, fields) = table
+            .iter()
+            .find(|(name, _)| *name == call.name)
+            .unwrap_or_else(|| panic!("{} is not in the table", call.name));
+        let printed: Vec<&str> = call.fields.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(
+            printed.as_slice(),
+            *fields,
+            "{} prints its fields in order",
+            call.name
+        );
+        shown.insert(call.name.clone());
+
+        let text = print_literal(&value);
+        let parsed = parse_literal(&text, &vocabulary).expect("the table parses its own print");
+        assert_eq!(parsed, value);
+        let back = read(&parsed).expect("a print reads back");
+        assert_eq!(&back, example);
+        assert_eq!(print_literal(&print(&back)), text, "the same bytes");
+    }
+    let listed: BTreeSet<String> = table.iter().map(|(name, _)| (*name).to_owned()).collect();
+    assert_eq!(
+        shown, listed,
+        "an example for each constructor of the table"
+    );
+}
+
+#[test]
+fn every_derived_constructor_prints_and_reads_back() {
+    every_constructor_reads_back(
+        Said::CONSTRUCTORS,
+        &each_said(),
+        Literal::to_value,
+        Said::from_value,
+    );
+    every_constructor_reads_back(
+        Turn::CONSTRUCTORS,
+        &each_turn(),
+        Literal::to_value,
+        Turn::from_value,
+    );
+    every_constructor_reads_back(
+        Memory::CONSTRUCTORS,
+        &each_memory(),
+        Literal::to_value,
+        Memory::from_value,
+    );
+    every_constructor_reads_back(Memory::HEADED, &each_event(), Schema::to_value, |value| {
+        Notebook::from_value(&Constructors::default(), value)
+    });
+    every_constructor_reads_back(
+        Proposal::CONSTRUCTORS,
+        &[
+            Proposal::Email(Draft {
+                to: ada(),
+                subject: "hi".to_owned(),
+            }),
+            Proposal::Memo(Memo { lines: Vec::new() }),
+            Proposal::Dropped { why: None },
+        ],
+        Literal::to_value,
+        Proposal::from_value,
+    );
+}
+
+/// `Sum::position` is the place of the variant's constructor in the table,
+/// whatever the sum holds.
+#[test]
+fn a_variant_knows_its_place_in_the_table() {
+    for said in each_said() {
+        assert_eq!(Said::CONSTRUCTORS[said.position()].0, said.arm().0 .0);
+    }
+    for memory in each_memory() {
+        assert_eq!(Memory::CONSTRUCTORS[memory.position()].0, memory.arm().0 .0);
+    }
+}
+
+/// The tables of a held sum are the held sums' tables, in the order of the
+/// variants, and a body's table has the head first.
+#[test]
+fn a_held_sum_gives_its_constructors_to_the_sum() {
+    assert_pinned(
+        Said::CONSTRUCTORS,
+        "
+        AskedForget(topic)
+        AskedRetract(topic, why)
+        AnsweredDone()
+        AnsweredLater(until)
+        Refused(reason)
+        ",
+    );
+    assert_pinned(
+        Turn::CONSTRUCTORS,
+        "
+        AskedForget(note, at, actor, topic)
+        AskedRetract(note, at, actor, topic, why)
+        AnsweredDone(note, at, actor)
+        AnsweredLater(note, at, actor, until)
+        Refused(note, at, actor, reason)
+        ",
+    );
+    assert_pinned(
+        Memory::HEADED,
+        "
+        Remembered(note, at, actor, text, because)
+        Gone(note, at, actor, why)
+        Consolidated(note, at, actor, into)
+        ",
+    );
+    assert_eq!(Memory::KEY, "note");
+}
+
+/// Lines written by hand. The derive's print is checked against bytes that
+/// it did not write, and each line reads back as its event.
+#[test]
+fn a_body_prints_the_lines_that_were_written_by_hand() {
+    let lines = [
+        "Remembered(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', \
+         text='tea', because='asked')",
+        "Gone(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', why='stale')",
+        "Consolidated(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', into='n2')",
+    ];
+    let vocabulary = Constructors::<Memory>::default();
+    for (event, line) in each_event().iter().zip(lines) {
+        assert_eq!(print_literal(&event.to_value()), line);
+        let value = parse_literal(line, &vocabulary).expect("a line of the schema");
+        assert_eq!(
+            Notebook::from_value(&vocabulary, &value).as_ref(),
+            Ok(event)
+        );
+    }
+
+    let turns = [
+        "AskedForget(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', topic='tea')",
+        "AskedRetract(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', \
+         topic='tea', why='stale')",
+        "AnsweredDone(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada')",
+        "AnsweredLater(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', \
+         until=datetime(2026, 10, 1, 12, 0, 0))",
+        "Refused(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', reason='no')",
+    ];
+    for (turn, line) in each_turn().iter().zip(turns) {
+        assert_eq!(print_literal(&turn.to_value()), line);
+    }
+}
+
+/// A derived body prints the calls that the record with a sum of the same
+/// head prints.
+#[test]
+fn a_body_prints_as_the_record_with_a_sum_of_its_head() {
+    /// The same head and the same variants as `Memory`, as a record.
+    #[derive(Debug, Clone, PartialEq, Eq, Literal)]
+    struct Head {
+        note: String,
+        at: Datetime,
+        actor: Actor,
+        #[literal(sum)]
+        memory: Memory,
+    }
+    assert_eq!(Head::CONSTRUCTORS, Memory::HEADED);
+    for memory in each_memory() {
+        let head = Head {
+            note: "n1".to_owned(),
+            at: noon(),
+            actor: ada(),
+            memory: memory.clone(),
+        };
+        let event = Event::of("n1".to_owned(), noon(), ada(), memory);
+        assert_eq!(Schema::to_value(&event), head.to_value());
+    }
+}
+
+#[test]
+fn a_read_of_a_held_sum_refuses_in_the_words_of_a_sum() {
+    assert_eq!(
+        Said::from_value(&Value::call("Asked", vec![])),
+        Err(ProdromeError::invalid(
+            "Asked is not one of Said's constructors"
+        ))
+    );
+    assert_eq!(
+        Said::from_value(&Value::call("AskedForget", vec![])),
+        Err(ProdromeError::invalid("AskedForget(...) is missing topic"))
+    );
+    let vocabulary = Constructors::<Memory>::default();
+    let unknown = Value::call("Remembered", vec![]);
+    assert_eq!(
+        Notebook::from_value(&vocabulary, &unknown),
+        Err(ProdromeError::invalid("Remembered(...) is missing text"))
+    );
+    assert_eq!(
+        Notebook::from_value(&vocabulary, &Value::call("Other", vec![])),
+        Err(ProdromeError::invalid(
+            "Other is not one of Memory's constructors"
+        ))
+    );
 }

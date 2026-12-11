@@ -35,10 +35,17 @@ use syn::{parse_macro_input, DeriveInput};
 ///   is a constructor with no fields.
 /// - **A sum**, an enum, has one constructor for each variant. A variant
 ///   has named fields or none, and its constructor is its own. A variant
-///   can instead hold one record, its one unnamed field: it prints and
-///   reads as that record's call, with the record's constructor. A read
+///   can instead hold one record or one sum, its one unnamed field: it
+///   prints and reads as the calls of that type, with its constructors, so
+///   a variant that holds a sum prints several constructors. A read
 ///   refuses a call of a name that no variant has. Two variants whose
 ///   constructors have one name are refused when the program compiles.
+/// - **A body of an event**, an enum with `#[literal(key = "name")]`, is a
+///   sum, and the body of events of `schema::headed` whose key is stored as
+///   `name`. Each constructor's fields are `name`, `at` and `actor`, then the
+///   variant's fields. The derive also writes
+///   `prodrome::schema::headed::Stored`, which gives the host's `Body` impl
+///   its `EVENTS`, `fields` and `parse`. See "A body of an event".
 /// - **A newtype**, a struct with one unnamed field, prints and reads as
 ///   its field.
 /// - **A record with a sum**, a struct with named fields of which one is
@@ -91,6 +98,8 @@ use syn::{parse_macro_input, DeriveInput};
 ///   depends on `prodrome-data` alone gives `prodrome_data` here. A program
 ///   that imports `prodrome-core` under another name, for example with
 ///   `package = "prodrome-core"` in its manifest, gives that name.
+/// - `#[literal(key = "name")]` on an enum: the enum is the body of an event
+///   whose key is stored as `name` (see "A body of an event").
 /// - `#[literal(new = path)]` on a struct: a read calls
 ///   `path(field, ...) -> Result<Self, ProdromeError>` with the stored fields
 ///   in print order, so that a smart constructor checks the value. With
@@ -109,7 +118,7 @@ use syn::{parse_macro_input, DeriveInput};
 /// these refusals are checks that the compiler evaluates, because the
 /// derive of one type does not see the declaration of another: a field
 /// name that is both the struct's and a variant's, and two constructors of
-/// one name where a variant holds a record. The message names the field,
+/// one name where a variant holds a record or a sum. The message names the field,
 /// or the sum.
 ///
 /// ```compile_fail
@@ -169,6 +178,26 @@ use syn::{parse_macro_input, DeriveInput};
 ///     at: String,
 ///     #[literal(sum)]
 ///     shape: Shape,
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use prodrome::literal::codec::Literal;
+///
+/// #[derive(Literal)]
+/// enum Question {
+///     Forget,
+/// }
+///
+/// #[derive(Literal)]
+/// enum Query {
+///     Forget,
+/// }
+///
+/// #[derive(Literal)]
+/// enum Said {
+///     Asked(Question),
+///     Queried(Query),
 /// }
 /// ```
 ///
@@ -259,6 +288,39 @@ use syn::{parse_macro_input, DeriveInput};
 /// assert_eq!(Proposal::from_value(&proposal.to_value()), Ok(proposal));
 /// ```
 ///
+/// # A sum whose variant holds a sum
+///
+/// ```
+/// use prodrome::literal::codec::Literal;
+/// use prodrome::literal::print_literal;
+///
+/// /// What a question asks for.
+/// #[derive(Debug, PartialEq, Literal)]
+/// enum Ask {
+///     AskedForget { topic: String },
+///     AskedRetract,
+/// }
+///
+/// /// What a conversation says: the constructors of `Ask`, and one more.
+/// #[derive(Debug, PartialEq, Literal)]
+/// enum Said {
+///     Asked(Ask),
+///     Stopped,
+/// }
+///
+/// let said = Said::Asked(Ask::AskedForget { topic: "tea".to_owned() });
+/// assert_eq!(print_literal(&said.to_value()), "AskedForget(topic='tea')");
+/// assert_eq!(
+///     Said::CONSTRUCTORS,
+///     &[
+///         ("AskedForget", &["topic"][..]),
+///         ("AskedRetract", &[][..]),
+///         ("Stopped", &[][..]),
+///     ]
+/// );
+/// assert_eq!(Said::from_value(&said.to_value()), Ok(said));
+/// ```
+///
 /// # A record with a sum
 ///
 /// ```
@@ -290,6 +352,71 @@ use syn::{parse_macro_input, DeriveInput};
 ///     &[("Opened", &["actor", "title"][..]), ("Paused", &["actor"][..])]
 /// );
 /// assert_eq!(Line::from_value(&line.to_value()), Ok(line));
+/// ```
+///
+/// # A body of an event
+///
+/// An enum with `#[literal(key = "name")]` is the body of an event of
+/// `schema::headed`: an `Event<Said>` prints as `Constructor(name, at, actor,
+/// <variant's fields>)`. The derive writes `Sum` and `Stored`. The host
+/// writes `Body`, which also holds the key's type, the registers, `writes`,
+/// `asks` and `admits`, and gives `EVENTS`, `fields` and `parse` to
+/// `Stored`. The key is one field whose type is a `Literal`.
+///
+/// ```
+/// use std::convert::Infallible;
+///
+/// use prodrome::event::Actor;
+/// use prodrome::fold::sole::{One, Only, Whole};
+/// use prodrome::literal::codec::{Constructor, Fields, Literal};
+/// use prodrome::literal::{print_literal, Datetime, ProdromeError, Value};
+/// use prodrome::schema::headed::{Body, Event, Stored};
+/// use prodrome::schema::Schema;
+///
+/// /// What an event says of its note.
+/// #[derive(Debug, Clone, PartialEq, Literal)]
+/// #[literal(key = "note")]
+/// enum Said {
+///     Titled { title: String },
+///     Viewed,
+/// }
+///
+/// impl Body for Said {
+///     type Key = String;
+///     type Register = Only;
+///     type Registers<'a> = One<'a, Whole<Event<Said>>>;
+///     type Refusal = Infallible;
+///
+///     const NAME: &'static str = "Said";
+///     const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
+///
+///     fn writes(&self) -> impl Iterator<Item = Only> {
+///         Some(Only).into_iter()
+///     }
+///
+///     fn fields(&self) -> (Constructor, Vec<Value>) {
+///         self.headed_arm()
+///     }
+///
+///     fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+///         <Self as Stored>::parse_event(fields)
+///     }
+/// }
+///
+/// let at = Datetime::new(2026, 10, 1, 12, 0, 0, 0).expect("a date");
+/// let ada = Actor::new("ada").expect("an actor");
+/// let event = Event::of("n1".to_owned(), at, ada, Said::Titled { title: "tea".to_owned() });
+/// assert_eq!(
+///     print_literal(&Schema::to_value(&event)),
+///     "Titled(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', title='tea')"
+/// );
+/// assert_eq!(
+///     Said::HEADED,
+///     &[
+///         ("Titled", &["note", "at", "actor", "title"][..]),
+///         ("Viewed", &["note", "at", "actor"][..]),
+///     ]
+/// );
 /// ```
 #[proc_macro_derive(Literal, attributes(literal))]
 pub fn derive_literal(input: TokenStream) -> TokenStream {

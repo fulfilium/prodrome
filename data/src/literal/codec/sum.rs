@@ -7,7 +7,7 @@
 
 #![warn(clippy::pedantic)]
 
-use super::{Constructor, Literal};
+use super::{Constructor, Literal, Record};
 use crate::literal::{Call, ProdromeError, Value};
 
 /// An enum whose variants are constructors.
@@ -15,6 +15,9 @@ pub trait Sum: Literal {
     /// The constructor of the variant of `self`, and the values of the
     /// variant's fields, in print order.
     fn arm(&self) -> (Constructor, Vec<Value>);
+
+    /// The place of the constructor of `self` in [`Literal::CONSTRUCTORS`].
+    fn position(&self) -> usize;
 
     /// Reads the variant named by `call`, and ignores a field that the
     /// variant does not name.
@@ -24,6 +27,65 @@ pub trait Sum: Literal {
     /// No variant has the name of `call`, or a field is missing or does not
     /// read.
     fn from_arm(call: &Call) -> Result<Self, ProdromeError>;
+}
+
+/// Every record is a sum of one constructor, so a variant of a derived sum
+/// holds a record and a sum in the same way.
+impl<R: Record> Sum for R {
+    fn arm(&self) -> (Constructor, Vec<Value>) {
+        (R::CONSTRUCTOR, self.values())
+    }
+
+    fn position(&self) -> usize {
+        0
+    }
+
+    fn from_arm(call: &Call) -> Result<Self, ProdromeError> {
+        R::from_call(call)
+    }
+}
+
+/// For this library's own code; no promise. Whether `table` has a
+/// constructor named `name`.
+#[doc(hidden)]
+#[must_use]
+pub fn lists(table: &[Constructor], name: &str) -> bool {
+    table.iter().any(|(listed, _)| *listed == name)
+}
+
+/// For this library's own code; no promise. The length of the constructors
+/// of `parts` together.
+#[doc(hidden)]
+#[must_use]
+pub const fn joined_len(parts: &[&[Constructor]]) -> usize {
+    let mut total = 0;
+    let mut part = 0;
+    while part < parts.len() {
+        total += parts[part].len();
+        part += 1;
+    }
+    total
+}
+
+/// For this library's own code; no promise. The constructors of `parts`
+/// one after the other: the table of a sum whose variants each print one
+/// part.
+#[doc(hidden)]
+#[must_use]
+pub const fn joined<const TOTAL: usize>(parts: &[&[Constructor]]) -> [Constructor; TOTAL] {
+    let mut table: [Constructor; TOTAL] = [("", &[]); TOTAL];
+    let mut at = 0;
+    let mut part = 0;
+    while part < parts.len() {
+        let mut one = 0;
+        while one < parts[part].len() {
+            table[at] = parts[part][one];
+            at += 1;
+            one += 1;
+        }
+        part += 1;
+    }
+    table
 }
 
 /// For this library's own code; no promise. The length of a name table.
