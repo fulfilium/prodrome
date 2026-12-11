@@ -35,8 +35,9 @@ use syn::{parse_macro_input, DeriveInput};
 ///   is a constructor with no fields.
 /// - **A sum**, an enum, has one constructor for each variant. A variant
 ///   has named fields or none, and its constructor is its own. A variant
-///   can instead hold one record or one sum, its one unnamed field: it
-///   prints and reads as the calls of that type, with its constructors, so
+///   can instead hold one record or one sum, its one unnamed field, or a
+///   `Box` of one: it prints and reads as the calls of that type, with its
+///   constructors, so
 ///   a variant that holds a sum prints several constructors. A read
 ///   refuses a call of a name that no variant has. Two variants whose
 ///   constructors have one name are refused when the program compiles.
@@ -58,6 +59,31 @@ use syn::{parse_macro_input, DeriveInput};
 /// Each field prints and reads through its type's `Literal` impl, whether
 /// that impl is derived or written by hand. A derived type is a `Literal`
 /// like any other, so a hand-written impl can hold it too.
+///
+/// # A type with parameters
+///
+/// A type with type parameters derives. Each impl bounds each type
+/// parameter by `Literal`, so `Reply<C>` is a `Literal` where `C` is one,
+/// and `Reply<String>` prints as the same sum with `String` in place of
+/// `C`. The table of constructors is an array, and the compiler must know
+/// its length without the parameter. The derive therefore refuses a variant
+/// that holds a type that names a parameter, and a field marked `sum` whose
+/// type names one. A body of an event, with `key`, has no parameters.
+///
+/// ```
+/// use prodrome::literal::codec::Literal;
+///
+/// #[derive(Literal)]
+/// enum Reply<C> {
+///     Said { content: C },
+///     Declined { why: String },
+/// }
+///
+/// assert_eq!(
+///     prodrome::literal::print_literal(&Reply::Said { content: 3_u32 }.to_value()),
+///     "Said(content=3)"
+/// );
+/// ```
 ///
 /// # Stored names
 ///
@@ -109,12 +135,14 @@ use syn::{parse_macro_input, DeriveInput};
 /// # Refusals
 ///
 /// The derive refuses a type that has no literal form, with a message that
-/// says what to write: a generic type, a struct with two or more unnamed
+/// says what to write: a struct with two or more unnamed
 /// fields, a variant with unnamed fields other than one record, an enum
 /// with no variants, a union, two constructors of a sum with one name, two
 /// fields of a constructor with one name, a stored name that the literal
-/// grammar cannot read, two fields marked `sum` in one struct, and a field
-/// name that is both one of the struct's and one of a variant's. Two of
+/// grammar cannot read, two fields marked `sum` in one struct, a held type
+/// or a sum field whose type names a type parameter, a body of an event
+/// with a parameter, and a field name that is both one of the struct's and
+/// one of a variant's. Two of
 /// these refusals are checks that the compiler evaluates, because the
 /// derive of one type does not see the declaration of another: a field
 /// name that is both the struct's and a variant's, and two constructors of
@@ -150,9 +178,16 @@ use syn::{parse_macro_input, DeriveInput};
 /// ```
 ///
 /// ```compile_fail
-/// #[derive(prodrome::literal::codec::Literal)]
+/// use prodrome::literal::codec::Literal;
+///
+/// #[derive(Literal)]
 /// struct Wrapped<T> {
 ///     value: T,
+/// }
+///
+/// #[derive(Literal)]
+/// enum Reply<T> {
+///     Held(Wrapped<T>),
 /// }
 /// ```
 ///

@@ -985,7 +985,7 @@ fn each_event() -> Vec<Notebook> {
 /// constructor with its fields in order, and the print reads back as the
 /// example and prints to the same bytes. `print` and `read` are the type's own
 /// print and read.
-fn every_constructor_reads_back<T: Debug + PartialEq>(
+pub(crate) fn every_constructor_reads_back<T: Debug + PartialEq>(
     table: &'static [Constructor],
     examples: &[T],
     print: impl Fn(&T) -> Value,
