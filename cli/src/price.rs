@@ -59,10 +59,12 @@ pub enum Stated {
     /// as one term with no reference and no call (SPEC §7.2, "A
     /// snapshot").
     Snapshot(Taken),
-    /// `--all-of A,B,C`, with its `--weight` and `--offset`: a group, a
-    /// weighted mean over references to its members. It holds the members
-    /// of the group that the todo is now, and the members that the command
-    /// names.
+    /// `--all-of A,B,C`, with its `--weight`, `--offset` and `--exponent`,
+    /// or `--without A,B`: a group, a weighted mean over references to its
+    /// members. With `--all-of`, it holds the members of the group that the
+    /// todo is now, and the members that the command names. With
+    /// `--without`, it holds the members of that group except the members
+    /// that the command names.
     Group(Group),
     /// `--term TERM`: a term with no reference and no call, as its literal
     /// writes it.
@@ -365,6 +367,13 @@ impl Stated {
         mut resolve: impl FnMut(&'static str, &str, Named) -> Result<Target, Error>,
         take: impl FnOnce(&str, Target) -> Result<Taken, Error>,
     ) -> Result<Option<Stated>, Error> {
+        // Clap takes `requires = "all_of"` as met by any form of the group
+        // `price`, so the exponent of another form is refused here.
+        if price.exponent.is_some() && price.all_of.is_empty() {
+            return Err(Error::usage(
+                "--exponent is the exponent of the group of --all-of, so give --all-of with it",
+            ));
+        }
         if let Some(text) = price.snapshot_of.as_deref() {
             let target = resolve("--snapshot-of", text, Named::parse("--snapshot-of", text)?)?;
             return take(text, target).map(|taken| Some(Stated::Snapshot(taken)));
@@ -412,17 +421,17 @@ impl Stated {
 
     /// `--all-of`: the group that holds the members of `base`, the group that
     /// the todo is now, and the todos that the command names, each with the
-    /// `--weight` and the `--offset` of the command. Where the todo is no
-    /// group, `base` is `None`, and the group holds only the named todos,
-    /// with the rule "all of".
+    /// `--weight` and the `--offset` of the command. The exponent is the
+    /// `--exponent` of the command, else the exponent of `base`. Where the
+    /// todo is no group, `base` is `None`, and the group holds only the named
+    /// todos, with the rule "all of" where the command gives no exponent.
     ///
     /// # Errors
     ///
     /// A todo id that is no id, a todo named twice, a weight that is not
-    /// finite and above 0, and an offset outside `[0, 1]`.
+    /// finite and above 0, an offset outside `[0, 1]`, and an exponent
+    /// outside `[-32, 0]`.
     pub fn group(price: &Price, base: Option<&Group>) -> Result<Stated, Error> {
-        let refused =
-            |why: String| Error::Usage(format!("--all-of {}: {why}", price.all_of.join(",")));
         let edges = price
             .all_of
             .iter()
@@ -434,13 +443,46 @@ impl Stated {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let group = match base {
-            Some(base) => base.with(edges),
-            None => Group::new(ALL_OF, edges),
+        let group = match (base, price.exponent) {
+            (Some(base), None) => base.with(edges),
+            (Some(base), Some(exponent)) => base
+                .with(edges)
+                .and_then(|group| Group::new(exponent, group.edges().to_vec())),
+            (None, exponent) => Group::new(exponent.unwrap_or(ALL_OF), edges),
         };
-        group
+        group.map(Stated::Group).map_err(|why| {
+            let flag = match price.exponent {
+                Some(exponent) if !(-32.0..=0.0).contains(&exponent) => {
+                    format!("--exponent {exponent}")
+                }
+                Some(_) | None => format!("--all-of {}", price.all_of.join(",")),
+            };
+            Error::Usage(format!("{flag}: {why}"))
+        })
+    }
+
+    /// `--without`: the group `base`, the group that the todo is now,
+    /// without the todos that the command names. Where the todo is no group,
+    /// `base` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// A todo that is no group, a todo id that is no id, and a refusal of
+    /// [`Group::without`].
+    pub fn without(without: &[String], base: Option<&Group>) -> Result<Stated, Error> {
+        let flag = format!("--without {}", without.join(","));
+        let Some(base) = base else {
+            return Err(Error::Usage(format!(
+                "{flag}: the todo is not a group, so it has no member to take out; give --all-of to make it one"
+            )));
+        };
+        let members = without
+            .iter()
+            .map(|text| TodoId::new(text.as_str()))
+            .collect::<Result<Vec<_>, _>>()?;
+        base.without(&members)
             .map(Stated::Group)
-            .map_err(|why| refused(why.to_string()))
+            .map_err(|why| Error::Usage(format!("{flag}: {why}")))
     }
 
     /// `--term text`: the term that `text` writes, where it holds no
@@ -912,7 +954,11 @@ impl fmt::Display for Stated {
                     .iter()
                     .map(|edge| edge.member.as_str())
                     .collect();
-                write!(f, "--all-of {}", members.join(","))
+                write!(f, "--all-of {}", members.join(","))?;
+                if group.exponent() != ALL_OF {
+                    write!(f, " --exponent {}", group.exponent())?;
+                }
+                Ok(())
             }
             Stated::Snapshot(taken) => write!(f, "--snapshot-of {}", taken.of),
             // The print in single quotes, as a POSIX shell reads one word,
@@ -983,6 +1029,7 @@ mod tests {
             all_of: Vec::new(),
             weight: None,
             offset: None,
+            exponent: None,
         }
     }
 
@@ -1479,6 +1526,24 @@ mod tests {
                         ..price()
                     }
                 ),
+            // `--all-of`, with an exponent in the range, at the ends of the
+            // range, and now and then outside it, which the command refuses.
+            (
+                prop::collection::btree_set("[a-d][a-d0-9_-]{0,3}", 1..5),
+                prop_oneof![
+                    Just(None),
+                    Just(Some(ALL_OF)),
+                    Just(Some(0.0)),
+                    Just(Some(-32.0)),
+                    (-32.0_f64..=0.0).prop_map(Some),
+                    (-40.0_f64..8.0).prop_map(Some),
+                ],
+            )
+                .prop_map(|(members, exponent)| Price {
+                    all_of: members.into_iter().collect(),
+                    exponent,
+                    ..price()
+                }),
             // `--term`, with a number that is no whole percentage, or a
             // curve whose label holds quotes and spaces, so that the words
             // quote a print that holds a single quote.
@@ -1564,9 +1629,20 @@ mod tests {
                 // `--start` above 98, writes nothing either.
                 return Ok(());
             };
-            let said = Stated::of_term(&term, &words())
-                .expect("a term the command line writes has words")
-                .to_string();
+            // `of_term` gives no words to a group: `show` gives its rule.
+            // The words of a group are those of the `Display` of its form.
+            let said = match stated {
+                Stated::Group(_) => stated.to_string(),
+                Stated::Priority(_)
+                | Stated::Deadline(_)
+                | Stated::As(_)
+                | Stated::MostUrgentOf(_)
+                | Stated::Call(_)
+                | Stated::Snapshot(_)
+                | Stated::Term(_) => Stated::of_term(&term, &words())
+                    .expect("a term the command line writes has words")
+                    .to_string(),
+            };
             let mut argv = vec!["words".to_owned()];
             argv.extend(shell_words(&said));
             let parsed = Group::try_parse_from(argv).expect("the words parse");

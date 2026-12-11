@@ -518,6 +518,7 @@ fn stated(
     store: &Store,
     todo: &TodoId,
     price: &Price,
+    removed: &[String],
     writable: &Writable,
     at: Datetime,
     with: &[PathBuf],
@@ -538,17 +539,23 @@ fn stated(
         }
     };
     let take = |text: &str, target| taken(store, writable, &others.borrow(), text, target, at);
-    let base = if price.all_of.is_empty() {
+    let base = if price.all_of.is_empty() && removed.is_empty() {
         None
     } else {
         group_of(store, todo, at)?
     };
     let stated = Stated::of(price, &writable.words(), base.as_ref(), resolve, take)?;
+    let stated = if removed.is_empty() {
+        stated
+    } else {
+        Some(Stated::without(removed, base.as_ref())?)
+    };
     Ok((stated, others.into_inner()))
 }
 
 /// The group that the todo `todo` is at `at`, where its spec in force is one.
-/// `--all-of` adds its members to this group.
+/// `--all-of` adds its members to this group, and `--without` takes members
+/// out of it.
 fn group_of(store: &Store, todo: &TodoId, at: Datetime) -> Result<Option<Group>, Error> {
     let reading = read(store, at, Others::none())?;
     Ok(reading
@@ -851,16 +858,25 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
         Command::Revise {
             id,
             price,
+            removal,
             with,
             stamp,
         } => {
             let todo = TodoId::new(id)?;
             let at = price::instant(stamp.at.as_deref())?;
             let writable = require_known(&store, &todo, at)?;
-            let (stated, others) = stated(&store, &todo, price, &writable, at, &with.dirs)?;
+            let (stated, others) = stated(
+                &store,
+                &todo,
+                price,
+                &removal.without,
+                &writable,
+                at,
+                &with.dirs,
+            )?;
             let stated = stated.ok_or_else(|| {
                 Error::usage(
-                    "revise needs a new price: give --priority, --deadline, --as, --call, --all-of, --snapshot-of or --term",
+                    "revise needs a new price: give --priority, --deadline, --as, --call, --all-of, --without, --snapshot-of or --term",
                 )
             })?;
             let actor = actor_of(stamp)?;
@@ -1021,7 +1037,7 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let (stated, others) = stated(store, &todo, price_args, &writable, at, with)?;
+    let (stated, others) = stated(store, &todo, price_args, &[], &writable, at, with)?;
     let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(""))?;

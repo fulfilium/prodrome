@@ -110,6 +110,34 @@ impl Group {
         Group::new(self.exponent, all)
     }
 
+    /// The group that this group becomes when the members `members` leave
+    /// it. The members that stay keep their weights, offsets and order, and
+    /// the exponent does not change.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a member that `members` names twice, a member that the group
+    /// does not hold, and a removal that leaves no member.
+    pub fn without(&self, members: &[TodoId]) -> Result<Group, FplError> {
+        for (index, member) in members.iter().enumerate() {
+            if members[..index].contains(member) {
+                return Err(FplError(format!("the member {member} is named twice")));
+            }
+            if !self.edges.iter().any(|edge| &edge.member == member) {
+                return Err(FplError(format!(
+                    "the group does not hold the member {member}"
+                )));
+            }
+        }
+        let kept = self
+            .edges
+            .iter()
+            .filter(|edge| !members.contains(&edge.member))
+            .cloned()
+            .collect();
+        Group::new(self.exponent, kept)
+    }
+
     /// The group that `term` is, where it has the form of [`Group::term`]:
     /// a `Mean` whose members are references to todos of this store, each
     /// one bare or under an `Offset` in `[0, 1]`, with no member named
@@ -289,5 +317,47 @@ mod tests {
         assert!(group
             .with(vec![Edge::to(id("a")), Edge::to(id("a"))])
             .is_err());
+    }
+
+    #[test]
+    fn a_group_refuses_a_removal_that_the_group_cannot_make() {
+        let group = Group::new(ALL_OF, vec![Edge::to(id("a")), Edge::to(id("b"))]).expect("valid");
+        assert!(group.without(&[id("a"), id("a")]).is_err());
+        assert!(group.without(&[id("c")]).is_err());
+        assert!(group.without(&[id("a"), id("b")]).is_err());
+        let fewer = group.without(&[id("a")]).expect("valid");
+        assert_eq!(fewer.rule(), "all of b");
+    }
+
+    #[test]
+    fn a_member_that_leaves_and_comes_back_leaves_the_group_as_it_was() {
+        let group = Group::new(
+            -2.0,
+            vec![
+                edge("a", 2.0, 0.0),
+                edge("b", 1.0, 0.3),
+                edge("c", 3.0, 0.5),
+            ],
+        )
+        .expect("valid");
+        // The last member comes back in its place. A member from the middle
+        // comes back last, as `with` puts a new member.
+        let last = group.edges()[2].clone();
+        let again = group
+            .without(&[id("c")])
+            .expect("valid")
+            .with(vec![last])
+            .expect("valid");
+        assert_eq!(again, group);
+        let first = group.edges()[0].clone();
+        let moved = group
+            .without(&[id("a")])
+            .expect("valid")
+            .with(vec![first])
+            .expect("valid");
+        assert_eq!(
+            moved.rule(),
+            "the mean of exponent -2 of b (offset 0.3), c (weight 3, offset 0.5), a (weight 2)"
+        );
     }
 }

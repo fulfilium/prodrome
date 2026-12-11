@@ -56,6 +56,23 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **`prodrome add` and `revise` write the exponent of a group, and `revise`
+  takes members out of a group.** The option `--exponent P` goes with
+  `--all-of`. It sets the exponent of the mean of the group, from -32 to 0.
+  Without it, a new group has the exponent -4 ("all of"), and a group that
+  `revise` changes keeps its exponent. At 0 ("most of"), the readings of the
+  members multiply. The command refuses an exponent outside -32 to 0, and an
+  exponent given without `--all-of`. The option `--without TODO,…` is a form
+  of the price of `revise`, so the command refuses it beside another form.
+  The todo becomes the group that it is now, without the named members. The
+  members that stay keep their weights, offsets and order, and the exponent
+  does not change. The command refuses a todo that is not a group, a member
+  that the group does not hold, a member named twice, and a removal that
+  leaves no member. `prodrome_todo::group::Group` has the method `without`.
+  The words of a group (`Stated`'s `Display`) write `--exponent P` where the
+  exponent is not -4. NO STORED BYTE CHANGES: both options write a group
+  that `Group::new` could already build.
+
 - **The derive writes the stored form of a body of `schema::headed`.** An
   enum with `#[literal(key = "name")]` is the body of events whose key is
   stored as `name`. The derive writes `schema::headed::Stored`, whose

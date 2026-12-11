@@ -225,6 +225,27 @@ $ prodrome list --groups --at 2026-09-14T12:00:00
 0.943    water-the-plants  water the plants
 ```
 
+A group has the rule "all of" by default: the weakest member counts most.
+The option `--exponent` gives the group another exponent, from -32 to 0. At
+0 the rule is "most of", and a member that reads high makes up for a member
+that reads low. On `revise`, `--exponent` goes with `--all-of`, and without
+it a group keeps its exponent. The option `--without` takes members out of a
+group, and the members that stay keep their weights and offsets. The
+command refuses a todo that is not a group and a member that the group does
+not hold.
+
+```console
+$ prodrome revise work --all-of write-the-report,book-the-hotel --exponent 0 \
+    --at 2026-09-14T11:00:00
+$ prodrome revise work --without write-the-report --at 2026-09-14T11:30:00
+$ prodrome list --groups --at 2026-09-14T12:00:00
+4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
+0.682  week  all of work, water-the-plants (offset 0.5)  [reads 0.682]
+0.692    work  most of book-the-hotel  [reads 0.600]
+0.692      book-the-hotel  book the hotel
+0.943    water-the-plants  water the plants
+```
+
 The command `prodrome list` without a root prints the list of the first
 example, and `--json` does not change. A program that uses the library reads
 the same groups with `prodrome::groups::Plan::read`, and it builds a group

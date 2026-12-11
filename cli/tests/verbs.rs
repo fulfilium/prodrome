@@ -3772,3 +3772,87 @@ fn a_group_refuses_a_loop_a_missing_member_and_a_flag_without_all_of() {
     assert!(refused(&["revise", "work", "--all-of", "hotel", "--weight", "0"]).contains("weight"));
     assert!(Cli::try_parse_from(["prodrome", "add", "x", "--body", "x", "--weight", "2"]).is_err());
 }
+
+#[test]
+fn a_group_takes_an_exponent_and_lets_a_member_go() {
+    let root = planned();
+    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
+    let with = |args: &[&'static str]| [args, &AT[..]].concat();
+    let rule = |todo: &str| {
+        let shown = said(&root, &["show", todo, "--at", "2026-09-14"]);
+        field(&shown, "rule")
+    };
+    said(
+        &root,
+        &with(&[
+            "add",
+            "work",
+            "--body",
+            "work",
+            "--all-of",
+            "report,hotel",
+            "--exponent",
+            "0",
+        ]),
+    );
+    assert_eq!(rule("work"), "most of report, hotel");
+    // `revise` keeps the exponent of a group unless it is given another.
+    said(
+        &root,
+        &with(&["revise", "work", "--all-of", "plants", "--weight", "2"]),
+    );
+    assert_eq!(rule("work"), "most of report, hotel, plants (weight 2)");
+    said(
+        &root,
+        &with(&["revise", "work", "--all-of", "plants", "--exponent", "-2"]),
+    );
+    assert_eq!(
+        rule("work"),
+        "the mean of exponent -2 of report, hotel, plants"
+    );
+    // A member goes out with its place and its numbers kept for the others.
+    said(&root, &with(&["revise", "work", "--without", "hotel"]));
+    assert_eq!(rule("work"), "the mean of exponent -2 of report, plants");
+
+    let refused = |args: &[&str]| {
+        let args = [args, &["--actor", "ada"]].concat();
+        prodrome(&root, &args)
+            .expect_err("the verb refuses")
+            .to_string()
+    };
+    assert!(refused(&[
+        "add",
+        "bad",
+        "--body",
+        "x",
+        "--all-of",
+        "report",
+        "--exponent",
+        "1"
+    ])
+    .contains("--exponent 1"));
+    assert!(
+        refused(&["revise", "work", "--all-of", "hotel", "--exponent", "-33"])
+            .contains("--exponent -33")
+    );
+    assert!(refused(&["revise", "report", "--without", "hotel"]).contains("not a group"));
+    assert!(refused(&["revise", "work", "--without", "hotel"]).contains("--without hotel"));
+    assert!(refused(&["revise", "work", "--without", "plants,plants"]).contains("twice"));
+    assert!(refused(&["revise", "work", "--without", "report,plants"]).contains("needs a member"));
+    for form in [["--priority", "5"], ["--without", "plants"]] {
+        let args = [&["revise", "work", "--exponent", "0"][..], &form].concat();
+        assert!(refused(&args).contains("give --all-of with it"));
+    }
+    // The refusals write nothing, so the rule stands.
+    assert_eq!(rule("work"), "the mean of exponent -2 of report, plants");
+    // `--without` is a form of the price on `revise` alone, and `--exponent`
+    // belongs to `--all-of`.
+    for args in [
+        &["add", "x", "--body", "x", "--without", "a"][..],
+        &["revise", "work", "--without", "a", "--priority", "5"],
+        &["revise", "work", "--exponent", "0"],
+    ] {
+        let argv = [&["prodrome"][..], args].concat();
+        assert!(Cli::try_parse_from(argv).is_err(), "{args:?}");
+    }
+}
