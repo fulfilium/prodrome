@@ -2793,7 +2793,7 @@ group reads its function at the instant of the reading. Where that function
 does not link, the todo has no price. A todo that no group names has the
 price 1.
 
-Laws 146 to 151, 154, 157 and 158.
+Laws 146 to 151, 154, 157, 158 and 159.
 
 ## 8. Types an implementation must have
 
@@ -5304,6 +5304,12 @@ writes that it has not posted.
     the group holds changes nothing. The rule of the group names each member
     in the order of the term.
     `plan_groups.rs::law_158_a_group_is_read_back_from_its_term`.
+
+159. **The groups come from the terms in force alone.** For any fold and any
+    instant, the groups that a reader builds from the term in force of each
+    open todo have the same root, the same group for each todo, and the same
+    groups directly above each todo, as the plan of the fold.
+    `plan_groups.rs::law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan`.
 
 ## 10. Non-goals
 

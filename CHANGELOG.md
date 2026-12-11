@@ -56,6 +56,15 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **`groups::Groups`** (law 159) reads the groups of a store from the term in
+  force of each todo, without a fold or an environment. `Groups::of` takes
+  pairs of a todo id and its term in force. The value has `root`, `group`,
+  `groups_of` and `ids`, which mean the same as the methods of `Plan` that
+  have these names. `Plan` holds one `Groups`, and `Plan::root`,
+  `Plan::group` and `Plan::groups_of` read from it. A program that has only
+  the terms in force builds a `Groups` in place of a `Plan`.
+  NO STORED BYTE CHANGES.
+
 - **The derive writes the stored form of a body of `schema::headed`.** An
   enum with `#[literal(key = "name")]` is the body of events whose key is
   stored as `name`. The derive writes `schema::headed::Stored`, whose
