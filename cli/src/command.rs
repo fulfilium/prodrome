@@ -199,6 +199,10 @@ pub enum Command {
     /// this revise wrote. To take the price again, revise with
     /// `--snapshot-of` again; to follow it, revise with `--as`.
     ///
+    /// With `--without`, the todo is the group that it is now, without the
+    /// members that the option names. It is one form of the price, so it
+    /// cannot be given with another form in one revise.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
     ///   2  the command refused: a bad argument, a price that `--as`,
@@ -211,6 +215,8 @@ pub enum Command {
         id: String,
         #[command(flatten)]
         price: Price,
+        #[command(flatten)]
+        removal: Removal,
         #[command(flatten)]
         with: With,
         #[command(flatten)]
@@ -581,11 +587,12 @@ pub struct Price {
 
     /// A group: this todo is priced as all of the todos TODO,… Each member
     /// is a todo of this store that the store holds. The weakest member
-    /// counts most (a mean of exponent -4). On `revise`, the todos are added
-    /// to the group that the todo is now, and a member that the group holds
-    /// takes the new `--weight` and `--offset`. On a todo that is not a
-    /// group, the group holds only these members. `list` prices every todo
-    /// against the one group that no group names, the root.
+    /// counts most (a mean of exponent -4, or the exponent of `--exponent`).
+    /// On `revise`, the todos are added to the group that the todo is now,
+    /// and a member that the group holds takes the new `--weight` and
+    /// `--offset`. On a todo that is not a group, the group holds only these
+    /// members. `list` prices every todo against the one group that no group
+    /// names, the root.
     #[arg(
         long = "all-of",
         group = "price",
@@ -605,6 +612,21 @@ pub struct Price {
     /// `--all-of`.
     #[arg(long, requires = "all_of", value_name = "D")]
     pub offset: Option<f64>,
+
+    /// The exponent of the mean of the group of `--all-of`, from -32 to 0,
+    /// -4 by default ("all of"). The lower the exponent, the more the
+    /// weakest member counts. At 0, the geometric mean ("most of"), a strong
+    /// member makes up for a weak one, and the readings of the members
+    /// multiply. On `revise` of a group, the group takes this exponent, and
+    /// without `--exponent` it keeps its own. The command refuses an
+    /// exponent outside -32 to 0. Only with `--all-of`.
+    #[arg(
+        long,
+        requires = "all_of",
+        allow_negative_numbers = true,
+        value_name = "P"
+    )]
+    pub exponent: Option<f64>,
 
     /// Priced by the term TERM, written in the grammar of SPEC §2, such as
     /// `Flat(value=0.705)`. The term holds no reference and no call: to
@@ -651,4 +673,20 @@ impl Price {
     pub const DEFAULT_START: u8 = 55;
     pub const DEFAULT_END: u8 = 5;
     pub const DEFAULT_LEAD_UP_DAYS: f64 = 3.0;
+}
+
+/// The form of `revise` that takes members out of a group. It is a form of
+/// the group `price`, so clap refuses it beside any other form, but it is
+/// not a field of [`Price`], because `add` has no group to take members
+/// from.
+#[derive(Debug, Clone, Args)]
+#[group(skip)]
+pub struct Removal {
+    /// Priced as the group that the todo is now, without the todos TODO,…
+    /// The members that stay keep their weights, offsets and order, and the
+    /// exponent does not change. The command refuses a todo that is not a
+    /// group, a todo that the group does not hold, a todo named twice, and a
+    /// removal that leaves no member. To end a group, give another form.
+    #[arg(long, group = "price", value_name = "TODO,…", value_delimiter = ',')]
+    pub without: Vec<String>,
 }
