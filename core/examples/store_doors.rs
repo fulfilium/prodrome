@@ -29,11 +29,21 @@
 //! The store is one `Genesis` and 49,999 `Change` objects of the reference
 //! todo schema, each resting on its entity's last change. One entity has
 //! 5,000 writes, and the others are spread over 500 entities. The mean
-//! print is 472 bytes.
+//! print is 472 bytes. `gen <dir> <objects>` lays out a store of another
+//! size, in the same way.
+//!
+//! Two more operations measure a larger store. `first <dir>` times the
+//! first read on a new handle (the open and `folded()`), then one append on
+//! that handle, and prints the two times. `list <dir>` times the listing of
+//! every object name under `<dir>/objects/`, in subdirectories too, and
+//! prints the time and the number of names. They do not run the primer
+//! append. `core/examples/store_scale.sh` runs them, with the commands of
+//! git, on a flat and on a fanned layout (section 10 of the note).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use prodrome::change::mk_change;
@@ -70,12 +80,15 @@ fn event(todo: &str, at: Datetime) -> Event {
     .expect("a valid event")
 }
 
-/// The instant `second` seconds into a day in January 2026.
+/// The instant `second` seconds into January 2026, with 28 days to a month
+/// so that each of up to 29 million seconds is a distinct instant.
 fn instant(second: u32) -> Datetime {
+    let day = second / 86_400;
+    let second = second % 86_400;
     Datetime::new(
         2026,
-        1,
-        1,
+        1 + day / 28,
+        1 + day % 28,
         second / 3600,
         second % 3600 / 60,
         second % 60,
@@ -135,20 +148,49 @@ fn open(dir: &Path, args: &[String]) -> Store {
     Store::new(dir, Untrusted::none()).with_doors(doors)
 }
 
-/// The store laid out at `dir`, as 50,000 appends would have left it.
-fn lay_out(dir: &Path) {
-    let objects = dir.join("objects");
-    fs::create_dir_all(&objects).expect("makes objects/");
+/// The number of objects that `gen` lays out when it is given no number.
+const DEFAULT_OBJECTS: u32 = 50_000;
+
+/// The event that an append of a new process adds: one on a new entity.
+fn appended(todo: &str, day: u32, micros: u32) -> Event {
+    event(
+        todo,
+        Datetime::new(2031, 1, day, 1, 0, 0, micros).expect("an instant"),
+    )
+}
+
+/// The number of files under `dir`, in `dir` and in each directory below it.
+fn count_files(dir: &Path) -> usize {
+    let mut count = 0;
+    let mut pending: Vec<PathBuf> = vec![dir.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory).expect("lists a directory") {
+            let entry = entry.expect("reads an entry");
+            if entry.file_type().expect("reads a type").is_dir() {
+                pending.push(entry.path());
+            } else {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// The store of `objects` objects laid out at `dir`, as that many appends
+/// would have left it.
+fn lay_out(dir: &Path, objects: NonZeroU32) {
+    let files = dir.join("objects");
+    fs::create_dir_all(&files).expect("makes objects/");
     let genesis: Envelope<Event> =
         Envelope::Genesis(mk_genesis("doors", &"0".repeat(32)).expect("a genesis"));
     let root = seal_hash(&genesis);
     let write = |name: &Hash, print: &str| {
-        fs::write(objects.join(format!("{}.py", name.to_hex())), print).expect("writes");
+        fs::write(files.join(format!("{}.py", name.to_hex())), print).expect("writes");
     };
     write(&root, &canonical_envelope(&genesis));
     let mut last: BTreeMap<String, Hash> = BTreeMap::new();
     let mut big = 0;
-    for n in 0..49_999u32 {
+    for n in 0..objects.get() - 1 {
         let todo = if n % 10 == 0 && big < 5_000 {
             big += 1;
             "big".to_owned()
@@ -175,16 +217,41 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (Some(command), Some(dir)) = (args.get(1), args.get(2).map(Path::new)) else {
         eprintln!(
-            "usage: store_doors gen <dir> | read <dir> | append <dir> | post <dir> <n>, then [alone] [cold]"
+            "usage: store_doors gen <dir> [objects] | read <dir> | append <dir> | post <dir> <n> | first <dir> | list <dir>, then [alone] [cold]"
         );
         return;
     };
     if command == "gen" {
-        lay_out(dir);
+        let objects = args.get(3).map_or(Ok(DEFAULT_OBJECTS), |n| n.parse());
+        let Some(objects) = objects.ok().and_then(NonZeroU32::new) else {
+            eprintln!("gen takes a number of objects of 1 or more");
+            return;
+        };
+        lay_out(dir, objects);
+        return;
+    }
+    if command == "list" {
+        let start = Instant::now();
+        let count = count_files(&dir.join("objects"));
+        println!("{:.3} {count}", start.elapsed().as_secs_f64() * 1000.0);
+        return;
+    }
+    let (todo, day, micros) = unique();
+    if command == "first" {
+        let start = Instant::now();
+        let store = open(dir, &args);
+        store.folded().expect("reads");
+        let read = start.elapsed();
+        let start = Instant::now();
+        store.append(appended(&todo, day, micros)).expect("appends");
+        println!(
+            "{:.3} {:.3}",
+            read.as_secs_f64() * 1000.0,
+            start.elapsed().as_secs_f64() * 1000.0
+        );
         return;
     }
     let store = open(dir, &args);
-    let (todo, day, micros) = unique();
     let primer = event(
         &format!("{todo}-primer"),
         Datetime::new(2031, 1, day, 0, 0, 0, micros).expect("an instant"),
@@ -210,10 +277,7 @@ fn main() {
             start.elapsed()
         }
         "append" => {
-            let event = event(
-                &todo,
-                Datetime::new(2031, 1, day, 1, 0, 0, micros).expect("an instant"),
-            );
+            let event = appended(&todo, day, micros);
             if cold {
                 drop_caches();
             }
