@@ -31,8 +31,17 @@ pub enum Shape {
     Headed(Headed),
     /// An enum: one constructor for each variant.
     Sum(Vec<Variant>),
+    /// An enum that is also the body of an event.
+    Body(Body),
     /// A struct with one unnamed field, whose literal is the field's.
     Newtype(Newtype),
+}
+
+/// An enum that is the body of an event of `schema::headed`: its variants,
+/// and the stored name of the key's field.
+pub struct Body {
+    pub variants: Vec<Variant>,
+    pub key: String,
 }
 
 /// A record: its constructor, and how a read builds the value.
@@ -68,8 +77,8 @@ pub struct Variant {
 pub enum Arm {
     /// A constructor of its own, with the variant's named fields.
     Own(Constructor),
-    /// The call of the record of this type, the variant's one unnamed
-    /// field: the record's constructor, with the record's fields.
+    /// The calls of the record or sum of this type, the variant's one
+    /// unnamed field: that type's constructors, with their fields.
     Holds(Type),
 }
 
@@ -165,7 +174,7 @@ impl Derived {
                 }
             },
             Data::Enum(data) => {
-                let (root, _) = type_options(input, Place::Sum)?;
+                let (root, options) = type_options(input, Place::Sum)?;
                 if data.variants.is_empty() {
                     return Err(Error::new(
                         ident.span(),
@@ -180,7 +189,14 @@ impl Derived {
                     .map(variant)
                     .collect::<Result<Vec<_>>>()?;
                 distinct_constructors(&ident, &variants)?;
-                (root, Shape::Sum(variants))
+                let shape = match options.key {
+                    None => Shape::Sum(variants),
+                    Some(key) => Shape::Body(Body {
+                        variants,
+                        key: event_key(&ident, key)?,
+                    }),
+                };
+                (root, shape)
             }
             Data::Union(data) => {
                 return Err(Error::new(
@@ -225,8 +241,25 @@ fn newtype_shape(ident: &Ident, options: Options, fields: &FieldsUnnamed) -> Res
     }
 }
 
+/// The stored name of the key's field of an event whose body is `ident`.
+/// `at` and `actor` are the other two fields of the head.
+fn event_key(ident: &Ident, key: LitStr) -> Result<String> {
+    let span = key.span();
+    let name = stored_name(ident, Some(key), Kind::Field)?;
+    if name == "at" || name == "actor" {
+        return Err(Error::new(
+            span,
+            format!(
+                "`{name}` is a field of the head of every event, beside the key: give the \
+                 key of `{ident}` another name"
+            ),
+        ));
+    }
+    Ok(name)
+}
+
 /// A variant of a sum: one with named fields or none, or one that holds a
-/// record in its one unnamed field.
+/// record or a sum in its one unnamed field.
 fn variant(variant: &syn::Variant) -> Result<Variant> {
     let options = Options::read(&variant.attrs, Place::Variant)?;
     let tag = &variant.ident;
@@ -238,8 +271,9 @@ fn variant(variant: &syn::Variant) -> Result<Variant> {
                     return Err(Error::new(
                         rename.span(),
                         format!(
-                            "`{tag}` holds a record, and the record's constructor is the \
-                             variant's: remove `rename`, and rename the record instead"
+                            "`{tag}` holds a type, and the type's constructors are the \
+                             variant's: remove `rename`, and rename the type's constructor \
+                             instead"
                         ),
                     ));
                 }
@@ -249,8 +283,8 @@ fn variant(variant: &syn::Variant) -> Result<Variant> {
                 return Err(Error::new(
                     fields.span(),
                     format!(
-                        "a variant with unnamed fields holds exactly one record: write \
-                         `{tag}(Record)`, or name the fields as `{tag} {{ name: Type }}`"
+                        "a variant with unnamed fields holds exactly one record or sum: write \
+                         `{tag}(Held)`, or name the fields as `{tag} {{ name: Type }}`"
                     ),
                 ))
             }
