@@ -26,6 +26,21 @@ constructor's fields never change, in any release.
 
 ### Changed: calls that no longer compile (a minor change below 1.0)
 
+- **`plan::Todos` and `plan::Todo` are removed. `plan::Objective` reads
+  situations and actions.** `Objective` has the fields `situations:
+  &Situations` and `actions: &Actions` in place of `todos: &Todos`. A
+  `Situations` maps a key to a `Course`. An `Actions` maps a key to an
+  `Action`, and it keeps an index from each situation to the actions that
+  move it. The functions `Objective::price` and `Objective::price_of` take a
+  third argument, `Against`. A call that kept the old price passes
+  `Against::EveryOtherDone`. The new function `plan::leaves` takes a todo as
+  a `plan::Leaf`, which is `Done` or `Live(course)` as `Todo` was, and gives
+  the `Situations` and the `Actions` of a tree of todos. The reading, the
+  value and the price against `EveryOtherDone` of that tree are those of
+  the removed types (law 160), so no price of `prodrome-reading` changes.
+  A program that built a `Todos` calls `leaves` with the same pairs. NO
+  STORED BYTE CHANGES.
+
 - **`codec::Sum` has a required method `position`.** The method gives the
   place of the constructor of a value in `Literal::CONSTRUCTORS`. The derive
   writes it. A program that implements `Sum` by hand adds the method, and a
@@ -71,6 +86,20 @@ constructor's fields never change, in any release.
   with a weight on each member (see "Added").
 
 ### Added
+
+- **Situations and actions in `plan`.** The leaves of a tree can be
+  situations, which are facts with a level, and the things that get done can
+  be actions, which move situations. An `Action` is `Open(moves)` or `Due {
+  deadline, moves }`. A move gives a `Level`, a number in `[0, 1]` that
+  `Level::new` checks. A move of a due action is an `Outcome`, which holds a
+  done level and a missed level, and `Outcome::new` refuses a missed level
+  above the done level. The level of a situation under a plan is `Most(floor,
+  Least(course, ceiling))` (SPEC §7.6, `Objective::level`). `Against` is
+  `EveryOtherDone`, which is the price of before, or `ThePlan`, which prices
+  an action against the plan as it is, so two actions that raise the same
+  situation each have the gain of doing it next. `Objective::reading` gives
+  the reading of the tree at one instant. Laws 160 to 166. NO STORED BYTE
+  CHANGES.
 
 - **A tail of fields in `headed_constructors!` and in the derive.** The macro
   takes an optional list `tail: ["words"]`. Each constructor of its table

@@ -168,8 +168,8 @@
 //! - `fold`: the folds (§6.1 to §6.5)
 //! - `breaks`: breakpoints and series knots (§7)
 //! - `observe`: precision of a view, and its next change (§7)
-//! - `plan`: the value of a plan over a tree of todos, and the price of a
-//!   todo by it (§7.6)
+//! - `plan`: the value of a plan over a tree of situations that actions
+//!   move, and the price of an action by it (§7.6)
 //! - `view`: the entry (§6.7)
 //! - `tags`: mergeable tag sets (law 48)
 //! - `reference`: the payload of the vectors (feature `reference`)

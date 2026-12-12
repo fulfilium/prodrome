@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
+use crate::extreme::lesser;
 pub use crate::lack::Lack;
 pub use crate::link::{link, link_term, Linked, Links, Standing};
 pub use crate::mean::weighted_power_mean;
@@ -185,10 +186,7 @@ pub(crate) fn eval(term: &Closed, now: Instant, env: &Env) -> Option<f64> {
 fn least<E>(values: impl Iterator<Item = Result<Option<f64>, E>>) -> Result<Option<f64>, E> {
     let mut least: Option<f64> = None;
     for value in values {
-        least = match (least, value?) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        least = lesser(least, value?);
     }
     Ok(least)
 }

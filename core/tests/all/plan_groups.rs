@@ -12,7 +12,7 @@ use prodrome::event::{mk_cancelled, mk_completed, TodoEvent};
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
 use prodrome::group::{Edge, Group, ALL_OF};
 use prodrome::groups::{in_force, Groups, Plan, Root};
-use prodrome::plan::{self, Objective, Todo, Todos, PLAN_EXPONENT};
+use prodrome::plan::{self, Against, Leaf, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::term::{expand, Bodies, Member, Term, LIMIT};
@@ -98,33 +98,34 @@ fn kernel_price(done: &[&str], home_offset: f64, left: &[&str]) -> f64 {
     .expect("valid");
     let home = mk_offset(home_offset, reference("home")).expect("valid");
     let tree = mk_mean(vec![member(trip), member(home)], ALL_OF).expect("valid");
-    let course = |value: f64| Todo::Live(plan::progress(value).expect("valid"));
+    let course = |value: f64| Leaf::Live(plan::progress(value).expect("valid"));
     let state = |name: &str, value: f64| {
         let todo = if done.contains(&name) {
-            Todo::Done
+            Leaf::Done
         } else {
             course(value)
         };
         ((None, name.to_owned()), todo)
     };
-    let todos: Todos = [
+    let (situations, actions) = plan::leaves([
         state("flights", 0.2),
         state("hotel", 0.8),
         state("home", 0.8),
-    ]
-    .into();
+    ])
+    .expect("valid");
     let env = Env::default();
     let at = common::at(9, 12, 0);
     let tree = expand(&tree, &Bodies::default(), LIMIT);
     let objective = Objective {
         tree: &tree,
-        todos: &todos,
+        situations: &situations,
+        actions: &actions,
         env: &env,
         now: fpl::instant_of(at),
         exponent: PLAN_EXPONENT,
     };
     let keys: Vec<plan::Key> = left.iter().map(|todo| (None, (*todo).to_owned())).collect();
-    objective.price_of(&plan::Plan::new(), &keys)
+    objective.price_of(&plan::Plan::new(), &keys, Against::EveryOtherDone)
 }
 
 #[test]
