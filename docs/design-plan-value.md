@@ -5,7 +5,10 @@ stage 1 implements and the stages after it. Stages 1 and 2 are
 implemented. For what was implemented, see `SPEC.md` (section 7.6, the
 constructor `Mean` of section 7, and laws 146 to 154) and `CHANGELOG.md`.
 Section 10 compares the form of stage 1 with two other forms on generated
-stores, and records which form we choose.
+stores, and records which form we choose. Section 12 states the later
+reading over situations and actions, of which the todo tree of sections 2
+to 4 is the case where each todo is a situation and an action that moves
+itself.
 
 ## 1. The goal
 
@@ -25,7 +28,7 @@ re-exports it as `prodrome::plan`.
 
 ## 2. The types
 
-**A todo** (`Todo`) is done, or it has a course. A done todo carries no
+**A todo** is done, or it has a course (in the code, `Leaf`). A done todo carries no
 instant: the history of events records when the todo was done.
 
 **A course** (`Course`) is a function from an instant to an answer. A
@@ -53,7 +56,7 @@ form of the course.
 after now. **The tree** is an `Expanded` term: a term after the expansion
 of its calls (SPEC §7.5). Each reference of the tree names a todo by its
 store and its entity (`Key`). **An objective** (`Objective`) holds the
-tree, the state of each todo (`Todos`), the environment, the instant now,
+tree, the situations and the actions (section 12), the environment, the instant now,
 and the exponent of the mean over the days.
 
 ## 3. The value of a plan
@@ -566,3 +569,163 @@ any(x₁ … xₙ) = 1 − all(1 − x₁ … 1 − xₙ)
 
 with the same weights and offsets. The kernel has no constructor that reads
 `1 − x`, so a program cannot write this term yet.
+
+## 12. Situations and actions
+
+Sections 2 to 4 read a tree whose references name todos, and they price a
+todo against a plan in which every other todo is done. An application can
+need a more general reading. Its leaves are facts that have a level, such
+as "the backlog is at 0.5", and the things that get done are steps that
+change those facts. This section states that reading. A tree of todos is
+one case of it (section 12.2).
+
+### 12.1 The meaning
+
+**A situation** `s` has a course `L_s`. The course is a function from an
+instant to a level in `[0, 1]`, or to `∅`. In the code it is a `Course`, as
+in section 2. A reference of the tree names a situation. The tree, and its
+reading by the evaluator of SPEC §7, do not change.
+
+**An action** `a` has moves. A move names one situation and gives a level
+`done(a, s)`. An action that has a deadline `D_a` also gives, for each move,
+a level `missed(a, s)`, and `missed(a, s) ≤ done(a, s)`. The constructor of
+a move refuses a missed level above the done level, and it refuses a level
+outside `[0, 1]`. In the code, an action is `Open(moves)` or `Due { deadline,
+moves }`.
+
+**A plan** `P` maps some actions to a day after now. The action `a` is done
+in `P` by the instant `t` where `P(a) = k`, `now + k ≤ t`, and `now + k ≤
+D_a` if `a` has a deadline. An action that is done after its deadline is not
+done for any reading.
+
+The level of a situation `s` at the instant `t` under `P` is:
+
+```
+floor(s, t)   = Most  { done(a, s)   : a moves s, a is done in P by t }
+ceiling(s, t) = Least { missed(a, s) : a moves s, D_a < t, a is not done in P by D_a }
+level_P(s, t) = Most( floor(s, t), Least(L_s(t), ceiling(s, t)) )
+```
+
+`Least` is the minimum of the kernel, `Most` is the maximum, and `∅` is the
+identity of both. A situation that no action moves reads its course. A
+reference to a situation reads `level_P(s, t)`. The value of a plan does not
+change: it is the mean over the days of the horizon, as in section 3, of
+the readings of the tree.
+
+The floor is what the actions that are done give to the situation. The
+ceiling is what the actions that were missed leave of it: an action with a
+deadline that is not done by its deadline holds each situation that it
+moves at or below its missed level, from the deadline on.
+
+### 12.2 A tree of todos is a case
+
+The function `leaves` takes the state of each todo and gives the situations
+and the actions of a tree of todos:
+
+- Each todo is a situation. A todo that is done has the course
+  `Open(Flat(1))`. A todo that is not done has its own course.
+- Each todo that is not done is also an action that moves itself, with the
+  done level 1.
+- A todo whose course is `Missable` has an action with the deadline `D_a`
+  of its course, and it moves itself with the missed level 1. The ceiling
+  of that situation is then 1, which does not change the reading of the
+  course, and the course already holds the missed reading.
+
+The reading of section 3 counts a day at which a todo is done only where
+the course answers ongoing there. A `Missable` course answers ongoing up to
+and at its deadline, so `D_a` is the deadline of the course, and a day at
+the deadline counts. With these situations and actions, each reading, each
+value and each price against `EveryOtherDone` is what section 3 gives. This
+holds where each missable course reads a number at its deadline. Where a
+missable course reads `∅` there, the missed level 1 would read in the place
+of `∅` after the deadline. Every missable course that `groups::Plan::read`
+and `due` build is a decay, which reads a number (law 160).
+
+### 12.3 The price, and its base
+
+The price of an action `x` under `P` is a quotient:
+
+```
+value(P with x as it is in P) / value(P with x done now)
+```
+
+The program chooses the base that `P` stands for in this quotient:
+
+- `Against::EveryOtherDone` is the price of section 4. The base does every
+  other action now, and then `x` is as it is in `P`.
+- `Against::ThePlan` is the plan as it is. The price is `value(P) / value(P
+  with x done now)`. With the empty plan it is `value(∅) / value({x: 0})`.
+
+The price of a set of actions `X` is the same quotient, with each action of
+`X` left as it is in `P` against `EveryOtherDone`, and each action of `X`
+done now against `ThePlan`.
+
+`ThePlan` is needed because actions can be substitutes. Two actions that
+raise the same situation to the same level are the case. Against
+`EveryOtherDone`, the other action is already done, so doing this action
+gains nothing, and both actions have the price 1. Neither is urgent, and
+neither surfaces in a ranking, although doing one of them gains. Against
+`ThePlan`, each has the gain of doing it next.
+
+### 12.4 The laws
+
+SPEC section 9 states these laws, and `core/tests/all/plan_laws.rs` checks
+each one over generated trees, situations, actions and plans:
+
+- **Law 160, an instance.** The situations and actions of `leaves` give the
+  readings, values and prices of section 3.
+- **Law 161, doing never lowers a level.** Adding an action on a day not
+  past its deadline never lowers the level of a situation at any instant, so
+  it never lowers the value of a tree with no situation under a `Gate`. This
+  extends law 147. It needs a course that reads a number: where a course
+  reads `∅`, an action that is not done gives the missed level, and doing it
+  gives `∅`.
+- **Law 162, late changes nothing.** Doing an action after its deadline
+  changes no level. This extends law 148.
+- **Law 163, order does not matter.** The level is a function of the set of
+  pairs of an action and a day.
+- **Law 164, no move, no price.** An action that moves no situation that the
+  tree names has the price 1 against either base.
+- **Law 165, bounds.** Where doing never lowers the value, a price against
+  the plan lies in `[value(P), 1]`. This extends laws 149 and 150.
+- **Law 166, a miss is a ceiling.** An action that is not done by its
+  deadline holds each situation that it moves at or below its missed level
+  at every instant after the deadline, unless the done level of another
+  action raises it.
+
+### 12.5 What this stage changes
+
+The stage changes no stored byte. A later stage can store the moves of an
+action as an event kind. The types `Todos` and `Todo` of section 2 are
+removed from `plan`: `Situations` and `Actions` replace `Todos`, and
+`Leaf` is the state of a todo that `leaves` takes. `Objective` has the
+fields `situations` and `actions` in place of `todos`. The functions `price`
+and `price_of` take an `Against`. The reader `groups::Plan::read` calls
+`leaves` and prices against `EveryOtherDone`, so no price of the reading
+crate changes.
+
+### 12.6 A worked example
+
+The kernel numbers are the weighted power mean with each member at least
+0.001, and the seven days at exponent 0.5. The root is "all of" (exponent
+−4) over two components. The component `system` has offset 0 and is "all of"
+over the situations `backlog` (level 0.5) and `gate` (level 0.8). The
+component `paperwork` has offset 0.5 and holds the situation `filing` (level
+0.6). The actions are:
+
+| action | moves | price against the plan | price against every other done |
+|---|---|---|---|
+| `a` | `backlog` → 0.9 | 0.80561 | 0.80608 |
+| `b` | `backlog` → 0.6, `gate` → 1.0 | 0.88553 | 0.93319 |
+| `f` | due in 4 days: `filing` → 1.0, missed 0.1 | 0.94011 | 0.83193 |
+| `n` | nothing | 1 | 1 |
+
+The empty plan reads 0.64352 on days 0 to 4 and 0.56130 on days 8 to 32,
+because the missed `filing` holds `paperwork` at 0.55. Its value is
+0.62526. If the deadline of `f` is in 30, 10, 4 and 1 days, its price
+against the plan is 0.96473, 0.95583, 0.94011 and 0.89564. After `b` is
+done, the price of `a` against the plan is 0.87527, and that of `f` is
+0.90334. A copy `a2` of `a` has the price 1 against every other done, for
+`a` and for `a2`, and each has the price 0.80561 against the plan. The test
+`plan_laws::the_worked_example_of_situations` pins these numbers to the
+fifth digit.

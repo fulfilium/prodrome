@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::FplError;
 use prodrome_fpl::fpl::{Env, Instant, Standing};
-use prodrome_fpl::plan::{self as kernel, Course, Objective, PLAN_EXPONENT};
+use prodrome_fpl::plan::{self as kernel, Against, Course, Leaf, Objective, PLAN_EXPONENT};
 use prodrome_term::fpl::{mk_absent, mk_ref};
 use prodrome_term::term::{expand, Bodies, Closed, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
@@ -144,7 +144,7 @@ impl Plan {
                 .filter(|entry| entry.is_open())
                 .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
         );
-        let todos = todos_of(entries, &groups, now);
+        let (situations, actions) = kernel::leaves(todos_of(entries, &groups, now))?;
         let none = kernel::Plan::new();
         let tree_of = |id: &TodoId| -> Result<Expanded, FplError> {
             let term = shape(&groups, id, &mut Vec::new()).term()?;
@@ -153,12 +153,15 @@ impl Plan {
         let mut readings = BTreeMap::new();
         for id in groups.ids() {
             let tree = tree_of(id)?;
-            readings.insert(id.clone(), objective(&tree, &todos, env, now).value(&none));
+            readings.insert(
+                id.clone(),
+                objective(&tree, &situations, &actions, env, now).value(&none),
+            );
         }
         let mut prices = BTreeMap::new();
         if let Root::One(top) = groups.root() {
             let tree = tree_of(top)?;
-            let objective = objective(&tree, &todos, env, now);
+            let objective = objective(&tree, &situations, &actions, env, now);
             for entry in entries.iter().filter(|entry| entry.is_open()) {
                 let is_group = groups.group(&entry.key).is_some();
                 let below = if is_group {
@@ -171,10 +174,13 @@ impl Plan {
                 let keys: Vec<kernel::Key> = below
                     .iter()
                     .map(key_of)
-                    .filter(|key| todos.contains_key(key))
+                    .filter(|key| situations.contains_key(key))
                     .collect();
                 if is_group || !keys.is_empty() {
-                    prices.insert(entry.key.clone(), objective.price_of(&none, &keys));
+                    prices.insert(
+                        entry.key.clone(),
+                        objective.price_of(&none, &keys, Against::EveryOtherDone),
+                    );
                 }
             }
         }
@@ -256,13 +262,15 @@ fn shape(groups: &Groups, id: &TodoId, path: &mut Vec<TodoId>) -> Shape {
 /// The kernel's objective over `tree`, at the default exponent.
 fn objective<'a>(
     tree: &'a Expanded,
-    todos: &'a kernel::Todos,
+    situations: &'a kernel::Situations,
+    actions: &'a kernel::Actions,
     env: &'a Env,
     now: Instant,
 ) -> Objective<'a> {
     Objective {
         tree,
-        todos,
+        situations,
+        actions,
         env,
         now,
         exponent: PLAN_EXPONENT,
@@ -273,24 +281,25 @@ fn key_of(id: &TodoId) -> kernel::Key {
     (None, id.as_str().to_owned())
 }
 
-/// The state of each todo that is not a group, as the kernel reads it.
+/// The state of each todo that is not a group, as [`kernel::leaves`] takes
+/// it.
 fn todos_of<P: Payload>(
     entries: &[Entry<TodoEvent<P>>],
     groups: &Groups,
     now: Instant,
-) -> kernel::Todos {
-    let mut todos = kernel::Todos::new();
+) -> Vec<(kernel::Key, Leaf)> {
+    let mut todos = Vec::new();
     for entry in entries
         .iter()
         .filter(|entry| groups.group(&entry.key).is_none())
     {
         if !entry.is_open() {
-            todos.insert(key_of(&entry.key), kernel::Todo::Done);
+            todos.push((key_of(&entry.key), Leaf::Done));
             continue;
         }
         match entry.linked().at(now) {
             Standing::Term(closed) => {
-                todos.insert(key_of(&entry.key), kernel::Todo::Live(course(closed)));
+                todos.push((key_of(&entry.key), Leaf::Live(course(closed))));
             }
             Standing::OnLoop | Standing::Unknown(_) => {}
         }

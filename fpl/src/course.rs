@@ -1,14 +1,14 @@
-//! A todo as a plan reads it (`docs/design-plan-value.md`, section 2): a
-//! todo is done, or it has a course. A course is a function from an instant
-//! to a reading that is marked ongoing or missed.
+//! A course: the function from an instant to a reading that a situation has
+//! (`docs/design-plan-value.md`, sections 2 and 12). A reading is marked
+//! ongoing or missed.
 
 use prodrome_term::term::{Closed, KernelF};
 
 use crate::fpl::{fulfillment, Delta, Env, FplError, Instant};
 
-/// The state of a todo, as a plan reads it.
+/// A todo as [`leaves`](crate::plan::leaves) takes it.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Todo {
+pub enum Leaf {
     /// The todo is done. The state carries no instant: the history of
     /// events records when the todo was done.
     Done,
@@ -34,7 +34,7 @@ impl Answer {
     }
 }
 
-/// The course of a todo that is not done: a closed term, read at each
+/// The course of a situation: a closed term, read at each
 /// instant, and the mark of each instant.
 ///
 /// `Missable` is the only course that answers missed, and it takes the

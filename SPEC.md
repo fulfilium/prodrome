@@ -2723,31 +2723,56 @@ Laws 100 to 103 and law 118.
 
 ### 7.6 The value of a plan
 
-A program values a PLAN over a TREE of todos, and prices each todo by it
+A program values a PLAN over a TREE, and prices each ACTION by it
 (`docs/design-plan-value.md`). The module `plan` holds the types and the
 functions. They change no stored byte. A program weights the members of a
 group of the tree with `Mean` (§7).
 
-A todo is `Done`, or `Live` with a course. A course has a closed term and
-answers, at each instant, `Ongoing(r)` or `Missed(r)`, where `r` is a
-reading of §7. `Open(term)` answers `Ongoing` with the reading of the term
-at every instant. `Missable { term, deadline }` answers `Ongoing` with the
-reading of the term up to and at `deadline`, and after it answers `Missed`
-with the reading of the term at `deadline`. No other course answers
+A SITUATION is a fact with a level, and it has a COURSE. A course has a
+closed term and answers, at each instant, `Ongoing(r)` or `Missed(r)`, where
+`r` is a reading of §7. `Open(term)` answers `Ongoing` with the reading of
+the term at every instant. `Missable { term, deadline }` answers `Ongoing`
+with the reading of the term up to and at `deadline`, and after it answers
+`Missed` with the reading of the term at `deadline`. No other course answers
 `Missed`.
 
-The tree is an expanded term (§7.5). Each reference names a todo by its
-store, `None` for a `Ref`, and its entity. A plan maps a todo to a number of
-days after now. A reference to a todo that is done reads 1 at every
-instant. A reference reads `∅` at every instant where the objective holds no
-such todo, and a call that did not expand reads `∅`. Otherwise, at the
-instant `t`, it reads 1 where the todo is done in the plan at an instant
-`s ≤ t` and the course answers `Ongoing` at `s`, and else the reading of
-the course's answer at `t`. So a todo whose course answers `Missed` now
-reads the missed reading of its course at every instant, in every plan.
-Each layer of the kernel reads as §7 defines it.
+The tree is an expanded term (§7.5). Each reference names a situation by its
+store, `None` for a `Ref`, and its entity. A reference reads `∅` at every
+instant where the objective holds no such situation, and a call that did not
+expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
-Two builders give a course of the todo's own state. `progress(f)` is
+An action has MOVES. A move names one situation and gives a level in
+`[0, 1]`, the done level `done(a, s)`. An action with a deadline `D_a` also
+gives, for each move, the missed level `missed(a, s)`, and `missed(a, s) ≤
+done(a, s)`. A plan maps some actions to a number of days after now. The
+action `a` is DONE BY the instant `t` in the plan `P` where `P` maps `a` to
+`k`, the instant `k` days after now is not after `t`, and, where `a` has a
+deadline, is not after `D_a`. An action that is done after its deadline is
+not done for any reading.
+
+The LEVEL of the situation `s` at the instant `t` under `P` is:
+
+```
+floor(s, t)   = Most  { done(a, s)   : a moves s, a is done by t }
+ceiling(s, t) = Least { missed(a, s) : a moves s, D_a < t, a is not done by D_a }
+level(s, t)   = Most(floor(s, t), Least(course(s)(t), ceiling(s, t)))
+```
+
+`Least` is the minimum of §7, `Most` is the maximum, and `∅` is the identity
+of both. A reference to `s` reads `level(s, t)` at the instant `t`. A
+situation that no action moves reads its course.
+
+A tree of todos is a case of this reading (law 160). Each todo is a
+situation. A todo that is done has the course `Open(Flat(1))`. A todo that
+is not done has its own course, and it is also an action that moves itself,
+with the done level 1. Where the course is `Missable`, the action has the
+deadline of the course and the missed level 1. So a todo reads 1 from the
+instant at which the plan does it, if the course answers `Ongoing` there,
+and else it reads the answer of its course at `t`. A todo whose course
+answers `Missed` now reads the missed reading of its course at every
+instant, in every plan.
+
+Two builders give the course of a todo's own state. `progress(f)` is
 `Open(Flat(f))`. `due(deadline, lead)` is `Missable` over `Decay(0.98, 0,
 deadline, lead)` with that deadline. The function `translate` gives, for a
 term that the command line writes, the leaf of the todo's own state under
@@ -2765,15 +2790,19 @@ program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
 value is `None` where no day is counted. The power mean of `Conj` and
 `Within` is the weighted mean with every weight 1.
 
-The price of a todo `x` under a plan `P` is the value with every other todo
-done now and `x` as it is in `P`, divided by the value with every todo done
-now. It is 1 where the divisor is not counted or 0, or where the dividend is
-not counted.
+The price of an action `x` under a plan `P` is a quotient of two values, and
+the program chooses its BASE. The dividend is the value of the base with `x`
+as it is in `P`. The divisor is the value of the base with `x` done now.
+Against `EveryOtherDone`, the base does every other action now. Against
+`ThePlan`, the base is `P`, so the price is the value of `P` divided by the
+value of `P` with `x` done now. Where two actions raise the same situation,
+each has the price 1 against `EveryOtherDone`, and each has the gain of
+doing it next against `ThePlan`. A price is 1 where the divisor is not
+counted or is 0, and where the dividend is not counted.
 
-The price of the todos `X` together is the same quotient, with every todo
-done now except each todo of `X`, which is as it is in `P`. The price of one
-todo is the price of the set that holds it. A program prices a group by the
-todos below it.
+The price of the actions `X` together is the same quotient, with each action
+of `X` treated as `x` is. The price of one action is the price of the set
+that holds it. A program prices a group by the actions below it.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 the todos of its store, its members. A member is a reference, or a reference
@@ -2787,13 +2816,14 @@ it has no group, where each group is named, or where two or more groups are
 not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root. A todo that is not open reads 1 in the tree,
-as the price of a resolved todo is a flat 1.0. An open todo that is not a
+each open todo against the root, against `EveryOtherDone`. A todo that is
+not open reads 1 in the tree, as the price of a resolved todo is a flat 1.0.
+An open todo that is not a
 group reads its function at the instant of the reading. Where that function
 does not link, the todo has no price. A todo that no group names has the
 price 1.
 
-Laws 146 to 151, 154, 157, 158 and 159.
+Laws 146 to 151, 154 and 157 to 166.
 
 ## 8. Types an implementation must have
 
@@ -5307,6 +5337,58 @@ writes that it has not posted.
     open todo have the same root, the same group for each todo, and the same
     groups directly above each todo, as the plan of the fold.
     `plan_groups.rs::law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan`.
+
+Laws 160 to 166 are the reading of a tree over situations that actions move
+(§7.6), over generated courses, actions, environments, plans and trees whose
+references name four situations. Laws 161 and 165 hold where each course reads
+a number at every instant. Where a course reads `∅`, an action that is not
+done holds the situation at its missed level, and doing the action then
+lowers the level to `∅`. Laws 161 and 165 also hold where doing an action
+never lowers a reading of the tree, so their trees hold no situation under
+the gate of a `Gate`.
+
+160. **A tree of todos is an instance.** For any todos, plan, environment
+    and instant, where each missable course reads a number at its deadline,
+    the level of each todo in the situations and actions of `leaves`, and the
+    value and the price against `EveryOtherDone` of a tree over them, are bit
+    for bit the reading, the value and the price of a todo that is done, or
+    that has its course and is read as §7.6 reads a todo: 1 from the day that
+    the plan does it, if the course answers `Ongoing` there, and else the
+    answer of the course. The deadline of the action of a todo is the
+    deadline of its course, and a day counts if it is at or before it.
+    `plan_laws.rs::law_160_a_tree_of_todos_is_an_instance`.
+
+161. **Doing an action never lowers a level.** For any plan, an action that is
+    added to it on a day that is not after its deadline, or moved to such a
+    day, does not lower the level of any situation at any instant, and does
+    not lower the value of a tree with no situation under a `Gate`.
+    `plan_laws.rs::law_161_doing_an_action_never_lowers_a_level`.
+
+162. **Doing an action late changes nothing.** For any tree and plan, adding
+    an action on a day after its deadline changes no level and no value.
+    `plan_laws.rs::law_162_doing_an_action_late_changes_nothing`.
+
+163. **The order of the actions does not matter.** The level of a situation
+    at an instant, and the value, are functions of the set of pairs of an
+    action and a day. A plan that is built from the pairs in one order reads
+    as the plan that is built from them in another order.
+    `plan_laws.rs::law_163_the_order_of_the_actions_does_not_matter`.
+
+164. **An action that moves nothing has the price 1.** An action that moves no
+    situation that the tree names has the price 1 against `EveryOtherDone` and
+    against `ThePlan`, in any plan.
+    `plan_laws.rs::law_164_an_action_that_moves_nothing_has_the_price_1`.
+
+165. **A price against the plan lies between the value and 1.** Where doing
+    an action never lowers the value, the price of each action against
+    `ThePlan` is at least the value of the plan and at most 1.
+    `plan_laws.rs::law_165_a_price_against_the_plan_lies_between_the_value_and_1`.
+
+166. **A miss is a ceiling.** An action with a deadline that is not done by
+    its deadline holds each situation that it moves at or below its missed
+    level at every instant after the deadline, unless another action that is
+    done by that instant gives a higher done level.
+    `plan_laws.rs::law_166_a_miss_is_a_ceiling`.
 
 ## 10. Non-goals
 
