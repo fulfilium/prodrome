@@ -21,6 +21,7 @@ pub mod fold;
 pub mod genesis;
 pub mod husk;
 pub mod instant;
+pub mod level;
 pub mod literal;
 pub mod payload;
 pub mod policy;

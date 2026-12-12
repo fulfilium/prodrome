@@ -2,7 +2,7 @@
 
 use prodrome_data::instant::{instant_of, Instant};
 
-use crate::event::{Authored, TodoEvent};
+use crate::event::{Authored, Effects, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::Outcome;
 use prodrome_term::term::Term;
@@ -14,6 +14,7 @@ pub enum Write<'e, P> {
     State(Option<Outcome>),
     Tend(Instant),
     Spec(&'e Term),
+    Effects(&'e Effects),
     Content(&'e Authored<P>),
 }
 
@@ -23,6 +24,7 @@ pub enum Kind {
     State,
     Spec,
     Content,
+    Effects,
 }
 
 impl<'e, P: Payload> Write<'e, P> {
@@ -37,6 +39,7 @@ impl<'e, P: Payload> Write<'e, P> {
             TodoEvent::Reopened(_) => (Some(Write::State(None)), None),
             TodoEvent::Tended(_) => (Some(Write::Tend(at)), None),
             TodoEvent::SpecRevised(e) => (Some(Write::Spec(&e.spec)), None),
+            TodoEvent::EffectsRevised(e) => (Some(Write::Effects(&e.effects)), None),
             TodoEvent::Authored(e) => (Some(Write::Content(e)), e.payload.spec().map(Write::Spec)),
         };
         first.into_iter().chain(second)
@@ -46,6 +49,7 @@ impl<'e, P: Payload> Write<'e, P> {
         match self {
             Write::State(_) => Some(Kind::State),
             Write::Spec(_) => Some(Kind::Spec),
+            Write::Effects(_) => Some(Kind::Effects),
             Write::Content(_) => Some(Kind::Content),
             Write::Tend(_) => None,
         }
@@ -55,12 +59,13 @@ impl<'e, P: Payload> Write<'e, P> {
 impl Kind {
     /// Every register a todo write supersedes in, in the order a reading
     /// lists them.
-    pub const ALL: [Kind; 3] = [Kind::State, Kind::Spec, Kind::Content];
+    pub const ALL: [Kind; 4] = [Kind::State, Kind::Spec, Kind::Content, Kind::Effects];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Kind::State => "state",
             Kind::Spec => "spec",
+            Kind::Effects => "effects",
             Kind::Content => "content",
         }
     }

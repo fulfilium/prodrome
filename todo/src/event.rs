@@ -6,10 +6,11 @@
 //! canonical print, so no stored object would match its hash any more. Store
 //! new data in a new kind.
 
+pub use crate::effects::{Effects, EffectsRevised};
 pub use prodrome_data::event::*;
 
 use crate::payload::{datetime_field, required, string_field, string_or_empty, Payload};
-use prodrome_data::literal::codec::headed;
+use prodrome_data::literal::codec::{headed, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Value};
 use prodrome_term::term::Term;
 
@@ -70,6 +71,7 @@ pub enum TodoEvent<P> {
     /// `Recur` re-anchors to these events (SPEC §7.3).
     Tended(Lifecycle),
     SpecRevised(SpecRevised),
+    EffectsRevised(EffectsRevised),
     /// Boxed, because a content record is an order of magnitude wider than a
     /// lifecycle event, and a log holds mostly lifecycle events.
     Authored(Box<Authored<P>>),
@@ -84,6 +86,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Reopened(e)
             | TodoEvent::Tended(e) => &e.todo,
             TodoEvent::SpecRevised(e) => &e.todo,
+            TodoEvent::EffectsRevised(e) => &e.todo,
             TodoEvent::Authored(e) => &e.todo,
         }
     }
@@ -98,6 +101,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Reopened(e)
             | TodoEvent::Tended(e) => e.at,
             TodoEvent::SpecRevised(e) => e.at,
+            TodoEvent::EffectsRevised(e) => e.at,
             TodoEvent::Authored(e) => e.at,
         }
     }
@@ -110,6 +114,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Reopened(e)
             | TodoEvent::Tended(e) => &e.actor,
             TodoEvent::SpecRevised(e) => &e.actor,
+            TodoEvent::EffectsRevised(e) => &e.actor,
             TodoEvent::Authored(e) => &e.actor,
         }
     }
@@ -124,6 +129,7 @@ impl<P: Payload> TodoEvent<P> {
             TodoEvent::Reopened(_) => "Reopened",
             TodoEvent::Tended(_) => "Tended",
             TodoEvent::SpecRevised(_) => "SpecRevised",
+            TodoEvent::EffectsRevised(_) => "EffectsRevised",
             TodoEvent::Authored(_) => P::CONSTRUCTOR.0,
         }
     }
@@ -213,6 +219,22 @@ pub fn mk_spec_revised<P: Payload>(
     }))
 }
 
+pub fn mk_effects_revised<P: Payload>(
+    todo: &str,
+    at: Datetime,
+    actor: &str,
+    effects: Effects,
+    note: &str,
+) -> Result<TodoEvent<P>, ProdromeError> {
+    Ok(TodoEvent::EffectsRevised(EffectsRevised {
+        todo: TodoId::new(todo)?,
+        at,
+        actor: Actor::new(actor)?,
+        effects,
+        note: note.to_owned(),
+    }))
+}
+
 /// A content record: the core's three fields and the host's payload.
 ///
 /// This function checks only the three fields; the caller must build
@@ -270,6 +292,16 @@ impl<P: Payload> TodoEvent<P> {
                     field("note", Value::str(e.note.clone())),
                 ],
             ),
+            TodoEvent::EffectsRevised(e) => Value::call(
+                "EffectsRevised",
+                vec![
+                    field("todo", Value::str(e.todo.as_str())),
+                    field("at", Value::Datetime(e.at)),
+                    field("actor", Value::str(e.actor.as_str())),
+                    field("effects", e.effects.to_value()),
+                    field("note", Value::str(e.note.clone())),
+                ],
+            ),
             TodoEvent::Authored(e) => e.to_value(),
         }
     }
@@ -321,6 +353,13 @@ pub(crate) fn event_from_value<P: Payload>(value: &Value) -> Result<TodoEvent<P>
             at()?,
             &actor()?,
             Term::from_value(required(call, "spec")?)?,
+            &string_or_empty(call, "note")?,
+        ),
+        "EffectsRevised" => mk_effects_revised(
+            &todo()?,
+            at()?,
+            &actor()?,
+            Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?,
             &string_or_empty(call, "note")?,
         ),
         // THE PAYLOAD'S KIND IS TRIED LAST, so a payload cannot name its record

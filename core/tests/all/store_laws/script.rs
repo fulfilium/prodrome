@@ -517,6 +517,7 @@ fn apart(count: usize) -> Vec<Event> {
                     spec: None,
                     items: 0,
                     text: 7,
+                    effects: prodrome::event::Effects::default(),
                 },
                 at,
             )

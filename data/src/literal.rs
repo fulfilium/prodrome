@@ -121,6 +121,9 @@ impl Int {
 pub struct Finite(f64);
 
 impl Finite {
+    /// The float 1.
+    pub const ONE: Finite = Finite(1.0);
+
     pub fn new(value: f64) -> Result<Finite, ProdromeError> {
         if value.is_finite() {
             Ok(Finite(value))

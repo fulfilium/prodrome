@@ -14,6 +14,9 @@ pub mod terms;
 #[path = "cases.rs"]
 pub mod cases;
 
+#[path = "effects.rs"]
+pub mod effects;
+
 #[path = "draw.rs"]
 pub mod draw;
 
@@ -144,9 +147,11 @@ pub fn reading(path: &str, mine: Option<f64>, theirs: &Value) -> Result<(), Stri
 // one as typed envelopes (§4). One corpus, two readings, exactly as the two
 // files always stood to each other.
 
+use effects::an_effects;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_sealed, mk_spec_revised, mk_tended,
-    mk_woven, seal_hash, Authored, Envelope, Hash, TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_sealed,
+    mk_spec_revised, mk_tended, mk_woven, seal_hash, Authored, Effects, Envelope, Hash, TodoEvent,
+    TodoId,
 };
 use prodrome::fpl::{self, mk_conj, mk_decay, mk_flat, mk_piecewise, mk_within, Instant};
 use prodrome::literal::Datetime;
@@ -345,6 +350,7 @@ pub struct Draft {
     pub spec: Option<Term>,
     pub items: usize,
     pub text: u32,
+    pub effects: Effects,
 }
 
 impl Draft {
@@ -395,6 +401,13 @@ impl Draft {
             4 => ok(mk_completed(self.todo, at, self.actor, note)),
             5 => ok(mk_cancelled(self.todo, at, self.actor, note)),
             6 => ok(mk_reopened(self.todo, at, self.actor, note)),
+            8 => ok(mk_effects_revised(
+                self.todo,
+                at,
+                self.actor,
+                self.effects.clone(),
+                note,
+            )),
             _ => ok(mk_tended(self.todo, at, self.actor, note)),
         }
     }
@@ -500,19 +513,21 @@ pub fn a_draft_with(specs: impl Strategy<Value = Term>) -> impl Strategy<Value =
     (
         prop::sample::select(TODOS.to_vec()),
         prop::sample::select(ACTORS.to_vec()),
-        0u8..8,
+        0u8..9,
         // The generator carries a spec on most `Authored` records and not all.
         prop::option::weighted(0.85, specs),
         prop::sample::select(vec![0usize, 0, 2, 3]),
         0u32..999,
+        an_effects(),
     )
-        .prop_map(|(todo, actor, roll, spec, items, text)| Draft {
+        .prop_map(|(todo, actor, roll, spec, items, text, effects)| Draft {
             todo,
             actor,
             roll,
             spec,
             items,
             text,
+            effects,
         })
 }
 
@@ -791,6 +806,27 @@ pub fn specs_at(
         fpl::instant_of(t),
         policy,
     ))
+}
+
+/// The effects in force of each todo of a log, read as its chain: one
+/// candidate, `Effects::default()` where no `EffectsRevised` is in force.
+pub fn effects_at(
+    log: &[Event],
+    t: Datetime,
+    policy: &impl prodrome::policy::Policy<TodoEvent<Todo>>,
+) -> BTreeMap<TodoId, Effects> {
+    let at = fpl::instant_of(t);
+    only(
+        prodrome_of(log)
+            .iter()
+            .map(|(todo, stream)| {
+                (
+                    todo.clone(),
+                    prodrome::fold::read(stream, Some(at), policy).effects_in_force(),
+                )
+            })
+            .collect(),
+    )
 }
 
 /// §6.3 over a log, read as its chain.

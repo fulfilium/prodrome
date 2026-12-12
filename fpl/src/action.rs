@@ -9,37 +9,10 @@
 
 use std::collections::BTreeMap;
 
-use prodrome_data::instant::FplError;
+use prodrome_data::level::{Level, Outcome};
 
 use crate::fpl::Instant;
-use crate::level::Level;
 use crate::plan::{after, Key};
-
-/// The levels of a move of an action that has a deadline. The constructor
-/// keeps `missed ≤ done`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Outcome {
-    done: Level,
-    missed: Level,
-}
-
-impl Outcome {
-    /// The outcome with the levels `done` and `missed`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a `missed` that is above `done`.
-    pub fn new(done: Level, missed: Level) -> Result<Outcome, FplError> {
-        if missed > done {
-            return Err(FplError(format!(
-                "the missed level {} must not be above the done level {}",
-                missed.get(),
-                done.get()
-            )));
-        }
-        Ok(Outcome { done, missed })
-    }
-}
 
 /// What an action does: the situations that it moves, and the level of
 /// each.
@@ -69,7 +42,7 @@ impl Action {
     pub(crate) fn done_level(&self, situation: &Key) -> Option<Level> {
         match self {
             Action::Open(moves) => moves.get(situation).copied(),
-            Action::Due { moves, .. } => moves.get(situation).map(|outcome| outcome.done),
+            Action::Due { moves, .. } => moves.get(situation).map(|outcome| outcome.done()),
         }
     }
 
@@ -81,7 +54,7 @@ impl Action {
             Action::Open(_) => None,
             Action::Due { deadline, moves } => moves
                 .get(situation)
-                .map(|outcome| (*deadline, outcome.missed)),
+                .map(|outcome| (*deadline, outcome.missed())),
         }
     }
 

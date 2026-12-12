@@ -13,22 +13,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use common::effects::an_effects;
 use common::vectors::{each, field, integer, moment, strings, text, text_at, vectors};
 use prodrome::change::mk_change;
 use prodrome::dag::Dag;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_sealed, parse_envelope, seal_hash,
-    Actor, Envelope, Hash, TodoEvent,
+    canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened,
+    mk_sealed, parse_envelope, seal_hash, Actor, Effects, Envelope, Hash, TodoEvent, TodoId,
 };
 use prodrome::fold::{Kind, Product};
 use prodrome::fpl::{instant_of, iso, Env};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::{Datetime, Value};
+use prodrome::plan::Level;
 use prodrome::policy::{Everything, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::registers::{deps_for, extend, fold, since, Folded, Node};
 use prodrome::store::EventStore;
 use prodrome::view;
+use proptest::prelude::*;
 
 type Chain = Node<TodoEvent<Todo>>;
 type Store = EventStore<TodoEvent<Todo>, Untrusted>;
@@ -397,11 +400,80 @@ fn a_mixed_store_folds_a_todo_as_one_stream() {
     assert!(nodes.iter().all(|node| node.genesis().is_none()));
     let state = fold(&nodes);
     assert_eq!(state.prodromes().keys().collect::<Vec<_>>(), vec![&None]);
-    let todo = prodrome::event::TodoId::new("alpha").expect("valid");
+    let todo = TodoId::new("alpha").expect("valid");
     let stream: Vec<&Hash> = state.prodromes()[&None][&todo]
         .iter()
         .map(|stamp| &stamp.name)
         .collect();
     assert_eq!(stream, vec![&root_name, &done_name, &reopened_name]);
     assert!(state.descends(&reopened_name, &root_name));
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 167: an `EffectsRevised` prints and parses back to itself, for both
+    /// variants of its effects, the empty map included.
+    #[test]
+    fn effects_revised_prints_and_parses_back(effects in an_effects()) {
+        let event: TodoEvent<Todo> =
+            mk_effects_revised("alpha", at(1), "bob", effects, "why").expect("valid");
+        let envelope = mk_sealed(None, event);
+        let parsed = parse_envelope::<TodoEvent<Todo>>(&Default::default(), &canonical_envelope(&envelope))
+            .expect("a canonical print parses");
+        prop_assert_eq!(parsed, envelope);
+    }
+}
+
+/// Law 168: a todo whose effects register has two heads reads both as its
+/// candidates, and a todo that no `EffectsRevised` wrote reads the one
+/// candidate `Effects::default()`, an empty `Open`.
+#[test]
+fn concurrent_effects_are_both_candidates() {
+    let level = |value| Level::new(value).expect("in [0, 1]");
+    let moves = |value| Effects::Open {
+        moves: [(TodoId::new("beta").expect("valid"), level(value))].into(),
+    };
+    let mut p = Prodrome::new();
+    let written = p.write(
+        &[],
+        mk_created("alpha", at(1), "bob", "", "").expect("valid"),
+    );
+    let one = p.write(
+        &[&written],
+        mk_effects_revised("alpha", at(2), "bob", moves(0.5), "").expect("valid"),
+    );
+    let two = p.write(
+        &[&written],
+        mk_effects_revised("alpha", at(3), "bob", moves(1.0), "").expect("valid"),
+    );
+    let mut heads = vec![one, two];
+    heads.sort();
+
+    let state = fold(&p.nodes());
+    let (_, stream) = state.entities().next().expect("alpha");
+    let registers = prodrome::fold::read(stream, None, &Everything);
+    assert_eq!(registers.effects.names(), heads);
+    let candidates = registers.effects_in_force();
+    assert_eq!(candidates.len(), 2);
+    assert!(candidates.contains(&moves(0.5)) && candidates.contains(&moves(1.0)));
+    let rows = view::entries(
+        &p.nodes(),
+        &prodrome::fpl::Library::new(),
+        at(9),
+        &Everything,
+    )
+    .expect("folds");
+    let [row] = &rows[..] else { panic!("one todo") };
+    assert_eq!(row.conflicts[&Kind::Effects], heads);
+
+    let mut quiet = Prodrome::new();
+    quiet.write(
+        &[],
+        mk_created("alpha", at(1), "bob", "", "").expect("valid"),
+    );
+    let state = fold(&quiet.nodes());
+    let (_, stream) = state.entities().next().expect("alpha");
+    let registers = prodrome::fold::read(stream, None, &Everything);
+    assert_eq!(registers.effects_in_force(), [Effects::default()]);
 }

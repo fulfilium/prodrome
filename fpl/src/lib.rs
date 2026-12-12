@@ -21,7 +21,6 @@ mod course;
 mod extreme;
 pub mod fpl;
 mod lack;
-mod level;
 mod link;
 mod mean;
 mod node;
