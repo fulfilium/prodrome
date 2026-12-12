@@ -13,7 +13,7 @@ use syn::{parse_quote, Generics, Path};
 
 use crate::shape::{
     Absent, Arm, Body, Build, Codec, Constructor, Derived, Field, Headed, Newtype, Record, Role,
-    Shape, Variant,
+    Shape, Side, Stored, Variant,
 };
 
 /// The impls for `derived`.
@@ -304,21 +304,28 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
     let literal_impl = target.impl_of(&quote!(#codec::Literal));
     let sum = &headed.sum.ty;
     let sum_member = &headed.sum.ident;
-    let stored: Vec<(&Field, &String)> = headed
+    let stored: Vec<(&Field, &Stored)> = headed
         .fields
         .iter()
         .filter_map(|field| match &field.role {
-            Role::Stored(stored) => Some((field, &stored.name)),
+            Role::Stored(stored) => Some((field, stored)),
             Role::Skipped => None,
         })
         .collect();
-    let names: Vec<&String> = stored.iter().map(|(_, name)| *name).collect();
-    let head = stored.iter().map(|(field, name)| {
-        let member = &field.ident;
-        let value = print(core, field, &quote!(&self.#member));
-        quote!((#name, #value))
-    });
-    let table = headed_table_of(core, &names, &quote!(#sum));
+    let on = |side: Side| stored.iter().filter(move |(_, stored)| stored.side == side);
+    let names = |side: Side| on(side).map(|(_, stored)| &stored.name).collect::<Vec<_>>();
+    let printed = |side: Side| {
+        on(side)
+            .map(|(field, stored)| {
+                let member = &field.ident;
+                let name = &stored.name;
+                let value = print(core, field, &quote!(&self.#member));
+                quote!((#name, #value))
+            })
+            .collect::<Vec<_>>()
+    };
+    let (head, tail) = (printed(Side::Head), printed(Side::Tail));
+    let table = headed_table_of(core, &names(Side::Head), &quote!(#sum), &names(Side::Tail));
     let checks = head_checks(&table);
     let reads = reads(core, &headed.fields);
     let sum_local = format_ident!("field_sum");
@@ -340,7 +347,12 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
 
             fn to_value(&self) -> #literal::Value {
                 let (constructor, values) = <#sum as #codec::Sum>::arm(&self.#sum_member);
-                #codec::headed(::std::vec![#(#head),*], constructor, values)
+                #codec::tailed(
+                    ::std::vec![#(#head),*],
+                    constructor,
+                    values,
+                    ::std::vec![#(#tail),*],
+                )
             }
 
             fn from_value(
@@ -364,7 +376,7 @@ fn expand_body(core: &Core, target: &Target, body: &Body) -> TokenStream {
     let (at, actor) = ("at".to_owned(), "actor".to_owned());
     let names = [key, &at, &actor];
     let sum = expand_sum(core, target, &body.variants);
-    let table = headed_table_of(core, &names, &quote!(#ident));
+    let table = headed_table_of(core, &names, &quote!(#ident), &[]);
     let checks = head_checks(&table);
     quote! {
         #sum
@@ -379,14 +391,20 @@ fn expand_body(core: &Core, target: &Target, body: &Body) -> TokenStream {
 }
 
 /// The table of the constructors of the sum `sum`, each with the fields
-/// `head` before its own. The derive of one type does not see the declaration
+/// `head` before its own and the fields `tail` after. The derive of one type does not see the declaration
 /// of another, so the macro builds the table when the program compiles.
-fn headed_table_of(core: &Core, head: &[&String], sum: &TokenStream) -> TokenStream {
+fn headed_table_of(
+    core: &Core,
+    head: &[&String],
+    sum: &TokenStream,
+    tail: &[&String],
+) -> TokenStream {
     let codec = &core.codec;
     quote! {
         #codec::headed_constructors!(
             head: [#(#head),*],
             sums: [<#sum as #codec::Literal>::CONSTRUCTORS],
+            tail: [#(#tail),*],
         )
     }
 }

@@ -91,22 +91,24 @@ pub const fn joined<const TOTAL: usize>(parts: &[&[Constructor]]) -> [Constructo
 /// For this library's own code; no promise. The length of a name table.
 #[doc(hidden)]
 #[must_use]
-pub const fn headed_len(head: &[&str], arms: &[Constructor]) -> usize {
+pub const fn headed_len(head: &[&str], arms: &[Constructor], tail: &[&str]) -> usize {
     let mut total = 0;
     let mut arm = 0;
     while arm < arms.len() {
-        total += head.len() + arms[arm].1.len();
+        total += head.len() + arms[arm].1.len() + tail.len();
         arm += 1;
     }
     total
 }
 
-/// For this library's own code; no promise. The names of a table.
+/// For this library's own code; no promise. The names of a table: for each
+/// arm, the names of `head`, the arm's own and the names of `tail`.
 #[doc(hidden)]
 #[must_use]
 pub const fn headed_names<const TOTAL: usize>(
     head: &[&'static str],
     arms: &[Constructor],
+    tail: &[&'static str],
 ) -> [&'static str; TOTAL] {
     let mut names = [""; TOTAL];
     let mut at = 0;
@@ -125,24 +127,32 @@ pub const fn headed_names<const TOTAL: usize>(
             at += 1;
             field += 1;
         }
+        let mut field = 0;
+        while field < tail.len() {
+            names[at] = tail[field];
+            at += 1;
+            field += 1;
+        }
         arm += 1;
     }
     names
 }
 
-/// For this library's own code; no promise. The table of [`headed_names`].
+/// For this library's own code; no promise. The table of [`headed_names`],
+/// where each arm has `head` names before its own and `tail` names after.
 #[doc(hidden)]
 #[must_use]
 pub const fn headed_table<const ARMS: usize>(
     names: &'static [&'static str],
     head: usize,
+    tail: usize,
     arms: &[Constructor],
 ) -> [Constructor; ARMS] {
     let mut table: [Constructor; ARMS] = [("", &[]); ARMS];
     let mut rest = names;
     let mut arm = 0;
     while arm < ARMS {
-        let (fields, after) = rest.split_at(head + arms[arm].1.len());
+        let (fields, after) = rest.split_at(head + arms[arm].1.len() + tail);
         table[arm] = (arms[arm].0, fields);
         rest = after;
         arm += 1;

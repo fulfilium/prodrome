@@ -2195,11 +2195,14 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | `literal/codec` | `Constructor` | keep | core tests, prodrome-tags, prodrome-todo, tests of prodrome-data, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `record` | keep | core tests, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `headed` | keep | core tests, prodrome-todo, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
+| `literal/codec` | `tailed` | keep | the derive | The hand-written part of the codec; `headed` with a tail. |
 | `literal/codec` | `Fields` (+5: 3 L, 2 T) | keep | core tests, prodrome-tags, tests of prodrome-data | The hand-written part of the codec; a schema of one's own uses it when it does not derive. Its members complete the type. |
 | `literal/codec` | `arm` | keep | core tests | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `word` | keep | core tests | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `tuple` | keep | none; kept for the author of a hand-written codec: reads a tuple | A read helper of the hand-written codec; the derive's output does not call it. |
 | `literal/codec/blank_field` | `to_value` | keep | none | The derive's option `with` names it. |
+| `literal/codec/json_field` | `to_value` | keep | core tests | The derive's option `with` names it. It needs the feature `json`. |
+| `literal/codec/json_field` | `from_field` | keep | core tests | The derive's option `with` names it. It needs the feature `json`. |
 | `literal/codec/pinned` | `assert_pinned` | keep | core tests, wasm tests | A test helper that pins a type's constructors. |
 | `literal/codec/record` | `call` | keep | examples | Named by a program of this repository. |
 | `literal/codec/record` | `Record` | keep | core tests, prodrome-dag, prodrome-todo, the derive | The trait that the derive implements for a record. |

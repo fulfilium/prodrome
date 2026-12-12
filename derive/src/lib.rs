@@ -52,9 +52,11 @@ use syn::{parse_macro_input, DeriveInput};
 /// - **A record with a sum**, a struct with named fields of which one is
 ///   marked `#[literal(sum)]`, has one constructor for each variant of that
 ///   field's enum. Each constructor's fields are the struct's other fields
-///   in declaration order, then the variant's fields. A read reads the
-///   variant first, so a call of an unknown name is refused before any
-///   field.
+///   in declaration order, then the variant's fields. A field marked
+///   `#[literal(tail)]` is not in front: it prints after the variant's
+///   fields, so the order is the head fields, the variant's fields, then the
+///   tail fields, each in declaration order. A read reads the variant first,
+///   so a call of an unknown name is refused before any field.
 ///
 /// Each field prints and reads through its type's `Literal` impl, whether
 /// that impl is derived or written by hand. A derived type is a `Literal`
@@ -115,9 +117,13 @@ use syn::{parse_macro_input, DeriveInput};
 ///   `path::from_field(&Value, &dyn Display) -> Result<T, ProdromeError>`.
 ///   `prodrome::literal::codec::text_field` and
 ///   `prodrome::literal::codec::blank_field`
-///   are two such modules.
+///   are two such modules. With the feature `json` of the crate,
+///   `prodrome::literal::codec::json_field` is a third: it stores any serde
+///   value as its JSON text in one string field.
 /// - `#[literal(sum)]` on one field of a struct: the field's enum names the
 ///   constructor (see "A record with a sum").
+/// - `#[literal(tail)]` on a field of a struct that has a field marked `sum`:
+///   the field prints after the fields of the variant, and not before them.
 /// - `#[literal(crate = path)]` on a struct or an enum: the path of the
 ///   crate that holds the codec, in the code that the derive writes. The
 ///   default is `::prodrome`, the name of `prodrome-core`. A program that

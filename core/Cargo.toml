@@ -27,6 +27,8 @@ reference = ["prodrome-todo/reference"]
 # tests (`[dev-dependencies]`), to check its schemas with the same laws. The
 # crate's own tests enable it through the dev-dependency on this crate below.
 laws = ["dep:proptest"]
+# `prodrome::literal::codec::json_field`, a field stored as its JSON text.
+json = ["prodrome-data/json"]
 
 [lib]
 name = "prodrome"
@@ -86,7 +88,7 @@ proptest = "1"
 # This crate with the law kit, so its own tests run the kit over the
 # reference schemas: a package may name itself as a dev-dependency to turn on
 # a feature for its tests.
-prodrome-core = { path = ".", features = ["laws"] }
+prodrome-core = { path = ".", features = ["laws", "json"] }
 # The evaluator with the definition of a standing (`fpl::standing`), which
 # the laws of `docs/design-loops-heal.md` use as their oracle.
 prodrome-fpl = { workspace = true, features = ["oracle"] }
