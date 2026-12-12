@@ -14,6 +14,12 @@ categories = ["data-structures", "encoding"]
 name = "prodrome_data"
 path = "src/lib.rs"
 
+[features]
+# `literal::codec::json_field`, a field stored as its JSON text, which needs
+# serde and `serde_json`. Off by default, so that the crate's own build has
+# neither.
+json = ["dep:serde", "dep:serde_json"]
+
 # Each dependency is here because a module of this crate needs it.
 [dependencies]
 # `literal::Datetime` checks a calendar date with `chrono::NaiveDate`, and
@@ -29,6 +35,11 @@ memchr = "2"
 # `#[derive(Literal)]`, which `literal::codec` re-exports. A procedural
 # macro adds no code of its own to a program.
 prodrome-derive.workspace = true
+# `literal::codec::json_field`, with the feature `json`. `float_roundtrip`
+# reads each float as the nearest `f64`, so that a stored float reads back as
+# the value that was printed.
+serde = { version = "1", optional = true }
+serde_json = { version = "1", optional = true, features = ["float_roundtrip"] }
 # `event::Hash`: the name of an object is the SHA-256 of its print.
 sha2 = "0.10"
 # `literal::ProdromeError`.

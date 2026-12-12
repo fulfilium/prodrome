@@ -56,7 +56,8 @@ pub struct Record {
 }
 
 /// A record whose field `sum` names its constructor. Each constructor's
-/// fields are `fields`, then the fields of the variant.
+/// fields are the fields of `fields` on the head side, then the fields of the
+/// variant, then the fields of `fields` on the tail side.
 pub struct Headed {
     /// The other fields, in declaration order.
     pub fields: Vec<Field>,
@@ -120,8 +121,19 @@ pub enum Role {
 /// A field that the literal holds.
 pub struct Stored {
     pub name: String,
+    pub side: Side,
     pub absent: Absent,
     pub codec: Codec,
+}
+
+/// Where a stored field of a record with a sum prints, beside the fields of
+/// the field's variant.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Before the variant's fields.
+    Head,
+    /// After the variant's fields.
+    Tail,
 }
 
 /// What a read does when a call lacks a stored field.
@@ -364,6 +376,7 @@ fn variant(variant: &syn::Variant) -> Result<Variant> {
                     "a field of a variant cannot be marked `sum`: mark a field of a struct",
                 ));
             }
+            no_tail(&fields, &format!("the variant `{tag}`"))?;
             Arm::Own(constructor(tag, options.rename, fields)?)
         }
     };
@@ -397,10 +410,13 @@ fn held_type(ty: &Type) -> Type {
 fn record_shape(ident: &Ident, options: Options, fields: &Fields) -> Result<Shape> {
     let (fields, marked) = fields_of(fields)?;
     match marked.as_slice() {
-        [] => Ok(Shape::Record(Record {
-            constructor: constructor(ident, options.rename, fields)?,
-            build: build(options.new),
-        })),
+        [] => {
+            no_tail(&fields, &format!("`{ident}`"))?;
+            Ok(Shape::Record(Record {
+                constructor: constructor(ident, options.rename, fields)?,
+                build: build(options.new),
+            }))
+        }
         [sum] => {
             if let Some(rename) = options.rename {
                 return Err(Error::new(
@@ -432,6 +448,30 @@ fn record_shape(ident: &Ident, options: Options, fields: &Fields) -> Result<Shap
     }
 }
 
+/// Refuses a field marked `tail` in `place`, which has no field marked `sum`.
+fn no_tail(fields: &[Field], place: &str) -> Result<()> {
+    for field in fields {
+        match &field.role {
+            Role::Stored(Stored {
+                side: Side::Tail, ..
+            }) => {
+                return Err(Error::new(
+                    field.ident.span(),
+                    format!(
+                        "`tail` puts a field after the fields of the variant of the field \
+                         marked `sum`, and {place} has no such field: remove `tail`"
+                    ),
+                ))
+            }
+            Role::Stored(Stored {
+                side: Side::Head, ..
+            })
+            | Role::Skipped => {}
+        }
+    }
+    Ok(())
+}
+
 fn build(new: Option<Path>) -> Build {
     new.map_or(Build::Fields, Build::New)
 }
@@ -460,11 +500,12 @@ fn fields_of(fields: &Fields) -> Result<(Vec<Field>, Vec<Marked>)> {
                 || options.default.is_some()
                 || options.skip.is_some()
                 || options.with.is_some()
+                || options.tail.is_some()
             {
                 return Err(Error::new(
                     sum,
                     "the field marked `sum` is read from the constructor's name: remove \
-                     `rename`, `default`, `skip` and `with` from it",
+                     `rename`, `default`, `skip`, `with` and `tail` from it",
                 ));
             }
             marked.push(Marked {
@@ -477,17 +518,22 @@ fn fields_of(fields: &Fields) -> Result<(Vec<Field>, Vec<Marked>)> {
         }
         let role = match options.skip {
             Some(skip) => {
-                if options.rename.is_some() || options.default.is_some() || options.with.is_some() {
+                if options.rename.is_some()
+                    || options.default.is_some()
+                    || options.with.is_some()
+                    || options.tail.is_some()
+                {
                     return Err(Error::new(
                         skip,
                         "a skipped field is not in the literal: remove `rename`, \
-                         `default` and `with`, or remove `skip`",
+                         `default`, `with` and `tail`, or remove `skip`",
                     ));
                 }
                 Role::Skipped
             }
             None => Role::Stored(Stored {
                 name: stored_name(&ident, options.rename, Kind::Field)?,
+                side: options.tail.map_or(Side::Head, |_| Side::Tail),
                 absent: match options.default {
                     Some(_) => Absent::Default,
                     None => Absent::Refused,

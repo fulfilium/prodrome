@@ -72,6 +72,25 @@ constructor's fields never change, in any release.
 
 ### Added
 
+- **A tail of fields in `headed_constructors!` and in the derive.** The macro
+  takes an optional list `tail: ["words"]`. Each constructor of its table
+  lists the head fields, then its own fields, then the tail fields. The
+  derive takes `#[literal(tail)]` on a field of a struct that has a field
+  marked `#[literal(sum)]`. That field prints after the fields of the
+  variant, so a constructor's fields are the head fields, the variant's
+  fields, then the tail fields. A field without `tail` prints before the
+  variant's fields, as before. The function `codec::tailed` is `codec::headed`
+  with a tail. The `#[doc(hidden)]` functions `headed_len`, `headed_names` and
+  `headed_table` take the tail as a new argument. NO STORED BYTE CHANGES: a
+  type without `tail` prints as it printed.
+
+- **`codec::json_field`, a field stored as its JSON text.** With
+  `#[literal(with = json_field)]`, a field of a type `T: Serialize +
+  DeserializeOwned` prints as one string that holds its JSON, and reads back
+  from that string. The module needs the new feature `json` of `prodrome-data`
+  and of `prodrome-core`, which is off by default and adds `serde` and
+  `serde_json`. NO STORED BYTE CHANGES: no existing type uses the module.
+
 - **`prodrome add` and `revise` write the exponent of a group, and `revise`
   takes members out of a group.** The option `--exponent P` goes with
   `--all-of`. It sets the exponent of the mean of the group, from -32 to 0.

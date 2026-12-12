@@ -145,7 +145,7 @@ fn an_option_out_of_its_place_is_refused() {
     );
     assert_eq!(
         refusal(&parse_quote! { struct Review { #[literal(skip, default)] by: String } }),
-        "a skipped field is not in the literal: remove `rename`, `default` and `with`, \
+        "a skipped field is not in the literal: remove `rename`, `default`, `with` and `tail`, \
          or remove `skip`"
     );
     assert_eq!(
@@ -189,7 +189,7 @@ fn a_sum_field_takes_no_other_option() {
     assert_eq!(
         refusal(&parse_quote! { struct Line { #[literal(sum, default)] shape: Shape } }),
         "the field marked `sum` is read from the constructor's name: remove `rename`, \
-         `default`, `skip` and `with` from it"
+         `default`, `skip`, `with` and `tail` from it"
     );
     assert_eq!(
         refusal(&parse_quote! {
@@ -270,4 +270,33 @@ fn the_key_option_names_the_key_of_the_body_of_an_event() {
          not start with a digit, and is not `None`, `True`, `False`, `datetime` or \
          `timedelta`. Give another name with #[literal(rename = \"...\")]"
     );
+}
+
+#[test]
+fn a_tail_needs_a_field_marked_sum() {
+    let why = |place: &str| {
+        format!(
+            "`tail` puts a field after the fields of the variant of the field marked `sum`, \
+             and {place} has no such field: remove `tail`"
+        )
+    };
+    assert_eq!(
+        refusal(&parse_quote! { struct Review { #[literal(tail)] by: String } }),
+        why("`Review`")
+    );
+    assert_eq!(
+        refusal(&parse_quote! { enum Verdict { Revise { #[literal(tail)] by: String } } }),
+        why("the variant `Revise`")
+    );
+    assert_eq!(
+        refusal(&parse_quote! {
+            struct Line { #[literal(skip, tail)] seen: bool, #[literal(sum)] shape: Shape }
+        }),
+        "a skipped field is not in the literal: remove `rename`, `default`, `with` and \
+         `tail`, or remove `skip`"
+    );
+    assert!(Derived::parse(&parse_quote! {
+        struct Line { by: String, #[literal(sum)] shape: Shape, #[literal(tail)] words: Vec<String> }
+    })
+    .is_ok());
 }

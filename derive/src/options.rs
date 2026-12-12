@@ -33,6 +33,7 @@ enum Key {
     Skip,
     With,
     Sum,
+    Tail,
     Crate,
     Event,
 }
@@ -48,6 +49,7 @@ impl Table for Key {
         Key::Skip,
         Key::With,
         Key::Sum,
+        Key::Tail,
         Key::Crate,
         Key::Event,
     ];
@@ -63,6 +65,7 @@ impl Table for Key {
             Key::Skip => "skip",
             Key::With => "with",
             Key::Sum => "sum",
+            Key::Tail => "tail",
             Key::Crate => "crate",
             Key::Event => "key",
         }
@@ -72,7 +75,7 @@ impl Table for Key {
         match self {
             Key::Rename => "a struct with named fields, a variant, or a named field",
             Key::New => "a struct",
-            Key::Default | Key::Skip | Key::With | Key::Sum => "a named field",
+            Key::Default | Key::Skip | Key::With | Key::Sum | Key::Tail => "a named field",
             Key::Crate => "a struct or an enum",
             Key::Event => "an enum",
         }
@@ -85,7 +88,14 @@ impl Table for Key {
             Place::Sum => &[Key::Crate, Key::Event],
             Place::Inner => &[],
             Place::Variant => &[Key::Rename],
-            Place::Field => &[Key::Rename, Key::Default, Key::Skip, Key::With, Key::Sum],
+            Place::Field => &[
+                Key::Rename,
+                Key::Default,
+                Key::Skip,
+                Key::With,
+                Key::Sum,
+                Key::Tail,
+            ],
         }
     }
 
@@ -111,6 +121,7 @@ pub struct Options {
     pub skip: Option<Span>,
     pub with: Option<Path>,
     pub sum: Option<Span>,
+    pub tail: Option<Span>,
     /// The path of the crate of the codec, for a program that does not
     /// import it as `prodrome`.
     pub krate: Option<Path>,
@@ -137,6 +148,7 @@ impl Options {
                 Key::Default => set(&mut options.default, span, word, span),
                 Key::Skip => set(&mut options.skip, span, word, span),
                 Key::Sum => set(&mut options.sum, span, word, span),
+                Key::Tail => set(&mut options.tail, span, word, span),
                 Key::Crate => set(&mut options.krate, meta.value()?.parse()?, word, span),
                 Key::Event => set(&mut options.key, meta.value()?.parse()?, word, span),
             }

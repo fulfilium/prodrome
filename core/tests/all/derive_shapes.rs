@@ -1,8 +1,11 @@
 //! `#[derive(Literal)]` on a generic type and on a variant that holds a
 //! boxed sum, and the table of a hand-written schema with a head.
 
-use prodrome::literal::codec::{assert_pinned, headed_constructors, Constructor, Literal, Sum};
+use prodrome::literal::codec::{
+    assert_pinned, headed_constructors, json_field, Constructor, Literal, Sum,
+};
 use prodrome::literal::{print_literal, Datetime};
+use serde::{Deserialize, Serialize};
 
 use crate::derive::every_constructor_reads_back;
 
@@ -143,4 +146,108 @@ fn a_table_joins_derived_constructors_with_a_head() {
         Declined(at, actor, why)
         ",
     );
+}
+
+/// What a hand-written schema lists with a tail: each constructor's own
+/// fields, then the tail.
+const TAILED: &[Constructor] = headed_constructors!(
+    head: ["at"],
+    sums: [Ask::CONSTRUCTORS],
+    tail: ["words"],
+);
+
+/// What an entry of a log says: one variant has fields and one has none.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+enum Step {
+    Opened { title: String },
+    Paused,
+}
+
+/// An entry whose `words` print after the fields of its step.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+struct Entry {
+    actor: String,
+    #[literal(sum)]
+    step: Step,
+    #[literal(tail)]
+    words: Vec<String>,
+}
+
+/// A constructor's fields are the head, the variant's fields, then the tail,
+/// in the table of the macro, in the table of the derive and in the print.
+#[test]
+fn a_tail_prints_after_the_fields_of_the_variant() {
+    assert_pinned(
+        TAILED,
+        "
+        AskedForget(at, topic, words)
+        AskedRetract(at, topic, why, words)
+        ",
+    );
+    assert_pinned(
+        Entry::CONSTRUCTORS,
+        "
+        Opened(actor, title, words)
+        Paused(actor, words)
+        ",
+    );
+    let words = vec!["one".to_owned(), "two".to_owned()];
+    let opened = Entry {
+        actor: "ada".to_owned(),
+        step: Step::Opened {
+            title: "draft".to_owned(),
+        },
+        words: words.clone(),
+    };
+    let paused = Entry {
+        actor: "ada".to_owned(),
+        step: Step::Paused,
+        words,
+    };
+    assert_eq!(
+        print_literal(&opened.to_value()),
+        "Opened(actor='ada', title='draft', words=('one', 'two'))"
+    );
+    assert_eq!(
+        print_literal(&paused.to_value()),
+        "Paused(actor='ada', words=('one', 'two'))"
+    );
+    every_constructor_reads_back(
+        Entry::CONSTRUCTORS,
+        &[opened, paused],
+        Literal::to_value,
+        Entry::from_value,
+    );
+}
+
+/// A part of an application that is stored as one JSON string.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Slot {
+    name: String,
+    weights: Vec<f64>,
+}
+
+/// A record whose one field is a `Slot` as JSON text.
+#[derive(Debug, Clone, PartialEq, Literal)]
+struct Part {
+    id: String,
+    #[literal(with = json_field)]
+    slot: Slot,
+}
+
+/// A serde value is stored as its JSON text, and reads back as the same value.
+#[test]
+fn a_json_field_is_stored_as_its_json_text() {
+    let part = Part {
+        id: "p1".to_owned(),
+        slot: Slot {
+            name: "tea".to_owned(),
+            weights: vec![0.5, 0.1],
+        },
+    };
+    assert_eq!(
+        print_literal(&part.to_value()),
+        r#"Part(id='p1', slot='{"name":"tea","weights":[0.5,0.1]}')"#
+    );
+    assert_eq!(Part::from_value(&part.to_value()), Ok(part));
 }

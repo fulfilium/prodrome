@@ -263,6 +263,16 @@ the derive would need to take it.
   table is an array, and the compiler must know the length of an array
   without the parameter. A table with a length that the compiler can find
   for each parameter needs a feature of Rust that is not stable.
+- **A variant that names its constructor from a field.** A variant prints
+  as the constructor that its own name gives. A variant whose constructor
+  name is the value of one of its fields needs a new kind of table, because
+  the table of constructors is fixed when the program compiles.
+- **A field spread into several stored fields.** A field prints as one
+  stored field. A field whose value prints as two or more fields of the
+  call needs a print that returns a list of fields and a read that takes
+  several fields.
+- **A product form for slots.** A slot that prints as a tuple of its parts,
+  and not as a call, is not a call of a constructor.
 - **A body of an event with a type parameter.** The table of the body and
   its head is built from the body's own constructors, which a `const` item
   cannot name where the body has a parameter.
@@ -447,3 +457,78 @@ of the body therefore refuses the body's field first.
   test compares the derive's prints and reads with these lines.
 - A `const` assertion is the check for two held sums that share a
   constructor name; the derive's page has a `compile_fail` example of it.
+
+## A tail after the fields of the variant
+
+A record with a sum stores its head fields, then the fields of the variant.
+An application also has a record whose own fields come after the variant's
+fields: a constructor `Opened(actor, title, words)` has the head field
+`actor`, the variant's field `title`, and the trailing field `words`. The
+derive could not print this order, because it printed every other field of
+the struct before the variant's fields.
+
+**The stored order.** A constructor's fields are the head fields, the
+variant's fields, then the tail fields. Each list keeps the order of the
+declaration.
+
+**The macro.** `headed_constructors!` takes an optional list after `sums`:
+
+```rust
+const EVENTS: &[Constructor] = headed_constructors!(
+    head: ["at"],
+    sums: [Ask::CONSTRUCTORS],
+    tail: ["words"],
+);
+```
+
+Each constructor of `sums` has the fields `at`, its own fields, then
+`words`. The compiler refuses a tail field that is also a field of a
+constructor, as it refuses a head field. Without `tail`, the table is the
+same as before. The `const` functions `headed_len`, `headed_names` and
+`headed_table` take the tail as one more argument. They stay
+`#[doc(hidden)]`.
+
+**The derive.** `#[literal(tail)]` on a field of a struct that has a field
+marked `sum` puts the field in the tail. The derive refuses `tail` in a
+struct without a field marked `sum`, in a variant, and beside `sum` or
+`skip`. The derive does not use the position of the field in the
+declaration, because a type that exists today (`Line`, with `rests_on` after
+the field marked `sum`) prints that field in the head, and its stored bytes
+must not change. An explicit option leaves every existing type as it is.
+
+**The print.** The derive prints with `codec::tailed`, which is
+`codec::headed` with a list of tail fields after the variant's fields.
+`codec::headed` calls it with an empty tail.
+
+**The read.** A read finds each field by its name in the call, so it does
+not depend on the place of a field. The read of a tail field is the same
+read as the read of a head field. The table, and the order of the print, are
+the only places that hold the order. A smart constructor that `new = path`
+names gets the fields in declaration order with the variant inserted at the
+place of its field, as before.
+
+**How the tail sits with the head.** The head and the tail are two lists
+around the variant's fields. A table that holds a head, a variant and a tail
+has the same names in the same order as the print. `Stored` (the body of an
+event) has no tail, because an event prints its head, then the body's
+fields, and nothing after them.
+
+## A field stored as JSON text
+
+`#[literal(with = json_field)]` stores a value of a serde type as its JSON
+text in one string field. `json_field::to_value` prints
+`serde_json::to_string(value)` as a string. `json_field::from_field` reads a
+string, then reads its text as JSON of the field's type. The module sits
+beside `text_field`, which it is modelled on.
+
+`prodrome-data` did not depend on `serde` or `serde_json`. The module is
+behind the feature `json`, which is off by default, and `prodrome-core`
+forwards the feature. A build without the feature has neither crate.
+`serde_json` has `float_roundtrip`, so that a float reads back as the value
+that printed.
+
+A `Serialize` impl can fail, for a map with keys that are not strings or by
+its own code. `to_value` returns a `Value`, so the contract of `with` has no
+place for the failure. The function calls `expect` with a message that names
+the invariant. A type that derives `Serialize` over fields with string keys
+does not fail.
