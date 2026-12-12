@@ -1,26 +1,43 @@
 //! A generator of the effects of a todo (SPEC §4, `EffectsRevised`): both
-//! variants, the empty map included.
+//! variants, both bounds, every likelihood, the empty map included.
 
 use std::collections::BTreeMap;
 
-use prodrome::event::{Effects, TodoId};
-use prodrome::plan::{Level, Outcome};
+use prodrome::event::{mk_outcome, Bound, Effects, Level, Likelihood, Move, Outcome, TodoId};
 use proptest::prelude::*;
 
 use super::{moment, TODOS, WINDOW};
 
+/// A level, with the ends of its range drawn often.
 fn a_level() -> impl Strategy<Value = Level> {
-    (0.0f64..=1.0).prop_map(|value| Level::new(value).expect("in [0, 1]"))
+    prop_oneof![Just(0.0), Just(1.0), 0.0f64..=1.0]
+        .prop_map(|value| Level::new(value).expect("in [0, 1]"))
 }
 
+fn a_likelihood() -> impl Strategy<Value = Likelihood> {
+    prop_oneof![Just(1.0), f64::MIN_POSITIVE..=1.0]
+        .prop_map(|value| Likelihood::new(value).expect("in (0, 1]"))
+}
+
+fn a_bound() -> impl Strategy<Value = Bound> {
+    prop_oneof![
+        a_level().prop_map(|level| Bound::AtLeast { level }),
+        a_level().prop_map(|level| Bound::AtMost { level }),
+    ]
+}
+
+fn a_move() -> impl Strategy<Value = Move> {
+    (a_bound(), a_likelihood()).prop_map(|(bound, likelihood)| Move { bound, likelihood })
+}
+
+/// An outcome: under an `AtLeast` bound, a `missed` level not above it.
 fn an_outcome() -> impl Strategy<Value = Outcome> {
-    (a_level(), a_level()).prop_map(|(one, other)| {
-        let (done, missed) = if one >= other {
-            (one, other)
-        } else {
-            (other, one)
+    (a_move(), a_level()).prop_map(|(done, missed)| {
+        let missed = match done.bound {
+            Bound::AtLeast { level } if missed > level => level,
+            Bound::AtLeast { .. } | Bound::AtMost { .. } => missed,
         };
-        Outcome::new(done, missed).expect("the missed level is not above the done level")
+        mk_outcome(done, missed).expect("the missed level is admitted")
     })
 }
 
@@ -38,7 +55,7 @@ fn moves<V: std::fmt::Debug>(
 /// window.
 pub fn an_effects() -> impl Strategy<Value = Effects> {
     prop_oneof![
-        moves(a_level()).prop_map(|moves| Effects::Open { moves }),
+        moves(a_move()).prop_map(|moves| Effects::Open { moves }),
         (0..WINDOW, moves(an_outcome())).prop_map(|(at, moves)| Effects::Due {
             deadline: moment(at),
             moves,

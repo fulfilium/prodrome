@@ -23,6 +23,7 @@ pub mod husk;
 pub mod instant;
 pub mod level;
 pub mod literal;
+pub mod moves;
 pub mod payload;
 pub mod policy;
 pub mod schema;

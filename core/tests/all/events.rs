@@ -16,8 +16,9 @@ use prodrome::event::{
     canonical, canonical_envelope, event_id, parents_of, parse_envelope, seal_hash, Actor,
     Envelope, Hash, TodoEvent, ENVELOPE_SIGNATURES,
 };
+use prodrome::event::{Bound, Effects, Move, Outcome};
 use prodrome::genesis::mk_genesis;
-use prodrome::literal::codec::Record;
+use prodrome::literal::codec::{Literal, Record};
 use prodrome::payload::Payload;
 use prodrome::policy::{Policy, Untrusted};
 use prodrome::reference::Todo;
@@ -188,6 +189,17 @@ fn the_vocabulary_is_exactly_the_spec_s() {
                 .map(|(name, _)| *name),
         )
         .chain(std::iter::once(Todo::CONSTRUCTOR.0))
+        .chain(
+            [
+                Effects::CONSTRUCTORS,
+                Move::CONSTRUCTORS,
+                Bound::CONSTRUCTORS,
+                Outcome::CONSTRUCTORS,
+            ]
+            .into_iter()
+            .flatten()
+            .map(|(name, _)| *name),
+        )
         .collect();
     names.sort_unstable();
     assert_eq!(
@@ -198,6 +210,8 @@ fn the_vocabulary_is_exactly_the_spec_s() {
             // The parameter of a body and the call of one
             // (`docs/design-kernel-definitions.md`, section 2).
             "Arg",
+            "AtLeast",
+            "AtMost",
             "Authored",
             "Call",
             "Cancelled",
@@ -219,10 +233,12 @@ fn the_vocabulary_is_exactly_the_spec_s() {
             "Least",
             "Mean",
             "Member",
+            "Move",
             "Note",
             "Offset",
             "OffsetBy",
             "Open",
+            "Outcome",
             "Periodic",
             "Piece",
             "Piecewise",

@@ -14,18 +14,22 @@ use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::effects::an_effects;
-use common::vectors::{each, field, integer, moment, strings, text, text_at, vectors};
+use common::vectors::{
+    each, field, integer, maybe_text, moment, moment_at, strings, text, text_at, vectors,
+};
 use prodrome::change::mk_change;
 use prodrome::dag::Dag;
 use prodrome::event::{
     canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened,
-    mk_sealed, parse_envelope, seal_hash, Actor, Effects, Envelope, Hash, TodoEvent, TodoId,
+    mk_sealed, parse_envelope, seal_hash, Actor, Bound, Effects, Envelope, Hash, TodoEvent, TodoId,
 };
+use prodrome::event::{Level, Likelihood, Move};
 use prodrome::fold::{Kind, Product};
 use prodrome::fpl::{instant_of, iso, Env};
 use prodrome::genesis::mk_genesis;
+use prodrome::literal::codec::Literal;
 use prodrome::literal::{Datetime, Value};
-use prodrome::plan::Level;
+
 use prodrome::policy::{Everything, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::registers::{deps_for, extend, fold, since, Folded, Node};
@@ -432,7 +436,16 @@ proptest! {
 fn concurrent_effects_are_both_candidates() {
     let level = |value| Level::new(value).expect("in [0, 1]");
     let moves = |value| Effects::Open {
-        moves: [(TodoId::new("beta").expect("valid"), level(value))].into(),
+        moves: [(
+            TodoId::new("beta").expect("valid"),
+            Move {
+                bound: Bound::AtLeast {
+                    level: level(value),
+                },
+                likelihood: Likelihood::CERTAIN,
+            },
+        )]
+        .into(),
     };
     let mut p = Prodrome::new();
     let written = p.write(
@@ -466,6 +479,11 @@ fn concurrent_effects_are_both_candidates() {
     .expect("folds");
     let [row] = &rows[..] else { panic!("one todo") };
     assert_eq!(row.conflicts[&Kind::Effects], heads);
+    assert_eq!(
+        row.reading.effects.len(),
+        2,
+        "the row shows both candidates"
+    );
 
     let mut quiet = Prodrome::new();
     quiet.write(
@@ -476,4 +494,60 @@ fn concurrent_effects_are_both_candidates() {
     let (_, stream) = state.entities().next().expect("alpha");
     let registers = prodrome::fold::read(stream, None, &Everything);
     assert_eq!(registers.effects_in_force(), [Effects::default()]);
+}
+
+/// Laws 167 and 168, on `conformance/effects.py`: each print row parses to
+/// its canonical print, or is refused in a word of the file; each fold row
+/// reads, at its moment, the candidates of the file for the effects register.
+#[test]
+fn the_effects_vectors_read_as_frozen() {
+    let data = vectors("effects.py");
+    let vocabulary = prodrome::todo::TodoVocabulary::default();
+    for row in each(&data, "prints") {
+        let why = text_at(row, "why");
+        let parsed =
+            prodrome::event::parse_event::<TodoEvent<Todo>>(&vocabulary, text_at(row, "text"));
+        match (maybe_text(field(row, "canonical")), parsed) {
+            (Some(canonical), Ok(event)) => {
+                assert_eq!(prodrome::event::canonical(&event), canonical, "{why}");
+                assert_eq!(maybe_text(field(row, "says")), None, "{why}");
+            }
+            (None, Err(refusal)) => {
+                if let Some(word) = maybe_text(field(row, "says")) {
+                    assert!(refusal.to_string().contains(word), "{why}: {refusal}");
+                }
+            }
+            (Some(_), Err(refusal)) => panic!("{why}: refused: {refusal}"),
+            (None, Ok(_)) => panic!("{why}: parsed, and the file expects a refusal"),
+        }
+    }
+    for row in each(&data, "folds") {
+        let why = text_at(row, "why");
+        let mut p = Prodrome::new();
+        let mut names = Vec::new();
+        for write in each(row, "events") {
+            let event = prodrome::event::parse_event::<TodoEvent<Todo>>(
+                &vocabulary,
+                text_at(write, "event"),
+            )
+            .unwrap_or_else(|refusal| panic!("{why}: {refusal}"));
+            let deps: Vec<&Hash> = each(write, "deps")
+                .iter()
+                .map(|index| &names[usize::try_from(integer(index)).expect("an index")])
+                .collect();
+            let name = p.write(&deps, event);
+            names.push(name);
+        }
+        let state = fold(&p.nodes());
+        let (_, stream) = state.entities().next().expect("alpha");
+        let at = instant_of(moment_at(row, "at"));
+        let registers = prodrome::fold::read(stream, Some(at), &Everything);
+        let mut printed: Vec<String> = registers
+            .effects_in_force()
+            .iter()
+            .map(|effects| prodrome::literal::print_literal(&effects.to_value()))
+            .collect();
+        printed.sort();
+        assert_eq!(printed, strings(row, "candidates"), "{why}");
+    }
 }

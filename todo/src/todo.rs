@@ -12,12 +12,12 @@ use std::marker::PhantomData;
 
 use prodrome_data::event::{Actor, TodoId};
 use prodrome_data::fold::{Discrete, RegisterType};
-use prodrome_data::literal::codec::Literal;
+use prodrome_data::literal::codec::{Constructor, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome_data::schema::both::Listed;
 use prodrome_data::schema::Schema;
 
-use crate::event::{event_from_value, Effects, TodoEvent};
+use crate::event::{event_from_value, Bound, Effects, Move, Outcome, TodoEvent};
 use crate::payload::{record_signature, Payload};
 use prodrome_term::term::schema::signatures;
 
@@ -36,6 +36,15 @@ pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
         "EffectsRevised",
         &["todo", "at", "actor", "effects", "note"],
     ),
+];
+
+/// The constructors that the fields of `EffectsRevised` nest: those of
+/// [`Effects`], of a move, of a bound and of an outcome.
+const EFFECT_TABLES: [&[Constructor]; 4] = [
+    Effects::CONSTRUCTORS,
+    Move::CONSTRUCTORS,
+    Bound::CONSTRUCTORS,
+    Outcome::CONSTRUCTORS,
 ];
 
 /// The constructors that the todo schema parses: the terms of SPEC §7, the
@@ -69,7 +78,10 @@ impl<P: Payload> Vocabulary for TodoVocabulary<P> {
         if let Some(signature) = Table(TODO_SIGNATURES).find(name) {
             return Some(signature);
         }
-        if let Some(signature) = Table(Effects::CONSTRUCTORS).find(name) {
+        if let Some(signature) = EFFECT_TABLES
+            .iter()
+            .find_map(|table| Table(table).find(name))
+        {
             return Some(signature);
         }
         if name == P::CONSTRUCTOR.0 {
@@ -94,7 +106,12 @@ impl<P: Payload> Listed for TodoVocabulary<P> {
     fn nested(&self) -> Vec<&str> {
         signatures()
             .names()
-            .chain(Effects::CONSTRUCTORS.iter().map(|(name, _)| *name))
+            .chain(
+                EFFECT_TABLES
+                    .iter()
+                    .flat_map(|table| table.iter())
+                    .map(|(name, _)| *name),
+            )
             .chain(P::VOCABULARY.iter().map(|(name, _)| *name))
             .collect()
     }

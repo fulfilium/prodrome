@@ -1,13 +1,22 @@
-//! A level, and the outcome of a move: the readings that an action gives to a
-//! situation (`docs/design-plan-value.md`, section 12).
+//! A level and a likelihood: two numbers that an action gives to a situation
+//! (`docs/design-plan-value.md`, section 12).
 //!
-//! The two types are here, in the crate that defines the literal codec, so
-//! that the plan and the todo schema's effects register use the same types and
-//! the same stored form.
+//! The plan and the todo schema's effects register use these two types, so
+//! they have one stored form.
 
 use crate::instant::FplError;
 use crate::literal::codec::Literal;
 use crate::literal::{Finite, ProdromeError, Value};
+
+/// The float in `value`, as a stored value.
+fn float_of(value: &Value, what: &str) -> Result<f64, ProdromeError> {
+    match value {
+        Value::Float(number) => Ok(number.get()),
+        other => Err(ProdromeError::invalid(format!(
+            "{what} must be a float, got {other:?}"
+        ))),
+    }
+}
 
 /// A number in `[0, 1]`. The constructor refuses any other number, as
 /// `mk_flat` does. The literal of a level is that number as a float.
@@ -50,69 +59,48 @@ impl Literal for Level {
     }
 
     fn from_value(value: &Value) -> Result<Level, ProdromeError> {
-        match value {
-            Value::Float(number) => Ok(Level::new(number.get())?),
-            other => Err(ProdromeError::invalid(format!(
-                "a level must be a float, got {other:?}"
-            ))),
-        }
+        Ok(Level::new(float_of(value, "a level")?)?)
     }
 }
 
-/// The levels of a move of an action that has a deadline. The constructor
-/// keeps `missed ≤ done`. The literal of an outcome is the pair
-/// `(done, missed)`.
+/// A number in `(0, 1]`: how likely it is that a move holds. The constructor
+/// refuses 0, a negative number, a number above 1 and NaN. The literal of a
+/// likelihood is that number as a float.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Outcome {
-    done: Level,
-    missed: Level,
-}
+pub struct Likelihood(Finite);
 
-impl Outcome {
-    /// The outcome with the levels `done` and `missed`.
+impl Likelihood {
+    /// The likelihood 1.
+    pub const CERTAIN: Likelihood = Likelihood(Finite::ONE);
+
+    /// The likelihood `value`.
     ///
     /// # Errors
     ///
-    /// Refuses a `missed` that is above `done`.
-    pub fn new(done: Level, missed: Level) -> Result<Outcome, FplError> {
-        if missed > done {
-            return Err(FplError(format!(
-                "the missed level {} must not be above the done level {}",
-                missed.get(),
-                done.get()
-            )));
+    /// Refuses a `value` that is not in `(0, 1]`, and NaN.
+    pub fn new(value: f64) -> Result<Likelihood, FplError> {
+        if value > 0.0 && value <= 1.0 {
+            Ok(Likelihood(Finite::new(value)?))
+        } else {
+            Err(FplError(format!(
+                "a likelihood must be in (0, 1], got {value}"
+            )))
         }
-        Ok(Outcome { done, missed })
     }
 
-    /// The level of the situation once the action is done by its deadline.
+    /// The number of the likelihood.
     #[must_use]
-    pub fn done(self) -> Level {
-        self.done
-    }
-
-    /// The level of the situation once the deadline has passed and the action
-    /// is not done.
-    #[must_use]
-    pub fn missed(self) -> Level {
-        self.missed
+    pub fn get(self) -> f64 {
+        self.0.get()
     }
 }
 
-impl Literal for Outcome {
+impl Literal for Likelihood {
     fn to_value(&self) -> Value {
-        Value::Tuple(vec![self.done.to_value(), self.missed.to_value()])
+        Value::Float(self.0)
     }
 
-    fn from_value(value: &Value) -> Result<Outcome, ProdromeError> {
-        match value.as_tuple() {
-            Some([done, missed]) => Ok(Outcome::new(
-                Level::from_value(done)?,
-                Level::from_value(missed)?,
-            )?),
-            _ => Err(ProdromeError::invalid(format!(
-                "an outcome must be a pair (done, missed), got {value:?}"
-            ))),
-        }
+    fn from_value(value: &Value) -> Result<Likelihood, ProdromeError> {
+        Ok(Likelihood::new(float_of(value, "a likelihood")?)?)
     }
 }

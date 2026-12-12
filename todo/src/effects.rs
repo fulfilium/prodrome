@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use prodrome_data::event::{Actor, TodoId};
-use prodrome_data::level::{Level, Outcome};
 use prodrome_data::literal::codec::Literal;
 use prodrome_data::literal::Datetime;
+use prodrome_data::moves::{Move, Outcome};
 
 /// `EffectsRevised(todo, at, actor, effects, note)`: what doing the todo
 /// does, from `at`.
@@ -20,19 +20,20 @@ pub struct EffectsRevised {
 }
 
 /// What doing a todo does to the situations that it moves. A situation is a
-/// todo, and a level is a number in `[0, 1]`.
+/// todo. A map gives each situation at most one move.
 ///
-/// The literal of a map is a tuple of `(todo, level)` pairs sorted by todo,
-/// and the literal of an outcome is the pair `(done, missed)`.
+/// The literal of a map is a tuple of `(todo, move)` pairs sorted by todo. The
+/// literal of a move always holds its bound and its likelihood, so a move has
+/// one print.
 #[derive(Debug, Clone, PartialEq, Literal)]
 #[literal(crate = prodrome_data)]
 pub enum Effects {
-    /// A todo with no deadline: for each situation, its level once the todo
+    /// A todo with no deadline: for each situation, its move once the todo
     /// is done.
-    Open { moves: BTreeMap<TodoId, Level> },
-    /// A todo with a deadline: for each situation, its level once the todo
-    /// is done by the deadline, and its level once the deadline has passed
-    /// with the todo not done.
+    Open { moves: BTreeMap<TodoId, Move> },
+    /// A todo with a deadline: for each situation, its move once the todo is
+    /// done by the deadline, and its level once the deadline has passed with
+    /// the todo not done.
     Due {
         deadline: Datetime,
         moves: BTreeMap<TodoId, Outcome>,

@@ -93,12 +93,12 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`, `DeclaredTerms`;
+`Findings`, `DeclaredTerms`, `EffectsVectors`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
 `BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
-`DeclaredCase`;
+`DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
@@ -997,9 +997,27 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   a pass at a recurring chore. It changes no state, spec or content: §6.1
   folds it into the tendings, and §7.3's `Recur` reads them.
 - `SpecRevised(todo, at, actor, spec, note)`
+- `EffectsRevised(todo, at, actor, effects, note)` — what doing the todo
+  does, from `at`. The field `effects` is one of two constructors:
+  `Open(moves)` for a todo with no deadline, and `Due(deadline, moves)`
+  for a todo with a deadline, where `deadline` is an instant. A situation
+  is a todo. The field `moves` is a tuple of pairs `(situation, move)`
+  sorted by situation, with each situation once; the empty tuple says that
+  the todo moves nothing. In an `Open` the move is `Move(bound,
+  likelihood)`. In a `Due` the move is `Outcome(done, missed)`, where `done`
+  is a `Move` and `missed` is a level. A `bound` is `AtLeast(level)`, which
+  is a gain, or `AtMost(level)`, which is a cost. A level is a float in
+  `[0, 1]`, and a likelihood is a float in `(0, 1]`. The print always
+  holds the bound and the likelihood of a move, the likelihood 1 included,
+  so a move has one print. The parse refuses a level or a likelihood
+  outside its range, a move with no likelihood, an `Outcome` whose
+  `missed` is above the level of an `AtLeast` bound, and a `moves` tuple
+  that is not sorted or that holds a situation twice. For an `AtMost`
+  bound the parse admits every `missed`, because a cost and a miss have no
+  order. The kind holds no field for the effort of the todo.
 - **The record kind**: `KIND(todo, at, actor, <the host's fields>)`.
 
-The six kinds above are the TODO SCHEMA's: their fields are its semantics,
+The seven kinds above are the TODO SCHEMA's: their fields are its semantics,
 and they are frozen here. Each is about the todo it names. A record is a
 todo's CONTENT, and content is a deployment's — so a host **payload**
 supplies
@@ -1457,14 +1475,23 @@ linearisation picks a winner. Every fold factors per genesis (§3), an entity
 keyed by `(genesis, key)`; in a store of one genesis that key reads as the
 entity's.
 
-**The todo schema's registers** are its state, spec and content, which a
-write supersedes in, and its tendings. The orders of the first three are
+**The todo schema's registers** are its state, spec, content and effects,
+which a write supersedes in, and its tendings. An `EffectsRevised` writes the
+effects register, and no other kind does. The orders of the first four are
 discrete, a value being the event that wrote it, so a reading is its
 CANDIDATES, the distinct events of its frontier, exactly as before, and
 twins (§3) are one candidate; the tendings are a grow-only set, ordered by
 inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
 FPL, below. A content record joins whoever wrote it.
+
+The effects register holds what doing the todo does (§4). Its reading is the
+`Effects` of each candidate: one candidate is the effects in force, and two or
+more are a conflict, which a row shows whole (§6.7). A todo that no
+`EffectsRevised` wrote reads the one candidate `Open(moves=())`. None of the
+folds of this section reads the effects register, so the environment, the
+specs and the function of a todo do not depend on it. A writer that the
+policy does not bind is a claim, as for the other registers (§5).
 
 1. `env(t, policy)`, the environment, in two halves. `outcomes : TodoId →
    set of candidate bindings`: the candidates of the todo's state register,
@@ -5389,6 +5416,28 @@ the gate of a `Gate`.
     level at every instant after the deadline, unless another action that is
     done by that instant gives a higher done level.
     `plan_laws.rs::law_166_a_miss_is_a_ceiling`.
+
+Laws 167 and 168 are the effects register of a todo (§4, §6).
+
+167. **An `EffectsRevised` prints and parses back to itself.** For every
+    `Effects`, with both constructors, each bound, each likelihood in `(0,
+    1]`, and an empty tuple of moves, the canonical print of an
+    `EffectsRevised` parses to the same event. The parse refuses a level
+    outside `[0, 1]`, a likelihood outside `(0, 1]`, a move without its
+    likelihood, a `missed` above the level of an `AtLeast` bound, and a
+    `moves` tuple that is unsorted or holds a situation twice. The file
+    `conformance/effects.py` holds the rows of the print.
+    `registers.rs::effects_revised_prints_and_parses_back` and
+    `registers.rs::the_effects_vectors_read_as_frozen`.
+
+168. **Concurrent revisions are both candidates.** A todo whose effects
+    register has two heads reads both effects as its candidates, and
+    `conflicts` of its row names the writes of the two heads. A revision
+    written over the heads replaces them. A todo that no `EffectsRevised`
+    wrote reads the one candidate `Open(moves=())`. The file
+    `conformance/effects.py` holds the rows of the fold.
+    `registers.rs::concurrent_effects_are_both_candidates` and
+    `registers.rs::the_effects_vectors_read_as_frozen`.
 
 ## 10. Non-goals
 

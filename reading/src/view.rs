@@ -289,7 +289,8 @@ pub struct Entry<E: Row> {
     pub genesis: Genesis,
     pub key: E::Key,
     /// The confirmed reading. For a todo, it is the candidate bindings, with
-    /// `None` for open.
+    /// `None` for open, the names of the candidate content records, and the
+    /// effects in force: one candidate, or the candidates of a conflict.
     pub reading: E::Reading,
     /// The claimed reading, where it disputes the confirmed one. A reader
     /// shows it and never applies it.
