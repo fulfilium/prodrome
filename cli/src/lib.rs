@@ -44,9 +44,10 @@ use prodrome::event::{
 use prodrome::fold;
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
-use prodrome::groups::{self, Plan, Root};
+use prodrome::groups::{self, Moves, Plan, Root};
 use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
+use prodrome::plan::Against;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
@@ -333,6 +334,8 @@ pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
         entries,
         env,
         prodrome::fpl::instant_of(reading.rows.at()),
+        &Moves::Own,
+        Against::EveryOtherDone,
     )?)
 }
 

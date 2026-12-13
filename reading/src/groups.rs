@@ -8,26 +8,30 @@
 //! entries of a fold, and it calls the kernel to evaluate them. It adds no
 //! evaluator.
 //!
-//! A todo that is not open reads 1, as the price of a resolved todo is a flat
-//! 1.0 in the fold. An open todo that is not a group reads its function at
-//! the instant of the reading. An open todo whose function does not link at
-//! that instant is not counted in the tree and has no price.
+//! The moves that the store gives to its todos are a choice of the reader
+//! ([`Moves`]). Under [`Moves::Own`], a todo that is not open reads 1, as the
+//! price of a resolved todo is a flat 1.0 in the fold. An open todo that is
+//! not a group reads its function at the instant of the reading. An open todo
+//! whose function does not link at that instant is not counted in the tree
+//! and has no price.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::FplError;
-use prodrome_fpl::fpl::{Env, Instant, Standing};
-use prodrome_fpl::plan::{self as kernel, Against, Course, Leaf, Objective, PLAN_EXPONENT};
+use prodrome_fpl::fpl::{Env, Instant};
+use prodrome_fpl::plan::{self as kernel, Against, Objective, PLAN_EXPONENT};
 use prodrome_term::fpl::{mk_absent, mk_ref};
-use prodrome_term::term::{expand, Bodies, Closed, Expanded, KernelF, Term, TermF, LIMIT};
+use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
 use crate::view::Entry;
 
+mod moves;
 mod set;
 
+pub use moves::Moves;
 pub use set::Groups;
 
 /// The group that no group names.
@@ -119,13 +123,19 @@ pub fn in_force(spec: &Term, now: Instant) -> &Term {
 
 impl Plan {
     /// The plan of `entries`, a fold at `now`, read against `env`, the
-    /// environment of the store's prodrome.
+    /// environment of the store's prodrome, with the moves `moves` and the
+    /// base `against`.
     ///
-    /// The price of an open todo is the price of the todo under the empty
-    /// plan ([`Objective::price_of`]). The price of an open group is the price
-    /// of the todos below it together. A todo that the tree of the root does
-    /// not name has the price 1. The reading of a group is the value of the
-    /// tree below it ([`Objective::value`]), `None` where no member counts.
+    /// The price of an open todo that has one is the price of its action
+    /// under the empty plan ([`Objective::price_of`]). Under [`Moves::Own`]
+    /// the price of an open group is the price of the todos below it
+    /// together, and a todo that the tree of the root does not name has the
+    /// price 1. Under [`Moves::Stated`], a group has no price. An action
+    /// whose effects register holds several candidates, because two writers
+    /// revised it, has the least price over its candidates, and the other
+    /// actions read their first candidate meanwhile. The reading of a group is
+    /// the value of the tree below it ([`Objective::value`]), `None` where no
+    /// member counts.
     ///
     /// The prices are empty unless the store has one root.
     ///
@@ -137,6 +147,8 @@ impl Plan {
         entries: &[Entry<TodoEvent<P>>],
         env: &Env,
         now: Instant,
+        moves: &Moves,
+        against: Against,
     ) -> Result<Plan, FplError> {
         let groups = Groups::of(
             entries
@@ -144,7 +156,7 @@ impl Plan {
                 .filter(|entry| entry.is_open())
                 .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
         );
-        let (situations, actions) = kernel::leaves(todos_of(entries, &groups, now))?;
+        let state = moves.state(entries, &groups, now)?;
         let none = kernel::Plan::new();
         let tree_of = |id: &TodoId| -> Result<Expanded, FplError> {
             let term = shape(&groups, id, &mut Vec::new()).term()?;
@@ -155,33 +167,29 @@ impl Plan {
             let tree = tree_of(id)?;
             readings.insert(
                 id.clone(),
-                objective(&tree, &situations, &actions, env, now).value(&none),
+                objective(&tree, &state.situations, &state.actions, env, now).value(&none),
             );
         }
         let mut prices = BTreeMap::new();
         if let Root::One(top) = groups.root() {
             let tree = tree_of(top)?;
-            let objective = objective(&tree, &situations, &actions, env, now);
-            for entry in entries.iter().filter(|entry| entry.is_open()) {
-                let is_group = groups.group(&entry.key).is_some();
-                let below = if is_group {
-                    shape(&groups, &entry.key, &mut Vec::new()).leaves()
-                } else {
-                    BTreeSet::from([entry.key.clone()])
-                };
-                // A todo that does not link is not in the tree's todos, and it
-                // does not count in a group.
-                let keys: Vec<kernel::Key> = below
-                    .iter()
-                    .map(key_of)
-                    .filter(|key| situations.contains_key(key))
-                    .collect();
-                if is_group || !keys.is_empty() {
-                    prices.insert(
-                        entry.key.clone(),
-                        objective.price_of(&none, &keys, Against::EveryOtherDone),
-                    );
-                }
+            let price = |actions: &kernel::Actions, left: &[kernel::Key]| {
+                objective(&tree, &state.situations, actions, env, now)
+                    .price_of(&none, left, against)
+            };
+            for (id, left) in &state.priced {
+                let rivals = left.iter().flat_map(|key| {
+                    state
+                        .rivals
+                        .get(key)
+                        .into_iter()
+                        .flatten()
+                        .map(move |rival| (key, rival))
+                });
+                let least = rivals.fold(price(&state.actions, left), |least, (key, rival)| {
+                    least.min(price(&state.actions.replacing(key, rival.clone()), left))
+                });
+                prices.insert(id.clone(), least);
             }
         }
         Ok(Plan {
@@ -279,43 +287,4 @@ fn objective<'a>(
 
 fn key_of(id: &TodoId) -> kernel::Key {
     (None, id.as_str().to_owned())
-}
-
-/// The state of each todo that is not a group, as [`kernel::leaves`] takes
-/// it.
-fn todos_of<P: Payload>(
-    entries: &[Entry<TodoEvent<P>>],
-    groups: &Groups,
-    now: Instant,
-) -> Vec<(kernel::Key, Leaf)> {
-    let mut todos = Vec::new();
-    for entry in entries
-        .iter()
-        .filter(|entry| groups.group(&entry.key).is_none())
-    {
-        if !entry.is_open() {
-            todos.push((key_of(&entry.key), Leaf::Done));
-            continue;
-        }
-        match entry.linked().at(now) {
-            Standing::Term(closed) => {
-                todos.push((key_of(&entry.key), Leaf::Live(course(closed))));
-            }
-            Standing::OnLoop | Standing::Unknown(_) => {}
-        }
-    }
-    todos
-}
-
-/// A decay is missed after its end date, as `plan::due` builds it. Every
-/// other function is ongoing at every instant.
-fn course(closed: &Closed) -> Course {
-    if let KernelF::Decay { end_date, .. } = closed.out() {
-        Course::Missable {
-            term: closed.clone(),
-            deadline: *end_date,
-        }
-    } else {
-        Course::Open(closed.clone())
-    }
 }

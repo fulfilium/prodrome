@@ -32,10 +32,10 @@ from pathlib import Path
 # the table of stages in `docs/design-kernel-definitions.md`. No law holds
 # them, so section 9 has a gap here, and a document may cite them.
 #
-# The numbers 169 to 189 are held for the laws of the plan stage that is
+# The numbers 174 to 189 are held for the laws of the plan stage that is
 # written beside the entries of a todo (laws 190 to 193). Remove each number
 # from the set when a law holds it.
-RESERVED = frozenset(range(100, 105)) | frozenset(range(169, 190))
+RESERVED = frozenset(range(100, 105)) | frozenset(range(174, 190))
 
 ITEM = re.compile(r"(\d+)\. ")
 

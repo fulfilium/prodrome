@@ -8,6 +8,31 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: the plan prices an action by its effects
+
+- **A move of an action has a bound and a likelihood.** In `prodrome_fpl::plan`,
+  `Action::Open` holds a `Move` for each situation, and `Action::Due` holds an
+  `Outcome` for each situation, both of the types of `prodrome-data` that the
+  effects register stores. The type `plan::Outcome` and its constructor
+  `Outcome::new` of the kernel are removed. `plan` re-exports `Move`, `Bound`,
+  `Outcome`, `mk_outcome`, `Level` and `Likelihood`.
+- **A cost joins the ceiling.** In the level of a situation, an `AtMost` move
+  that is done joins the `Least` of the ceiling, as a missed deadline does, and
+  an `AtLeast` move joins the floor. A floor wins over every cap.
+- **An action has worlds.** The moves of one action fail together, so each
+  action has one world for each distinct likelihood of its moves, and one world
+  where no move holds. `plan::World` says which moves hold, and
+  `Objective::value_in`, `level_in` and `reading_in` read a plan in a world.
+  `Objective::expected` gives the expected value of a plan over the worlds of
+  some actions. `price_of` divides by it.
+- **`groups::Plan::read` takes the moves and the base.** `Moves::Own` is the
+  todo tree: each open todo moves itself, and no price changes. `Moves::Stated`
+  takes the set of todos that are situations, and it prices each other open
+  todo by the effects in force of its register. A todo with several candidate
+  effects prices as the least price over its candidates.
+- Laws 169 to 173 are new, and laws 161, 162, 163, 164, 165 and 166 are restated
+  for bounds, likelihoods and worlds. No stored byte changes.
+
 ### Added: the entries of a todo and their context
 
 - **The new kind `EntryRevised(todo, at, actor, entry, kind, words, state,
@@ -72,9 +97,7 @@ constructor's fields never change, in any release.
   type at the same path. `prodrome-data` is the lowest crate that
   `prodrome-todo` and `prodrome-fpl` both depend on, and it defines the
   literal codec that stores them. `Move`, `Bound`, `Outcome` and `mk_outcome`
-  are in `data/src/moves.rs` and are re-exported by `prodrome::event`. The
-  `Outcome` of `prodrome_fpl::plan` does not change: it keeps its `Level`
-  for the done level, until the plan reads the register.
+  are in `data/src/moves.rs` and are re-exported by `prodrome::event`.
 - **`BTreeMap<K, V>` is a `Literal`.** It prints as a tuple of `(key, value)`
   pairs sorted by key. A read refuses another order and a repeated key.
 - **The vector file `conformance/effects.py` holds the rows of the print and of the
