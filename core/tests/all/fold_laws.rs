@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use prodrome::dag::Dag;
 use prodrome::event::{
     event_id, mk_completed, mk_spec_revised, mk_tended, parents_of, seal_hash, Actor, Envelope,
-    Hash, TodoEvent, TodoId,
+    Hash, TodoEvent, TodoId, Word,
 };
 use prodrome::fold::{Kind, Product, Write};
 use prodrome::fpl::{self, print_term, Env};
@@ -51,7 +51,7 @@ use proptest::prelude::*;
 
 use common::{
     a_draft, a_log, a_log_with_absence, a_log_with_loops, a_repair, a_schedule, authored_at,
-    chain_of, effects_at, env_at, far, flatten, moment, realise, seal, specs_at,
+    chain_of, effects_at, entries_at, env_at, far, flatten, moment, realise, seal, specs_at,
     two_writers_with_loops, Draft, TODOS, WINDOW,
 };
 
@@ -77,12 +77,13 @@ fn closed(term: &Term) -> fpl::Closed {
 }
 
 /// A draft the reference policy can only let CLAIM: a lifecycle write or a
-/// repricing, from the one actor on the roster. `Draft`'s rolls 3..9 are
-/// `SpecRevised`, `Completed`, `Cancelled`, `Reopened`, `Tended` and `EffectsRevised` — the
+/// repricing, from the one actor on the roster. `Draft`'s rolls 3..10 are
+/// `SpecRevised`, `Completed`, `Cancelled`, `Reopened`, `Tended`, `EffectsRevised` and
+/// `EntryRevised` — the
 /// kinds §5 makes provisional — and rolls 0..3 (`Created`, `Authored`) are the
 /// ones it does not, which is why the range is exactly this one.
 fn a_claim() -> impl Strategy<Value = Draft> {
-    (a_draft(), 3u8..9).prop_map(|(draft, roll)| Draft {
+    (a_draft(), 3u8..10).prop_map(|(draft, roll)| Draft {
         actor: "triage",
         roll,
         ..draft
@@ -97,6 +98,7 @@ struct Folds {
     env: Env,
     specs: BTreeMap<String, String>,
     effects: BTreeMap<String, String>,
+    entries: BTreeMap<String, Vec<(String, &'static str, String)>>,
     content: BTreeMap<String, String>,
     flatten: BTreeMap<String, String>,
 }
@@ -115,6 +117,22 @@ fn folds(log: &[Event], t: Datetime, policy: &impl Policy<TodoEvent<Todo>>) -> F
                     todo.as_str().to_owned(),
                     prodrome::literal::print_literal(&effects.to_value()),
                 )
+            })
+            .collect(),
+        entries: entries_at(log, t, policy)
+            .into_iter()
+            .map(|(todo, entries)| {
+                let entries = entries
+                    .into_iter()
+                    .map(|entry| {
+                        (
+                            entry.id.to_hex(),
+                            entry.kind.as_str(),
+                            entry.words.into_string(),
+                        )
+                    })
+                    .collect();
+                (todo.as_str().to_owned(), entries)
             })
             .collect(),
         content: authored_at(log, t)

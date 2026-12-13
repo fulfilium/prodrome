@@ -9,20 +9,13 @@
 
 use crate::event::{mk_record, Name, TodoEvent};
 use crate::payload::Payload;
+use crate::word::Word;
 use prodrome_data::literal::codec::{blank_field, text_field, Constructor, Literal, Record};
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::newtype_str;
-use prodrome_term::term::Term;
 
-newtype_str! {
-    /// Typst markup source: the inside of a `[..]` block. The core stores and
-    /// prints it, and never interprets it. It is a different type from
-    /// [`StringSource`], because `]` is structure in markup and `"` is
-    /// structure in a string.
-    #[derive(Default, Literal)]
-    #[literal(crate = prodrome_data)]
-    MarkupSource
-}
+pub use crate::markup::MarkupSource;
+use prodrome_term::term::Term;
 
 newtype_str! {
     /// Typst string source: the inside of a `".."` literal. The core stores
@@ -30,12 +23,6 @@ newtype_str! {
     #[derive(Default, Literal)]
     #[literal(crate = prodrome_data)]
     StringSource
-}
-
-impl MarkupSource {
-    pub fn new(text: impl Into<String>) -> MarkupSource {
-        MarkupSource(text.into())
-    }
 }
 
 impl StringSource {
@@ -58,8 +45,8 @@ pub enum NoteSite {
     Subtodos,
 }
 
-impl NoteSite {
-    pub const ALL: [NoteSite; 9] = [
+impl Word for NoteSite {
+    const ALL: &'static [NoteSite] = &[
         NoteSite::Block,
         NoteSite::Tail,
         NoteSite::Todo,
@@ -71,7 +58,7 @@ impl NoteSite {
         NoteSite::Subtodos,
     ];
 
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             NoteSite::Block => "block",
             NoteSite::Tail => "tail",
@@ -84,28 +71,12 @@ impl NoteSite {
             NoteSite::Subtodos => "subtodos",
         }
     }
-
-    /// Reads a site from its word, which a stored literal holds as a string.
-    ///
-    /// # Errors
-    ///
-    /// The text is not the word of a site.
-    pub fn parse(text: &str) -> Result<NoteSite, ProdromeError> {
-        NoteSite::ALL
-            .into_iter()
-            .find(|site| site.as_str() == text)
-            .ok_or_else(|| {
-                let mut known: Vec<&str> = NoteSite::ALL.iter().map(|site| site.as_str()).collect();
-                known.sort_unstable();
-                ProdromeError::invalid(format!("Note.on must be one of {known:?}, got {text:?}"))
-            })
-    }
 }
 
 /// A site prints as its word.
 impl AsRef<str> for NoteSite {
     fn as_ref(&self) -> &str {
-        self.as_str()
+        Word::as_str(*self)
     }
 }
 
@@ -214,7 +185,7 @@ pub fn mk_note(on: impl AsRef<str>, lines: Vec<String>) -> Result<Note, Prodrome
         ));
     }
     Ok(Note {
-        on: NoteSite::parse(on.as_ref())?,
+        on: NoteSite::parse("Note.on", on.as_ref())?,
         lines,
     })
 }

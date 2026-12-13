@@ -2,7 +2,7 @@
 
 use prodrome_data::instant::{instant_of, Instant};
 
-use crate::event::{Authored, Effects, TodoEvent};
+use crate::event::{Authored, Effects, EntryRevised, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::Outcome;
 use prodrome_term::term::Term;
@@ -15,10 +15,17 @@ pub enum Write<'e, P> {
     Tend(Instant),
     Spec(&'e Term),
     Effects(&'e Effects),
+    /// A revision of one entry. It supersedes in the register of its entry,
+    /// which [`Kind`] cannot name: a register's name is `Copy`, and an
+    /// entry's register is named by the entry's id and a todo holds any number
+    /// of them. So [`Registers`](super::Registers) routes it, as it routes a
+    /// tending.
+    Entry(&'e EntryRevised),
     Content(&'e Authored<P>),
 }
 
-/// The registers whose frontier can hold a conflict: all but the tendings.
+/// The registers whose frontier can hold a conflict and that a name can give:
+/// all but the tendings and the entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     State,
@@ -40,6 +47,7 @@ impl<'e, P: Payload> Write<'e, P> {
             TodoEvent::Tended(_) => (Some(Write::Tend(at)), None),
             TodoEvent::SpecRevised(e) => (Some(Write::Spec(&e.spec)), None),
             TodoEvent::EffectsRevised(e) => (Some(Write::Effects(&e.effects)), None),
+            TodoEvent::EntryRevised(e) => (Some(Write::Entry(e)), None),
             TodoEvent::Authored(e) => (Some(Write::Content(e)), e.payload.spec().map(Write::Spec)),
         };
         first.into_iter().chain(second)
@@ -51,7 +59,7 @@ impl<'e, P: Payload> Write<'e, P> {
             Write::Spec(_) => Some(Kind::Spec),
             Write::Effects(_) => Some(Kind::Effects),
             Write::Content(_) => Some(Kind::Content),
-            Write::Tend(_) => None,
+            Write::Tend(_) | Write::Entry(_) => None,
         }
     }
 }

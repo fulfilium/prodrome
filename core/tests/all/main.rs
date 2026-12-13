@@ -37,6 +37,7 @@ mod digest;
 mod digest_reference;
 mod digest_waters;
 mod down_set;
+mod entries;
 mod events;
 mod expansion;
 mod fields;

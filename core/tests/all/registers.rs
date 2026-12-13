@@ -23,7 +23,7 @@ use prodrome::event::{
     canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened,
     mk_sealed, parse_envelope, seal_hash, Actor, Bound, Effects, Envelope, Hash, TodoEvent, TodoId,
 };
-use prodrome::event::{Level, Likelihood, Move};
+use prodrome::event::{Level, Likelihood, Move, Word};
 use prodrome::fold::{Kind, Product};
 use prodrome::fpl::{instant_of, iso, Env};
 use prodrome::genesis::mk_genesis;
@@ -262,18 +262,18 @@ fn the_empty_state_is_the_unit() {
     assert!(!empty.holds(&unknown));
 }
 
-fn at(day: u32) -> Datetime {
+pub(crate) fn at(day: u32) -> Datetime {
     Datetime::new(2026, 9, day, 12, 0, 0, 0).expect("a real instant")
 }
 
 /// Changes of one genesis, each named by its own print, as a DAG.
-struct Prodrome {
+pub(crate) struct Prodrome {
     genesis: Hash,
     dag: Dag<TodoEvent<Todo>>,
 }
 
 impl Prodrome {
-    fn new() -> Prodrome {
+    pub(crate) fn new() -> Prodrome {
         let genesis = Envelope::<TodoEvent<Todo>>::Genesis(
             mk_genesis("test", &"0".repeat(32)).expect("a genesis"),
         );
@@ -284,7 +284,7 @@ impl Prodrome {
         }
     }
 
-    fn write(&mut self, deps: &[&Hash], event: TodoEvent<Todo>) -> Hash {
+    pub(crate) fn write(&mut self, deps: &[&Hash], event: TodoEvent<Todo>) -> Hash {
         let deps = deps.iter().map(|dep| *(*dep)).collect();
         let change = mk_change(self.genesis, deps, event).expect("a change");
         let envelope = Envelope::Change(change);
@@ -296,7 +296,7 @@ impl Prodrome {
     }
 
     /// The nodes, as the DAG places them: the only way to have one.
-    fn nodes(&self) -> Vec<Chain> {
+    pub(crate) fn nodes(&self) -> Vec<Chain> {
         self.dag.nodes().expect("closed under deps")
     }
 }
@@ -496,12 +496,56 @@ fn concurrent_effects_are_both_candidates() {
     assert_eq!(registers.effects_in_force(), [Effects::default()]);
 }
 
-/// Laws 167 and 168, on `conformance/effects.py`: each print row parses to
-/// its canonical print, or is refused in a word of the file; each fold row
-/// reads, at its moment, the candidates of the file for the effects register.
-#[test]
-fn the_effects_vectors_read_as_frozen() {
-    let data = vectors("effects.py");
+/// The registers whose vectors a file holds: the closed set of the files that
+/// `read_vectors` reads.
+#[derive(Clone, Copy)]
+pub(crate) enum Vectors {
+    Effects,
+    Entries,
+}
+
+impl Vectors {
+    fn file(self) -> &'static str {
+        match self {
+            Vectors::Effects => "effects.py",
+            Vectors::Entries => "entries.py",
+        }
+    }
+
+    /// The prints of the candidates that `registers` reads for the register,
+    /// sorted.
+    fn candidates(self, registers: &prodrome::fold::Registers<'_, Todo>) -> Vec<String> {
+        let mut printed: Vec<String> = match self {
+            Vectors::Effects => registers
+                .effects_in_force()
+                .iter()
+                .map(|effects| prodrome::literal::print_literal(&effects.to_value()))
+                .collect(),
+            Vectors::Entries => registers
+                .entries_in_force()
+                .iter()
+                .map(|entry| {
+                    prodrome::literal::print_literal(&Value::call(
+                        "Entry",
+                        vec![
+                            prodrome::event::field("id", Value::str(entry.id.to_hex())),
+                            prodrome::event::field("kind", Value::str(entry.kind.as_str())),
+                            prodrome::event::field("words", Value::str(entry.words.as_str())),
+                        ],
+                    ))
+                })
+                .collect(),
+        };
+        printed.sort();
+        printed
+    }
+}
+
+/// The rows of a vector file: each print row parses to its canonical print,
+/// or is refused in a word of the file; each fold row reads, at its moment,
+/// the candidates of the file for the register of the file.
+pub(crate) fn read_vectors(which: Vectors) {
+    let data = vectors(which.file());
     let vocabulary = prodrome::todo::TodoVocabulary::default();
     for row in each(&data, "prints") {
         let why = text_at(row, "why");
@@ -542,12 +586,16 @@ fn the_effects_vectors_read_as_frozen() {
         let (_, stream) = state.entities().next().expect("alpha");
         let at = instant_of(moment_at(row, "at"));
         let registers = prodrome::fold::read(stream, Some(at), &Everything);
-        let mut printed: Vec<String> = registers
-            .effects_in_force()
-            .iter()
-            .map(|effects| prodrome::literal::print_literal(&effects.to_value()))
-            .collect();
-        printed.sort();
-        assert_eq!(printed, strings(row, "candidates"), "{why}");
+        assert_eq!(
+            which.candidates(&registers),
+            strings(row, "candidates"),
+            "{why}"
+        );
     }
+}
+
+/// Laws 167 and 168, on `conformance/effects.py`.
+#[test]
+fn the_effects_vectors_read_as_frozen() {
+    read_vectors(Vectors::Effects);
 }

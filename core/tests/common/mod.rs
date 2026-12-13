@@ -17,6 +17,9 @@ pub mod cases;
 #[path = "effects.rs"]
 pub mod effects;
 
+#[path = "entries.rs"]
+pub mod entries;
+
 #[path = "draw.rs"]
 pub mod draw;
 
@@ -408,6 +411,7 @@ impl Draft {
                 self.effects.clone(),
                 note,
             )),
+            9 => entries::revision(self.todo, at, self.actor, self.text, note),
             _ => ok(mk_tended(self.todo, at, self.actor, note)),
         }
     }
@@ -513,7 +517,7 @@ pub fn a_draft_with(specs: impl Strategy<Value = Term>) -> impl Strategy<Value =
     (
         prop::sample::select(TODOS.to_vec()),
         prop::sample::select(ACTORS.to_vec()),
-        0u8..9,
+        0u8..10,
         // The generator carries a spec on most `Authored` records and not all.
         prop::option::weighted(0.85, specs),
         prop::sample::select(vec![0usize, 0, 2, 3]),
@@ -825,6 +829,23 @@ pub fn effects_at(
             .map(|(todo, registers)| (todo.clone(), registers.effects_in_force()))
             .collect(),
     )
+}
+
+/// The entries in force of each todo of a log that an `EntryRevised` wrote,
+/// read as its chain: for each todo, each candidate of each entry's register
+/// that leaves the entry in force.
+pub fn entries_at(
+    log: &[Event],
+    t: Datetime,
+    policy: &impl prodrome::policy::Policy<TodoEvent<Todo>>,
+) -> BTreeMap<TodoId, Vec<prodrome::event::Entry>> {
+    let at = fpl::instant_of(t);
+    prodrome_of(log)
+        .iter()
+        .map(|(todo, stream)| (todo, prodrome::fold::read(stream, Some(at), policy)))
+        .filter(|(_, registers)| !registers.entries.is_empty())
+        .map(|(todo, registers)| (todo.clone(), registers.entries_in_force()))
+        .collect()
 }
 
 /// §6.3 over a log, read as its chain.

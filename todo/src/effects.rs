@@ -40,6 +40,17 @@ pub enum Effects {
     },
 }
 
+impl Effects {
+    /// The situations that the todo moves, in order.
+    #[must_use]
+    pub fn situations(&self) -> Vec<&TodoId> {
+        match self {
+            Effects::Open { moves } => moves.keys().collect(),
+            Effects::Due { moves, .. } => moves.keys().collect(),
+        }
+    }
+}
+
 impl Default for Effects {
     /// The effects of a todo with no `EffectsRevised`: it moves no situation.
     fn default() -> Effects {

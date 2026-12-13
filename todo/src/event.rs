@@ -7,6 +7,8 @@
 //! new data in a new kind.
 
 pub use crate::effects::{Effects, EffectsRevised};
+pub use crate::entry::{mk_entry_revised, Entry, EntryKind, EntryRevised, EntryState};
+pub use crate::word::Word;
 pub use prodrome_data::event::*;
 pub use prodrome_data::level::{Level, Likelihood};
 pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
@@ -74,6 +76,7 @@ pub enum TodoEvent<P> {
     Tended(Lifecycle),
     SpecRevised(SpecRevised),
     EffectsRevised(EffectsRevised),
+    EntryRevised(EntryRevised),
     /// Boxed, because a content record is an order of magnitude wider than a
     /// lifecycle event, and a log holds mostly lifecycle events.
     Authored(Box<Authored<P>>),
@@ -89,6 +92,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Tended(e) => &e.todo,
             TodoEvent::SpecRevised(e) => &e.todo,
             TodoEvent::EffectsRevised(e) => &e.todo,
+            TodoEvent::EntryRevised(e) => &e.todo,
             TodoEvent::Authored(e) => &e.todo,
         }
     }
@@ -104,6 +108,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Tended(e) => e.at,
             TodoEvent::SpecRevised(e) => e.at,
             TodoEvent::EffectsRevised(e) => e.at,
+            TodoEvent::EntryRevised(e) => e.at,
             TodoEvent::Authored(e) => e.at,
         }
     }
@@ -117,6 +122,7 @@ impl<P: Payload> TodoEvent<P> {
             | TodoEvent::Tended(e) => &e.actor,
             TodoEvent::SpecRevised(e) => &e.actor,
             TodoEvent::EffectsRevised(e) => &e.actor,
+            TodoEvent::EntryRevised(e) => &e.actor,
             TodoEvent::Authored(e) => &e.actor,
         }
     }
@@ -132,6 +138,7 @@ impl<P: Payload> TodoEvent<P> {
             TodoEvent::Tended(_) => "Tended",
             TodoEvent::SpecRevised(_) => "SpecRevised",
             TodoEvent::EffectsRevised(_) => "EffectsRevised",
+            TodoEvent::EntryRevised(_) => "EntryRevised",
             TodoEvent::Authored(_) => P::CONSTRUCTOR.0,
         }
     }
@@ -304,6 +311,7 @@ impl<P: Payload> TodoEvent<P> {
                     field("note", Value::str(e.note.clone())),
                 ],
             ),
+            TodoEvent::EntryRevised(e) => e.to_value(),
             TodoEvent::Authored(e) => e.to_value(),
         }
     }
@@ -364,6 +372,7 @@ pub(crate) fn event_from_value<P: Payload>(value: &Value) -> Result<TodoEvent<P>
             Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?,
             &string_or_empty(call, "note")?,
         ),
+        "EntryRevised" => EntryRevised::from_call(call).map(TodoEvent::EntryRevised),
         // THE PAYLOAD'S KIND IS TRIED LAST, so a payload cannot name its record
         // after one of §4's own and take its place.
         name if name == P::CONSTRUCTOR.0 => {

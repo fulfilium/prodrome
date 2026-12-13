@@ -478,6 +478,7 @@ pub(crate) fn writable(store: &Store, at: Datetime) -> Result<Writable, Error> {
                 | TodoEvent::Tended(_)
                 | TodoEvent::SpecRevised(_)
                 | TodoEvent::EffectsRevised(_)
+                | TodoEvent::EntryRevised(_)
                 | TodoEvent::Authored(_),
             )
             | None => None,

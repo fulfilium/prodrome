@@ -1,13 +1,15 @@
 //! The registers of a todo, as a product of the register algebra.
 
-use prodrome_data::event::TodoId;
+use std::collections::BTreeMap;
+
+use prodrome_data::event::{Hash, TodoId};
 use prodrome_data::fold::{Frontier, GrowSet, Product, Register};
 use prodrome_data::instant::Instant;
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::stamp::Stamp;
 
-use super::{Content, EffectsOf, Kind, Spec, State, Write};
-use crate::event::{Authored, Effects, TodoEvent};
+use super::{Content, EffectsOf, EntryOf, Kind, Spec, State, Write};
+use crate::event::{Authored, Effects, Entry, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::{Candidates, Env};
 use prodrome_term::term::Term;
@@ -20,6 +22,10 @@ pub struct Registers<'a, P: Payload> {
     pub spec: Frontier<'a, TodoEvent<P>>,
     pub content: Frontier<'a, TodoEvent<P>>,
     pub effects: Frontier<'a, TodoEvent<P>>,
+    /// The frontier of each entry that a revision wrote, by the entry's id.
+    /// Each entry has its own register, so a revision of one entry never
+    /// supersedes another entry.
+    pub entries: BTreeMap<Hash, Frontier<'a, TodoEvent<P>>>,
     pub tended: GrowSet<Instant>,
 }
 
@@ -30,6 +36,7 @@ impl<P: Payload> Default for Registers<'_, P> {
             spec: Frontier::default(),
             content: Frontier::default(),
             effects: Frontier::default(),
+            entries: BTreeMap::new(),
             tended: GrowSet::new(),
         }
     }
@@ -98,6 +105,11 @@ impl<'a, P: Payload> Registers<'a, P> {
             Write::Spec(_) => self.spec.join(stamp),
             Write::Content(_) => self.content.join(stamp),
             Write::Effects(_) => self.effects.join(stamp),
+            Write::Entry(revised) => self
+                .entries
+                .entry(revised.entry.id)
+                .or_default()
+                .join(stamp),
             Write::Tend(at) => self.tended.join(at),
         }
     }
@@ -158,6 +170,38 @@ impl<'a, P: Payload> Registers<'a, P> {
             candidates.push(Effects::default());
         }
         candidates
+    }
+
+    /// The entries in force: for each entry that a revision wrote, in the
+    /// order of the ids, each candidate of its register that leaves it in
+    /// force. An entry with a conflict gives each candidate that leaves it
+    /// in force, and a retired entry gives none. [`Registers::entry_conflicts`]
+    /// names the entries with a conflict.
+    pub fn entries_in_force(&self) -> Vec<Entry> {
+        self.entries
+            .values()
+            .flat_map(|frontier| frontier.reading::<EntryOf>())
+            .flat_map(|stamp| Write::of(&stamp.event))
+            .filter_map(|write| match write {
+                Write::Entry(revised) => revised.in_force().cloned(),
+                Write::State(_)
+                | Write::Tend(_)
+                | Write::Spec(_)
+                | Write::Effects(_)
+                | Write::Content(_) => None,
+            })
+            .collect()
+    }
+
+    /// Every entry whose register has more than one write in its frontier,
+    /// with the names of those writes, as [`Product::conflicts`] gives for
+    /// the named registers.
+    pub fn entry_conflicts(&self) -> BTreeMap<Hash, Vec<Hash>> {
+        self.entries
+            .iter()
+            .filter(|(_, frontier)| frontier.is_conflict())
+            .map(|(id, frontier)| (*id, frontier.names()))
+            .collect()
     }
 
     pub fn records(&self) -> Vec<&'a Authored<P>> {
