@@ -12,18 +12,19 @@ use std::marker::PhantomData;
 
 use prodrome_data::event::{Actor, TodoId};
 use prodrome_data::fold::{Discrete, RegisterType};
+use prodrome_data::literal::codec::{Constructor, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome_data::schema::both::Listed;
 use prodrome_data::schema::Schema;
 
-use crate::event::{event_from_value, TodoEvent};
+use crate::event::{event_from_value, Bound, Effects, Move, Outcome, TodoEvent};
 use crate::payload::{record_signature, Payload};
 use prodrome_term::term::schema::signatures;
 
 pub use registers::Registers;
 pub use write::{Kind, Write};
 
-/// The six todo kinds, each with its name and its declared field order.
+/// The seven todo kinds, each with its name and its declared field order.
 pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
     ("Created", &["todo", "at", "actor", "text", "note"]),
     ("Completed", &["todo", "at", "actor", "note"]),
@@ -31,10 +32,23 @@ pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
     ("Reopened", &["todo", "at", "actor", "note"]),
     ("Tended", &["todo", "at", "actor", "note"]),
     ("SpecRevised", &["todo", "at", "actor", "spec", "note"]),
+    (
+        "EffectsRevised",
+        &["todo", "at", "actor", "effects", "note"],
+    ),
+];
+
+/// The constructors that the fields of `EffectsRevised` nest: those of
+/// [`Effects`], of a move, of a bound and of an outcome.
+const EFFECT_TABLES: [&[Constructor]; 4] = [
+    Effects::CONSTRUCTORS,
+    Move::CONSTRUCTORS,
+    Bound::CONSTRUCTORS,
+    Outcome::CONSTRUCTORS,
 ];
 
 /// The constructors that the todo schema parses: the terms of SPEC §7, the
-/// six kinds, and the payload's record kind with the constructors that its
+/// seven kinds, the constructors of [`Effects`], and the payload's record kind with the constructors that its
 /// fields nest.
 ///
 /// The core's names take precedence, so a payload record named `Created`
@@ -64,6 +78,12 @@ impl<P: Payload> Vocabulary for TodoVocabulary<P> {
         if let Some(signature) = Table(TODO_SIGNATURES).find(name) {
             return Some(signature);
         }
+        if let Some(signature) = EFFECT_TABLES
+            .iter()
+            .find_map(|table| Table(table).find(name))
+        {
+            return Some(signature);
+        }
         if name == P::CONSTRUCTOR.0 {
             return Some(Signature::Fields(&self.record));
         }
@@ -71,8 +91,8 @@ impl<P: Payload> Vocabulary for TodoVocabulary<P> {
     }
 }
 
-/// The events are the six kinds and the record kind. The nested constructors
-/// are the terms of SPEC §7 and the payload's vocabulary, which may list a
+/// The events are the seven kinds and the record kind. The nested constructors
+/// are the terms of SPEC §7, those of [`Effects`] and the payload's vocabulary, which may list a
 /// name that a core name hides.
 impl<P: Payload> Listed for TodoVocabulary<P> {
     fn events(&self) -> Vec<&str> {
@@ -86,6 +106,12 @@ impl<P: Payload> Listed for TodoVocabulary<P> {
     fn nested(&self) -> Vec<&str> {
         signatures()
             .names()
+            .chain(
+                EFFECT_TABLES
+                    .iter()
+                    .flat_map(|table| table.iter())
+                    .map(|(name, _)| *name),
+            )
             .chain(P::VOCABULARY.iter().map(|(name, _)| *name))
             .collect()
     }
@@ -122,7 +148,8 @@ impl<P: Payload> Schema for TodoEvent<P> {
         TodoEvent::actor(self)
     }
 
-    /// A lifecycle event writes the state, a repricing the spec, a record its
+    /// A lifecycle event writes the state, a repricing the spec, a revision of
+    /// the effects the effects register, a record its
     /// content and, when it carries one, its spec. A tending accumulates and
     /// supersedes nothing; `Created` writes nothing.
     fn writes(&self) -> impl Iterator<Item = Kind> {
@@ -141,6 +168,9 @@ pub struct State;
 
 /// The discrete register of a todo's authored price.
 pub struct Spec;
+
+/// The discrete register of a todo's effects.
+pub struct EffectsOf;
 
 /// The discrete register of a todo's record.
 pub struct Content;
@@ -167,6 +197,14 @@ impl<P: Payload> RegisterType<TodoEvent<P>> for Spec {
 
     fn value(event: &TodoEvent<P>) -> Option<Discrete<&TodoEvent<P>>> {
         whole(event, Kind::Spec)
+    }
+}
+
+impl<P: Payload> RegisterType<TodoEvent<P>> for EffectsOf {
+    type Value<'e> = Discrete<&'e TodoEvent<P>>;
+
+    fn value(event: &TodoEvent<P>) -> Option<Discrete<&TodoEvent<P>>> {
+        whole(event, Kind::Effects)
     }
 }
 

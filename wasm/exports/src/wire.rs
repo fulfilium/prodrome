@@ -783,6 +783,7 @@ mod tests {
             reading: Reading {
                 outcome: candidates,
                 content: vec![name('a'), name('b')],
+                effects: vec![],
             },
             claim: None,
             confidence: Confidence::Confirmed,

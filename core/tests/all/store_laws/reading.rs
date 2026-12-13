@@ -465,6 +465,7 @@ fn a_changed_print_is_read_again(store: &dyn WithDoors<Event>) {
                 spec: None,
                 items: 0,
                 text: 7,
+                effects: prodrome::event::Effects::default(),
             },
             0,
         )],

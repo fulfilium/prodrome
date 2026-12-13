@@ -6,8 +6,8 @@ use prodrome_data::instant::Instant;
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::stamp::Stamp;
 
-use super::{Content, Kind, Spec, State, Write};
-use crate::event::{Authored, TodoEvent};
+use super::{Content, EffectsOf, Kind, Spec, State, Write};
+use crate::event::{Authored, Effects, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::{Candidates, Env};
 use prodrome_term::term::Term;
@@ -19,6 +19,7 @@ pub struct Registers<'a, P: Payload> {
     pub state: Frontier<'a, TodoEvent<P>>,
     pub spec: Frontier<'a, TodoEvent<P>>,
     pub content: Frontier<'a, TodoEvent<P>>,
+    pub effects: Frontier<'a, TodoEvent<P>>,
     pub tended: GrowSet<Instant>,
 }
 
@@ -28,6 +29,7 @@ impl<P: Payload> Default for Registers<'_, P> {
             state: Frontier::default(),
             spec: Frontier::default(),
             content: Frontier::default(),
+            effects: Frontier::default(),
             tended: GrowSet::new(),
         }
     }
@@ -51,6 +53,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => &self.state,
             Kind::Spec => &self.spec,
             Kind::Content => &self.content,
+            Kind::Effects => &self.effects,
         }
     }
 
@@ -59,6 +62,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => self.state.join(stamp),
             Kind::Spec => self.spec.join(stamp),
             Kind::Content => self.content.join(stamp),
+            Kind::Effects => self.effects.join(stamp),
         }
     }
 
@@ -67,6 +71,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => self.state.reading::<State>(),
             Kind::Spec => self.spec.reading::<Spec>(),
             Kind::Content => self.content.reading::<Content>(),
+            Kind::Effects => self.effects.reading::<EffectsOf>(),
         }
     }
 
@@ -92,6 +97,7 @@ impl<'a, P: Payload> Registers<'a, P> {
             Write::State(_) => self.state.join(stamp),
             Write::Spec(_) => self.spec.join(stamp),
             Write::Content(_) => self.content.join(stamp),
+            Write::Effects(_) => self.effects.join(stamp),
             Write::Tend(at) => self.tended.join(at),
         }
     }
@@ -131,6 +137,27 @@ impl<'a, P: Payload> Registers<'a, P> {
                 _ => None,
             })
             .collect()
+    }
+
+    /// The effects that the reading of the effects register names: one, or
+    /// each candidate of a conflict. A todo that no `EffectsRevised` wrote
+    /// has the one candidate [`Effects::default`], as an open todo has the
+    /// one outcome `None`.
+    pub fn effects_in_force(&self) -> Vec<Effects> {
+        let mut candidates: Vec<Effects> = self
+            .effects
+            .reading::<EffectsOf>()
+            .into_iter()
+            .flat_map(|stamp| Write::of(&stamp.event))
+            .filter_map(|write| match write {
+                Write::Effects(effects) => Some(effects.clone()),
+                _ => None,
+            })
+            .collect();
+        if candidates.is_empty() {
+            candidates.push(Effects::default());
+        }
+        candidates
     }
 
     pub fn records(&self) -> Vec<&'a Authored<P>> {

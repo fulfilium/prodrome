@@ -53,6 +53,7 @@ pub const VECTORS: Table = Table(&[
     ("Snapshots", &["cases"]),
     ("Findings", &["schema", "untrusted", "cases"]),
     ("DeclaredTerms", &["schema", "genesis", "cases"]),
+    ("EffectsVectors", &["prints", "folds"]),
     // --- one case of each ---------------------------------------------------
     (
         "FoldCase",
@@ -237,6 +238,10 @@ pub const VECTORS: Table = Table(&[
         "DeclaredCase",
         &["why", "event", "canonical", "object", "name", "says"],
     ),
+    // One print row, one fold row and one write of `effects.py`.
+    ("EffectPrint", &["why", "text", "canonical", "says"]),
+    ("EffectFold", &["why", "events", "at", "candidates"]),
+    ("EffectWrite", &["event", "deps"]),
     // --- the explanation (§7): the DECORATION, not the term ------------------
     // One node of an `explain` tree: its kind tag, its fulfillment at the
     // moment its parent used it, its notes, and its children in order. The

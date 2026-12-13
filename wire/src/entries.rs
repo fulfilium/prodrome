@@ -165,7 +165,8 @@ fn authored<P>(event: &TodoEvent<P>) -> Option<&Authored<P>> {
         | TodoEvent::Cancelled(_)
         | TodoEvent::Reopened(_)
         | TodoEvent::Tended(_)
-        | TodoEvent::SpecRevised(_) => None,
+        | TodoEvent::SpecRevised(_)
+        | TodoEvent::EffectsRevised(_) => None,
     }
 }
 
@@ -177,6 +178,7 @@ fn created<P>(event: &TodoEvent<P>) -> Option<&Created> {
         | TodoEvent::Reopened(_)
         | TodoEvent::Tended(_)
         | TodoEvent::SpecRevised(_)
+        | TodoEvent::EffectsRevised(_)
         | TodoEvent::Authored(_) => None,
     }
 }

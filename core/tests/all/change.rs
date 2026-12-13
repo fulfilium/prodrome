@@ -309,6 +309,7 @@ proptest! {
                 spec: None,
                 items: 0,
                 text: 0,
+                effects: prodrome::event::Effects::default(),
             }
             .at_with_note(moved[at].at(), "moved");
         }

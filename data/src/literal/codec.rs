@@ -7,7 +7,7 @@
 
 #![warn(clippy::pedantic)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Display;
 
 use chrono::NaiveDate;
@@ -467,5 +467,40 @@ impl<T: Literal + Ord> Literal for BTreeSet<T> {
             ));
         }
         Ok(listed.into_iter().collect())
+    }
+}
+
+/// A map prints as a tuple of `(key, value)` pairs sorted by key; a read
+/// refuses any other order and a repeated key, so a map has one print.
+impl<K: Literal + Ord, V: Literal> Literal for BTreeMap<K, V> {
+    fn to_value(&self) -> Value {
+        Value::Tuple(
+            self.iter()
+                .map(|(key, value)| Value::Tuple(vec![key.to_value(), value.to_value()]))
+                .collect(),
+        )
+    }
+
+    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+        let items = value
+            .as_tuple()
+            .ok_or_else(|| ProdromeError::invalid(format!("expected a tuple, got {value:?}")))?;
+        let mut pairs = Vec::with_capacity(items.len());
+        for item in items {
+            match item.as_tuple() {
+                Some([key, value]) => pairs.push((K::from_value(key)?, V::from_value(value)?)),
+                _ => {
+                    return Err(ProdromeError::invalid(format!(
+                        "a map holds (key, value) pairs, got {item:?}"
+                    )))
+                }
+            }
+        }
+        if pairs.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(ProdromeError::invalid(
+                "a map is printed sorted by key and each key once",
+            ));
+        }
+        Ok(pairs.into_iter().collect())
     }
 }

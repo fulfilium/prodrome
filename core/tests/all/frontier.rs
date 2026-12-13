@@ -663,7 +663,11 @@ fn a_token_at_the_store_s_tips_reaches_everything_and_lacks_nothing() {
     let store = holding(&vec![genesis()]);
     let mut puller = Puller::new(&vec![genesis()]);
     let mut record = Record::new(&vec![genesis()], prodrome::store::frontier::KEPT);
-    let (shared, _, _) = two_writers()
+    // The second writer must hold an event, so the test draws the first history
+    // that does.
+    let history =
+        || two_writers().prop_filter("a second writer with an event", |draw| !draw.1.is_empty());
+    let (shared, _, _) = history()
         .new_tree(&mut proptest::test_runner::TestRunner::deterministic())
         .expect("a history")
         .current();
@@ -689,7 +693,7 @@ fn a_token_at_the_store_s_tips_reaches_everything_and_lacks_nothing() {
     // One object more than the token's tips: the same token reaches what
     // it names, and lacks the new object.
     let more = holding(&prints(&record.store));
-    let mut log = two_writers()
+    let mut log = history()
         .new_tree(&mut proptest::test_runner::TestRunner::deterministic())
         .expect("a history")
         .current()

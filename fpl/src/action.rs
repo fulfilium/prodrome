@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 use prodrome_data::instant::FplError;
 
 use crate::fpl::Instant;
-use crate::level::Level;
 use crate::plan::{after, Key};
+use prodrome_data::level::Level;
 
 /// The levels of a move of an action that has a deadline. The constructor
 /// keeps `missed ≤ done`.

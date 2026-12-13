@@ -263,6 +263,7 @@ mod tests {
             reading: Reading {
                 outcome: [Some(Outcome::Completed(instant_of(at(3))))].into(),
                 content: vec![name('a')],
+                effects: vec![],
             },
             claim: None,
             confidence: Confidence::Provisional(Provisional::Content),
@@ -308,10 +309,12 @@ mod tests {
             reading: Reading {
                 outcome: [None].into(),
                 content: vec![],
+                effects: vec![],
             },
             claim: Some(Reading {
                 outcome: [Some(Outcome::Cancelled(instant_of(at(5))))].into(),
                 content: vec![],
+                effects: vec![],
             }),
             confidence: Confidence::Provisional(Provisional::Claimed),
             price: closed_price(fpl::Closed::of(&fpl::mk_absent()).expect("closed")),
@@ -459,6 +462,7 @@ mod tests {
             reading: Reading {
                 outcome: [None].into(),
                 content: vec![],
+                effects: vec![],
             },
             claim: None,
             confidence: Confidence::Confirmed,

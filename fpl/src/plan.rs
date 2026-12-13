@@ -22,8 +22,8 @@ pub use crate::action::{Action, Actions, Outcome};
 pub use crate::course::{due, progress, Answer, Course, Leaf};
 use crate::extreme::{greater, lesser};
 use crate::fpl::{advance, eval_layer, weighted_power_mean, Delta, Env, Instant};
-pub use crate::level::Level;
 pub use crate::translate::translate;
+pub use prodrome_data::level::Level;
 
 /// The days after now at which a plan reads the tree.
 pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];

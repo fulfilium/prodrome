@@ -8,6 +8,40 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the effects register of a todo
+
+- **The new kind `EffectsRevised(todo, at, actor, effects, note)` of the todo
+  schema stores what doing a todo does.** The field `effects` is `Open(moves)`
+  or `Due(deadline, moves)`. Each move names one situation, which is a todo,
+  with a bound, `AtLeast(level)` for a gain or `AtMost(level)` for a cost,
+  and a likelihood in `(0, 1]`. In a `Due`, each move is an `Outcome(done,
+  missed)`, where `missed` is the level of the situation after the deadline
+  if the todo is not done. The print writes the bound and the likelihood of
+  every move, the likelihood 1 included. NEW STORED CONSTRUCTORS: `EffectsRevised`,
+  `Open`, `Due`, `Move`, `AtLeast`, `AtMost` and `Outcome`. No constructor
+  that a release holds changes, and every existing conformance vector keeps its bytes.
+- **The todo schema has a fourth register, `effects`.** `Registers::effects` is a
+  frontier, as `spec` is, and `Kind::Effects` names it. An `EffectsRevised`
+  writes it, and no other kind does. A todo that no `EffectsRevised` wrote reads
+  the one candidate `Open(moves=())`. `Registers::effects_in_force` gives the
+  candidates, and `todo::Reading::effects` shows them in a row of `view::entries`,
+  as one candidate or as the candidates of a conflict. No fold of the
+  environment, the specs, the content or the function reads the register, so
+  no reading and no price changes (laws 167 and 168).
+- **`Level` and the new type `Likelihood` are in `prodrome-data`, in `data/src/level.rs`.**
+  `Level` was in `prodrome-fpl`, and `prodrome_fpl::plan::Level` is the same
+  type at the same path. `prodrome-data` is the lowest crate that
+  `prodrome-todo` and `prodrome-fpl` both depend on, and it defines the
+  literal codec that stores them. `Move`, `Bound`, `Outcome` and `mk_outcome`
+  are in `data/src/moves.rs` and are re-exported by `prodrome::event`. The
+  `Outcome` of `prodrome_fpl::plan` does not change: it keeps its `Level`
+  for the done level, until the plan reads the register.
+- **`BTreeMap<K, V>` is a `Literal`.** It prints as a tuple of `(key, value)`
+  pairs sorted by key. A read refuses another order and a repeated key.
+- **The vector file `conformance/effects.py` holds the rows of the print and of the
+  fold of the new kind.** The vector vocabulary has the new constructors
+  `EffectsVectors`, `EffectPrint`, `EffectFold` and `EffectWrite`.
+
 ### Removed: this repository's own viewer
 
 - **The GitHub Pages site shows the Prosopon store viewer.** The workflow

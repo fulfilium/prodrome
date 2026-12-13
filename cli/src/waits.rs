@@ -67,7 +67,8 @@ impl Priced {
             | TodoEvent::Completed(_)
             | TodoEvent::Cancelled(_)
             | TodoEvent::Reopened(_)
-            | TodoEvent::Tended(_) => return None,
+            | TodoEvent::Tended(_)
+            | TodoEvent::EffectsRevised(_) => return None,
         };
         Some(Priced {
             spec,
