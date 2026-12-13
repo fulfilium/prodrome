@@ -2768,36 +2768,56 @@ store, `None` for a `Ref`, and its entity. A reference reads `∅` at every
 instant where the objective holds no such situation, and a call that did not
 expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
-An action has MOVES. A move names one situation and gives a level in
-`[0, 1]`, the done level `done(a, s)`. An action with a deadline `D_a` also
-gives, for each move, the missed level `missed(a, s)`, and `missed(a, s) ≤
-done(a, s)`. A plan maps some actions to a number of days after now. The
-action `a` is DONE BY the instant `t` in the plan `P` where `P` maps `a` to
-`k`, the instant `k` days after now is not after `t`, and, where `a` has a
-deadline, is not after `D_a`. An action that is done after its deadline is
-not done for any reading.
+An action has MOVES. A move names one situation, and it gives a bound and a
+likelihood `p(a, s)` in `(0, 1]` (§4). The bound is `AtLeast(done(a, s))`, a
+gain: doing `a` holds `s` at or above the level. Or it is `AtMost(done(a,
+s))`, a cost: doing `a` holds `s` at or below the level. An action with a
+deadline `D_a` also gives, for each move, the missed level `missed(a, s)`.
+For a gain, `missed(a, s) ≤ done(a, s)`. For a cost, the two levels have no
+order. A plan maps some actions to a number of days after now. The action `a`
+is DONE BY the instant `t` in the plan `P` where `P` maps `a` to `k`, the
+instant `k` days after now is not after `t`, and, where `a` has a deadline,
+is not after `D_a`. An action that is done after its deadline is not done
+for any reading.
 
-The LEVEL of the situation `s` at the instant `t` under `P` is:
+A WORLD says, for each move of each action, whether the move holds. A move
+that fails reads as if its action were not done: the situation keeps the
+level that the plan without that action gives it, its missed level included.
+The moves of one action fail together. Each action has one draw `u_a`,
+uniform on `[0, 1)`, and its move to `s` holds where `u_a < p(a, s)`. Let `q_1
+> … > q_k` be the distinct likelihoods of the moves of `a`, with `q_0 = 1` and
+`q_{k+1} = 0`. The action has `k + 1` nested worlds: the world 0 holds no
+move, with the weight `q_0 − q_1`, and for `j` in `1..=k` the world `j` holds
+the moves with a likelihood of at least `q_j`, with the weight `q_j −
+q_{j+1}`. A world of weight 0 is not read. Actions draw independently, so the
+weight of a world of several actions is the product of the weights of its
+parts.
+
+The LEVEL of the situation `s` at the instant `t` under `P` in a world is:
 
 ```
-floor(s, t)   = Most  { done(a, s)   : a moves s, a is done by t }
-ceiling(s, t) = Least { missed(a, s) : a moves s, D_a < t, a is not done by D_a }
+floor(s, t)   = Most  { done(a, s)   : a raises s, a is done by t, the move holds }
+ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a is done by t, the move holds }
+                      ∪ { missed(a, s) : a moves s, D_a < t,
+                                         a is not done by D_a or the move fails } )
 level(s, t)   = Most(floor(s, t), Least(course(s)(t), ceiling(s, t)))
 ```
 
 `Least` is the minimum of §7, `Most` is the maximum, and `∅` is the identity
 of both. A reference to `s` reads `level(s, t)` at the instant `t`. A
-situation that no action moves reads its course.
+situation that no action moves reads its course. Moves do not add: two moves
+of one situation compose by `Most` and `Least`. A floor wins over every cap,
+so a plan that both lowers a situation and raises it reads the gain.
 
 A tree of todos is a case of this reading (law 160). Each todo is a
 situation. A todo that is done has the course `Open(Flat(1))`. A todo that
 is not done has its own course, and it is also an action that moves itself,
-with the done level 1. Where the course is `Missable`, the action has the
-deadline of the course and the missed level 1. So a todo reads 1 from the
-instant at which the plan does it, if the course answers `Ongoing` there,
-and else it reads the answer of its course at `t`. A todo whose course
-answers `Missed` now reads the missed reading of its course at every
-instant, in every plan.
+with the bound `AtLeast(1)` and the likelihood 1. Where the course is
+`Missable`, the action has the deadline of the course and the missed level 1.
+So a todo reads 1 from the instant at which the plan does it, if the course
+answers `Ongoing` there, and else it reads the answer of its course at `t`. A
+todo whose course answers `Missed` now reads the missed reading of its
+course at every instant, in every plan.
 
 Two builders give the course of a todo's own state. `progress(f)` is
 `Open(Flat(f))`. `due(deadline, lead)` is `Missable` over `Decay(0.98, 0,
@@ -2817,19 +2837,34 @@ program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
 value is `None` where no day is counted. The power mean of `Conj` and
 `Within` is the weighted mean with every weight 1.
 
+The value of a plan in the world where every move holds is `value(P)`. The
+EXPECTED VALUE `E(x)` of a plan with `x` done now is the sum, over the worlds
+`j` of `x`, of the weight `q_j − q_{j+1}` times the value of the plan in the
+world `j`. Every move of an action other than `x` holds. It is not counted
+where the plan is not counted in a world that is read.
+
 The price of an action `x` under a plan `P` is a quotient of two values, and
 the program chooses its BASE. The dividend is the value of the base with `x`
-as it is in `P`. The divisor is the value of the base with `x` done now.
-Against `EveryOtherDone`, the base does every other action now. Against
-`ThePlan`, the base is `P`, so the price is the value of `P` divided by the
-value of `P` with `x` done now. Where two actions raise the same situation,
-each has the price 1 against `EveryOtherDone`, and each has the gain of
-doing it next against `ThePlan`. A price is 1 where the divisor is not
-counted or is 0, and where the dividend is not counted.
+as it is in `P`, in the world where every move holds. The divisor is the
+expected value of the base with `x` done now. Against `EveryOtherDone`, the
+base does every other action now. Against `ThePlan`, the base is `P`, so the
+price is the value of `P` divided by `E(x)`. Where two actions raise the same
+situation, each has the price 1 against `EveryOtherDone`, and each has the
+gain of doing it next against `ThePlan`. A price is 1 where the divisor is
+not counted or is 0, and where the dividend is not counted. A price above 1
+means that doing `x` now costs value.
 
-The price of the actions `X` together is the same quotient, with each action
-of `X` treated as `x` is. The price of one action is the price of the set
-that holds it. A program prices a group by the actions below it.
+The price of the actions `X` together is the same quotient, with the worlds
+of `X` in the place of the worlds of `x`: the product of the worlds of each
+action of `X`. The price of one action is the price of the set that holds it.
+A program prices a group by the actions below it. Where `x` has the moves of
+one likelihood `p`, `E(x) = p · value(P with x done now) + (1 − p) ·
+value(P without the moves of x)`.
+
+Against a plan whose moves all have the likelihood 1, the plan has one world,
+and the price of `x` mixes its worlds exactly. Against a plan that holds an
+action with a likelihood below 1, the price mixes the worlds of `x` alone, and
+it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 the todos of its store, its members. A member is a reference, or a reference
@@ -2843,14 +2878,23 @@ it has no group, where each group is named, or where two or more groups are
 not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root, against `EveryOtherDone`. A todo that is
-not open reads 1 in the tree, as the price of a resolved todo is a flat 1.0.
-An open todo that is not a
-group reads its function at the instant of the reading. Where that function
-does not link, the todo has no price. A todo that no group names has the
-price 1.
+each open todo against the root, against the base that the program chooses,
+over the moves that the program chooses. With `Moves::Own`, each open todo is
+a situation, and it is an action that moves itself (law 160). With
+`Moves::Stated(situations)`, a todo whose key is in the set is a situation,
+and its function is its course. Any other todo reads `∅` in the tree. The
+actions are the open todos outside the set, each with the effects in force of
+its register (§4, law 168). The deadline of an action is the instant of the
+deadline of its effects. A todo whose effects register holds several
+candidates is in conflict, and its price is the least price over its
+candidates. The other actions read their first candidate while a candidate is
+priced. A todo that is not open reads 1 in the tree, as the price of a
+resolved todo is a flat 1.0. Under `Moves::Own`, an open todo that is not a
+group reads its function at the instant of the reading, and where that
+function does not link, the todo has no price. A todo that no group names has
+the price 1. Under `Moves::Stated`, a group has no price.
 
-Laws 146 to 151, 154 and 157 to 166.
+Laws 146 to 151, 154, 157 to 166 and 169 to 173.
 
 ## 8. Types an implementation must have
 
@@ -5366,13 +5410,14 @@ writes that it has not posted.
     `plan_groups.rs::law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan`.
 
 Laws 160 to 166 are the reading of a tree over situations that actions move
-(§7.6), over generated courses, actions, environments, plans and trees whose
-references name four situations. Laws 161 and 165 hold where each course reads
-a number at every instant. Where a course reads `∅`, an action that is not
-done holds the situation at its missed level, and doing the action then
-lowers the level to `∅`. Laws 161 and 165 also hold where doing an action
-never lowers a reading of the tree, so their trees hold no situation under
-the gate of a `Gate`.
+(§7.6), over generated courses, actions, bounds, likelihoods, worlds,
+environments, plans and trees whose references name four situations. Laws
+161, 165 and 172 hold where every move of the action is a gain, and where
+each course reads a number at every instant. Where a course reads `∅`, an
+action that is not done holds the situation at its missed level, and doing
+the action then lowers the level to `∅`. Laws 161, 165 and 172 also hold where
+doing an action never lowers a reading of the tree, so their trees hold no
+situation under the gate of a `Gate`.
 
 160. **A tree of todos is an instance.** For any todos, plan, environment
     and instant, where each missable course reads a number at its deadline,
@@ -5385,36 +5430,44 @@ the gate of a `Gate`.
     deadline of its course, and a day counts if it is at or before it.
     `plan_laws.rs::law_160_a_tree_of_todos_is_an_instance`.
 
-161. **Doing an action never lowers a level.** For any plan, an action that is
-    added to it on a day that is not after its deadline, or moved to such a
-    day, does not lower the level of any situation at any instant, and does
-    not lower the value of a tree with no situation under a `Gate`.
-    `plan_laws.rs::law_161_doing_an_action_never_lowers_a_level`.
+161. **Doing a gain never lowers a level.** For any plan and any world, an
+    action whose moves all raise, with any likelihoods, that is added to the
+    plan on a day that is not after its deadline, or moved to such a day,
+    does not lower the level of any situation at any instant, and does not
+    lower the value of a tree with no situation under a `Gate`. The expected
+    value of the plan with the action done now is at least the value of the
+    plan without it.
+    `plan_laws.rs::law_161_doing_a_gain_never_lowers_a_level`.
 
-162. **Doing an action late changes nothing.** For any tree and plan, adding
-    an action on a day after its deadline changes no level and no value.
+162. **Doing an action late changes nothing.** For any tree, plan and world,
+    and for any bound and likelihood, adding an action on a day after its
+    deadline changes no level and no value.
     `plan_laws.rs::law_162_doing_an_action_late_changes_nothing`.
 
 163. **The order of the actions does not matter.** The level of a situation
-    at an instant, and the value, are functions of the set of pairs of an
-    action and a day. A plan that is built from the pairs in one order reads
-    as the plan that is built from them in another order.
+    at an instant, and the value, in a world, are functions of the set of
+    pairs of an action and a day. A plan that is built from the pairs in one
+    order reads as the plan that is built from them in another order, and so
+    does its expected value.
     `plan_laws.rs::law_163_the_order_of_the_actions_does_not_matter`.
 
 164. **An action that moves nothing has the price 1.** An action that moves no
     situation that the tree names has the price 1 against `EveryOtherDone` and
-    against `ThePlan`, in any plan.
+    against `ThePlan`, in any plan, for any likelihood. The price is 1 to
+    within the rounding of the sum of the worlds.
     `plan_laws.rs::law_164_an_action_that_moves_nothing_has_the_price_1`.
 
-165. **A price against the plan lies between the value and 1.** Where doing
-    an action never lowers the value, the price of each action against
-    `ThePlan` is at least the value of the plan and at most 1.
+165. **A price against the plan lies between the value and 1.** Where every
+    move of an action raises, and doing an action never lowers the value, the
+    price against `ThePlan` of an action that the plan does not do is at least
+    the value of the plan and at most 1, for any likelihoods.
     `plan_laws.rs::law_165_a_price_against_the_plan_lies_between_the_value_and_1`.
 
 166. **A miss is a ceiling.** An action with a deadline that is not done by
-    its deadline holds each situation that it moves at or below its missed
-    level at every instant after the deadline, unless another action that is
-    done by that instant gives a higher done level.
+    its deadline, or whose move fails in the world, holds each situation that
+    it moves at or below its missed level at every instant after the
+    deadline, unless another action that is done by that instant, and whose
+    gain holds, gives a higher done level.
     `plan_laws.rs::law_166_a_miss_is_a_ceiling`.
 
 Laws 167 and 168 are the effects register of a todo (§4, §6).
@@ -5438,6 +5491,42 @@ Laws 167 and 168 are the effects register of a todo (§4, §6).
     `conformance/effects.py` holds the rows of the fold.
     `registers.rs::concurrent_effects_are_both_candidates` and
     `registers.rs::the_effects_vectors_read_as_frozen`.
+
+Laws 169 to 172 are the price of an action by its effects (§7.6), over the
+same generated trees and actions as laws 160 to 166, and law 173 is the
+reading of a store by them.
+
+169. **A price lies between the plan and the inverse of the mix.** For any
+    action, with gains and costs, any plan and any likelihoods, the price
+    against `ThePlan` is at least `value(P)` and at most `1 / E(x)`, where
+    `E(x) > 0`. The price is above 1 exactly where `E(x) < value(P)`: doing
+    the action now costs value.
+    `plan_laws.rs::a_price_lies_between_the_plan_and_the_inverse_of_the_mix`.
+
+170. **A cost is a cap.** An action that is done by day `k` holds each
+    situation that it lowers, in a world where the move holds, at or below its
+    done level at every instant from `now + k` on, unless another action that
+    is done by that instant, and whose gain holds, gives a higher done level.
+    `plan_laws.rs::a_cost_is_a_cap`.
+
+171. **Doing moves only what it moves.** Adding an action to a plan, on any
+    day, leaves unchanged, in every world, the level of each situation that
+    the action does not move.
+    `plan_laws.rs::doing_moves_only_what_it_moves`.
+
+172. **A likelihood never raises the price of a gain.** For an action that
+    the plan does not do, whose moves all raise, over a tree with no
+    situation under a `Gate`, raising the likelihood of one move never raises
+    the price against `ThePlan`. Where the moves share one likelihood `p`, `E(x)
+    = p · value(P with x done now) + (1 − p) · value(P)`.
+    `plan_laws.rs::a_likelihood_never_raises_the_price_of_a_gain`.
+
+173. **A store prices an action by its effects in force.** Under
+    `Moves::Stated`, the price of each open todo that is not a situation,
+    against the empty plan, is the price of the kernel over the tree of the
+    root, the situations of the store, and the actions that the effects in
+    force of the todos give.
+    `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
 
 ## 10. Non-goals
 
