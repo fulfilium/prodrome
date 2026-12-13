@@ -808,8 +808,9 @@ pub fn specs_at(
     ))
 }
 
-/// The effects in force of each todo of a log, read as its chain: one
-/// candidate, `Effects::default()` where no `EffectsRevised` is in force.
+/// The effects in force of each todo of a log that an `EffectsRevised` wrote,
+/// read as its chain: one candidate each. A todo that none wrote is not in the
+/// map, as a todo with no spec is not in [`specs_at`].
 pub fn effects_at(
     log: &[Event],
     t: Datetime,
@@ -819,12 +820,9 @@ pub fn effects_at(
     only(
         prodrome_of(log)
             .iter()
-            .map(|(todo, stream)| {
-                (
-                    todo.clone(),
-                    prodrome::fold::read(stream, Some(at), policy).effects_in_force(),
-                )
-            })
+            .map(|(todo, stream)| (todo, prodrome::fold::read(stream, Some(at), policy)))
+            .filter(|(_, registers)| !registers.effects.names().is_empty())
+            .map(|(todo, registers)| (todo.clone(), registers.effects_in_force()))
             .collect(),
     )
 }
