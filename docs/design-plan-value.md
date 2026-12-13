@@ -586,11 +586,15 @@ instant to a level in `[0, 1]`, or to `∅`. In the code it is a `Course`, as
 in section 2. A reference of the tree names a situation. The tree, and its
 reading by the evaluator of SPEC §7, do not change.
 
-**An action** `a` has moves. A move names one situation and gives a level
-`done(a, s)`. An action that has a deadline `D_a` also gives, for each move,
-a level `missed(a, s)`, and `missed(a, s) ≤ done(a, s)`. The constructor of
-a move refuses a missed level above the done level, and it refuses a level
-outside `[0, 1]`. In the code, an action is `Open(moves)` or `Due { deadline,
+**An action** `a` has moves. A move names one situation, and it gives a
+bound and a likelihood `p(a, s)` in `(0, 1]`. The bound is `AtLeast(done(a,
+s))`, a gain: doing `a` holds `s` at or above the level. Or it is
+`AtMost(done(a, s))`, a cost: doing `a` holds `s` at or below the level. An
+action that has a deadline `D_a` also gives, for each move, a level
+`missed(a, s)`. For a gain, `missed(a, s) ≤ done(a, s)`. For a cost, the two
+levels have no order. The types `Move`, `Bound`, `Outcome` and `Likelihood`
+are the types of `prodrome-data` that the todo schema stores, and `plan`
+re-exports them. In the code, an action is `Open(moves)` or `Due { deadline,
 moves }`.
 
 **A plan** `P` maps some actions to a day after now. The action `a` is done
@@ -598,24 +602,42 @@ in `P` by the instant `t` where `P(a) = k`, `now + k ≤ t`, and `now + k ≤
 D_a` if `a` has a deadline. An action that is done after its deadline is not
 done for any reading.
 
-The level of a situation `s` at the instant `t` under `P` is:
+**A world** `ω` says, for each move of each action, whether the move holds.
+A move that holds gives its bound. A move that fails reads as if its action
+were not done: the situation keeps the course that the plan without that
+action gives it, its missed level included. The moves of one action fail
+together. Each action has one draw `u_a`, uniform on `[0, 1)`, and its move to
+`s` holds where `u_a < p(a, s)`. Let `q_1 > … > q_k` be the distinct
+likelihoods of the moves of `a`, with `q_0 = 1` and `q_{k+1} = 0`. The action
+has `k + 1` nested worlds. The world 0 holds no move, and it has the weight
+`q_0 − q_1`. For `j` in `1..=k`, the world `j` holds the moves with a
+likelihood of at least `q_j`, and it has the weight `q_j − q_{j+1}`. A world
+of weight 0 is not read. In the code, `World` names, for some actions, which
+moves hold (`Holds`), and `World::mix` lists the worlds of some actions with
+their weights.
+
+The level of a situation `s` at the instant `t` under `P` in a world is:
 
 ```
-floor(s, t)   = Most  { done(a, s)   : a moves s, a is done in P by t }
-ceiling(s, t) = Least { missed(a, s) : a moves s, D_a < t, a is not done in P by D_a }
+floor(s, t)   = Most  { done(a, s)   : a raises s, a is done in P by t, the move holds }
+ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a is done in P by t, the move holds }
+                      ∪ { missed(a, s) : a moves s, D_a < t,
+                                         a is not done in P by D_a or the move fails } )
 level_P(s, t) = Most( floor(s, t), Least(L_s(t), ceiling(s, t)) )
 ```
 
 `Least` is the minimum of the kernel, `Most` is the maximum, and `∅` is the
 identity of both. A situation that no action moves reads its course. A
-reference to a situation reads `level_P(s, t)`. The value of a plan does not
-change: it is the mean over the days of the horizon, as in section 3, of
-the readings of the tree.
+reference to a situation reads `level_P(s, t)`. The value of a plan in a
+world does not change: it is the mean over the days of the horizon, as in
+section 3, of the readings of the tree.
 
-The floor is what the actions that are done give to the situation. The
-ceiling is what the actions that were missed leave of it: an action with a
-deadline that is not done by its deadline holds each situation that it
-moves at or below its missed level, from the deadline on.
+The floor is what the gains that are done give to the situation. The
+ceiling is what the costs that are done and the actions that were missed
+leave of it. A cost is one more member of the ceiling, as a miss is. Moves do
+not add: two moves of one situation compose by `Most` and `Least`, never by a
+sum. A floor wins over every cap, so a plan that both lowers a situation and
+raises it reads the gain. That is a stated limit of the lattice.
 
 ### 12.2 A tree of todos is a case
 
@@ -625,7 +647,7 @@ and the actions of a tree of todos:
 - Each todo is a situation. A todo that is done has the course
   `Open(Flat(1))`. A todo that is not done has its own course.
 - Each todo that is not done is also an action that moves itself, with the
-  done level 1.
+  bound `AtLeast(1)` and the likelihood 1.
 - A todo whose course is `Missable` has an action with the deadline `D_a`
   of its course, and it moves itself with the missed level 1. The ceiling
   of that situation is then 1, which does not change the reading of the
@@ -635,30 +657,35 @@ The reading of section 3 counts a day at which a todo is done only where
 the course answers ongoing there. A `Missable` course answers ongoing up to
 and at its deadline, so `D_a` is the deadline of the course, and a day at
 the deadline counts. With these situations and actions, each reading, each
-value and each price against `EveryOtherDone` is what section 3 gives. This
-holds where each missable course reads a number at its deadline. Where a
-missable course reads `∅` there, the missed level 1 would read in the place
-of `∅` after the deadline. Every missable course that `groups::Plan::read`
-and `due` build is a decay, which reads a number (law 160).
+value and each price against `EveryOtherDone` is what section 3 gives. Every
+likelihood is 1, so each action has one world of weight 1, and the mix adds
+no rounding. This holds where each missable course reads a number at its
+deadline. Where a missable course reads `∅` there, the missed level 1 would
+read in the place of `∅` after the deadline. Every missable course that
+`groups::Plan::read` and `due` build is a decay, which reads a number (law
+160).
 
 ### 12.3 The price, and its base
 
 The price of an action `x` under `P` is a quotient:
 
 ```
-value(P with x as it is in P) / value(P with x done now)
+E(x)     = Σ_j  (q_j − q_{j+1}) · value_{ω_j}(P with x done now)
+price(x) = value(P with x as it is in P) / E(x)
 ```
+
+where `ω_j` holds every move of the actions of `P` and the moves of `x` in
+its world `j`. The mix is per action: it mixes the worlds of `x` alone, and
+the dividend is the value in the world where every move holds. The price of
+a set of actions is the same quotient, with the product of their worlds. In
+the code, the function `Objective::expected` is `E`.
 
 The program chooses the base that `P` stands for in this quotient:
 
 - `Against::EveryOtherDone` is the price of section 4. The base does every
   other action now, and then `x` is as it is in `P`.
-- `Against::ThePlan` is the plan as it is. The price is `value(P) / value(P
-  with x done now)`. With the empty plan it is `value(∅) / value({x: 0})`.
-
-The price of a set of actions `X` is the same quotient, with each action of
-`X` left as it is in `P` against `EveryOtherDone`, and each action of `X`
-done now against `ThePlan`.
+- `Against::ThePlan` is the plan as it is. The price is `value(P) / E(x)`.
+  With the empty plan it is `value(∅) / E(x)`.
 
 `ThePlan` is needed because actions can be substitutes. Two actions that
 raise the same situation to the same level are the case. Against
@@ -667,42 +694,75 @@ gains nothing, and both actions have the price 1. Neither is urgent, and
 neither surfaces in a ranking, although doing one of them gains. Against
 `ThePlan`, each has the gain of doing it next.
 
+A low price means that doing `x` gains much. A price above 1 means that
+doing `x` now costs value: `E(x) < value(P)`.
+
+**Where the mix of one action is exact.** Against a plan whose moves all have
+the likelihood 1, the plan has one world, and the mix of the worlds of `x` is
+the full mix. That covers the empty plan and "every other done" in the
+instance of section 12.2. Against a plan that holds an action with a
+likelihood below 1, the full mix also weighs the worlds of that action, and
+the price differs. The mix of one action reads that other action as holding,
+and so it hides the risk of a substitute that fails. Where every action
+raises, and no situation sits under the gate of a `Gate`, both prices lie in
+`[value(∅), 1]`, so they differ by at most `1 − value(∅)`.
+
 ### 12.4 The laws
 
 SPEC section 9 states these laws, and `core/tests/all/plan_laws.rs` checks
-each one over generated trees, situations, actions and plans:
+each one over generated trees, situations, actions, bounds, likelihoods,
+worlds and plans:
 
 - **Law 160, an instance.** The situations and actions of `leaves` give the
   readings, values and prices of section 3.
-- **Law 161, doing never lowers a level.** Adding an action on a day not
-  past its deadline never lowers the level of a situation at any instant, so
-  it never lowers the value of a tree with no situation under a `Gate`. This
-  extends law 147. It needs a course that reads a number: where a course
-  reads `∅`, an action that is not done gives the missed level, and doing it
-  gives `∅`.
+- **Law 161, doing a gain never lowers a level.** Adding an action whose
+  moves all raise, on a day not past its deadline, never lowers the level of
+  a situation at any instant, in any world, so it never lowers the value of a
+  tree with no situation under a `Gate`, and `E(x)` is at least the value of
+  the plan. This extends law 147. It needs a course that reads a number:
+  where a course reads `∅`, an action that is not done gives the missed
+  level, and doing it gives `∅`. The law holds for gains only: a cost can
+  lower a level.
 - **Law 162, late changes nothing.** Doing an action after its deadline
-  changes no level. This extends law 148.
+  changes no level, in any world, for any bound and likelihood. This extends
+  law 148.
 - **Law 163, order does not matter.** The level is a function of the set of
-  pairs of an action and a day.
+  pairs of an action and a day, and of the world.
 - **Law 164, no move, no price.** An action that moves no situation that the
-  tree names has the price 1 against either base.
-- **Law 165, bounds.** Where doing never lowers the value, a price against
-  the plan lies in `[value(P), 1]`. This extends laws 149 and 150.
+  tree names has the price 1 against either base, for every likelihood.
+- **Law 165, bounds of a gain.** Where every move of an action raises, and
+  doing never lowers the value, the price against the plan of an action that
+  the plan does not do lies in `[value(P), 1]`, for every likelihood. This
+  extends laws 149 and 150. If the plan holds the action with the likelihood
+  below 1, the world where its moves fail can read below the plan, and the
+  price can be above 1.
 - **Law 166, a miss is a ceiling.** An action that is not done by its
-  deadline holds each situation that it moves at or below its missed level
-  at every instant after the deadline, unless the done level of another
-  action raises it.
+  deadline, or whose move fails, holds each situation that it moves at or
+  below its missed level at every instant after the deadline, unless the
+  done level of another action raises it.
+- **Law 169, bounds of any action.** The price against the plan lies in
+  `[value(P), 1 / E(x)]` where `E(x) > 0`.
+- **Law 170, a cost is a cap.** An action that is done by day `k` holds each
+  situation that it lowers, where the move holds, at or below its done level
+  from `now + k` on, unless the done level of another action raises it.
+- **Law 171, doing moves only what it moves.** Adding an action leaves
+  unchanged the level of each situation that it does not move.
+- **Law 172, a likelihood never raises the price of a gain.** Raising the
+  likelihood of a move of a gain never raises its price, and where the moves
+  share one likelihood `p`, `E(x) = p · value(P with x done now) + (1 − p) ·
+  value(P)`.
 
 ### 12.5 What this stage changes
 
-The stage changes no stored byte. A later stage can store the moves of an
-action as an event kind. The types `Todos` and `Todo` of section 2 are
-removed from `plan`: `Situations` and `Actions` replace `Todos`, and
-`Leaf` is the state of a todo that `leaves` takes. `Objective` has the
-fields `situations` and `actions` in place of `todos`. The functions `price`
-and `price_of` take an `Against`. The reader `groups::Plan::read` calls
-`leaves` and prices against `EveryOtherDone`, so no price of the reading
-crate changes.
+The stage changes no stored byte. The kernel's own type `Outcome` and its
+constructor `Outcome::new` are removed. `Action::Open` holds a `Move` for each
+situation, and `Action::Due` holds an `Outcome` for each situation, both
+from `prodrome-data`, so the kernel and the store have one type for each
+concept. `plan` re-exports `Move`, `Bound`, `Outcome`, `mk_outcome`, `Level`
+and `Likelihood`. `Objective` gains `value_in`, `level_in`, `reading_in` and
+`expected`, which take a `World`. The reader `groups::Plan::read` still prices against
+`EveryOtherDone`, over the todo tree, so no price of the reading crate
+changes.
 
 ### 12.6 A worked example
 
@@ -729,3 +789,26 @@ done, the price of `a` against the plan is 0.87527, and that of `f` is
 `a` and for `a2`, and each has the price 0.80561 against the plan. The test
 `plan_laws::the_worked_example_of_situations` pins these numbers to the
 fifth digit.
+
+### 12.7 A worked example of a cost
+
+Add `c` to the store above, with no deadline: "hire a filing service". It
+raises `filing` to 1.0 with the likelihood 1, and it lowers `gate` to 0.5
+with the likelihood 0.3.
+
+- The likelihoods of `c` are 1 and 0.3, so it has three worlds. The world 0
+  has the weight `1 − 1 = 0` and is not read. The world 1, with the weight
+  0.7, holds the gain alone: `filing` is at 1.0 on every day, above the
+  missed ceiling of `f`, because a floor wins. Its value is 0.66510. The
+  world 2, with the weight 0.3, holds both moves: `gate` is at 0.5, so
+  `system` falls. Its value is 0.58566.
+- `E(c) = 0.7 × 0.66510 + 0.3 × 0.58566 = 0.64127`, and the price is
+  `0.62526 / 0.64127 = 0.97504`. So `c` ranks after `f`.
+- With the likelihood 1 for the cost, `c` has one world, and its price is
+  `0.62526 / 0.58566 = 1.06762`: doing `c` now would cost value. The
+  likelihood turns the sign of the trade.
+- An action `k` that only lowers `gate` to 0.5 with the likelihood 0.3 has
+  `E(k) = 0.7 × 0.62526 + 0.3 × 0.56245 = 0.60642` and the price 1.03108,
+  which is inside `[0.62526, 1 / 0.60642]`.
+
+The test `plan_laws::the_worked_example_of_a_cost` pins these numbers.

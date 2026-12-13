@@ -31,6 +31,7 @@ mod stores;
 mod translate;
 mod unknown;
 mod walk;
+mod world;
 
 /// The standing of a todo at an instant, as `docs/design-loops-heal.md`
 /// defines it. The feature `oracle` makes it public for the core's tests,

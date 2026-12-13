@@ -1,53 +1,25 @@
 //! An action, and the actions of an objective (`docs/design-plan-value.md`,
 //! section 12).
 //!
-//! An action has moves. Each move names one situation and gives the level
-//! that the situation reads once the action is done. An action with a
-//! deadline gives, for each move, a second level: the level at or below
-//! which the action holds the situation after the deadline, if the action
-//! is not done by then.
+//! An action has moves. Each move names one situation and gives a bound and
+//! a likelihood. A gain holds the situation at or above a level, and a cost
+//! holds it at or below a level. An action with a deadline gives, for each
+//! move, a second level: the level at or below which the action holds the
+//! situation after the deadline, if the action is not done by then.
 
 use std::collections::BTreeMap;
 
-use prodrome_data::instant::FplError;
-
 use crate::fpl::Instant;
 use crate::plan::{after, Key};
-use prodrome_data::level::Level;
+use crate::world::Holds;
+use prodrome_data::level::Likelihood;
+use prodrome_data::moves::{Move, Outcome};
 
-/// The levels of a move of an action that has a deadline. The constructor
-/// keeps `missed ≤ done`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Outcome {
-    done: Level,
-    missed: Level,
-}
-
-impl Outcome {
-    /// The outcome with the levels `done` and `missed`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a `missed` that is above `done`.
-    pub fn new(done: Level, missed: Level) -> Result<Outcome, FplError> {
-        if missed > done {
-            return Err(FplError(format!(
-                "the missed level {} must not be above the done level {}",
-                missed.get(),
-                done.get()
-            )));
-        }
-        Ok(Outcome { done, missed })
-    }
-}
-
-/// What an action does: the situations that it moves, and the level of
-/// each.
+/// What an action does: the situations that it moves, and how.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    /// An action with no deadline, and the level of each move once the
-    /// action is done.
-    Open(BTreeMap<Key, Level>),
+    /// An action with no deadline, and its move for each situation.
+    Open(BTreeMap<Key, Move>),
     /// An action that is done only if it is done at or before `deadline`.
     Due {
         deadline: Instant,
@@ -64,25 +36,58 @@ impl Action {
         }
     }
 
-    /// The level that the action gives to `situation` once it is done, where
+    /// The move of the action to `situation`, once the action is done, where
     /// it moves the situation.
-    pub(crate) fn done_level(&self, situation: &Key) -> Option<Level> {
+    pub(crate) fn done_move(&self, situation: &Key) -> Option<Move> {
         match self {
             Action::Open(moves) => moves.get(situation).copied(),
-            Action::Due { moves, .. } => moves.get(situation).map(|outcome| outcome.done),
+            Action::Due { moves, .. } => moves.get(situation).map(|outcome| outcome.done()),
         }
     }
 
     /// The deadline of the action, and the level at or below which it holds
     /// `situation` after the deadline if it is not done, where the action has
     /// a deadline and moves the situation.
-    pub(crate) fn missed_level(&self, situation: &Key) -> Option<(Instant, Level)> {
+    pub(crate) fn missed_level(&self, situation: &Key) -> Option<(Instant, f64)> {
         match self {
             Action::Open(_) => None,
             Action::Due { deadline, moves } => moves
                 .get(situation)
-                .map(|outcome| (*deadline, outcome.missed)),
+                .map(|outcome| (*deadline, outcome.missed().get())),
         }
+    }
+
+    /// The likelihoods of the moves of the action, each once, from the
+    /// highest to the lowest.
+    fn likelihoods(&self) -> Vec<Likelihood> {
+        let mut likelihoods: Vec<Likelihood> = match self {
+            Action::Open(moves) => moves.values().map(|done| done.likelihood).collect(),
+            Action::Due { moves, .. } => moves
+                .values()
+                .map(|outcome| outcome.done().likelihood)
+                .collect(),
+        };
+        likelihoods.sort_by(|a, b| b.get().total_cmp(&a.get()));
+        likelihoods.dedup();
+        likelihoods
+    }
+
+    /// The worlds of the action that have a weight above 0, each with its
+    /// weight. See [`World::mix`](crate::world::World::mix).
+    pub(crate) fn worlds(&self) -> Vec<(Holds, f64)> {
+        let likelihoods = self.likelihoods();
+        let upper = std::iter::once(1.0).chain(likelihoods.iter().map(|q| q.get()));
+        let lower = likelihoods
+            .iter()
+            .map(|q| q.get())
+            .chain(std::iter::once(0.0));
+        let holds =
+            std::iter::once(Holds::Nothing).chain(likelihoods.iter().map(|q| Holds::AtLeast(*q)));
+        holds
+            .zip(upper.zip(lower))
+            .map(|(holds, (upper, lower))| (holds, upper - lower))
+            .filter(|(_, weight)| *weight > 0.0)
+            .collect()
     }
 
     /// Whether the action is done at or before `by`, in a plan that does it
@@ -136,15 +141,34 @@ impl Actions {
         self.by_key.iter()
     }
 
-    /// The actions that move `situation`, each with its key.
+    /// The action with the key `key`.
+    pub(crate) fn get(&self, key: &Key) -> Option<&Action> {
+        self.by_key.get(key)
+    }
+
+    /// The actions with `action` in the place of the action `key`.
+    #[must_use]
+    pub fn replacing(&self, key: &Key, action: Action) -> Actions {
+        self.iter()
+            .map(|(other, was)| {
+                let action = if other == key { &action } else { was };
+                (other.clone(), action.clone())
+            })
+            .collect()
+    }
+
+    /// The actions that move `situation`, each with its key and its move.
     pub(crate) fn moving<'a>(
         &'a self,
-        situation: &Key,
-    ) -> impl Iterator<Item = (&'a Key, &'a Action)> {
+        situation: &'a Key,
+    ) -> impl Iterator<Item = (&'a Key, &'a Action, Move)> {
         self.moving
             .get(situation)
             .into_iter()
             .flatten()
-            .filter_map(|key| self.by_key.get_key_value(key))
+            .filter_map(|key| {
+                let (key, action) = self.by_key.get_key_value(key)?;
+                Some((key, action, action.done_move(situation)?))
+            })
     }
 }
