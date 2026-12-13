@@ -751,6 +751,8 @@ worlds and plans:
   likelihood of a move of a gain never raises its price, and where the moves
   share one likelihood `p`, `E(x) = p · value(P with x done now) + (1 − p) ·
   value(P)`.
+- **Law 173, a store.** Under `Moves::Stated`, the price of each open action
+  of a store is the price of the kernel over the effects in force.
 
 ### 12.5 What this stage changes
 
@@ -760,9 +762,13 @@ situation, and `Action::Due` holds an `Outcome` for each situation, both
 from `prodrome-data`, so the kernel and the store have one type for each
 concept. `plan` re-exports `Move`, `Bound`, `Outcome`, `mk_outcome`, `Level`
 and `Likelihood`. `Objective` gains `value_in`, `level_in`, `reading_in` and
-`expected`, which take a `World`. The reader `groups::Plan::read` still prices against
-`EveryOtherDone`, over the todo tree, so no price of the reading crate
-changes.
+`expected`, which take a `World`. The reader `groups::Plan::read` takes the
+moves, `Moves::Own` or `Moves::Stated`, and the base. Under `Moves::Own` each
+open todo moves itself, so no price of the todo tree changes. Under
+`Moves::Stated(situations)`, the todos in the set are the situations, and the
+actions are the other open todos, with the effects in force of their register.
+A todo with several candidate effects prices as the least price over its
+candidates, and the other actions read their first candidate meanwhile.
 
 ### 12.6 A worked example
 

@@ -2878,14 +2878,23 @@ it has no group, where each group is named, or where two or more groups are
 not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root, against `EveryOtherDone`. A todo that is
-not open reads 1 in the tree, as the price of a resolved todo is a flat 1.0.
-An open todo that is not a
-group reads its function at the instant of the reading. Where that function
-does not link, the todo has no price. A todo that no group names has the
-price 1.
+each open todo against the root, against the base that the program chooses,
+over the moves that the program chooses. With `Moves::Own`, each open todo is
+a situation, and it is an action that moves itself (law 160). With
+`Moves::Stated(situations)`, a todo whose key is in the set is a situation,
+and its function is its course. Any other todo reads `∅` in the tree. The
+actions are the open todos outside the set, each with the effects in force of
+its register (§4, law 168). The deadline of an action is the instant of the
+deadline of its effects. A todo whose effects register holds several
+candidates is in conflict, and its price is the least price over its
+candidates. The other actions read their first candidate while a candidate is
+priced. A todo that is not open reads 1 in the tree, as the price of a
+resolved todo is a flat 1.0. Under `Moves::Own`, an open todo that is not a
+group reads its function at the instant of the reading, and where that
+function does not link, the todo has no price. A todo that no group names has
+the price 1. Under `Moves::Stated`, a group has no price.
 
-Laws 146 to 151, 154, 157 to 166 and 169 to 172.
+Laws 146 to 151, 154, 157 to 166 and 169 to 173.
 
 ## 8. Types an implementation must have
 
@@ -5484,7 +5493,8 @@ Laws 167 and 168 are the effects register of a todo (§4, §6).
     `registers.rs::the_effects_vectors_read_as_frozen`.
 
 Laws 169 to 172 are the price of an action by its effects (§7.6), over the
-same generated trees and actions as laws 160 to 166.
+same generated trees and actions as laws 160 to 166, and law 173 is the
+reading of a store by them.
 
 169. **A price lies between the plan and the inverse of the mix.** For any
     action, with gains and costs, any plan and any likelihoods, the price
@@ -5510,6 +5520,13 @@ same generated trees and actions as laws 160 to 166.
     the price against `ThePlan`. Where the moves share one likelihood `p`, `E(x)
     = p · value(P with x done now) + (1 − p) · value(P)`.
     `plan_laws.rs::a_likelihood_never_raises_the_price_of_a_gain`.
+
+173. **A store prices an action by its effects in force.** Under
+    `Moves::Stated`, the price of each open todo that is not a situation,
+    against the empty plan, is the price of the kernel over the tree of the
+    root, the situations of the store, and the actions that the effects in
+    force of the todos give.
+    `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
 
 ## 10. Non-goals
 

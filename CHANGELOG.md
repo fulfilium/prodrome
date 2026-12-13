@@ -25,7 +25,12 @@ constructor's fields never change, in any release.
   `Objective::value_in`, `level_in` and `reading_in` read a plan in a world.
   `Objective::expected` gives the expected value of a plan over the worlds of
   some actions. `price_of` divides by it.
-- Laws 169 to 172 are new, and laws 161, 162, 163, 164, 165 and 166 are restated
+- **`groups::Plan::read` takes the moves and the base.** `Moves::Own` is the
+  todo tree: each open todo moves itself, and no price changes. `Moves::Stated`
+  takes the set of todos that are situations, and it prices each other open
+  todo by the effects in force of its register. A todo with several candidate
+  effects prices as the least price over its candidates.
+- Laws 169 to 173 are new, and laws 161, 162, 163, 164, 165 and 166 are restated
   for bounds, likelihoods and worlds. No stored byte changes.
 
 ### Added: the effects register of a todo
