@@ -24,7 +24,7 @@ use prodrome_term::term::schema::signatures;
 pub use registers::Registers;
 pub use write::{Kind, Write};
 
-/// The seven todo kinds, each with its name and its declared field order.
+/// The eight todo kinds, each with its name and its declared field order.
 pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
     ("Created", &["todo", "at", "actor", "text", "note"]),
     ("Completed", &["todo", "at", "actor", "note"]),
@@ -35,6 +35,12 @@ pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
     (
         "EffectsRevised",
         &["todo", "at", "actor", "effects", "note"],
+    ),
+    (
+        "EntryRevised",
+        &[
+            "todo", "at", "actor", "entry", "kind", "words", "state", "note",
+        ],
     ),
 ];
 
@@ -48,7 +54,7 @@ const EFFECT_TABLES: [&[Constructor]; 4] = [
 ];
 
 /// The constructors that the todo schema parses: the terms of SPEC §7, the
-/// seven kinds, the constructors of [`Effects`], and the payload's record kind with the constructors that its
+/// eight kinds, the constructors of [`Effects`], and the payload's record kind with the constructors that its
 /// fields nest.
 ///
 /// The core's names take precedence, so a payload record named `Created`
@@ -91,7 +97,7 @@ impl<P: Payload> Vocabulary for TodoVocabulary<P> {
     }
 }
 
-/// The events are the seven kinds and the record kind. The nested constructors
+/// The events are the eight kinds and the record kind. The nested constructors
 /// are the terms of SPEC §7, those of [`Effects`] and the payload's vocabulary, which may list a
 /// name that a core name hides.
 impl<P: Payload> Listed for TodoVocabulary<P> {
@@ -151,7 +157,9 @@ impl<P: Payload> Schema for TodoEvent<P> {
     /// A lifecycle event writes the state, a repricing the spec, a revision of
     /// the effects the effects register, a record its
     /// content and, when it carries one, its spec. A tending accumulates and
-    /// supersedes nothing; `Created` writes nothing.
+    /// supersedes nothing; `Created` writes nothing. A revision of an entry
+    /// supersedes in the register of its entry, which no [`Kind`] names
+    /// ([`Write::Entry`]), so it names none here.
     fn writes(&self) -> impl Iterator<Item = Kind> {
         Write::of(self).filter_map(|write| write.kind())
     }
@@ -174,6 +182,9 @@ pub struct EffectsOf;
 
 /// The discrete register of a todo's record.
 pub struct Content;
+
+/// The discrete register of one entry of a todo.
+pub struct EntryOf;
 
 /// A discrete register's value is the WHOLE EVENT that wrote it, not the
 /// field it reads: two events that agree on a spec stay two candidates, as
@@ -205,6 +216,14 @@ impl<P: Payload> RegisterType<TodoEvent<P>> for EffectsOf {
 
     fn value(event: &TodoEvent<P>) -> Option<Discrete<&TodoEvent<P>>> {
         whole(event, Kind::Effects)
+    }
+}
+
+impl<P: Payload> RegisterType<TodoEvent<P>> for EntryOf {
+    type Value<'e> = Discrete<&'e TodoEvent<P>>;
+
+    fn value(event: &TodoEvent<P>) -> Option<Discrete<&TodoEvent<P>>> {
+        matches!(event, TodoEvent::EntryRevised(_)).then_some(Discrete(event))
     }
 }
 

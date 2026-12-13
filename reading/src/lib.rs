@@ -13,6 +13,8 @@
 //! - Plan: [`groups::Plan`] reads the groups of a fold, its root, and the price
 //!   of each open todo against the root. [`groups::Groups`] reads the groups,
 //!   the groups above each todo and the root from the terms in force alone.
+//! - Context: [`context::context`] reads the entries on the groups above a todo,
+//!   nearest first, and [`context::cut`] drops the farthest of them.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
 //!   under a policy, and [`words`] prints a call by its name, for the
 //!   command line, the wire and the viewer.
@@ -27,6 +29,7 @@
 //! set of stores that a link reads.
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
+pub mod context;
 mod declared;
 pub mod fold;
 pub mod groups;

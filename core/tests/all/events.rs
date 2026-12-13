@@ -224,6 +224,7 @@ fn the_vocabulary_is_exactly_the_spec_s() {
             "Decay",
             "Due",
             "EffectsRevised",
+            "EntryRevised",
             "Flat",
             "Gate",
             "Genesis",

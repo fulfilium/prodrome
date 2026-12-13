@@ -188,7 +188,9 @@ pub struct GuideAStoreYouCanShareLater;
 // The readings of a schema's history and their instances for the todo
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
-pub use prodrome_reading::{fold, groups, join, names, schema, sides, todo, view, waits, words};
+pub use prodrome_reading::{
+    context, fold, groups, join, names, schema, sides, todo, view, waits, words,
+};
 
 // The terms of FPL, from `prodrome-term`, and the evaluator, from
 // `prodrome-fpl`, at the paths that a program has always named. `fpl`

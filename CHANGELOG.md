@@ -33,6 +33,45 @@ constructor's fields never change, in any release.
 - Laws 169 to 173 are new, and laws 161, 162, 163, 164, 165 and 166 are restated
   for bounds, likelihoods and worlds. No stored byte changes.
 
+### Added: the entries of a todo and their context
+
+- **The new kind `EntryRevised(todo, at, actor, entry, kind, words, state,
+  note)` of the todo schema stores one entry on a todo.** A group is a todo,
+  so a group carries entries. The field `entry` is the id of the entry, 64
+  lowercase hex digits. The field `kind` is `note`, `decision` or `rule`. The
+  field `words` is Typst markup source, and the parse refuses blank words. The
+  field `state` is `in_force` or `retired`. A later `EntryRevised` with the
+  same `todo` and `entry` revises or retires the entry. NEW STORED
+  CONSTRUCTOR: `EntryRevised`. No constructor that a release holds changes,
+  and every existing conformance vector keeps its bytes.
+- **A todo has one register for each of its entries.** `Registers::entries`
+  holds the frontier of each entry by its id. An `EntryRevised` writes the
+  register of its entry only. `Registers::entries_in_force` gives the
+  candidates that leave an entry in force, and `Registers::entry_conflicts`
+  names the entries with two or more heads. The register is not a `Kind`,
+  because a `Kind` is `Copy` and names a register that every todo has, and a
+  todo has any number of entries. So `Schema::writes` of an `EntryRevised`
+  names no register, and `Product::conflicts` does not list the entries. No
+  fold of the environment, the specs, the content or the function reads the
+  entry registers, so no reading and no price changes (laws 190 to 192).
+- **`prodrome::context::context` reads the entries on the groups above a
+  todo.** The function walks up from the todo through the groups that name
+  it and through the situations that its effects move, reads each ancestor
+  once at its least distance, and lists the entries in force nearest first.
+  `prodrome::context::cut` keeps the longest prefix whose words fit in a
+  budget of bytes (law 193). `Effects::situations` lists the situations that
+  an effects value moves.
+- **`MarkupSource` is in `prodrome-todo` without the feature `reference`.**
+  `prodrome::reference::MarkupSource` is still the same type at the same
+  path. The new trait `Word` holds the words of a closed set, and
+  `EntryKind`, `EntryState` and `NoteSite` implement it. For `NoteSite`,
+  `NoteSite::parse(text)` becomes `NoteSite::parse("Note.on", text)`,
+  `NoteSite::as_str` is the method of `Word`, and `NoteSite::ALL` is a slice.
+  The stored form of a note does not change.
+- **The vector file `conformance/entries.py` holds the rows of the print and of
+  the fold of the new kind.** The vector vocabulary has the new constructors
+  `EntryVectors`, `EntryPrint`, `EntryFold` and `EntryWrite`.
+
 ### Added: the effects register of a todo
 
 - **The new kind `EffectsRevised(todo, at, actor, effects, note)` of the todo

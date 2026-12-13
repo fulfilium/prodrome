@@ -93,12 +93,13 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`, `DeclaredTerms`, `EffectsVectors`;
+`Findings`, `DeclaredTerms`, `EffectsVectors`, `EntryVectors`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
 `BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
-`DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`;
+`DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`, `EntryPrint`,
+`EntryFold`, `EntryWrite`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
 `File`, `Bytes`, `Directory`, `Found`,
@@ -1015,9 +1016,19 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   that is not sorted or that holds a situation twice. For an `AtMost`
   bound the parse admits every `missed`, because a cost and a miss have no
   order. The kind holds no field for the effort of the todo.
+- `EntryRevised(todo, at, actor, entry, kind, words, state, note)` — from
+  `at`, the todo carries the entry `entry`. A group is a todo, so a group
+  carries entries too. The field `entry` is the id of the entry: 64
+  lowercase hex digits, which name no object. The field `kind` is the word
+  `note`, `decision` or `rule`. The field `words` is Typst markup source, as
+  the body of a record is, and the parse refuses blank words. The field
+  `state` is the word `in_force` or `retired`. A todo has any number of
+  entries. A later `EntryRevised` with the same `todo` and `entry` revises
+  the entry, and retires it where its `state` is `retired`. The print always
+  holds every field, and the parse refuses a missing `state`.
 - **The record kind**: `KIND(todo, at, actor, <the host's fields>)`.
 
-The seven kinds above are the TODO SCHEMA's: their fields are its semantics,
+The eight kinds above are the TODO SCHEMA's: their fields are its semantics,
 and they are frozen here. Each is about the todo it names. A record is a
 todo's CONTENT, and content is a deployment's — so a host **payload**
 supplies
@@ -1484,6 +1495,40 @@ twins (§3) are one candidate; the tendings are a grow-only set, ordered by
 inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
 FPL, below. A content record joins whoever wrote it.
+
+**The entry registers.** A todo has one register for each entry that an
+`EntryRevised` wrote to it, and the id of the entry names the register. An
+`EntryRevised` writes the register of its entry and no other register, so a
+revision of one entry never replaces another entry, even where the writer
+held the other entry. The order of an entry register is discrete, as for the
+registers above, and its reading is its candidates. One candidate is the
+entry as it stands. Two or more candidates are a conflict, which a row shows
+whole. The ENTRIES IN FORCE of a todo are the candidates of its entry
+registers whose `state` is `in_force`, in the order of the ids of the
+entries. A candidate whose `state` is `retired` gives no entry. A retirement
+and a revision of one entry that two writers write over the same heads are
+a conflict: the revision stays in force, and the register names both
+writes. None of the folds of this section reads an entry register, so the
+environment, the specs and the function of a todo do not depend on it. A
+writer that the policy does not bind is a claim, as for the other registers
+(§5).
+
+**The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
+over references to the todos of its store, and a todo is NAMED by each group
+that holds a reference to it. The PARENTS of a todo at the instant `t` are
+the groups that name it, and the situations (§7.6) that the effects in force
+of the todo move, in each candidate of a conflict. A situation is a todo, so
+it has parents too, and it can carry entries. The CONTEXT of a todo at `t` is
+the list of the entries in force at `t` of the todo and of each ancestor of
+the todo, each with its distance. The distance of an ancestor is the length of
+the shortest way up from the todo, and the distance of the todo is 0. Each
+ancestor is read once, at its distance. The list is in the order of the
+distance, then of the id of the ancestor, then of the order of the entries in
+force. A todo under two groups has both lines of ancestors, and a todo that
+no group names and whose effects move no situation has only its own
+entries. A CUT of a context for a budget of `n` bytes is its longest prefix
+whose words hold at most `n` bytes. So a cut drops the entries of the
+farthest ancestors first, and the entries of a root go first.
 
 The effects register holds what doing the todo does (§4). Its reading is the
 `Effects` of each candidate: one candidate is the effects in force, and two or
@@ -5527,6 +5572,42 @@ reading of a store by them.
     root, the situations of the store, and the actions that the effects in
     force of the todos give.
     `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
+
+Laws 190 to 193 are the entries of a todo (§4, §6).
+
+190. **An `EntryRevised` prints and parses back to itself.** For every kind,
+    each state, any note and any words with a visible character, the
+    canonical print of an `EntryRevised` parses to the same event. The parse
+    refuses a kind that is not `note`, `decision` or `rule`, a state that
+    is not `in_force` or `retired`, blank words, an id that is not 64
+    lowercase hex digits, and a missing `state`. The file
+    `conformance/entries.py` holds the rows of the print.
+    `entries.rs::entry_revised_prints_and_parses_back` and
+    `entries.rs::the_entry_vectors_read_as_frozen`.
+
+191. **The register of an entry holds the writes that no other write to the
+    entry descends from.** For a run of revisions of several entries, each
+    written over the writes that its writer held, the entries in force are
+    the candidates of the heads of each entry that leave it in force, the
+    entries with a conflict are those with two heads, and the join of the
+    writes in any order gives the same registers.
+    `entries.rs::an_entry_register_holds_the_writes_that_nothing_in_it_descends_from`.
+
+192. **A retirement and a revision over the same heads are a conflict, and
+    neither is lost.** The register of the entry names both writes, the
+    revision stays in force, and a write over both heads settles the entry
+    in the state of that write. The file `conformance/entries.py` holds the
+    rows of the fold.
+    `entries.rs::a_retirement_and_a_revision_over_the_same_heads_are_a_conflict`
+    and `entries.rs::the_entry_vectors_read_as_frozen`.
+
+193. **An entry reaches exactly the todos below it.** The context of a todo
+    holds an entry in force of an ancestor exactly where the ancestor is
+    above the todo through the groups that name it and the situations that
+    its effects move, at the length of the shortest way up. The list is
+    nearest first and in id order at one distance, and a retired entry
+    reaches no todo.
+    `entries.rs::an_entry_reaches_exactly_the_todos_below_it`.
 
 ## 10. Non-goals
 
