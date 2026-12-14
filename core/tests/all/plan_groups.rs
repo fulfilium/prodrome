@@ -837,13 +837,16 @@ fn tree(universe: &Universe, frame: &Frame, of: Of, path: &mut Vec<Of>) -> Term 
     }
 }
 
+/// The kernel's input for some stores: the level of each situation, and
+/// each action.
+struct KernelInput {
+    levels: Vec<(plan::Key, f64)>,
+    actions: Vec<(plan::Key, Action)>,
+}
+
 /// The kernel's input for the stores `kept` of `universe`: each situation
 /// that an action moves at its level, and each action.
-fn kernel_input(
-    universe: &Universe,
-    frame: &Frame,
-    kept: &[usize],
-) -> (Vec<(plan::Key, f64)>, Vec<(plan::Key, Action)>) {
+fn kernel_input(universe: &Universe, frame: &Frame, kept: &[usize]) -> KernelInput {
     let mut levels = Vec::new();
     let mut actions = Vec::new();
     for &n in kept {
@@ -865,20 +868,17 @@ fn kernel_input(
             ));
         }
     }
-    (levels, actions)
+    KernelInput { levels, actions }
 }
 
 /// The value of the kernel's objective over `tree`, and its price of each
 /// action of `actions`, in order.
-fn kernel_reading(
-    tree: &Term,
-    input: &(Vec<(plan::Key, f64)>, Vec<(plan::Key, Action)>),
-) -> (Option<f64>, Vec<f64>) {
-    in_kernel(tree, &input.0, &input.1, |objective| {
+fn kernel_reading(tree: &Term, input: &KernelInput) -> (Option<f64>, Vec<f64>) {
+    in_kernel(tree, &input.levels, &input.actions, |objective| {
         (
             objective.value(&plan::Plan::new()),
             input
-                .1
+                .actions
                 .iter()
                 .map(|(key, _)| objective.price(&plan::Plan::new(), key))
                 .collect(),
