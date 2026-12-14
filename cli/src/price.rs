@@ -10,7 +10,7 @@ use prodrome::fpl::{
     self, datetime_of, delta_from_hours, instant_of, mk_decay, mk_flat, mk_least, mk_ref,
     mk_ref_in, Closed, Delta, Instant,
 };
-use prodrome::group::{Edge, Group, ALL_OF};
+use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::literal::Datetime;
 use prodrome::names::Unresolved;
 use prodrome::term::{mk_call, Argument, KernelF, Sort, Term, TermF};
@@ -437,7 +437,7 @@ impl Stated {
             .iter()
             .map(|text| {
                 Ok(Edge {
-                    member: TodoId::new(text.as_str())?,
+                    member: Referent::Here(TodoId::new(text.as_str())?),
                     weight: price.weight.unwrap_or(1.0),
                     offset: price.offset.unwrap_or(0.0),
                 })
@@ -478,8 +478,8 @@ impl Stated {
         };
         let members = without
             .iter()
-            .map(|text| TodoId::new(text.as_str()))
-            .collect::<Result<Vec<_>, _>>()?;
+            .map(|text| Ok(Referent::Here(TodoId::new(text.as_str())?)))
+            .collect::<Result<Vec<_>, Error>>()?;
         base.without(&members)
             .map(Stated::Group)
             .map_err(|why| Error::Usage(format!("{flag}: {why}")))
@@ -754,7 +754,14 @@ impl Stated {
             | Stated::Snapshot(_)
             | Stated::Term(_) => Vec::new(),
             Stated::Call(called) => called.entities.iter().collect(),
-            Stated::Group(group) => group.edges().iter().map(|edge| &edge.member).collect(),
+            Stated::Group(group) => group
+                .edges()
+                .iter()
+                .filter_map(|edge| match &edge.member {
+                    Referent::Here(todo) => Some(todo),
+                    Referent::In { .. } => None,
+                })
+                .collect(),
         }
     }
 
@@ -949,10 +956,10 @@ impl fmt::Display for Stated {
                 Ok(())
             }
             Stated::Group(group) => {
-                let members: Vec<&str> = group
+                let members: Vec<String> = group
                     .edges()
                     .iter()
-                    .map(|edge| edge.member.as_str())
+                    .map(|edge| edge.member.to_string())
                     .collect();
                 write!(f, "--all-of {}", members.join(","))?;
                 if group.exponent() != ALL_OF {

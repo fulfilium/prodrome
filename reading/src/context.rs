@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Prodrome;
-use prodrome_fpl::fpl::Instant;
+use prodrome_fpl::fpl::{Instant, Prodrome as Store};
 use prodrome_todo::event::{Effects, Entry, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 
@@ -37,12 +37,15 @@ pub type Reached = (usize, TodoId, Entry);
 /// two groups has both lines of ancestors. A todo with no group above it and
 /// no situation that its effects move has only its own entries.
 ///
-/// A todo that `prodrome` does not hold has no entry and no effect.
+/// A todo that `prodrome` does not hold has no entry and no effect. The
+/// function reads the one store `home`, the store that `prodrome` holds, so a
+/// group of another store that names a todo is no ancestor of it.
 ///
 /// [`Registers::entries_in_force`]: prodrome_todo::todo::Registers::entries_in_force
 #[must_use]
 pub fn context<P: Payload>(
     groups: &Groups,
+    home: &Store,
     prodrome: &Prodrome<TodoEvent<P>>,
     todo: &TodoId,
     at: Instant,
@@ -63,7 +66,12 @@ pub fn context<P: Payload>(
                     .into_iter()
                     .map(|entry| (distance, node.clone(), entry)),
             );
-            parents.extend(groups.groups_of(node).cloned());
+            parents.extend(
+                groups
+                    .groups_of(&(home.clone(), node.clone()))
+                    .filter(|(store, _)| store == home)
+                    .map(|(_, group)| group.clone()),
+            );
             parents.extend(
                 registers
                     .effects_in_force()

@@ -8,6 +8,32 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: the plan reads a set of stores, priced under any objective
+
+- **BREAKING: `groups::Plan::read` is removed.** The new function
+  `Plan::read_with(set, objective, now, moves, against)` reads the rows of
+  every store of a set, the set of stores of `view::stores_with`, and the
+  situations of each store. It prices each action of each store under the
+  group `objective`, a group of any store. A caller with one store passes the
+  root of the store as the objective. `Plan::read_unpriced` gives the
+  readings of the groups and no price, for a store that has no one root.
+  `groups::moved` is replaced by `Moves::of`, and `Plan::lacks` names each
+  member that the set of stores does not hold.
+- **BREAKING: the store of `plan::Key` is a sum.** The key of a situation or
+  an action was a pair of an option and a name, and `None` meant both "this
+  store" and "the legacy chain". The key is now a `Node`: a `Prodrome`, which
+  is a genesis or the legacy chain, and a key. A `Ref` in a tree names the
+  legacy chain, and a `RefIn` names the genesis that it holds. `Objective`
+  has the new field `envs`, the environment of each prodrome that holds a
+  situation.
+- **A group can name a todo of another store.** `Edge::member` is a
+  `Referent`: a todo of the store of the group, or a todo of another store.
+  `Group::of_term` accepts a `RefIn` member, and it no longer refuses the
+  term. The types of `Groups`, `Root`, `Shape` and `Plan` name a todo by its
+  store and its id, and `context::context` takes the store that it reads.
+- Laws 194 to 198 are new. No stored byte changes, because a `RefIn` is a
+  constructor that stores already hold, and no store needs a migration.
+
 ### Removed: the todo tree as a form of the plan
 
 - **A plan has one form: the situations that a program states, and the actions

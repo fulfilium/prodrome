@@ -13,21 +13,25 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, Bound, Effects, Level, Likelihood,
     Move, TodoEvent,
 };
-use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
-use prodrome::group::{Edge, Group, ALL_OF};
-use prodrome::groups::{in_force, Groups, Plan, Root};
+use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env, Prodrome, Stores};
+use prodrome::group::{Edge, Group, Referent, ALL_OF};
+use prodrome::groups::{in_force, Groups, Located, Moves, Plan, Root};
 use prodrome::plan::{self, Action, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::term::{expand, Bodies, Member, Term, LIMIT};
-use prodrome::view::entries;
+use prodrome::view::{entries, stores_with};
 use proptest::prelude::*;
-use std::collections::BTreeSet;
 
 type Event = TodoEvent<Payload>;
 
 fn id(text: &str) -> prodrome::event::TodoId {
     prodrome::event::TodoId::new(text).expect("a valid id")
+}
+
+/// The todo `text` of the legacy chain, which a log of `chain_of` is.
+fn at(text: &str) -> Located {
+    (Prodrome::Legacy, id(text))
 }
 
 fn written(todo: &str, spec: Term) -> Event {
@@ -57,7 +61,7 @@ fn group(edges: Vec<Edge>) -> Term {
 
 fn edge(member: &str, offset: f64) -> Edge {
     Edge {
-        member: id(member),
+        member: Referent::Here(id(member)),
         weight: 1.0,
         offset,
     }
@@ -115,13 +119,23 @@ fn log(done: &[&str], home_offset: f64) -> Vec<Event> {
     log
 }
 
-/// The plan of `log` with the todos `situations` as its situations.
+/// The plan of the legacy chain `log`, priced under its root where it has
+/// one, with the todos `situations` as its situations.
 fn plan_with(log: &[Event], situations: &[&str]) -> Plan {
-    let at = common::at(9, 12, 0);
-    let rows =
-        entries(&chain_of(log), &fpl::Library::new(), at, &Untrusted::none()).expect("folds");
-    let situations: BTreeSet<_> = situations.iter().map(|name| id(name)).collect();
-    Plan::read(&rows, &Env::default(), fpl::instant_of(at), &situations).expect("builds")
+    let nodes = chain_of(log);
+    let (when, policy) = (common::at(9, 12, 0), Untrusted::none());
+    let rows = entries(&nodes, &fpl::Library::new(), when, &policy).expect("folds");
+    let stores =
+        stores_with(&nodes, &fpl::Library::new(), when, &policy, &Stores::new()).expect("reads");
+    let (now, moves) = (
+        fpl::instant_of(when),
+        situations.iter().map(|name| at(name)).collect::<Moves>(),
+    );
+    match Groups::read(&rows, now, &stores).root(&Prodrome::Legacy) {
+        Root::One(root) => Plan::read_with(&rows, &(Prodrome::Legacy, root), now, &moves, &stores),
+        Root::Several(_) | Root::Missing => Plan::read_unpriced(&rows, now, &moves, &stores),
+    }
+    .expect("builds")
 }
 
 /// The plan of `log` with the situations of the small tree.
@@ -129,39 +143,54 @@ fn plan_of(log: &[Event]) -> Plan {
     plan_with(log, &SITUATIONS.map(|(name, _)| name))
 }
 
-/// The kernel's price of the action `name` over `tree`, where each
-/// situation of `levels` is at its level and each action of `actions`
-/// has its effects.
+/// What `read` finds in the kernel's objective over `tree`, where each
+/// situation of `levels` is at its level and each key of `actions` is the
+/// action beside it.
+fn in_kernel<T>(
+    tree: &Term,
+    levels: &[(plan::Key, f64)],
+    actions: &[(plan::Key, Action)],
+    read: impl FnOnce(&Objective<'_>) -> T,
+) -> T {
+    let tree = expand(tree, &Bodies::default(), LIMIT);
+    let situations: plan::Situations = levels
+        .iter()
+        .map(|(key, level)| (key.clone(), plan::progress(*level).expect("valid")))
+        .collect();
+    let actions: plan::Actions = actions.iter().cloned().collect();
+    let env = Env::default();
+    read(&Objective {
+        tree: &tree,
+        situations: &situations,
+        actions: &actions,
+        env: &env,
+        envs: &[],
+        now: fpl::instant_of(common::at(9, 12, 0)),
+        exponent: PLAN_EXPONENT,
+    })
+}
+
+/// The kernel's price of the action `name` of the legacy chain over `tree`,
+/// where each situation of `levels` is at its level and each action of
+/// `actions` has its effects.
 fn kernel_price(
     tree: &Term,
     levels: &[(&str, f64)],
     actions: &[(&str, &Effects)],
     name: &str,
 ) -> f64 {
-    let tree = expand(tree, &Bodies::default(), LIMIT);
-    let situations: plan::Situations = levels
+    let key = |name: &str| plan::Key::new(Prodrome::Legacy, name);
+    let levels: Vec<_> = levels
         .iter()
-        .map(|(name, level)| {
-            (
-                (None, (*name).to_owned()),
-                plan::progress(*level).expect("valid"),
-            )
-        })
+        .map(|(name, level)| (key(name), *level))
         .collect();
-    let actions: plan::Actions = actions
+    let actions: Vec<_> = actions
         .iter()
-        .map(|(name, effects)| ((None, (*name).to_owned()), action_of(effects)))
+        .map(|(name, effects)| (key(name), action_of(&Prodrome::Legacy, effects)))
         .collect();
-    let env = Env::default();
-    let objective = Objective {
-        tree: &tree,
-        situations: &situations,
-        actions: &actions,
-        env: &env,
-        now: fpl::instant_of(common::at(9, 12, 0)),
-        exponent: PLAN_EXPONENT,
-    };
-    objective.price(&plan::Plan::new(), &(None, name.to_owned()))
+    in_kernel(tree, &levels, &actions, |objective| {
+        objective.price(&plan::Plan::new(), &key(name))
+    })
 }
 
 /// The root `all of trip, home (offset home_offset)` of the small tree as one
@@ -197,7 +226,7 @@ fn small_price(done: &[&str], home_offset: f64, name: &str) -> f64 {
 fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
     let plan = plan_of(&log(&[], 0.5));
     for (action, _) in RAISES {
-        let price = plan.price(&id(action)).expect("priced");
+        let price = plan.price(&at(action)).expect("priced");
         let want = small_price(&[], 0.5, action);
         assert!(
             (price - want).abs() < 1e-12,
@@ -205,15 +234,15 @@ fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
         );
     }
     // The strict group makes its weakest member the urgent one.
-    let price = |todo: &str| plan.price(&id(todo)).expect("priced");
+    let price = |todo: &str| plan.price(&at(todo)).expect("priced");
     assert!(price("fly") < price("stay"));
     // The offset on the edge of `home` makes `home` count for less: without
     // the offset the price of the action that raises it is lower.
     let without = plan_of(&log(&[], 0.0));
-    assert!(price("water") > without.price(&id("water")).expect("priced"));
+    assert!(price("water") > without.price(&at("water")).expect("priced"));
     // A situation and a group have no price.
     for todo in ["flights", "hotel", "home", "trip", "root"] {
-        assert_eq!(plan.price(&id(todo)), None, "{todo}");
+        assert_eq!(plan.price(&at(todo)), None, "{todo}");
     }
 }
 
@@ -223,8 +252,8 @@ fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
 fn a_resolved_group_is_a_todo_that_is_done() {
     let mut done = log(&["trip"], 0.5);
     let plan = plan_with(&done, &["trip", "home"]);
-    assert!(plan.group(&id("trip")).is_none());
-    let price = plan.price(&id("water")).expect("priced");
+    assert!(plan.group(&at("trip")).is_none());
+    let price = plan.price(&at("water")).expect("priced");
     let reference = |todo: &str| mk_ref(todo.to_owned()).expect("valid");
     let member = |term: Term| Member { weight: 1.0, term };
     let home = mk_offset(0.5, reference("home")).expect("valid");
@@ -243,8 +272,8 @@ fn a_resolved_group_is_a_todo_that_is_done() {
     done.push(written("lastweek", group(vec![edge("old", 0.0)])));
     done.push(mk_cancelled("lastweek", common::at(2, 12, 0), "ada", "").expect("valid"));
     let plan = plan_of(&done);
-    assert_eq!(plan.root(), &Root::One(id("root")));
-    let price = plan.price(&id("fly")).expect("priced");
+    assert_eq!(plan.root(&Prodrome::Legacy), Root::One(id("root")));
+    let price = plan.price(&at("fly")).expect("priced");
     let want = small_price(&[], 0.5, "fly");
     assert!((price - want).abs() < 1e-12, "{price} against {want}");
 }
@@ -257,8 +286,8 @@ fn a_todo_has_every_group_that_names_it_in_id_order() {
     shared.push(written("alpha", group(vec![edge("flights", 0.0)])));
     let plan = plan_of(&shared);
     let above = |todo: &str| -> Vec<String> {
-        plan.groups_of(&id(todo))
-            .map(|group| group.as_str().to_owned())
+        plan.groups_of(&at(todo))
+            .map(|(_, group)| group.as_str().to_owned())
             .collect()
     };
     assert_eq!(above("flights"), ["alpha", "trip"]);
@@ -271,12 +300,12 @@ fn a_todo_has_every_group_that_names_it_in_id_order() {
 #[test]
 fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     let plan = plan_of(&log(&["flights"], 0.5));
-    let price = plan.price(&id("stay")).expect("priced");
+    let price = plan.price(&at("stay")).expect("priced");
     let want = small_price(&["flights"], 0.5, "stay");
     assert!((price - want).abs() < 1e-12);
     assert_ne!(
         price,
-        plan_of(&log(&[], 0.5)).price(&id("stay")).expect("priced")
+        plan_of(&log(&[], 0.5)).price(&at("stay")).expect("priced")
     );
 }
 
@@ -313,22 +342,25 @@ proptest! {
     /// Law 159: the groups of the terms in force alone are the groups of the
     /// plan of the fold. For every todo, `Groups::of` the terms in force of
     /// the open todos gives the same root, group and groups above as
-    /// `Plan::read`.
+    /// `Plan::read_unpriced`.
     #[test]
     fn law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan(log in a_store()) {
-        let at = common::at(9, 12, 0);
-        let rows = entries(&chain_of(&log), &fpl::Library::new(), at, &Untrusted::none())
-            .expect("folds");
-        let now = fpl::instant_of(at);
-        let plan = Plan::read(&rows, &Env::default(), now, &BTreeSet::new()).expect("builds");
+        let (when, policy) = (common::at(9, 12, 0), Untrusted::none());
+        let nodes = chain_of(&log);
+        let rows = entries(&nodes, &fpl::Library::new(), when, &policy).expect("folds");
+        let stores = stores_with(&nodes, &fpl::Library::new(), when, &policy, &Stores::new())
+            .expect("reads");
+        let now = fpl::instant_of(when);
+        let plan = Plan::read_unpriced(&rows, now, &Moves::of(&rows), &stores).expect("builds");
         let groups = Groups::of(
+            &stores,
             rows.iter()
                 .filter(|entry| entry.is_open())
-                .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
+                .map(|entry| ((Prodrome::Legacy, entry.key.clone()), in_force(entry.spec(), now))),
         );
-        prop_assert_eq!(groups.root(), plan.root());
+        prop_assert_eq!(groups.root(&Prodrome::Legacy), plan.root(&Prodrome::Legacy));
         for name in common::terms::TODOS.iter().chain(&["unknown"]) {
-            let todo = id(name);
+            let todo = at(name);
             prop_assert_eq!(groups.group(&todo), plan.group(&todo));
             prop_assert!(groups.groups_of(&todo).eq(plan.groups_of(&todo)));
         }
@@ -349,7 +381,7 @@ proptest! {
         let edges: Vec<Edge> = members
             .iter()
             .zip(numbers)
-            .map(|(member, (weight, offset))| Edge { member: id(member), weight, offset })
+            .map(|(member, (weight, offset))| Edge { member: Referent::Here(id(member)), weight, offset })
             .collect();
         let group = Group::new(exponent, edges).expect("valid");
         prop_assert_eq!(Group::of_term(group.term()), Some(group.clone()));
@@ -415,8 +447,8 @@ fn some_effects() -> impl Strategy<Value = Effects> {
 }
 
 /// The action that some effects give, as the kernel states it.
-fn action_of(effects: &Effects) -> Action {
-    let key = |todo: &prodrome::event::TodoId| (None, todo.as_str().to_owned());
+fn action_of(store: &Prodrome, effects: &Effects) -> Action {
+    let key = |todo: &prodrome::event::TodoId| plan::Key::new(store.clone(), todo.as_str());
     match effects {
         Effects::Open { moves } => Action::Open(
             moves
@@ -463,11 +495,596 @@ proptest! {
         let actions = [("book", &book), ("pay", &pay)];
         for name in ["book", "pay"] {
             let want = kernel_price(&small_tree(0.5), &levels, &actions, name);
-            let price = plan.price(&id(name)).expect("an open action has a price");
+            let price = plan.price(&at(name)).expect("an open action has a price");
             prop_assert!((price - want).abs() <= 1e-12, "{name}: {price} against {want}");
         }
         for name in ["flights", "hotel", "home", "trip", "root"] {
-            prop_assert_eq!(plan.price(&id(name)), None);
+            prop_assert_eq!(plan.price(&at(name)), None);
+        }
+    }
+}
+
+// --- A set of stores that refer to each other ------------------------------------
+
+/// The names of the groups of a generated store.
+const GROUPS: [&str; 2] = ["g0", "g1"];
+
+/// The name of a todo of a generated store: one of its situations, which are
+/// the todos of `SITUATIONS`, or one of its groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Name {
+    Situation(usize),
+    Group(usize),
+}
+
+/// A todo of a generated set: the index of its store, and its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Of {
+    store: usize,
+    name: Name,
+}
+
+impl Of {
+    fn todo(self) -> prodrome::event::TodoId {
+        id(match self.name {
+            Name::Situation(i) => SITUATIONS[i].0,
+            Name::Group(j) => GROUPS[j],
+        })
+    }
+}
+
+/// The edge of a group to a todo of any store of the set.
+#[derive(Debug, Clone)]
+struct Link {
+    of: Of,
+    weight: f64,
+    offset: f64,
+}
+
+#[derive(Debug, Clone)]
+struct Grouped {
+    exponent: f64,
+    links: Vec<Link>,
+}
+
+/// One generated store: the level of each of its situations and whether it
+/// is done, its groups, and its actions. An action moves situations of its
+/// own store.
+#[derive(Debug, Clone)]
+struct Local {
+    levels: [f64; 3],
+    done: [bool; 3],
+    groups: Vec<Grouped>,
+    actions: Vec<Effects>,
+}
+
+#[derive(Debug, Clone)]
+struct Universe {
+    stores: Vec<Local>,
+}
+
+/// The links of `links` with the later link to a todo that an earlier link
+/// names left out, because a group names a member once.
+fn distinct(links: Vec<Link>) -> Vec<Link> {
+    let mut kept: Vec<Link> = Vec::new();
+    for link in links {
+        if !kept.iter().any(|seen| seen.of == link.of) {
+            kept.push(link);
+        }
+    }
+    kept
+}
+
+fn a_link(named: usize) -> impl Strategy<Value = Link> {
+    let name = prop_oneof![
+        (0..SITUATIONS.len()).prop_map(Name::Situation),
+        (0..GROUPS.len()).prop_map(Name::Group),
+    ];
+    (
+        0..named,
+        name,
+        prop::sample::select(vec![1.0, 2.0]),
+        prop::sample::select(vec![0.0, 0.3, 0.5]),
+    )
+        .prop_map(|(store, name, weight, offset)| Link {
+            of: Of { store, name },
+            weight,
+            offset,
+        })
+}
+
+fn a_grouped(named: usize) -> impl Strategy<Value = Grouped> {
+    (
+        prop::sample::select(vec![-32.0, ALL_OF, -1.0, 0.0]),
+        prop::collection::vec(a_link(named), 1..=3),
+    )
+        .prop_map(|(exponent, links)| Grouped {
+            exponent,
+            links: distinct(links),
+        })
+}
+
+fn a_local(named: usize) -> impl Strategy<Value = Local> {
+    (
+        prop::array::uniform3(prop::sample::select(vec![0.0, 0.2, 0.5, 0.8, 1.0])),
+        prop::array::uniform3(prop::sample::select(vec![false, false, false, true])),
+        prop::collection::vec(a_grouped(named), 1..=GROUPS.len()),
+        prop::collection::vec(some_effects(), 1..=2),
+    )
+        .prop_map(|(levels, done, groups, actions)| Local {
+            levels,
+            done,
+            groups,
+            actions,
+        })
+}
+
+/// `stores` stores that name each other. The first `closed` stores name only
+/// the first `closed` stores.
+fn a_universe(stores: usize, closed: usize) -> impl Strategy<Value = Universe> {
+    (0..stores)
+        .map(|n| a_local(if n < closed { closed } else { stores }))
+        .collect::<Vec<_>>()
+        .prop_map(|stores| Universe { stores })
+}
+
+/// How a store of a generated set is named.
+#[derive(Clone, Copy)]
+enum Naming {
+    /// By its genesis.
+    Genesis,
+    /// As the legacy chain, which names each todo by its key alone, as the
+    /// plan of one store named a todo.
+    Legacy,
+}
+
+/// How a reading names the todos of a generated set.
+struct Frame {
+    hexes: Vec<String>,
+    naming: Naming,
+}
+
+impl Frame {
+    /// The frame of `stores` stores, each with a genesis of its own.
+    fn of(stores: usize) -> Frame {
+        Frame {
+            hexes: (0..stores)
+                .map(|n| crate::sets::genesis(&crate::sets::member(n, &[])))
+                .collect(),
+            naming: Naming::Genesis,
+        }
+    }
+
+    /// The frame of one store that is the legacy chain.
+    fn legacy() -> Frame {
+        Frame {
+            hexes: Vec::new(),
+            naming: Naming::Legacy,
+        }
+    }
+
+    fn prodrome(&self, store: usize) -> Prodrome {
+        match self.naming {
+            Naming::Legacy => Prodrome::Legacy,
+            Naming::Genesis => Prodrome::Genesis(
+                prodrome::event::Hash::new(self.hexes[store].as_str()).expect("a genesis"),
+            ),
+        }
+    }
+
+    fn key(&self, store: usize, todo: &str) -> plan::Key {
+        plan::Key::new(self.prodrome(store), todo)
+    }
+
+    fn located(&self, store: usize, todo: prodrome::event::TodoId) -> Located {
+        (self.prodrome(store), todo)
+    }
+
+    /// The leaf of a tree that names `of`.
+    fn leaf(&self, of: Of) -> Term {
+        let todo = of.todo().as_str().to_owned();
+        match self.naming {
+            Naming::Legacy => mk_ref(todo).expect("valid"),
+            Naming::Genesis => fpl::mk_ref_in(self.hexes[of.store].clone(), todo).expect("valid"),
+        }
+    }
+}
+
+/// The reference of the member `of` in a group of the store `own`.
+fn referent(frame: &Frame, own: usize, of: Of) -> Referent {
+    if of.store == own {
+        Referent::Here(of.todo())
+    } else {
+        Referent::In {
+            store: id(&frame.hexes[of.store]),
+            todo: of.todo(),
+        }
+    }
+}
+
+/// The log of the store `n` of `universe`: its situations, some done, its
+/// groups, and its actions.
+fn log_of(universe: &Universe, frame: &Frame, n: usize) -> Vec<Event> {
+    let local = &universe.stores[n];
+    let mut log = Vec::new();
+    for (i, (name, _)) in SITUATIONS.iter().enumerate() {
+        log.push(written(name, mk_flat(local.levels[i]).expect("valid")));
+        if local.done[i] {
+            log.push(mk_completed(name, common::at(2, 12, 0), "ada", "").expect("valid"));
+        }
+    }
+    for (j, group) in local.groups.iter().enumerate() {
+        let edges = group
+            .links
+            .iter()
+            .map(|link| Edge {
+                member: referent(frame, n, link.of),
+                weight: link.weight,
+                offset: link.offset,
+            })
+            .collect();
+        let term = Group::new(group.exponent, edges)
+            .expect("valid")
+            .term()
+            .clone();
+        log.push(written(GROUPS[j], term));
+    }
+    for (k, effects) in local.actions.iter().enumerate() {
+        log.extend(acting(&format!("a{k}"), effects.clone()));
+    }
+    log
+}
+
+/// What a plan reads of some stores of a universe.
+struct Read {
+    rows: Vec<prodrome::view::Entry<Event>>,
+    stores: Stores,
+    moves: Moves,
+    now: fpl::Instant,
+}
+
+/// The rows of the stores `kept` of `universe`, in one DAG, and the set of
+/// those stores. A store that is not kept is absent from the set, also where
+/// a kept store names it.
+fn read_of(universe: &Universe, frame: &Frame, kept: &[usize]) -> Read {
+    let members: Vec<_> = kept
+        .iter()
+        .map(|&n| crate::sets::member(n, &log_of(universe, frame, n)))
+        .collect();
+    let store = crate::nest_histories::union(&members.iter().collect::<Vec<_>>());
+    let nodes = crate::nest_histories::dag(&store).nodes().expect("whole");
+    let (when, policy) = (common::at(9, 12, 0), Untrusted::none());
+    let rows = entries(&nodes, &fpl::Library::new(), when, &policy).expect("folds");
+    Read {
+        moves: Moves::of(&rows),
+        stores: stores_with(&nodes, &fpl::Library::new(), when, &policy, &Stores::new())
+            .expect("reads"),
+        now: fpl::instant_of(when),
+        rows,
+    }
+}
+
+/// The plan of `read` under the objective `objective`.
+fn priced(read: &Read, frame: &Frame, objective: Of) -> Plan {
+    Plan::read_with(
+        &read.rows,
+        &frame.located(objective.store, objective.todo()),
+        read.now,
+        &read.moves,
+        &read.stores,
+    )
+    .expect("builds")
+}
+
+/// The groups of the stores `kept`.
+fn groups_of(universe: &Universe, kept: &[usize]) -> Vec<Of> {
+    kept.iter()
+        .flat_map(|&store| {
+            (0..universe.stores[store].groups.len()).map(move |j| Of {
+                store,
+                name: Name::Group(j),
+            })
+        })
+        .collect()
+}
+
+/// The actions of the stores `kept`, each as its store and its number.
+fn actions_of(universe: &Universe, kept: &[usize]) -> Vec<(usize, usize)> {
+    kept.iter()
+        .flat_map(|&store| (0..universe.stores[store].actions.len()).map(move |k| (store, k)))
+        .collect()
+}
+
+/// The situation that the effects of an action name, as the index of the
+/// situation in its store.
+fn situation_index(name: &str) -> usize {
+    SITUATIONS
+        .iter()
+        .position(|(situation, _)| *situation == name)
+        .expect("a situation of the store")
+}
+
+/// The tree of `of` from the definition: a group is the mean of its
+/// members, a todo that is not a group is its leaf, and a group that is its
+/// own member, at any depth, and a todo that no store holds read `∅`.
+fn tree(universe: &Universe, frame: &Frame, of: Of, path: &mut Vec<Of>) -> Term {
+    let Name::Group(j) = of.name else {
+        return frame.leaf(of);
+    };
+    match universe.stores[of.store].groups.get(j) {
+        Some(group) if !path.contains(&of) => {
+            path.push(of);
+            let members = group
+                .links
+                .iter()
+                .map(|link| {
+                    let child = tree(universe, frame, link.of, path);
+                    let term = if link.offset == 0.0 {
+                        child
+                    } else {
+                        mk_offset(link.offset, child).expect("valid")
+                    };
+                    Member {
+                        weight: link.weight,
+                        term,
+                    }
+                })
+                .collect();
+            path.pop();
+            mk_mean(members, group.exponent).expect("valid")
+        }
+        Some(_) | None => fpl::mk_absent(),
+    }
+}
+
+/// The kernel's input for some stores: the level of each situation, and
+/// each action.
+struct KernelInput {
+    levels: Vec<(plan::Key, f64)>,
+    actions: Vec<(plan::Key, Action)>,
+}
+
+/// The kernel's input for the stores `kept` of `universe`: each situation
+/// that an action moves at its level, and each action.
+fn kernel_input(universe: &Universe, frame: &Frame, kept: &[usize]) -> KernelInput {
+    let mut levels = Vec::new();
+    let mut actions = Vec::new();
+    for &n in kept {
+        let local = &universe.stores[n];
+        let moved: Vec<usize> = local
+            .actions
+            .iter()
+            .flat_map(Effects::situations)
+            .map(|todo| situation_index(todo.as_str()))
+            .collect();
+        for i in (0..SITUATIONS.len()).filter(|i| moved.contains(i)) {
+            let level = if local.done[i] { 1.0 } else { local.levels[i] };
+            levels.push((frame.key(n, SITUATIONS[i].0), level));
+        }
+        for (k, effects) in local.actions.iter().enumerate() {
+            actions.push((
+                frame.key(n, &format!("a{k}")),
+                action_of(&frame.prodrome(n), effects),
+            ));
+        }
+    }
+    KernelInput { levels, actions }
+}
+
+/// The value of the kernel's objective over `tree`, and its price of each
+/// action of `actions`, in order.
+fn kernel_reading(tree: &Term, input: &KernelInput) -> (Option<f64>, Vec<f64>) {
+    in_kernel(tree, &input.levels, &input.actions, |objective| {
+        (
+            objective.value(&plan::Plan::new()),
+            input
+                .actions
+                .iter()
+                .map(|(key, _)| objective.price(&plan::Plan::new(), key))
+                .collect(),
+        )
+    })
+}
+
+/// The situations that the tree of `of` names, and whether it names a
+/// todo of the store `h`.
+fn reached(universe: &Universe, of: Of, h: usize) -> (Vec<(usize, usize)>, bool) {
+    fn walk(
+        universe: &Universe,
+        of: Of,
+        h: usize,
+        seen: &mut Vec<Of>,
+        found: &mut (Vec<(usize, usize)>, bool),
+    ) {
+        found.1 |= of.store == h;
+        match of.name {
+            Name::Situation(i) => found.0.push((of.store, i)),
+            Name::Group(j) => {
+                if seen.contains(&of) {
+                    return;
+                }
+                seen.push(of);
+                if let Some(group) = universe.stores[of.store].groups.get(j) {
+                    for link in &group.links {
+                        walk(universe, link.of, h, seen, found);
+                    }
+                }
+            }
+        }
+    }
+    let mut found = (Vec::new(), false);
+    walk(universe, of, h, &mut Vec::new(), &mut found);
+    found
+}
+
+proptest! {
+    #![proptest_config(common::cases::cases(256))]
+
+    /// Law 194: one store is an instance. For a set of one store, under any
+    /// of its groups, the reading of each group and the price of each action
+    /// are the kernel's over the tree of the definition, with the todos named
+    /// by their keys alone, as the plan of one store named them: equal to
+    /// the last bit.
+    #[test]
+    fn law_194_one_store_is_an_instance(universe in a_universe(1, 1)) {
+        let (frame, old) = (Frame::of(1), Frame::legacy());
+        let read = read_of(&universe, &frame, &[0]);
+        let input = kernel_input(&universe, &old, &[0]);
+        let reference = |of: Of| kernel_reading(&tree(&universe, &old, of, &mut Vec::new()), &input);
+        let actions = actions_of(&universe, &[0]);
+        for objective in groups_of(&universe, &[0]) {
+            let plan = priced(&read, &frame, objective);
+            for group in groups_of(&universe, &[0]) {
+                let located = frame.located(0, group.todo());
+                prop_assert_eq!(plan.reading(&located), reference(group).0);
+            }
+            let (_, prices) = reference(objective);
+            for ((store, k), price) in actions.iter().zip(prices) {
+                let located = frame.located(*store, id(&format!("a{k}")));
+                prop_assert_eq!(plan.price(&located), Some(price));
+            }
+        }
+    }
+
+    /// Law 195: a referrer changes nothing. Adding a store that no store of
+    /// the set names leaves the reading of each group, the root of each
+    /// store, and the price of each action of the set under each group of
+    /// the set unchanged.
+    #[test]
+    fn law_195_a_referrer_changes_nothing(universe in a_universe(3, 2)) {
+        let frame = Frame::of(3);
+        let (without, with) = (read_of(&universe, &frame, &[0, 1]), read_of(&universe, &frame, &[0, 1, 2]));
+        for objective in groups_of(&universe, &[0, 1]) {
+            let (alone, joined) = (priced(&without, &frame, objective), priced(&with, &frame, objective));
+            for group in groups_of(&universe, &[0, 1]) {
+                let located = frame.located(group.store, group.todo());
+                prop_assert_eq!(alone.reading(&located), joined.reading(&located));
+            }
+            for (store, k) in actions_of(&universe, &[0, 1]) {
+                let located = frame.located(store, id(&format!("a{k}")));
+                prop_assert_eq!(alone.price(&located), joined.price(&located));
+            }
+            for store in 0..2 {
+                prop_assert_eq!(alone.root(&frame.prodrome(store)), joined.root(&frame.prodrome(store)));
+            }
+        }
+    }
+
+    /// Law 196: inlining. Replacing the member `RefIn(h, k)` of a group `O`,
+    /// where `k` is a group of `h` over situations, with the term of `k`, its
+    /// own unqualified references qualified by `h`, leaves the reading of
+    /// `O` and the price of each action unchanged.
+    #[test]
+    fn law_196_a_qualified_member_is_its_term_qualified(
+        mut universe in a_universe(2, 2),
+        weight in prop::sample::select(vec![1.0, 2.0]),
+        offset in prop::sample::select(vec![0.0, 0.3, 0.5]),
+    ) {
+        // The group `g0` of store 1 names situations only, and the last group
+        // of store 0 names it first.
+        let inner = &mut universe.stores[1].groups[0];
+        inner.links.retain(|link| matches!(link.of.name, Name::Situation(_)));
+        if inner.links.is_empty() {
+            inner.links.push(Link { of: Of { store: 1, name: Name::Situation(0) }, weight: 1.0, offset: 0.0 });
+        }
+        let inner = inner.clone();
+        let inlined = Of { store: 1, name: Name::Group(0) };
+        let last = universe.stores[0].groups.len() - 1;
+        let outer = &mut universe.stores[0].groups[last];
+        outer.links.insert(0, Link { of: inlined, weight, offset });
+        outer.links = distinct(std::mem::take(&mut outer.links));
+        let (outer, objective) = (outer.clone(), Of { store: 0, name: Name::Group(last) });
+
+        let frame = Frame::of(2);
+        let read = read_of(&universe, &frame, &[0, 1]);
+        let plan = priced(&read, &frame, objective);
+        // The term of `O`, with the member `RefIn(h, k)` replaced by the term
+        // of `k`.
+        let term_of = |link: &Link, child: Term| {
+            if link.offset == 0.0 { child } else { mk_offset(link.offset, child).expect("valid") }
+        };
+        let members: Vec<Member<Term>> = outer.links.iter().map(|link| {
+            let child = if link.of == inlined {
+                let inner_members = inner.links.iter()
+                    .map(|inner| Member { weight: inner.weight, term: term_of(inner, frame.leaf(inner.of)) })
+                    .collect();
+                mk_mean(inner_members, inner.exponent).expect("valid")
+            } else {
+                tree(&universe, &frame, link.of, &mut vec![objective])
+            };
+            Member { weight: link.weight, term: term_of(link, child) }
+        }).collect();
+        let by_hand = mk_mean(members, outer.exponent).expect("valid");
+        let input = kernel_input(&universe, &frame, &[0, 1]);
+        let (value, prices) = kernel_reading(&by_hand, &input);
+        prop_assert_eq!(plan.reading(&frame.located(0, objective.todo())), value);
+        for ((store, k), price) in actions_of(&universe, &[0, 1]).into_iter().zip(prices) {
+            prop_assert_eq!(plan.price(&frame.located(store, id(&format!("a{k}")))), Some(price));
+        }
+    }
+
+    /// Law 197: the absent store is the identity. Where a store `h` is not in
+    /// the set, a group reads as it reads with each member that names `h`
+    /// removed, at any depth, and the reading names `h` in its lacks where
+    /// its tree reaches a member of `h`.
+    #[test]
+    fn law_197_the_absent_store_is_the_identity(mut universe in a_universe(3, 3)) {
+        // Each group of stores 0 and 1 keeps a member of its own store, so that
+        // removing the members of store 2 leaves a group.
+        for n in 0..2 {
+            for group in &mut universe.stores[n].groups {
+                group.links[0].of = Of { store: n, name: Name::Situation(0) };
+                group.links = distinct(std::mem::take(&mut group.links));
+            }
+        }
+        let mut removed = universe.clone();
+        for local in &mut removed.stores {
+            for group in &mut local.groups {
+                group.links.retain(|link| link.of.store != 2);
+            }
+        }
+        let frame = Frame::of(3);
+        let (absent, identity) = (read_of(&universe, &frame, &[0, 1]), read_of(&removed, &frame, &[0, 1]));
+        for objective in groups_of(&universe, &[0, 1]) {
+            let (with, without) = (priced(&absent, &frame, objective), priced(&identity, &frame, objective));
+            for group in groups_of(&universe, &[0, 1]) {
+                let located = frame.located(group.store, group.todo());
+                prop_assert_eq!(with.reading(&located), without.reading(&located));
+            }
+            for (store, k) in actions_of(&universe, &[0, 1]) {
+                let located = frame.located(store, id(&format!("a{k}")));
+                prop_assert_eq!(with.price(&located), without.price(&located));
+            }
+            let names_h = |plan: &Plan| {
+                plan.lacks(&frame.located(objective.store, objective.todo()))
+                    .iter()
+                    .any(|lack| matches!(lack, fpl::Lack::Store { store, .. } if *store == frame.hexes[2]))
+            };
+            prop_assert_eq!(names_h(&with), reached(&universe, objective, 2).1);
+            prop_assert!(!names_h(&without));
+        }
+    }
+
+    /// Law 198: an action outside the objective. Where the tree of a group
+    /// names no situation that an action moves, the price of the action
+    /// under the group is 1.
+    #[test]
+    fn law_198_an_action_outside_the_objective_has_the_price_1(universe in a_universe(3, 3)) {
+        let frame = Frame::of(3);
+        let read = read_of(&universe, &frame, &[0, 1, 2]);
+        for objective in groups_of(&universe, &[0, 1, 2]) {
+            let plan = priced(&read, &frame, objective);
+            let (named, _) = reached(&universe, objective, 3);
+            for (store, k) in actions_of(&universe, &[0, 1, 2]) {
+                let moves = universe.stores[store].actions[k].situations();
+                if moves
+                    .into_iter()
+                    .all(|todo| !named.contains(&(store, situation_index(todo.as_str()))))
+                {
+                    let price = plan.price(&frame.located(store, id(&format!("a{k}")))).expect("priced");
+                    prop_assert!((price - 1.0).abs() < 1e-9, "{price}");
+                }
+            }
         }
     }
 }

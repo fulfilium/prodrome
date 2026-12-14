@@ -16,7 +16,7 @@ use prodrome::composed::Composed;
 use prodrome::dag::Dag;
 use prodrome::event::{Hash, TodoId};
 use prodrome::fold;
-use prodrome::fpl::{instant_of, Stores};
+use prodrome::fpl::{instant_of, Prodrome, Stores};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
@@ -70,6 +70,15 @@ impl Opening {
             Opening::With(dir) => format!("--with {}", dir.display()),
             Opening::As { flag, text, .. } => format!("{flag} {text}"),
         }
+    }
+}
+
+/// The prodrome that a write to the store whose DAG is `dag` goes to: the
+/// first genesis, or the legacy chain where the DAG holds none.
+pub fn home(dag: &Held) -> Prodrome {
+    match geneses(dag).0.into_iter().next() {
+        Some(genesis) => Prodrome::Genesis(genesis),
+        None => Prodrome::Legacy,
     }
 }
 

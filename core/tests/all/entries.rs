@@ -326,7 +326,11 @@ proptest! {
         let state = fold(&p.nodes());
         let prodrome = state.prodromes().values().next().expect("one genesis");
         let specs = prodrome::fold::specs(prodrome, instant_of(at_read), &Everything);
-        let groups = Groups::of(specs.iter().filter_map(|(id, terms)| Some((id.clone(), terms.first()?))));
+        let home = prodrome::fpl::Prodrome::Legacy;
+        let groups = Groups::of(
+            &prodrome::fpl::Stores::new(),
+            specs.iter().filter_map(|(id, terms)| Some(((home.clone(), id.clone()), terms.first()?))),
+        );
 
         for from in 0..WORLD {
             // The shortest way up, by relaxing each edge until no distance falls.
@@ -361,7 +365,7 @@ proptest! {
                 })
                 .collect();
             expected.sort();
-            let got = context(&groups, prodrome, &todo(from), instant_of(at_read), &Everything);
+            let got = context(&groups, &home, prodrome, &todo(from), instant_of(at_read), &Everything);
             prop_assert!(
                 got.windows(2).all(|pair| (pair[0].0, &pair[0].1) <= (pair[1].0, &pair[1].1)),
                 "nearest first, and in id order at one distance: {:?}", got
