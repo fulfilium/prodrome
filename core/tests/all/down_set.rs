@@ -98,7 +98,10 @@ fn is_interior(whole: &Dag<Event>, mask: u64, more: u64) -> Result<(), TestCaseE
     prop_assert_eq!(&lacked, &rested_on, "the names lacked");
     let mut left_out = BTreeSet::new();
     for out in &excluded {
-        prop_assert!(out.why.is_none(), "every print here is an object");
+        prop_assert!(
+            out.why == prodrome::dag::Absent::NotHeld,
+            "every print here is an object"
+        );
         let above: BTreeSet<Hash> = names(&set)
             .into_iter()
             .filter(|name| set.closure([*name]).contains(&out.name))

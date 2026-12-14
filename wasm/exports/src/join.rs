@@ -26,7 +26,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::wire::{parse_moment, parse_policy, strings, ObjectIn, Refusal};
-use crate::{members, unread, Read, Replica};
+use crate::{absent, members, Read, Replica};
 
 /// One address as the page sends it: its label, the genesis it is pinned
 /// to (`null` for none), and the objects that the page fetched from it.
@@ -91,10 +91,7 @@ fn read_address<P: Payload>(
         .excluded
         .iter()
         .map(|out| {
-            let why = out
-                .why
-                .as_ref()
-                .map_or_else(|| "not held".to_owned(), |why| unread(&out.name, why));
+            let why = absent(&out.name, &out.why);
             let resting = match out.resting.len() {
                 0 => String::new(),
                 1 => ", and 1 object that rests on it is left out with it".to_owned(),

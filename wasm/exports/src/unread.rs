@@ -28,7 +28,7 @@ use crate::Replica;
 
 #[allow(dead_code)]
 #[path = "../../../core/tests/common/draw.rs"]
-mod draw;
+pub(crate) mod draw;
 
 use crate::cases;
 
@@ -36,7 +36,7 @@ use draw::{a_draw, history, Draw};
 use schema::{a_proposal, Proposal, DECLARED};
 
 /// The proposal schema as written.
-fn written() -> &'static Declaration {
+pub(crate) fn written() -> &'static Declaration {
     static ADMITTED: OnceLock<Declaration> = OnceLock::new();
     ADMITTED.get_or_init(|| Declaration::admit(DECLARED).expect("the proposal schema is lawful"))
 }
@@ -57,7 +57,7 @@ fn migrated() -> &'static Declaration {
 }
 
 /// A draw's objects, written at the proposal schema as written.
-fn objects(draw: &Draw<Proposal>) -> Vec<(Hash, Envelope<Declared>)> {
+pub(crate) fn objects(draw: &Draw<Proposal>) -> Vec<(Hash, Envelope<Declared>)> {
     let events: Vec<(Declared, u64)> = draw
         .events
         .iter()
@@ -84,13 +84,13 @@ fn replica(objects: &[&(Hash, Envelope<Declared>)]) -> Replica<Declared> {
     .expect("the shape is right")
 }
 
-fn answer(text: Result<String, String>) -> Value {
+pub(crate) fn answer(text: Result<String, String>) -> Value {
     serde_json::from_str(&text.unwrap_or_else(|refusal| panic!("refused: {refusal}")))
         .expect("JSON")
 }
 
 /// An answer less what it says it left out.
-fn read(mut answer: Value) -> (Value, Value) {
+pub(crate) fn read(mut answer: Value) -> (Value, Value) {
     let excluded = answer
         .as_object_mut()
         .and_then(|fields| fields.remove("excluded"))
@@ -98,7 +98,7 @@ fn read(mut answer: Value) -> (Value, Value) {
     (answer, excluded)
 }
 
-fn names(value: &Value) -> BTreeSet<Hash> {
+pub(crate) fn names(value: &Value) -> BTreeSet<Hash> {
     value
         .as_array()
         .expect("names")
@@ -121,7 +121,7 @@ fn tagged(objects: &[(Hash, Envelope<Declared>)]) -> BTreeSet<Hash> {
 }
 
 /// Every reading of `replica`, each less what it left out, and that.
-fn readings(replica: &Replica<Declared>) -> Vec<(Value, Value)> {
+pub(crate) fn readings(replica: &Replica<Declared>) -> Vec<(Value, Value)> {
     vec![
         read(answer(crate::readings(replica, None, "[]"))),
         read(answer(crate::tips(replica))),

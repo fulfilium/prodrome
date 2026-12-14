@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use prodrome::composed::{self, Composed};
-use prodrome::dag::{Dag, Finding};
+use prodrome::dag::{Absent, Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
@@ -199,12 +199,15 @@ pub(crate) fn left_out(dag: &Dag<Composed<Todo>>) -> Vec<String> {
         .into_iter()
         .map(|out| {
             let what = match out.why {
-                Some(why) => Finding::Unread {
+                Absent::Unread(why) => Finding::Unread {
                     name: out.name,
                     why,
                 }
                 .to_string(),
-                None => format!("object {} is not in the store", out.name),
+                Absent::NotHeld => format!("object {} is not in the store", out.name),
+                Absent::Refused(words) => {
+                    format!("object {} was refused by the remote: {words}", out.name)
+                }
             };
             let resting = out.resting.len();
             format!(

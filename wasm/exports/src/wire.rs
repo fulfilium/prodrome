@@ -48,6 +48,26 @@ use serde_json::{json, Map, Value};
 pub struct ObjectIn {
     pub hash: String,
     pub text: String,
+    /// What the remote said of the object. The field `refused` holds the
+    /// remote's words, and a row without the field is believed.
+    #[serde(default, rename = "refused")]
+    pub belief: Belief,
+}
+
+/// Whether a replica believes an object that it holds. An object that the
+/// remote refused stays held, and no reading applies it.
+#[derive(Debug, Default, PartialEq)]
+pub enum Belief {
+    #[default]
+    Believed,
+    /// The remote refused the object, in these words.
+    Refused(String),
+}
+
+impl<'de> Deserialize<'de> for Belief {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Belief, D::Error> {
+        Ok(Option::<String>::deserialize(deserializer)?.map_or(Belief::Believed, Belief::Refused))
+    }
 }
 
 /// Everything this crate refuses with. A `String` and not an enum: every one

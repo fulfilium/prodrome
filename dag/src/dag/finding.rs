@@ -108,14 +108,26 @@ pub enum Finding {
 /// A name that the history of a set of prints lacks
 /// ([`crate::dag::Dag::excluded`]).
 ///
-/// `why` is `None` for a parent that no print has. `resting` holds every
-/// object held that rests on the name, which the history also lacks
+/// `why` says why the name is no object of the history. `resting` holds
+/// every object held that rests on the name, which the history also lacks
 /// (law 40).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Excluded {
     pub name: Hash,
-    pub why: Option<Unread>,
+    pub why: Absent,
     pub resting: BTreeSet<Hash>,
+}
+
+/// Why a name is no object of a history.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Absent {
+    /// A parent that no print has.
+    NotHeld,
+    /// A print that is not an object.
+    Unread(Unread),
+    /// An object that the remote refused, in these words. The DAG holds the
+    /// object and does not believe it ([`crate::dag::Dag::refuse`]).
+    Refused(String),
 }
 
 /// Why a named print is not an object.

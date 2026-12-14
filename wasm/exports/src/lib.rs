@@ -45,6 +45,15 @@
 //! resting on it through deps or parents. `verify` reports the same prints
 //! as problems, by the same function ([`prodrome::dag::Dag::excluded`]).
 //!
+//! WHAT THE REMOTE REFUSED IS NOT BELIEVED (SPEC law 201). A page keeps each
+//! object that it wrote, also one that the remote refused, and marks it: the
+//! row is `{hash, text, refused}`, where `refused` holds the remote's
+//! words. A replica leaves out each refused object and each object that
+//! rests on one, as it leaves out a print that is no object, so a reading
+//! draws no write that the remote refused. The `excluded` of each reading
+//! names the refused object once, with `"was refused by the remote: "` and
+//! its words.
+//!
 //! A SCHEMA DECLARED AS DATA ([`prodrome::declared`]) needs no crate of its
 //! own: `schema!(Name, declared)` is a class whose constructor takes the
 //! schema's text beside the objects, `new Name(schema, objects)`, admits it
@@ -89,6 +98,8 @@ pub mod json;
 pub mod json_text;
 pub mod linked;
 #[cfg(test)]
+mod refused;
+#[cfg(test)]
 mod review;
 mod tags;
 #[cfg(test)]
@@ -101,7 +112,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub use prodrome::composed::Composed;
-use prodrome::dag::{Dag, Excluded, Finding, Unread};
+use prodrome::dag::{Absent, Dag, Excluded, Finding, Unread};
 pub use prodrome::declared::Declared;
 use prodrome::declared::{Datum, Declaration, Slot};
 use prodrome::definitions::{Definitions, DefinitionsVocabulary};
@@ -131,7 +142,8 @@ use sha2::{Digest, Sha256};
 
 use wire::{
     json_env, json_literal, json_next_change, json_reading, object, parse_keys, parse_moment,
-    parse_names, parse_objects, parse_observation, parse_policy, strings, ObjectIn, Refusal,
+    parse_names, parse_objects, parse_observation, parse_policy, strings, Belief, ObjectIn,
+    Refusal,
 };
 
 /// What a schema says to cross this boundary, beside what it says to be
@@ -702,13 +714,17 @@ impl<E: Schema> Replica<E> {
         let mut seen = BTreeSet::new();
         let mut sent = Vec::new();
         let mut prints = Vec::new();
-        for ObjectIn { hash, text } in objects {
+        let mut refused = BTreeMap::new();
+        for ObjectIn { hash, text, belief } in objects {
             let computed = name_of(&text);
             let twice = !seen.insert(hash.clone());
             let named = match Hash::new(hash.clone()) {
                 Ok(name) => {
                     if !twice {
                         prints.push((name, Ok(text.into_bytes())));
+                        if let Belief::Refused(words) = belief {
+                            refused.insert(name, words);
+                        }
                     }
                     true
                 }
@@ -722,12 +738,7 @@ impl<E: Schema> Replica<E> {
             });
         }
         let prints = Arc::new(Dag::from_prints(&schema, prints, sender));
-        let excluded = prints.excluded();
-        let history = if excluded.is_empty() {
-            Arc::clone(&prints)
-        } else {
-            Arc::new(prints.interior())
-        };
+        let (history, excluded) = Replica::believed(&prints, refused);
         let nodes = Replica::order(&sent, &history);
         Replica {
             schema,
@@ -738,6 +749,30 @@ impl<E: Schema> Replica<E> {
             excluded,
             store: None,
         }
+    }
+
+    /// The history that every reading reads, and what it leaves out of
+    /// `prints`: the largest down-set of the objects, less the objects in
+    /// `refused`, which the remote refused, and what rests on them (SPEC
+    /// laws 44 and 201). The history is `prints` itself where nothing is
+    /// left out.
+    fn believed(
+        prints: &Arc<Dag<E>>,
+        refused: BTreeMap<Hash, String>,
+    ) -> (Arc<Dag<E>>, Vec<Excluded>) {
+        let refusing = (!refused.is_empty()).then(|| {
+            let mut believed = Dag::clone(prints);
+            believed.refuse(refused);
+            believed
+        });
+        let read = refusing.as_ref().unwrap_or(prints);
+        let excluded = read.excluded();
+        let history = if excluded.is_empty() {
+            Arc::clone(prints)
+        } else {
+            Arc::new(read.interior())
+        };
+        (history, excluded)
     }
 
     /// The history in causal order. A claimed name that is no name at all
@@ -1099,21 +1134,22 @@ impl<E: Schema> Read<'_, E> {
         match self.excluded.first() {
             None => Ok(self),
             Some(Excluded {
-                name, why: None, ..
-            }) => Err(format!("missing object {}", name.to_hex())),
-            Some(Excluded {
                 name,
-                why: Some(why),
+                why: Absent::NotHeld,
                 ..
-            }) => Err(format!("object {} {}", name.to_hex(), unread(name, why))),
+            }) => Err(format!("missing object {}", name.to_hex())),
+            Some(Excluded { name, why, .. }) => {
+                Err(format!("object {} {}", name.to_hex(), absent(name, why)))
+            }
         }
     }
 
     /// An answer of this reading: `fields`, and `excluded`, what the
     /// history leaves out, `[{name, why, resting}]` in name order, which no
     /// reading answers without. `why` is the parse's refusal of the print
-    /// (or that it does not hash to its name), or `"not held"` for a parent
-    /// no print is; `resting` the objects it leaves out with it, each
+    /// (or that it does not hash to its name), `"was refused by the remote:
+    /// "` and the remote's words, or `"not held"` for a parent no print is;
+    /// `resting` the objects it leaves out with it, each
     /// resting on it through deps or parents.
     fn answer(&self, mut fields: Vec<(&str, Value)>) -> Result<String, Refusal> {
         let excluded = self
@@ -1122,13 +1158,7 @@ impl<E: Schema> Read<'_, E> {
             .map(|out| {
                 object(vec![
                     ("name", json!(out.name.to_hex())),
-                    (
-                        "why",
-                        json!(out
-                            .why
-                            .as_ref()
-                            .map_or_else(|| "not held".to_owned(), |why| unread(&out.name, why))),
-                    ),
+                    ("why", json!(absent(&out.name, &out.why))),
                     ("resting", names(&out.resting)),
                 ])
             })
@@ -1423,6 +1453,15 @@ fn unread(name: &Hash, why: &Unread) -> String {
             computed.to_hex()
         ),
         _ => format!("failed to parse: {}", why.refusal(name)),
+    }
+}
+
+/// Why `name` is no object of the history, as a page words it.
+fn absent(name: &Hash, why: &Absent) -> String {
+    match why {
+        Absent::NotHeld => "not held".to_owned(),
+        Absent::Unread(why) => unread(name, why),
+        Absent::Refused(words) => format!("was refused by the remote: {words}"),
     }
 }
 

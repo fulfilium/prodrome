@@ -8,6 +8,28 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a replica does not believe the objects that the remote refused
+
+- **A row of the objects that a page sends can carry `refused`, the
+  remote's words.** The row is `{hash, text, refused}`, and a row without
+  `refused` is as before. A replica in a page keeps a refused object, and
+  every reading leaves out the object and the objects that rest on it, as it
+  leaves out a print that is no object. So an application that reads the
+  replica draws the item as it was before the refused write. Each reading
+  names the refused object once, in `excluded`, with the words `was refused
+  by the remote: ` and the remote's words, and beside it the objects that
+  rest on it (law 201). `verify` and the reading of several stores
+  (`join`) name it the same way.
+- **`Dag::refuse` is new, and `Excluded::why` is an `Absent`.** The new
+  `Dag::refuse(refused)` leaves each named object out of the history, with
+  the remote's words. It is the one function that every reading of a
+  replica passes through. BREAKING: `Excluded::why` was an
+  `Option<Unread>`, and it is now the enum `Absent`, with the cases
+  `NotHeld` (was `None`), `Unread(why)` (was `Some(why)`) and
+  `Refused(words)`. `verify` of a page does not report a refused object,
+  since the bytes of the object are sound. No stored byte changes, and no
+  row without `refused` reads differently.
+
 ### Added: a horizon for the next change
 
 - **`observe::next_change_before` and `observe::linked_next_change_before`
