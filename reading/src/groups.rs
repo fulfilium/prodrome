@@ -241,7 +241,7 @@ fn shape(groups: &Groups, id: &TodoId, path: &mut Vec<TodoId>) -> Shape {
             let members = group
                 .edges()
                 .iter()
-                .map(|edge| shape(groups, &edge.member, path))
+                .map(|edge| shape(groups, edge.member.todo(), path))
                 .collect();
             path.pop();
             Shape::Group {

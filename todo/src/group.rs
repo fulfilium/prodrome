@@ -1,17 +1,20 @@
 //! A group of todos, as the todo schema stores it.
 //!
 //! A group is an ordinary todo whose spec is a `Mean` (SPEC §7) over
-//! references to its members. The member's weight is the weight of its row
-//! in the `Mean`, and the member's offset is an `Offset` around its
-//! reference. The exponent of the `Mean` is the group's rule.
+//! references to its members. A member is a todo of the group's store, a
+//! `Ref`, or a todo of another store, a `RefIn`. The member's weight is the
+//! weight of its row in the `Mean`, and the member's offset is an `Offset`
+//! around its reference. The exponent of the `Mean` is the group's rule.
 //!
 //! This module reads no history and evaluates no term. It builds the term of
 //! a group, parses a term back into a group, and writes the group's rule as
 //! words.
 
+use std::fmt;
+
 use prodrome_data::event::TodoId;
 use prodrome_data::instant::FplError;
-use prodrome_term::fpl::{mk_mean, mk_offset, mk_ref};
+use prodrome_term::fpl::{mk_mean, mk_offset, mk_ref, mk_ref_in};
 use prodrome_term::term::{KernelF, Member, Term, TermF};
 
 /// The exponent of the rule "all of": the weakest member counts most. A
@@ -22,12 +25,64 @@ pub const ALL_OF: f64 = -4.0;
 /// member can make up for a weak one.
 const MOST_OF: f64 = 0.0;
 
+/// The todo that an edge names, as the term of the group writes its
+/// reference.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Referent {
+    /// `Ref(todo)`: a todo of the store of the group.
+    Here(TodoId),
+    /// `RefIn(store, todo)`: a todo of another store. The store is a
+    /// genesis, or a name that the reader declares for one (SPEC §7.2).
+    In { store: TodoId, todo: TodoId },
+}
+
+impl Referent {
+    /// The key of the todo in its store.
+    #[must_use]
+    pub fn todo(&self) -> &TodoId {
+        match self {
+            Referent::Here(todo) | Referent::In { todo, .. } => todo,
+        }
+    }
+
+    /// The store that the reference names: `None` for a todo of the store
+    /// of the group.
+    #[must_use]
+    pub fn store(&self) -> Option<&TodoId> {
+        match self {
+            Referent::Here(_) => None,
+            Referent::In { store, .. } => Some(store),
+        }
+    }
+
+    /// The reference that stores the target.
+    fn reference(&self) -> Result<Term, FplError> {
+        match self {
+            Referent::Here(todo) => mk_ref(todo.as_str().to_owned()),
+            Referent::In { store, todo } => {
+                mk_ref_in(store.as_str().to_owned(), todo.as_str().to_owned())
+            }
+        }
+    }
+}
+
+/// The key of a todo of the group's store, and `store/key` for a todo of
+/// another store.
+impl fmt::Display for Referent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Referent::Here(todo) => write!(f, "{todo}"),
+            Referent::In { store, todo } => write!(f, "{store}/{todo}"),
+        }
+    }
+}
+
 /// A member of a group, with the two numbers that sit on the edge from the
 /// group to the member.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Edge {
-    /// The todo that the edge names, a todo of the same store.
-    pub member: TodoId,
+    /// The todo that the edge names.
+    pub member: Referent,
     /// How much the member counts beside the other members. It is finite
     /// and greater than 0.
     pub weight: f64,
@@ -38,11 +93,11 @@ pub struct Edge {
 }
 
 impl Edge {
-    /// An edge with weight 1 and offset 0.
+    /// An edge with weight 1 and offset 0 to a todo of the group's store.
     #[must_use]
     pub fn to(member: TodoId) -> Edge {
         Edge {
-            member,
+            member: Referent::Here(member),
             weight: 1.0,
             offset: 0.0,
         }
@@ -80,7 +135,7 @@ impl Group {
         }
         let children = edges
             .iter()
-            .map(|edge| mk_ref(edge.member.as_str().to_owned()))
+            .map(|edge| edge.member.reference())
             .collect::<Result<Vec<_>, _>>()?;
         let term = Group::term_over(exponent, &edges, children)?;
         Ok(Group {
@@ -118,7 +173,7 @@ impl Group {
     ///
     /// Refuses a member that `members` names twice, a member that the group
     /// does not hold, and a removal that leaves no member.
-    pub fn without(&self, members: &[TodoId]) -> Result<Group, FplError> {
+    pub fn without(&self, members: &[Referent]) -> Result<Group, FplError> {
         for (index, member) in members.iter().enumerate() {
             if members[..index].contains(member) {
                 return Err(FplError(format!("the member {member} is named twice")));
@@ -139,9 +194,9 @@ impl Group {
     }
 
     /// The group that `term` is, where it has the form of [`Group::term`]:
-    /// a `Mean` whose members are references to todos of this store, each
-    /// one bare or under an `Offset` in `[0, 1]`, with no member named
-    /// twice.
+    /// a `Mean` whose members are references to todos, of this store or of
+    /// another, each one bare or under an `Offset` in `[0, 1]`, with no
+    /// member named twice.
     #[must_use]
     pub fn of_term(term: &Term) -> Option<Group> {
         let TermF::Kernel(KernelF::Mean { members, p }) = term.out() else {
@@ -157,17 +212,22 @@ impl Group {
                     }
                 };
                 match reference.out() {
-                    TermF::Ref {
-                        store: None,
-                        entity,
-                    } => Some(Edge {
-                        member: TodoId::new(entity.as_str()).ok()?,
-                        weight: member.weight,
-                        offset,
-                    }),
-                    TermF::Ref { store: Some(_), .. } | TermF::Kernel(_) | TermF::Call { .. } => {
-                        None
+                    TermF::Ref { store, entity } => {
+                        let todo = TodoId::new(entity.as_str()).ok()?;
+                        let target = match store {
+                            None => Referent::Here(todo),
+                            Some(store) => Referent::In {
+                                store: TodoId::new(store.as_str()).ok()?,
+                                todo,
+                            },
+                        };
+                        Some(Edge {
+                            member: target,
+                            weight: member.weight,
+                            offset,
+                        })
                     }
+                    TermF::Kernel(_) | TermF::Call { .. } => None,
                 }
             })
             .collect::<Option<Vec<Edge>>>()?;
@@ -252,7 +312,7 @@ impl Group {
             if index > 0 {
                 words.push_str(", ");
             }
-            words.push_str(edge.member.as_str());
+            words.push_str(&edge.member.to_string());
             let mut notes = Vec::new();
             if edge.weight != 1.0 {
                 notes.push(format!("weight {}", edge.weight));
@@ -291,7 +351,7 @@ mod tests {
 
     fn edge(member: &str, weight: f64, offset: f64) -> Edge {
         Edge {
-            member: id(member),
+            member: Referent::Here(id(member)),
             weight,
             offset,
         }
@@ -304,6 +364,29 @@ mod tests {
             .with(vec![edge("a", 2.0, 0.0), Edge::to(id("c"))])
             .expect("valid");
         assert_eq!(more.rule(), "all of a (weight 2), b, c");
+    }
+
+    #[test]
+    fn a_member_of_another_store_is_read_back_and_named_with_its_store() {
+        let there = Referent::In {
+            store: id("theirs"),
+            todo: id("b"),
+        };
+        let group = Group::new(
+            ALL_OF,
+            vec![
+                Edge::to(id("a")),
+                Edge {
+                    member: there.clone(),
+                    weight: 2.0,
+                    offset: 0.3,
+                },
+            ],
+        )
+        .expect("valid");
+        assert_eq!(Group::of_term(group.term()), Some(group.clone()));
+        assert_eq!(group.rule(), "all of a, theirs/b (weight 2, offset 0.3)");
+        assert!(group.without(&[there]).is_ok());
     }
 
     #[test]
@@ -322,10 +405,11 @@ mod tests {
     #[test]
     fn a_group_refuses_a_removal_that_the_group_cannot_make() {
         let group = Group::new(ALL_OF, vec![Edge::to(id("a")), Edge::to(id("b"))]).expect("valid");
-        assert!(group.without(&[id("a"), id("a")]).is_err());
-        assert!(group.without(&[id("c")]).is_err());
-        assert!(group.without(&[id("a"), id("b")]).is_err());
-        let fewer = group.without(&[id("a")]).expect("valid");
+        let here = |text: &str| Referent::Here(id(text));
+        assert!(group.without(&[here("a"), here("a")]).is_err());
+        assert!(group.without(&[here("c")]).is_err());
+        assert!(group.without(&[here("a"), here("b")]).is_err());
+        let fewer = group.without(&[here("a")]).expect("valid");
         assert_eq!(fewer.rule(), "all of b");
     }
 
@@ -344,14 +428,14 @@ mod tests {
         // comes back last, as `with` puts a new member.
         let last = group.edges()[2].clone();
         let again = group
-            .without(&[id("c")])
+            .without(&[Referent::Here(id("c"))])
             .expect("valid")
             .with(vec![last])
             .expect("valid");
         assert_eq!(again, group);
         let first = group.edges()[0].clone();
         let moved = group
-            .without(&[id("a")])
+            .without(&[Referent::Here(id("a"))])
             .expect("valid")
             .with(vec![first])
             .expect("valid");

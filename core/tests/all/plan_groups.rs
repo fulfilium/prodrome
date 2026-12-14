@@ -14,7 +14,7 @@ use prodrome::event::{
     Move, TodoEvent,
 };
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
-use prodrome::group::{Edge, Group, ALL_OF};
+use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::groups::{in_force, Groups, Plan, Root};
 use prodrome::plan::{self, Action, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
@@ -57,7 +57,7 @@ fn group(edges: Vec<Edge>) -> Term {
 
 fn edge(member: &str, offset: f64) -> Edge {
     Edge {
-        member: id(member),
+        member: Referent::Here(id(member)),
         weight: 1.0,
         offset,
     }
@@ -358,7 +358,7 @@ proptest! {
         let edges: Vec<Edge> = members
             .iter()
             .zip(numbers)
-            .map(|(member, (weight, offset))| Edge { member: id(member), weight, offset })
+            .map(|(member, (weight, offset))| Edge { member: Referent::Here(id(member)), weight, offset })
             .collect();
         let group = Group::new(exponent, edges).expect("valid");
         prop_assert_eq!(Group::of_term(group.term()), Some(group.clone()));

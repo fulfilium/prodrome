@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_term::term::Term;
 use prodrome_todo::event::TodoId;
-use prodrome_todo::group::Group;
+use prodrome_todo::group::{Group, Referent};
 
 use super::Root;
 
@@ -28,12 +28,18 @@ impl Groups {
         let groups: BTreeMap<TodoId, Group> = terms
             .into_iter()
             .filter_map(|(id, term)| Some((id, Group::of_term(term)?)))
+            .filter(|(_, group)| {
+                group
+                    .edges()
+                    .iter()
+                    .all(|edge| matches!(edge.member, Referent::Here(_)))
+            })
             .collect();
         let mut above: BTreeMap<TodoId, BTreeSet<TodoId>> = BTreeMap::new();
         for (id, group) in &groups {
             for edge in group.edges() {
                 above
-                    .entry(edge.member.clone())
+                    .entry(edge.member.todo().clone())
                     .or_default()
                     .insert(id.clone());
             }
