@@ -248,7 +248,7 @@ $ prodrome list --groups --at 2026-09-14T12:00:00
 
 The command `prodrome list` without a root prints the list of the first
 example, and `--json` does not change. A program that uses the library reads
-the same groups with `prodrome::groups::Plan::read`, and it builds a group
+the same groups with `prodrome::groups::Plan::read_with`, and it builds a group
 with `prodrome::group::Group`.
 
 ### Reading the store from a program

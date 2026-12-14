@@ -2809,7 +2809,8 @@ with the reading of the term up to and at `deadline`, and after it answers
 `Missed`.
 
 The tree is an expanded term (§7.5). Each reference names a situation by its
-store, `None` for a `Ref`, and its entity. A reference reads `∅` at every
+prodrome and its entity: a `Ref` names the legacy chain, and a `RefIn` names
+the prodrome of the genesis that it holds. A reference reads `∅` at every
 instant where the objective holds no such situation, and a call that did not
 expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
@@ -2908,15 +2909,17 @@ action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
-the todos of its store, its members. A member is a reference, or a reference
+todos, its members. A member is a `Ref` to a todo of the store of the group,
+or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
 under an `Offset` with `δ` in `[0, 1]`. The weight of the member is the
 weight of its row, and its offset is `δ`. The reference of a member that is
 a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
-its own member, at any depth, reads `∅` in its own place. The ROOT of a store
-is the one group that no group names as a member. A store has no root where
-it has no group, where each group is named, or where two or more groups are
-not named. The exponent −4 is the rule "all of", and the exponent 0 is the
+its own member, at any depth, also across stores, reads `∅` in its own place.
+The ROOT of a store is the one group of the store that no group of the store
+names as a member. A group of another store does not count: only the groups
+of the store decide its root. A store has no root where it has no group,
+where each group is named, or where two or more groups are not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
 each open todo against the root, over the situations that the program
@@ -2934,7 +2937,55 @@ instant of the reading, and where that function does not link, it is not
 counted in the tree. A todo that no group names has the price 1. A group and a
 situation have no price.
 
-Laws 146 to 148, 151, 154, 157 to 159, 161 to 166 and 169 to 173.
+**A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
+Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
+a genesis and a key of that store. The key of a situation or of an action in
+the kernel is a node, where the legacy chain stands for the store that has no
+genesis.
+
+The READING of a node `n = (g, k)` in `U` at the instant `t` is:
+
+- the level of the situation at `t`, where `k` is a situation of a member;
+- the mean, with the offset of each edge, of the readings of the members of
+  `k`, where `k` is a component of a member. A component is a group. An
+  unqualified `Ref(k')` in a component of `g` names the node `(g, k')`, and
+  `RefIn(h, k')` names the node `(h, k')`;
+- `∅`, where `g` is not a member of `U`, and where the member `g` holds no
+  `k`.
+
+`∅` is the identity of a mean, so a member that reads `∅` is left out of the
+mean. A loop across stores reads `∅`, as a loop in one store does.
+
+An OBJECTIVE `O` is any node that is a component of any member. The ROOT of a
+member `S`, `root(S)`, is the one component of `S` that no component of `S`
+names. The ACTIONS of `S`, `actions(S)`, are the open todos of `S` that are
+neither situations nor components. The moves of an action name keys of its
+own store only. `actions(U)` is the union of `actions(S)` for each member `S`
+of `U`. The price of an action `a` under `O` is the quotient of this section,
+over the tree of `O`:
+
+```
+price_U(a, O) = value_U(O, ∅) / E_{U,O}(a)
+```
+
+The default objective of an action is the root of its own store.
+
+The function `Plan::read_with` of `prodrome-reading` reads a universe. It
+takes the rows of each member, the set of stores of `view::stores_with`
+(§7.2) that reads the names of the stores, the todos that are situations
+(`Moves::of` gives the todos that the effects of each store move), the
+objective, and the instant of the reading. A member of a group that the set
+does not hold reads `∅`, and `Plan::lacks` names its store and its entity, as
+`lacks` of §7.2 does. A todo of a member that no row of the set holds reads
+`∅`. A reader that finds no one root in a store gives no objective, and
+`Plan::read_unpriced` gives the readings of the groups and no price.
+
+A reading of one store through other stores writes nothing in them. The
+functions of this section take rows and a set of stores, and no handle that
+can append, so the types hold this property, and no test checks it.
+
+Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173 and 194 to
+198.
 
 ## 8. Types an implementation must have
 
@@ -5592,6 +5643,40 @@ Laws 190 to 193 are the entries of a todo (§4, §6).
     nearest first and in id order at one distance, and a retired entry
     reaches no todo.
     `entries.rs::an_entry_reaches_exactly_the_todos_below_it`.
+
+Laws 194 to 198 are the plan over a set of stores (§7.6).
+
+194. **One store is an instance.** For a universe of one store `S` and any
+    group `O` of `S`, the reading of each group of `S` and the price of each
+    action of `S` under `O` are the reading and the price of the kernel over
+    the tree of `O`, with the todos named by their keys alone, as the plan of
+    one store named them. They are equal to the last bit. Where `S` has a
+    root, `O` can be the root.
+    `plan_groups.rs::law_194_one_store_is_an_instance`.
+
+195. **A referrer changes nothing.** Adding a store `R` that no store of the
+    universe names leaves unchanged the reading of each node, the root of each
+    store, and the price of each action of the universe under each objective
+    of the universe.
+    `plan_groups.rs::law_195_a_referrer_changes_nothing`.
+
+196. **A qualified member is its term, qualified.** Let `O` be a group with a
+    member `RefIn(h, k)`, where `k` is a group of `h` whose members are
+    situations. Replacing that member with the term of `k`, in which each
+    unqualified reference is qualified by `h`, leaves the value of `O` and the
+    price of each action unchanged.
+    `plan_groups.rs::law_196_a_qualified_member_is_its_term_qualified`.
+
+197. **The absent store is the identity.** If the store `h` is not a member of
+    the universe, the reading of `O` is the reading of `O` with each member
+    that names `h` removed, at every depth, and each price is that of the
+    group with those members removed. The lacks of the reading name `h` where
+    the tree of `O` reaches a member that names `h`, and name it nowhere else.
+    `plan_groups.rs::law_197_the_absent_store_is_the_identity`.
+
+198. **An action outside the objective has the price 1.** If the tree of `O`
+    names no situation that an action `a` moves, then `price_U(a, O) = 1`.
+    `plan_groups.rs::law_198_an_action_outside_the_objective_has_the_price_1`.
 
 ## 10. Non-goals
 
