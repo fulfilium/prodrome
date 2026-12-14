@@ -1,40 +1,58 @@
-//! The groups of a store, its root, and the price of each open todo against
-//! the root (`docs/design-plan-value.md`).
+//! The groups of a set of stores, their roots, and the price of each open
+//! todo under an objective (`docs/design-plan-value.md`, SPEC §7.6).
 //!
-//! A group is a todo whose spec in force is a [`Group`]. A group that no
-//! group names is a root. Where a store has one root, each open todo has a
-//! price: the price that the kernel's [`Objective`] gives it over the tree of
-//! the root. This module builds the tree and the state of each todo from the
-//! entries of a fold, and it calls the kernel to evaluate them. It adds no
-//! evaluator.
+//! A group is a todo whose spec in force is a [`Group`]. A todo of the set
+//! is a [`Located`]: the store that holds it, and its id. The members of a
+//! group can be todos of other stores. A group that no group of its store
+//! names is the root of that store. The objective of a plan is any group,
+//! and the price that the kernel's [`Objective`] gives an open todo is over
+//! the tree of that group. This module builds the tree and the state of
+//! each todo from the entries of a fold, and it calls the kernel to evaluate
+//! them. It adds no evaluator.
 //!
 //! The reader chooses which todos are situations. A situation that is not
 //! open reads 1, as the price of a resolved todo is a flat 1.0 in the fold.
 //! An open situation reads its function at the instant of the reading, and
 //! an open situation whose function does not link at that instant is not
-//! counted in the tree. Each open todo that is not a situation is an action
-//! with the effects in force of its effects register, and it has a price.
+//! counted in the tree. Each open todo that is not a situation or a group is
+//! an action with the effects in force of its effects register, and it has a
+//! price.
+//!
+//! The functions take rows and a set of stores to read them against, and no
+//! handle that can append: a reading of other stores writes nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use prodrome_data::instant::FplError;
-use prodrome_fpl::fpl::{Env, Instant, Prodrome};
+use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
-use prodrome_term::fpl::{mk_absent, mk_ref};
+use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
+use crate::fold;
 use crate::view::Entry;
 
 mod moves;
 mod set;
 
-pub use moves::moved;
+pub use moves::Moves;
 pub use set::Groups;
 
-/// The group that no group names.
+/// A todo of a set of stores: the prodrome that holds it, a genesis or the
+/// legacy chain, and its id.
+pub type Located = (Prodrome, TodoId);
+
+/// The todo that `entry` is in a set of stores: the prodrome of its genesis,
+/// and its key.
+#[must_use]
+pub fn located<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Located {
+    (fold::prodrome_of(entry.genesis.as_ref()), entry.key.clone())
+}
+
+/// The group of a store that no group of the store names.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Root {
     /// The store has no group, or each group is named by a group.
@@ -51,12 +69,14 @@ pub enum Root {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     /// A member that is not a group.
-    Leaf(TodoId),
-    /// A group that is its own member, at any depth. The tree stops here and
-    /// reads `∅` in its place.
-    Loop(TodoId),
+    Leaf(Located),
+    /// A group that is its own member, at any depth, also across stores.
+    /// The tree stops here and reads `∅` in its place.
+    Loop(Located),
+    /// A member that no store of the set holds. It reads `∅`.
+    Lacking(Lack),
     Group {
-        id: TodoId,
+        at: Located,
         group: Group,
         /// The shape of each member of `group`, in the order of its edges.
         members: Vec<Shape>,
@@ -64,25 +84,27 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// The todo at the top of the shape.
+    /// The todo at the top of the shape, where the set holds one.
     #[must_use]
-    pub fn id(&self) -> &TodoId {
+    pub fn at(&self) -> Option<&Located> {
         match self {
-            Shape::Leaf(id) | Shape::Loop(id) | Shape::Group { id, .. } => id,
+            Shape::Leaf(at) | Shape::Loop(at) | Shape::Group { at, .. } => Some(at),
+            Shape::Lacking(_) => None,
         }
     }
 
     /// The tree as one term: each subgroup stands in the place of the
-    /// reference to it, and a loop reads `∅`. The references that remain name
-    /// the todos that are not groups.
+    /// reference to it, and a loop and a lack read `∅`. The references that
+    /// remain name the todos that are not groups, each as [`kernel::leaf`]
+    /// names it.
     ///
     /// # Errors
     ///
     /// A term that a smart constructor refuses.
     pub fn term(&self) -> Result<Term, FplError> {
         match self {
-            Shape::Leaf(id) => mk_ref(id.as_str().to_owned()),
-            Shape::Loop(_) => Ok(mk_absent()),
+            Shape::Leaf(at) => kernel::leaf(&key_of(at)),
+            Shape::Loop(_) | Shape::Lacking(_) => Ok(mk_absent()),
             Shape::Group { group, members, .. } => group.term_with(
                 members
                     .iter()
@@ -91,15 +113,37 @@ impl Shape {
             ),
         }
     }
+
+    /// The members that no store of the set holds, in the order of the
+    /// tree, each once.
+    #[must_use]
+    pub fn lacks(&self) -> Vec<Lack> {
+        let mut found = Vec::new();
+        self.collect_lacks(&mut found);
+        found
+    }
+
+    fn collect_lacks(&self, found: &mut Vec<Lack>) {
+        match self {
+            Shape::Leaf(_) | Shape::Loop(_) => {}
+            Shape::Lacking(lack) if !found.contains(lack) => found.push(lack.clone()),
+            Shape::Lacking(_) => {}
+            Shape::Group { members, .. } => {
+                for member in members {
+                    member.collect_lacks(found);
+                }
+            }
+        }
+    }
 }
 
-/// The groups of a reading, its root, the price of each open todo against
-/// the root, and the reading of each group.
+/// The groups of a set of stores, the price of each open todo under an
+/// objective, and the reading of each group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     groups: Groups,
-    prices: BTreeMap<TodoId, f64>,
-    readings: BTreeMap<TodoId, Option<f64>>,
+    prices: BTreeMap<Located, f64>,
+    readings: BTreeMap<Located, Option<f64>>,
 }
 
 /// The term in force at `now` of the function `spec` of a todo.
@@ -112,166 +156,230 @@ pub fn in_force(spec: &Term, now: Instant) -> &Term {
 }
 
 impl Plan {
-    /// The plan of `entries`, a fold at `now`, read against `env`, the
-    /// environment of the store's prodrome, with the todos `situations` as
-    /// its situations ([`moved`] gives the todos that the effects of a store
-    /// move).
+    /// The plan of `set`, the rows of the stores of a universe, each a fold
+    /// at `now` read against `against`, the set of those stores
+    /// ([`crate::view::stores_with`]), with the todos that `moves` holds as
+    /// its situations ([`Moves::of`] gives the todos that the effects of
+    /// each store move). The prices are under `objective`, a group of any
+    /// store of the set.
     ///
-    /// The price of an open todo that is not a situation is the price of its
-    /// action under the empty plan ([`Objective::price_of`]). A group has no
-    /// price. An action whose effects register holds several candidates,
-    /// because two writers revised it, has the least price over its
-    /// candidates, and the other actions read their first candidate
-    /// meanwhile. The reading of a group is the value of the tree below it
-    /// ([`Objective::value`]), `None` where no member counts.
+    /// A todo of the set is a node: the genesis of its store and its key.
+    /// A member of a group that is a `Ref` names a todo of the group's own
+    /// store, and a `RefIn` names a todo of the store that `against` reads
+    /// for the name. A member that `against` does not hold reads `∅`, and
+    /// [`Plan::lacks`] names it. A loop of groups across stores reads `∅` as
+    /// a loop in one store does.
     ///
-    /// The prices are empty unless the store has one root.
+    /// The price of an open todo that is not a situation or a group is the
+    /// price of its action under the empty plan ([`Objective::price_of`]),
+    /// whichever store holds the todo. A group has no price. An action whose
+    /// effects register holds several candidates, because two writers
+    /// revised it, has the least price over its candidates, and the other
+    /// actions read their first candidate meanwhile. The reading of a group
+    /// is the value of the tree below it ([`Objective::value`]), `None`
+    /// where no member counts.
     ///
     /// # Errors
     ///
     /// A term that a smart constructor refuses. The terms are built from
     /// groups that [`Group::new`] checked, so no store gives one.
-    pub fn read<P: Payload>(
-        entries: &[Entry<TodoEvent<P>>],
-        env: &Env,
+    pub fn read_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        objective: &Located,
         now: Instant,
-        situations: &BTreeSet<TodoId>,
+        moves: &Moves,
+        against: &Stores,
     ) -> Result<Plan, FplError> {
-        let groups = Groups::of(
-            entries
-                .iter()
-                .filter(|entry| entry.is_open())
-                .map(|entry| (entry.key.clone(), in_force(entry.spec(), now))),
-        );
-        let state = moves::state(situations, entries, &groups, now)?;
-        let none = kernel::Plan::new();
-        let tree_of = |id: &TodoId| -> Result<Expanded, FplError> {
-            let term = shape(&groups, id, &mut Vec::new()).term()?;
-            Ok(expand(&term, Bodies::none(), LIMIT))
-        };
-        let mut readings = BTreeMap::new();
-        for id in groups.ids() {
-            let tree = tree_of(id)?;
-            readings.insert(
-                id.clone(),
-                objective(&tree, &state.situations, &state.actions, env, now).value(&none),
-            );
-        }
-        let mut prices = BTreeMap::new();
-        if let Root::One(top) = groups.root() {
-            let tree = tree_of(top)?;
-            let price = |actions: &kernel::Actions, left: &[kernel::Key]| {
-                objective(&tree, &state.situations, actions, env, now).price_of(&none, left)
-            };
-            for (id, left) in &state.priced {
-                let rivals = left.iter().flat_map(|key| {
-                    state
-                        .rivals
-                        .get(key)
-                        .into_iter()
-                        .flatten()
-                        .map(move |rival| (key, rival))
-                });
-                let least = rivals.fold(price(&state.actions, left), |least, (key, rival)| {
-                    least.min(price(&state.actions.replacing(key, rival.clone()), left))
-                });
-                prices.insert(id.clone(), least);
-            }
-        }
-        Ok(Plan {
-            groups,
-            prices,
-            readings,
-        })
+        let world = World::of(set, now, moves, against)?;
+        let prices = world.prices(objective)?;
+        world.into_plan(prices)
     }
 
-    /// The group that no group names.
+    /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:
+    /// the readings of the groups, and no price. A reader that finds no one
+    /// root in a store has no objective to give.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`].
+    pub fn read_unpriced<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+    ) -> Result<Plan, FplError> {
+        World::of(set, now, moves, against)?.into_plan(BTreeMap::new())
+    }
+
+    /// The group of `store` that no group of `store` names.
     #[must_use]
-    pub fn root(&self) -> &Root {
-        self.groups.root()
+    pub fn root(&self, store: &Prodrome) -> Root {
+        self.groups.root(store)
     }
 
     /// The group that the todo is, where it is one.
     #[must_use]
-    pub fn group(&self, id: &TodoId) -> Option<&Group> {
-        self.groups.group(id)
+    pub fn group(&self, at: &Located) -> Option<&Group> {
+        self.groups.group(at)
     }
 
-    /// The groups that name the todo `id` as a member, in id order. See
+    /// The groups that name the todo `at` as a member. See
     /// [`Groups::groups_of`].
-    pub fn groups_of(&self, id: &TodoId) -> impl Iterator<Item = &TodoId> {
-        self.groups.groups_of(id)
+    pub fn groups_of(&self, at: &Located) -> impl Iterator<Item = &Located> {
+        self.groups.groups_of(at)
     }
 
-    /// The tree below the group `id`, where `id` is a group.
+    /// The tree below the group `at`, where `at` is a group.
     #[must_use]
-    pub fn shape(&self, id: &TodoId) -> Option<Shape> {
-        self.groups.group(id).is_some().then(|| self.shape_of(id))
+    pub fn shape(&self, at: &Located) -> Option<Shape> {
+        self.groups
+            .group(at)
+            .is_some()
+            .then(|| shape(&self.groups, at, &mut Vec::new()))
     }
 
-    /// The price of the open todo `id` against the root. A low price means
-    /// that the todo is urgent. The todo has none where the store has no one
-    /// root, where the todo is not open, and where its function does not
-    /// link.
+    /// The price of the open todo `at` under the objective. A low price
+    /// means that the todo is urgent. The todo has none where the plan has
+    /// no objective, where the todo is not open, and where its function
+    /// does not link.
     #[must_use]
-    pub fn price(&self, id: &TodoId) -> Option<f64> {
-        self.prices.get(id).copied()
+    pub fn price(&self, at: &Located) -> Option<f64> {
+        self.prices.get(at).copied()
     }
 
-    /// The reading of the group `id`: the value of the tree below it, over
-    /// the next 32 days. `None` where `id` is no group, and where no member
+    /// The reading of the group `at`: the value of the tree below it, over
+    /// the next 32 days. `None` where `at` is no group, and where no member
     /// of the group counts.
     #[must_use]
-    pub fn reading(&self, id: &TodoId) -> Option<f64> {
-        self.readings.get(id).copied().flatten()
+    pub fn reading(&self, at: &Located) -> Option<f64> {
+        self.readings.get(at).copied().flatten()
     }
 
-    fn shape_of(&self, id: &TodoId) -> Shape {
-        shape(&self.groups, id, &mut Vec::new())
+    /// The members that no store of the set holds, which the tree below the
+    /// group `at` reads as `∅`. See [`Shape::lacks`].
+    #[must_use]
+    pub fn lacks(&self, at: &Located) -> Vec<Lack> {
+        self.shape(at).map_or_else(Vec::new, |shape| shape.lacks())
     }
 }
 
-/// The shape below `id`, where `path` holds the groups from the top to it.
-fn shape(groups: &Groups, id: &TodoId, path: &mut Vec<TodoId>) -> Shape {
-    match groups.group(id) {
-        None => Shape::Leaf(id.clone()),
-        Some(_) if path.contains(id) => Shape::Loop(id.clone()),
-        Some(group) => {
-            path.push(id.clone());
-            let members = group
-                .edges()
+/// What a plan reads, before it prices: the groups of the set, the state of
+/// its todos, and the environments of its stores.
+struct World<'a> {
+    groups: Groups,
+    state: moves::State,
+    env: Env,
+    envs: Vec<(Prodrome, &'a Env)>,
+    now: Instant,
+}
+
+impl<'a> World<'a> {
+    fn of<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        now: Instant,
+        moves: &Moves,
+        against: &'a Stores,
+    ) -> Result<World<'a>, FplError> {
+        let groups = Groups::read(set, now, against);
+        let state = moves::state(moves, set, &groups, now)?;
+        Ok(World {
+            groups,
+            state,
+            env: Env::default(),
+            envs: against
+                .members()
+                .map(|(prodrome, member)| (prodrome.clone(), &member.env))
+                .collect(),
+            now,
+        })
+    }
+
+    /// The kernel's objective over `tree`, at the default exponent.
+    fn objective<'t>(&'t self, tree: &'t Expanded, actions: &'t kernel::Actions) -> Objective<'t> {
+        Objective {
+            tree,
+            situations: &self.state.situations,
+            actions,
+            env: &self.env,
+            envs: &self.envs,
+            now: self.now,
+            exponent: PLAN_EXPONENT,
+        }
+    }
+
+    /// The tree below `at` as the kernel reads it.
+    fn tree_of(&self, at: &Located) -> Result<Expanded, FplError> {
+        let term = shape(&self.groups, at, &mut Vec::new()).term()?;
+        Ok(expand(&term, Bodies::none(), LIMIT))
+    }
+
+    /// The price of each open action under the objective.
+    fn prices(&self, objective: &Located) -> Result<BTreeMap<Located, f64>, FplError> {
+        let tree = self.tree_of(objective)?;
+        let none = kernel::Plan::new();
+        let price = |actions: &kernel::Actions, left: &[kernel::Key]| {
+            self.objective(&tree, actions).price_of(&none, left)
+        };
+        let mut prices = BTreeMap::new();
+        for at in &self.state.priced {
+            let key = key_of(at);
+            let left = std::slice::from_ref(&key);
+            let rivals = self.state.rivals.get(&key).into_iter().flatten();
+            let least = rivals.fold(price(&self.state.actions, left), |least, rival| {
+                least.min(price(
+                    &self.state.actions.replacing(&key, rival.clone()),
+                    left,
+                ))
+            });
+            prices.insert(at.clone(), least);
+        }
+        Ok(prices)
+    }
+
+    fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {
+        let none = kernel::Plan::new();
+        let mut readings = BTreeMap::new();
+        for at in self.groups.nodes() {
+            let tree = self.tree_of(at)?;
+            readings.insert(
+                at.clone(),
+                self.objective(&tree, &self.state.actions).value(&none),
+            );
+        }
+        Ok(Plan {
+            groups: self.groups,
+            prices,
+            readings,
+        })
+    }
+}
+
+/// The shape below `at`, where `path` holds the groups from the top to it.
+fn shape(groups: &Groups, at: &Located, path: &mut Vec<Located>) -> Shape {
+    match groups.held(at) {
+        None => Shape::Leaf(at.clone()),
+        Some(_) if path.contains(at) => Shape::Loop(at.clone()),
+        Some(held) => {
+            path.push(at.clone());
+            let members = held
+                .members
                 .iter()
-                .map(|edge| shape(groups, edge.member.todo(), path))
+                .map(|member| match member {
+                    Ok(member) => shape(groups, member, path),
+                    Err(lack) => Shape::Lacking(lack.clone()),
+                })
                 .collect();
             path.pop();
             Shape::Group {
-                id: id.clone(),
-                group: group.clone(),
+                at: at.clone(),
+                group: held.group.clone(),
                 members,
             }
         }
     }
 }
 
-/// The kernel's objective over `tree`, at the default exponent.
-fn objective<'a>(
-    tree: &'a Expanded,
-    situations: &'a kernel::Situations,
-    actions: &'a kernel::Actions,
-    env: &'a Env,
-    now: Instant,
-) -> Objective<'a> {
-    Objective {
-        tree,
-        situations,
-        actions,
-        env,
-        envs: &[],
-        now,
-        exponent: PLAN_EXPONENT,
-    }
-}
-
-fn key_of(id: &TodoId) -> kernel::Key {
-    kernel::Key::new(Prodrome::Legacy, id.as_str())
+/// The key that the kernel names the todo `at` by.
+fn key_of(at: &Located) -> kernel::Key {
+    kernel::Key::new(at.0.clone(), at.1.as_str())
 }

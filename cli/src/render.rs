@@ -9,7 +9,7 @@ use prodrome::event::TodoId;
 use prodrome::fold::Kind;
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
 use prodrome::group::Group;
-use prodrome::groups::{in_force, Plan, Root, Shape};
+use prodrome::groups::{in_force, located, Located, Plan, Root, Shape};
 use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order_by, Confidence, Loop, Price, Provisional, Standing, Unlinked};
@@ -38,7 +38,7 @@ fn said(price: &Price, home: &Genesis, names: &Named) -> String {
 /// the plan has one, else the row's own reading: `∅` for absent, `—` for a
 /// function that does not link.
 fn column(plan: &Plan, entry: &Row) -> String {
-    match (plan.price(&entry.key), entry.value()) {
+    match (plan.price(&located(entry)), entry.value()) {
         (Some(price), _) => format!("{price:.3}"),
         (None, Ok(Some(value))) => format!("{value:.3}"),
         (None, Ok(None)) => "  ∅  ".to_owned(),
@@ -49,8 +49,9 @@ fn column(plan: &Plan, entry: &Row) -> String {
 /// The number that orders a row in `list`: its price against the root where
 /// the store has a root, else the row's own reading.
 fn number(plan: &Plan, entry: &Row) -> Option<f64> {
-    match plan.root() {
-        Root::One(_) => plan.price(&entry.key),
+    let at = located(entry);
+    match plan.root(&at.0) {
+        Root::One(_) => plan.price(&at),
         Root::Several(_) | Root::Missing => entry.value().ok().flatten(),
     }
 }
@@ -150,7 +151,7 @@ fn open_rows<'a>(reading: &'a Reading, plan: &Plan) -> Vec<&'a Row> {
 /// the store has a root, the root that the prices are against. `then` ends
 /// the line, after the root.
 fn header(reading: &Reading, plan: &Plan, open: usize, then: &str) -> String {
-    let priced = match plan.root() {
+    let priced = match plan.root(&reading.home()) {
         Root::One(root) => format!(" — priced against the root {root}"),
         Root::Several(_) | Root::Missing => String::new(),
     };
@@ -168,9 +169,10 @@ fn header(reading: &Reading, plan: &Plan, open: usize, then: &str) -> String {
 /// no group names come last. Where the store has no root, this is the list
 /// of [`list`].
 pub fn groups(reading: &Reading, plan: &Plan, waits: &mut Waits) -> String {
-    let tops: Vec<&TodoId> = match plan.root() {
-        Root::One(root) => vec![root],
-        Root::Several(roots) => roots.iter().collect(),
+    let home = reading.home();
+    let tops: Vec<Located> = match plan.root(&home) {
+        Root::One(root) => vec![(home, root)],
+        Root::Several(roots) => roots.into_iter().map(|root| (home.clone(), root)).collect(),
         Root::Missing => return list(reading, plan, waits),
     };
     let rows = open_rows(reading, plan);
@@ -182,13 +184,13 @@ pub fn groups(reading: &Reading, plan: &Plan, waits: &mut Waits) -> String {
     )];
     let mut shown = BTreeSet::new();
     for top in tops {
-        if let Some(shape) = plan.shape(top) {
+        if let Some(shape) = plan.shape(&top) {
             tree(reading, plan, waits, &shape, 0, &mut shown, &mut out);
         }
     }
     let rest: Vec<&Row> = rows
         .into_iter()
-        .filter(|entry| !shown.contains(&entry.key))
+        .filter(|entry| !shown.contains(&located(entry)))
         .collect();
     if !rest.is_empty() {
         out.push("not in the tree:".to_owned());
@@ -207,47 +209,55 @@ fn tree(
     waits: &mut Waits,
     shape: &Shape,
     depth: usize,
-    shown: &mut BTreeSet<TodoId>,
+    shown: &mut BTreeSet<Located>,
     out: &mut Vec<String>,
 ) {
     let indent = "  ".repeat(depth);
-    let entry = reading
-        .rows
-        .entries()
-        .iter()
-        .find(|entry| &entry.key == shape.id());
+    let entry = shape.at().and_then(|at| {
+        reading
+            .rows
+            .entries()
+            .iter()
+            .find(|entry| located(entry) == *at)
+    });
     match (shape, entry) {
-        (Shape::Group { id, group, members }, Some(entry)) => {
-            shown.insert(id.clone());
+        (Shape::Group { at, group, members }, Some(entry)) => {
+            shown.insert(at.clone());
             let read = plan
-                .reading(id)
+                .reading(at)
                 .map_or("∅".to_owned(), |value| format!("{value:.3}"));
             out.push(format!(
-                "{}  {indent}{id}  {}  [reads {read}]{}",
+                "{}  {indent}{}  {}  [reads {read}]{}",
                 column(plan, entry),
+                at.1,
                 group.rule(),
                 provisional(entry)
             ));
             let mut below: Vec<&Shape> = members.iter().collect();
             below.sort_by(|a, b| {
-                let price = |shape: &Shape| plan.price(shape.id()).unwrap_or(f64::INFINITY);
+                let price = |shape: &Shape| {
+                    shape
+                        .at()
+                        .and_then(|at| plan.price(at))
+                        .unwrap_or(f64::INFINITY)
+                };
                 price(a)
                     .total_cmp(&price(b))
-                    .then_with(|| a.id().cmp(b.id()))
+                    .then_with(|| a.at().cmp(&b.at()))
             });
             for member in below {
                 tree(reading, plan, waits, member, depth + 1, shown, out);
             }
         }
-        (Shape::Leaf(id), Some(entry)) if entry.is_open() => {
-            shown.insert(id.clone());
+        (Shape::Leaf(at), Some(entry)) if entry.is_open() => {
+            shown.insert(at.clone());
             out.push(leaf(reading, plan, waits, entry, depth));
         }
-        (Shape::Loop(id), _) => {
+        (Shape::Loop((_, id)), _) => {
             out.push(format!("       {indent}{id}  [on a loop of groups]"));
         }
         // A member that is done, cancelled, or that the store does not hold.
-        (Shape::Group { .. } | Shape::Leaf(_), _) => {}
+        (Shape::Group { .. } | Shape::Leaf(_) | Shape::Lacking(_), _) => {}
     }
 }
 
@@ -470,7 +480,7 @@ pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) ->
     field(
         &mut out,
         "plan price",
-        match (plan.root(), plan.price(todo)) {
+        match (plan.root(&reading.home()), plan.price(&located(entry))) {
             (Root::One(root), Some(price)) => format!("{price:.3} against the root {root}"),
             (Root::One(_) | Root::Several(_) | Root::Missing, _) => String::new(),
         },

@@ -41,10 +41,9 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
     Actor, Effects, Hash, TodoEvent, TodoId,
 };
-use prodrome::fold;
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
-use prodrome::groups::{self, Plan, Root};
+use prodrome::groups::{in_force, Groups, Moves, Plan, Root};
 use prodrome::literal::codec::Literal;
 use prodrome::literal::{parse_literal, Datetime, ProdromeError};
 use prodrome::names::Names;
@@ -308,6 +307,12 @@ impl Reading {
         self.details.get(todo).map_or("", String::as_str)
     }
 
+    /// The prodrome of the store of the reading, the one that a write to it
+    /// goes to.
+    pub fn home(&self) -> Prodrome {
+        others::home(self.rows.dag())
+    }
+
     /// The geneses of every store of the reading: of `--store` and of each
     /// `--with`. A prodrome that holds only its `Genesis` is held too.
     pub fn held(&self) -> BTreeSet<Hash> {
@@ -317,33 +322,26 @@ impl Reading {
     }
 }
 
-/// The groups of the reading, its root and its prices, read in the
-/// environment of the reading's prodrome.
+/// The groups of the reading, its root and its prices under that root, read
+/// against the set of stores of the reading, with the situations that
+/// [`Moves::of`] gives.
 pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
     let entries = reading.rows.entries();
-    let none = prodrome::fpl::Env::new();
-    let env = entries
-        .first()
-        .and_then(|entry| {
-            reading
-                .rows
-                .stores()
-                .member(&fold::prodrome_of(entry.genesis.as_ref()))
-        })
-        .map_or(&none, |member| &member.env);
-    Ok(Plan::read(
-        entries,
-        env,
-        prodrome::fpl::instant_of(reading.rows.at()),
-        &groups::moved(entries),
-    )?)
+    let stores = reading.rows.stores();
+    let now = prodrome::fpl::instant_of(reading.rows.at());
+    let moves = Moves::of(entries);
+    let home = reading.home();
+    Ok(match Groups::read(entries, now, stores).root(&home) {
+        Root::One(root) => Plan::read_with(entries, &(home, root), now, &moves, stores)?,
+        Root::Several(_) | Root::Missing => Plan::read_unpriced(entries, now, &moves, stores)?,
+    })
 }
 
 /// The lines for the standard error where a reader of the groups cannot find
 /// the one root: the store holds several groups that no group names, or,
 /// for `list --groups`, no root at all.
-fn roots_unclear(plan: &Plan, asked: bool) -> Vec<String> {
-    match plan.root() {
+fn roots_unclear(reading: &Reading, plan: &Plan, asked: bool) -> Vec<String> {
+    match plan.root(&reading.home()) {
         Root::One(_) => Vec::new(),
         Root::Several(roots) => {
             let names: Vec<&str> = roots.iter().map(TodoId::as_str).collect();
@@ -457,10 +455,7 @@ pub(crate) fn writable(store: &Store, at: Datetime) -> Result<Writable, Error> {
             left.join("; ")
         ))));
     }
-    let home = match others::geneses(&dag).0.into_iter().next() {
-        Some(genesis) => Prodrome::Genesis(genesis),
-        None => Prodrome::Legacy,
-    };
+    let home = others::home(&dag);
     let nodes = dag.nodes()?;
     let names = Composed::names(&nodes, store.policy());
     // The todos that the reading reads: the events of the todo side.
@@ -568,12 +563,7 @@ fn group_of(store: &Store, todo: &TodoId, at: Datetime) -> Result<Option<Group>,
         .entries()
         .iter()
         .find(|entry| &entry.key == todo)
-        .and_then(|entry| {
-            Group::of_term(groups::in_force(
-                entry.spec(),
-                prodrome::fpl::instant_of(at),
-            ))
-        }))
+        .and_then(|entry| Group::of_term(in_force(entry.spec(), prodrome::fpl::instant_of(at)))))
 }
 
 /// The refusal of the value `text` of `--snapshot-of`, which names the todo
@@ -942,7 +932,9 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 render::list(&reading, &plan, &mut waits)
             };
             let mut outcome = Outcome::said(text).reading(&reading);
-            outcome.warnings.extend(roots_unclear(&plan, *groups));
+            outcome
+                .warnings
+                .extend(roots_unclear(&reading, &plan, *groups));
             Ok(outcome)
         }
 
