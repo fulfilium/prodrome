@@ -6,7 +6,8 @@
 //! - Evaluate: [`fpl::fulfillment`] reads a [`fpl::Closed`] term at an
 //!   instant against an [`fpl::Env`].
 //! - Observe: [`observe::next_change`] gives the first instant at which an
-//!   [`observe::Observation`] of the value changes.
+//!   [`observe::Observation`] of the value changes, and
+//!   [`observe::next_change_before`] stops the search at a horizon.
 //! - Plan: [`plan::Objective`] values a plan over a tree whose references
 //!   name situations, and prices each action by it.
 //!

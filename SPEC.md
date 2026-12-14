@@ -1958,6 +1958,17 @@ lowers anything it is composed with.
   answer is its first knot after `now` whose value differs. The environment is a snapshot, read as
   evaluation reads it: a binding or tending dated after `now` comes into
   force at its instant.
+  A caller that keeps the earlier of many answers can pass a HORIZON,
+  `before`, to `observe::next_change_before` and
+  `observe::linked_next_change_before`. An answer before `before` is the
+  answer without a horizon. Any other answer is not before `before` and not
+  after the answer without a horizon. Off the exact fragment the search stops
+  at `before`, and the answer is `before` as a bound that is not exact. On
+  the exact fragment the answer is the one without a horizon. Without a
+  horizon, the two functions are `next_change` and `linked_next_change`.
+  `NextChange::sooner` is the earlier of two answers, where none is later
+  than every instant, and where the two name one instant the result is exact
+  if either is (law 200).
 - **The time axis.** A term is read at the instants of the time axis: the
   whole microseconds from `-262143-01-01T00:00:00` to
   `+262142-12-31T23:59:59.999999`, the range of the reference's calendar
@@ -5703,6 +5714,20 @@ Laws 194 to 198 are the plan over a set of stores (§7.6).
     needed. The sign of a zero level is the one case that `Most` and `Least`
     leave open, and no price shows it.
     `plan_laws.rs::law_199_the_prices_of_a_batch_are_the_prices_of_the_definition`.
+
+Law 200 is §7's next change with a horizon, over generated terms on and off
+the exact fragment, links, environments, instants, observations and horizons
+before, at and after the answer without a horizon.
+
+200. **A horizon changes no answer that a caller keeps.** Let `plain` be the
+    next change of a behaviour and `before` any instant. The next change with
+    the horizon `before` is `plain` where `plain` is before `before`.
+    Otherwise it is not before `before` and not after `plain`. So for every
+    answer `held` at `before`, `held.sooner(with horizon)` equals
+    `held.sooner(plain)`, including the `exact` flag where `plain` is at
+    `before`. With no horizon the answer is `plain`.
+    `observe.rs::a_horizon_keeps_what_sooner_keeps`,
+    `link_laws.rs::a_horizon_of_a_link_keeps_what_sooner_keeps`.
 
 ## 10. Non-goals
 

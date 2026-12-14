@@ -8,6 +8,19 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a horizon for the next change
+
+- **`observe::next_change_before` and `observe::linked_next_change_before`
+  take a horizon.** A caller that keeps the earlier of many answers passes
+  the instant of the answer that it holds, and the search off the exact
+  fragment stops there and does not look up to 2^55 µs ahead. An answer
+  before the horizon is the answer without a horizon. Any other answer is not
+  before the horizon and not after the answer without a horizon. With `None`
+  the functions answer as `next_change` and `linked_next_change`, which now
+  call them. The new `NextChange::sooner` is the earlier of two answers, and
+  it keeps `exact` where the two answers name one instant (law 200). No
+  stored byte and no answer without a horizon changes.
+
 ### Changed: the plan prices all open actions in one pass
 
 - **The time to read the prices of a plan grows with the number of open

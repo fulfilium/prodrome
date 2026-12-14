@@ -14,6 +14,7 @@ use crate::common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::cases::cases;
+use common::horizon::a_cut;
 use common::standing::{
     a_set_that_lacks, a_set_with_loops, agrees, an_acyclic_set, genesis, link_010, Drawn, KEYS,
     NAMES, UNKNOWN,
@@ -322,6 +323,33 @@ proptest! {
                 if let (Some(at), true) = (next.at, next.exact) {
                     prop_assert!(seen(at) != seen(*now), "{} from {}: no change at {}", node, now, at);
                 }
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(cases(128))]
+
+    /// Law 200 over a link: a horizon changes no answer that a caller keeps
+    /// with `sooner`, from each probe of a set with loops.
+    #[test]
+    fn a_horizon_of_a_link_keeps_what_sooner_keeps(
+        drawn in a_set_with_loops(),
+        cut in a_cut(),
+    ) {
+        let stores = drawn.set();
+        let percent = prodrome::observe::Observation::PERCENT;
+        for node in drawn.nodes() {
+            let linked = fpl::link(&node, stores);
+            let env = env_of(stores, &node);
+            for now in &drawn.probes {
+                let plain = prodrome::observe::linked_next_change(&linked, *now, &env, percent);
+                let before = cut.before(plain, *now);
+                let answer = prodrome::observe::linked_next_change_before(
+                    &linked, *now, &env, percent, Some(before),
+                );
+                cut.agrees(plain, answer, before)?;
             }
         }
     }
