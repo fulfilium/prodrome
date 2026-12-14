@@ -17,12 +17,13 @@ use prodrome_data::event::Hash;
 use prodrome_term::term::{Expanded, ExpandedF, Term};
 
 pub use crate::action::{Action, Actions};
+use crate::batch::Base;
 pub use crate::course::{due, progress, Answer, Course};
-use crate::extreme::{greater, lesser};
 use crate::fpl::{
     advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
 };
 use crate::node::{Node, Prodrome};
+use crate::pull::Pulls;
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};
@@ -122,8 +123,13 @@ impl Objective<'_> {
     /// is counted.
     #[must_use]
     pub fn value_in(&self, plan: &Plan, world: &World) -> Option<f64> {
+        self.value_by(&Levels::Rule(plan), world)
+    }
+
+    /// The value in `world` of the plan that `levels` reads.
+    pub(crate) fn value_by(&self, levels: &Levels, world: &World) -> Option<f64> {
         let readings = HORIZON.iter().filter_map(|&day| {
-            let reading = self.reading_in(plan, after(self.now, day), world)?;
+            let reading = self.read(self.tree, after(self.now, day), levels, world)?;
             Some((weight(day), reading))
         });
         weighted_power_mean(readings, self.exponent)
@@ -154,11 +160,33 @@ impl Objective<'_> {
     /// form of the price.
     #[must_use]
     pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
-        let mut done = plan.clone();
-        for action in left {
-            done.insert(action.clone(), 0);
-        }
-        match (self.value(plan), self.expected(&done, left)) {
+        self.priced(&Base::new(self, plan), self.value(plan), left)
+    }
+
+    /// The price of each of `lefts` under `plan`, as [`Objective::price_of`]
+    /// gives it, with the value of `plan` and the level of each situation
+    /// read once for all of them (law 199).
+    ///
+    /// The level of a situation under the plan with no action of `lefts` done
+    /// is the same for each price, except for the situations that the actions
+    /// of one entry move. So the prices of a plan with `n` actions that move
+    /// situations cost time in the order of `n`, and not of `n` squared.
+    #[must_use]
+    pub fn prices_of(&self, plan: &Plan, lefts: &[&[Key]]) -> Vec<f64> {
+        let (base, dividend) = (Base::new(self, plan), self.value(plan));
+        lefts
+            .iter()
+            .map(|left| self.priced(&base, dividend, left))
+            .collect()
+    }
+
+    /// The quotient of `dividend` by the expected value of the plan of `base`
+    /// with each of `left` done now.
+    fn priced(&self, base: &Base, dividend: Option<f64>, left: &[Key]) -> f64 {
+        match (
+            dividend,
+            self.expected_by(&Levels::Batch { base, left }, left),
+        ) {
             (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
             _ => 1.0,
         }
@@ -175,10 +203,16 @@ impl Objective<'_> {
     /// without the moves of `x` (law 172).
     #[must_use]
     pub fn expected(&self, plan: &Plan, left: &[Key]) -> Option<f64> {
+        self.expected_by(&Levels::Rule(plan), left)
+    }
+
+    /// The expected value of the plan that `levels` reads, over the worlds of
+    /// `left`.
+    fn expected_by(&self, levels: &Levels, left: &[Key]) -> Option<f64> {
         World::mix(self.actions, left)
             .into_iter()
             .try_fold(0.0, |sum, (world, weight)| {
-                Some(sum + weight * self.value_in(plan, &world)?)
+                Some(sum + weight * self.value_by(levels, &world)?)
             })
     }
 
@@ -210,26 +244,25 @@ impl Objective<'_> {
         world: &World,
     ) -> Option<f64> {
         let course = self.situations.get(situation)?;
-        let (mut floor, mut ceiling) = (None, None);
-        for (key, action, done) in self.actions.moving(situation) {
-            let day = plan.get(key).copied();
-            let holds = world.holds(key, done.likelihood);
-            if holds && action.done_by(self.now, day, at) {
-                match done.bound {
-                    Bound::AtLeast { level } => floor = greater(floor, Some(level.get())),
-                    Bound::AtMost { level } => ceiling = lesser(ceiling, Some(level.get())),
-                }
-            }
-            if let Some((deadline, level)) = action.missed_level(situation) {
-                if deadline < at && !(holds && action.done_by(self.now, day, deadline)) {
-                    ceiling = lesser(ceiling, Some(level));
-                }
-            }
-        }
-        greater(
-            floor,
-            lesser(course.answer(at, self.env_of(situation)).reading(), ceiling),
-        )
+        let pulls =
+            self.actions
+                .moving(situation)
+                .fold(Pulls::default(), |pulls, (key, action, done)| {
+                    let day = plan.get(key).copied();
+                    let holds = world.holds(key, done.likelihood);
+                    pulls.and(action.pulls(situation, done, self.now, day, holds, at))
+                });
+        pulls.level(self.course_reading(course, situation, at))
+    }
+
+    /// The reading of `course`, the course of `situation`, at `at`.
+    pub(crate) fn course_reading(
+        &self,
+        course: &Course,
+        situation: &Key,
+        at: Instant,
+    ) -> Option<f64> {
+        course.answer(at, self.env_of(situation)).reading()
     }
 
     /// The environment that the course of `situation` reads against.
@@ -250,15 +283,16 @@ impl Objective<'_> {
     /// The reading of the tree at `at` under `plan` in `world`.
     #[must_use]
     pub fn reading_in(&self, plan: &Plan, at: Instant, world: &World) -> Option<f64> {
-        self.read(self.tree, at, plan, world)
+        self.read(self.tree, at, &Levels::Rule(plan), world)
     }
 
-    /// The reading of `tree` at `at` under `plan` in `world`.
-    fn read(&self, tree: &Expanded, at: Instant, plan: &Plan, world: &World) -> Option<f64> {
+    /// The reading of `tree` at `at` in `world`, where `levels` gives the
+    /// level of each situation.
+    fn read(&self, tree: &Expanded, at: Instant, levels: &Levels, world: &World) -> Option<f64> {
         match tree.out() {
             ExpandedF::Kernel(layer) => {
                 let read = &mut |child: &Expanded, at: Instant| {
-                    Ok::<_, Infallible>(self.read(child, at, plan, world))
+                    Ok::<_, Infallible>(self.read(child, at, levels, world))
                 };
                 match eval_layer(layer, at, self.env, read) {
                     Ok(reading) => reading,
@@ -267,9 +301,21 @@ impl Objective<'_> {
             }
             ExpandedF::Ref { store, entity } => {
                 let key = key_of_leaf(store.as_deref(), entity)?;
-                self.level_in(plan, &key, at, world)
+                match levels {
+                    Levels::Rule(plan) => self.level_in(plan, &key, at, world),
+                    Levels::Batch { base, left } => base.level(left, &key, at, world),
+                }
             }
             ExpandedF::Unexpanded(_) => None,
         }
     }
+}
+
+/// Where a reading of the tree gets the level of a situation.
+pub(crate) enum Levels<'s, 'o> {
+    /// From [`Objective::level_in`], under the plan.
+    Rule(&'s Plan),
+    /// From the levels that `base` holds for its plan, with each action of
+    /// `left` done now.
+    Batch { base: &'s Base<'o>, left: &'s [Key] },
 }

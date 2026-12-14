@@ -9,11 +9,13 @@
 
 use std::collections::BTreeMap;
 
+use crate::extreme::lesser;
 use crate::fpl::Instant;
 use crate::plan::{after, Key};
+use crate::pull::Pulls;
 use crate::world::Holds;
 use prodrome_data::level::Likelihood;
-use prodrome_data::moves::{Move, Outcome};
+use prodrome_data::moves::{Bound, Move, Outcome};
 
 /// What an action does: the situations that it moves, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +92,39 @@ impl Action {
             .collect()
     }
 
+    /// What the action gives the level of `situation` at `at`, where it moves
+    /// the situation with the move `done`, `now` is the instant now, the plan
+    /// does the action `day` days after now (`None` where it does not), and
+    /// its moves hold where `holds` is true.
+    ///
+    /// A move that holds and is done by `at` gives its bound: a floor for a
+    /// gain, a ceiling for a cost. An action whose deadline is before `at`
+    /// gives its missed level as a ceiling, unless a move that holds is done
+    /// by the deadline.
+    pub(crate) fn pulls(
+        &self,
+        situation: &Key,
+        done: Move,
+        now: Instant,
+        day: Option<u32>,
+        holds: bool,
+        at: Instant,
+    ) -> Pulls {
+        let mut pulls = Pulls::default();
+        if holds && self.done_by(now, day, at) {
+            match done.bound {
+                Bound::AtLeast { level } => pulls.floor = Some(level.get()),
+                Bound::AtMost { level } => pulls.ceiling = Some(level.get()),
+            }
+        }
+        if let Some((deadline, level)) = self.missed_level(situation) {
+            if deadline < at && !(holds && self.done_by(now, day, deadline)) {
+                pulls.ceiling = lesser(pulls.ceiling, Some(level));
+            }
+        }
+        pulls
+    }
+
     /// Whether the action is done at or before `by`, in a plan that does it
     /// `day` days after `now`, or does not do it. An action with a deadline
     /// that is done after the deadline is not done.
@@ -158,10 +193,10 @@ impl Actions {
     }
 
     /// The actions that move `situation`, each with its key and its move.
-    pub(crate) fn moving<'a>(
+    pub(crate) fn moving<'a, 's>(
         &'a self,
-        situation: &'a Key,
-    ) -> impl Iterator<Item = (&'a Key, &'a Action, Move)> {
+        situation: &'s Key,
+    ) -> impl Iterator<Item = (&'a Key, &'a Action, Move)> + use<'a, 's> {
         self.moving
             .get(situation)
             .into_iter()

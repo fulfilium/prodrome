@@ -2903,6 +2903,20 @@ A program prices a group by the actions below it. Where `x` has the moves of
 one likelihood `p`, `E(x) = p · value(P with x done now) + (1 − p) ·
 value(P without the moves of x)`.
 
+A program that prices several sets of actions under one plan `P` reads the
+value `value(P)` once, and it reads the level of a situation once for all the
+sets. In a world of the set `X`, the level of the situation `s` at the instant
+`t` takes the floors and the ceilings of the actions that move `s`, as the
+level above defines them, from two parts. The first part is each action that
+is not in `X`, under `P` and in the world where every move holds. The second
+part is each action in `X`, done now, in the world. Only a situation that an
+action of `X` moves needs the second part, and the first part is the same for
+every set. The result of the batch is the result of the definition, bit for
+bit (law 199). The reason is that the floors are combined with `Most` and
+the ceilings with `Least`, which return one of their arguments and do not
+depend on the order. The cost of the batch is in the order of the number of
+actions that move situations, and not of its square.
+
 Against a plan whose moves all have the likelihood 1, the plan has one world,
 and the price of `x` mixes its worlds exactly. Against a plan that holds an
 action with a likelihood below 1, the price mixes the worlds of `x` alone, and
@@ -2984,8 +2998,8 @@ A reading of one store through other stores writes nothing in them. The
 functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
-Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173 and 194 to
-198.
+Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
+198 and 199.
 
 ## 8. Types an implementation must have
 
@@ -5677,6 +5691,18 @@ Laws 194 to 198 are the plan over a set of stores (§7.6).
 198. **An action outside the objective has the price 1.** If the tree of `O`
     names no situation that an action `a` moves, then `price_U(a, O) = 1`.
     `plan_groups.rs::law_198_an_action_outside_the_objective_has_the_price_1`.
+
+199. **The prices of a batch are the prices of the definition.** For any
+    tree, any actions with gains, costs, deadlines and likelihoods, any plan
+    `P` and any sets `X_1 … X_m` of actions, the batched price of `X_i` is,
+    bit for bit, `value(P)` divided by `E(X_i)`, with the price 1 where
+    either is not counted or `E(X_i)` is 0 (§7.6). A key that names no action
+    is allowed in a set. The batch reads each value and each level once, and
+    it combines floors and ceilings with `Most` and `Least`, which do not
+    round and do not depend on the order. So no bound other than equality is
+    needed. The sign of a zero level is the one case that `Most` and `Least`
+    leave open, and no price shows it.
+    `plan_laws.rs::law_199_the_prices_of_a_batch_are_the_prices_of_the_definition`.
 
 ## 10. Non-goals
 

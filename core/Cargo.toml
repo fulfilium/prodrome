@@ -38,6 +38,13 @@ path = "src/lib.rs"
 name = "all"
 path = "tests/all/main.rs"
 
+# The time of a plan read, printed by a plain `main`: run it in a release
+# build with `cargo bench -p prodrome-core --bench plan_read`.
+[[bench]]
+name = "plan_read"
+path = "benches/plan_read.rs"
+harness = false
+
 [dependencies]
 # The law kit's strategies, with the `laws` feature only.
 proptest = { version = "1", optional = true }
