@@ -40,7 +40,7 @@ use std::error::Error;
 use chrono::{Duration, NaiveDate};
 use prodrome::fpl::{
     self, mk_absent, mk_conj, mk_curve, mk_decay, mk_flat, mk_mean, mk_offset, mk_ref,
-    weighted_power_mean, Closed, Env, Instant,
+    weighted_power_mean, Closed, Env, Instant, Prodrome,
 };
 use prodrome::plan::{
     self, Actions, Course, Key, Objective, Plan, Situations, HORIZON, PLAN_EXPONENT,
@@ -272,7 +272,7 @@ impl Kernel {
     fn new(tree: &Term, todos: Vec<(String, TodoState)>) -> Res<Kernel> {
         let todos: BTreeMap<Key, TodoState> = todos
             .into_iter()
-            .map(|(name, todo)| ((None, name), todo))
+            .map(|(name, todo)| (Key::new(Prodrome::Legacy, name), todo))
             .collect();
         let Leaves {
             situations,
@@ -328,6 +328,7 @@ impl Kernel {
             situations: &self.situations,
             actions: &self.actions,
             env: &self.env,
+            envs: &[],
             now,
             exponent: PLAN_EXPONENT,
         }
@@ -343,7 +344,7 @@ impl Kernel {
         let objective = self.objective(now);
         self.situations
             .keys()
-            .map(|key| (key.1.clone(), every_other_done(&objective, key)))
+            .map(|key| (key.key.clone(), every_other_done(&objective, key)))
             .collect()
     }
 
@@ -360,7 +361,7 @@ impl Kernel {
                     (Some(value), Some(done)) if done > 0.0 => value / done,
                     _ => 1.0,
                 };
-                (key.1.clone(), price)
+                (key.key.clone(), price)
             })
             .collect()
     }
@@ -1057,8 +1058,8 @@ fn main() -> Res<()> {
         let now = at_days(origin, f64::from(day));
         let order = |first: &str, second: &str| -> Res<String> {
             let plan: Plan = [
-                ((None, first.to_owned()), 0),
-                ((None, second.to_owned()), 1),
+                (Key::new(Prodrome::Legacy, first), 0),
+                (Key::new(Prodrome::Legacy, second), 1),
             ]
             .into_iter()
             .collect();

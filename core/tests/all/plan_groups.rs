@@ -143,14 +143,19 @@ fn kernel_price(
         .iter()
         .map(|(name, level)| {
             (
-                (None, (*name).to_owned()),
+                plan::Key::new(fpl::Prodrome::Legacy, *name),
                 plan::progress(*level).expect("valid"),
             )
         })
         .collect();
     let actions: plan::Actions = actions
         .iter()
-        .map(|(name, effects)| ((None, (*name).to_owned()), action_of(effects)))
+        .map(|(name, effects)| {
+            (
+                plan::Key::new(fpl::Prodrome::Legacy, *name),
+                action_of(effects),
+            )
+        })
         .collect();
     let env = Env::default();
     let objective = Objective {
@@ -158,10 +163,14 @@ fn kernel_price(
         situations: &situations,
         actions: &actions,
         env: &env,
+        envs: &[],
         now: fpl::instant_of(common::at(9, 12, 0)),
         exponent: PLAN_EXPONENT,
     };
-    objective.price(&plan::Plan::new(), &(None, name.to_owned()))
+    objective.price(
+        &plan::Plan::new(),
+        &plan::Key::new(fpl::Prodrome::Legacy, name),
+    )
 }
 
 /// The root `all of trip, home (offset home_offset)` of the small tree as one
@@ -416,7 +425,7 @@ fn some_effects() -> impl Strategy<Value = Effects> {
 
 /// The action that some effects give, as the kernel states it.
 fn action_of(effects: &Effects) -> Action {
-    let key = |todo: &prodrome::event::TodoId| (None, todo.as_str().to_owned());
+    let key = |todo: &prodrome::event::TodoId| plan::Key::new(fpl::Prodrome::Legacy, todo.as_str());
     match effects {
         Effects::Open { moves } => Action::Open(
             moves

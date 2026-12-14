@@ -19,7 +19,7 @@ use common::terms::{
     a_closed_leaf, a_term, a_valued_term, hours, members_of, moment, ok, refs_onto, TODOS,
 };
 use common::todos::{Leaves, TodoState};
-use prodrome::fpl::{self, Closed, Env, Instant};
+use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
     self, mk_outcome, Action, Actions, Answer, Bound, Course, Holds, Key, Level, Likelihood, Move,
     Objective, Plan, Situations, World, HORIZON, PLAN_EXPONENT,
@@ -28,7 +28,7 @@ use prodrome::term::{expand, Bodies, Expanded, Term, LIMIT};
 use proptest::prelude::*;
 
 fn key(todo: &str) -> Key {
-    (None, todo.to_owned())
+    Key::new(Prodrome::Legacy, todo)
 }
 
 fn closed(term: &Term) -> Closed {
@@ -133,6 +133,7 @@ fn objective<'a>(
         situations: &leaves.situations,
         actions: &leaves.actions,
         env,
+        envs: &[],
         now,
         exponent,
     }

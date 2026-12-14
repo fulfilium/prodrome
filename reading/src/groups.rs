@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::FplError;
-use prodrome_fpl::fpl::{Env, Instant};
+use prodrome_fpl::fpl::{Env, Instant, Prodrome};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
 use prodrome_term::fpl::{mk_absent, mk_ref};
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
@@ -266,11 +266,12 @@ fn objective<'a>(
         situations,
         actions,
         env,
+        envs: &[],
         now,
         exponent: PLAN_EXPONENT,
     }
 }
 
 fn key_of(id: &TodoId) -> kernel::Key {
-    (None, id.as_str().to_owned())
+    kernel::Key::new(Prodrome::Legacy, id.as_str())
 }

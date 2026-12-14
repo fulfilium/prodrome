@@ -13,12 +13,16 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use prodrome_term::term::{Expanded, ExpandedF};
+use prodrome_data::event::Hash;
+use prodrome_term::term::{Expanded, ExpandedF, Term};
 
 pub use crate::action::{Action, Actions};
 pub use crate::course::{due, progress, Answer, Course};
 use crate::extreme::{greater, lesser};
-use crate::fpl::{advance, eval_layer, weighted_power_mean, Delta, Env, Instant};
+use crate::fpl::{
+    advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
+};
+use crate::node::{Node, Prodrome};
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};
@@ -31,9 +35,34 @@ pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];
 /// note gives as the default.
 pub const PLAN_EXPONENT: f64 = 0.5;
 
-/// A situation or an action as a reference of the tree names it: the store
-/// that a `RefIn` names, or `None` for a `Ref`, and the entity.
-pub type Key = (Option<String>, String);
+/// A situation or an action as a tree names it: the prodrome that holds it,
+/// a genesis or the legacy chain, and its key.
+pub type Key = Node;
+
+/// The leaf of a tree that names `key`: a `RefIn` to the genesis of a
+/// prodrome with one, and a `Ref` in the legacy chain, which no `RefIn` names.
+///
+/// # Errors
+///
+/// A term that a smart constructor refuses: a key that is not a todo id.
+pub fn leaf(key: &Key) -> Result<Term, FplError> {
+    match &key.prodrome {
+        Prodrome::Legacy => mk_ref(key.key.clone()),
+        Prodrome::Genesis(genesis) => mk_ref_in(genesis.to_hex(), key.key.clone()),
+    }
+}
+
+/// The key that a leaf of a tree names, the inverse of [`leaf`]: a `Ref`
+/// names a key of the legacy chain, and a `RefIn` names a key of the
+/// prodrome whose genesis it holds. A `RefIn` whose store is no genesis
+/// names no key.
+fn key_of_leaf(store: Option<&str>, entity: &str) -> Option<Key> {
+    let prodrome = match store {
+        None => Prodrome::Legacy,
+        Some(store) => Prodrome::Genesis(Hash::new(store).ok()?),
+    };
+    Some(Node::new(prodrome, entity))
+}
 
 /// The course of each situation that the tree can name.
 pub type Situations = BTreeMap<Key, Course>;
@@ -59,15 +88,21 @@ pub(crate) fn after(now: Instant, day: u32) -> Instant {
 /// environment of the tree and of each course, the instant now, and the
 /// exponent of the mean over the days.
 ///
+/// A course reads against the environment that `envs` lists for the prodrome
+/// of its situation, and against `env` where `envs` lists none. The tree
+/// reads against `env`.
+///
 /// A reference reads `∅`, which is "not counted", where it names no
 /// situation of `situations`, and a call that did not expand reads `∅`.
 /// Otherwise it reads the level of the situation ([`Objective::level`]).
+/// A reference names the key of [`leaf`]: a `Ref` names the legacy chain.
 #[derive(Debug, Clone, Copy)]
 pub struct Objective<'a> {
     pub tree: &'a Expanded,
     pub situations: &'a Situations,
     pub actions: &'a Actions,
     pub env: &'a Env,
+    pub envs: &'a [(Prodrome, &'a Env)],
     pub now: Instant,
     pub exponent: f64,
 }
@@ -193,8 +228,16 @@ impl Objective<'_> {
         }
         greater(
             floor,
-            lesser(course.answer(at, self.env).reading(), ceiling),
+            lesser(course.answer(at, self.env_of(situation)).reading(), ceiling),
         )
+    }
+
+    /// The environment that the course of `situation` reads against.
+    fn env_of(&self, situation: &Key) -> &Env {
+        self.envs
+            .iter()
+            .find(|(prodrome, _)| *prodrome == situation.prodrome)
+            .map_or(self.env, |(_, env)| *env)
     }
 
     /// The reading of the tree at `at` under `plan` in the world where every
@@ -223,7 +266,8 @@ impl Objective<'_> {
                 }
             }
             ExpandedF::Ref { store, entity } => {
-                self.level_in(plan, &(store.clone(), entity.clone()), at, world)
+                let key = key_of_leaf(store.as_deref(), entity)?;
+                self.level_in(plan, &key, at, world)
             }
             ExpandedF::Unexpanded(_) => None,
         }
