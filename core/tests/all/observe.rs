@@ -7,12 +7,15 @@
 
 use std::num::NonZeroU32;
 
+use crate::common::horizon::a_cut;
 use crate::common::terms::{
     a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok, Kinds,
 };
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Outcome};
-use prodrome::observe::{next_change, observed, NextChange, Observation, Rounding};
+use prodrome::observe::{
+    next_change, next_change_before, observed, NextChange, Observation, Rounding,
+};
 use prodrome::term::Term;
 use proptest::prelude::*;
 
@@ -243,6 +246,30 @@ proptest! {
         let until = next.at.unwrap_or(now + horizon());
         let inside = now + (until - now) * k / 16;
         prop_assert_eq!(next_change(&term, inside, &Env::new(), observation).at, next.at);
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 200: a horizon changes no answer that a caller keeps with
+    /// `sooner`. Terms on and off the exact fragment, horizons before, at
+    /// and after the plain answer, and held answers that are exact and that
+    /// are not.
+    #[test]
+    fn a_horizon_keeps_what_sooner_keeps(
+        term in a_sampled_term(),
+        env in an_env(),
+        now in an_instant(),
+        observation in an_observation(),
+        cut in a_cut(),
+    ) {
+        let term = closed(&term);
+        let plain = next_change(&term, now, &env, observation);
+        let before = cut.before(plain, now);
+        let answer = next_change_before(&term, now, &env, observation, Some(before));
+        cut.agrees(plain, answer, before)?;
+        prop_assert_eq!(next_change_before(&term, now, &env, observation, None), plain);
     }
 }
 

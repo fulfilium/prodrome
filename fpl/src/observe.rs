@@ -1,6 +1,7 @@
 //! The value that a view observes of a fulfillment, and when that value next
 //! changes (SPEC §7, "Next change").
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 
@@ -113,6 +114,30 @@ pub struct NextChange {
     pub exact: bool,
 }
 
+impl NextChange {
+    /// The answer for the first change of two behaviours: the earlier of the
+    /// two answers, where `None` is later than every instant. Where the two
+    /// answers name the same instant, the result is exact if either is. The
+    /// exact answer is the next step of its behaviour, and the other answer
+    /// is never later than the next step of its own, so the first change of
+    /// the two is that instant.
+    #[must_use]
+    pub fn sooner(self, other: NextChange) -> NextChange {
+        match (self.at, other.at) {
+            (None, _) => other,
+            (_, None) => self,
+            (Some(mine), Some(theirs)) => match mine.cmp(&theirs) {
+                Ordering::Less => self,
+                Ordering::Greater => other,
+                Ordering::Equal => NextChange {
+                    at: self.at,
+                    exact: self.exact || other.exact,
+                },
+            },
+        }
+    }
+}
+
 /// The first instant after `now` at which `observation` of `⟦term⟧(·, env)`
 /// differs from its observation at `now` (SPEC §7, "Next change"; law 38).
 /// Time is in microseconds, the grain of the evaluator.
@@ -134,19 +159,40 @@ pub struct NextChange {
 /// builds for, although IEEE 754 does not require it.
 #[must_use]
 pub fn next_change(term: &Closed, now: Instant, env: &Env, observation: Observation) -> NextChange {
+    next_change_before(term, now, env, observation, None)
+}
+
+/// [`next_change`] for a caller that has no use for a change at or after
+/// `before`, for example one that keeps the earlier of many answers with
+/// [`NextChange::sooner`] and already holds an answer at `before`. `None` is
+/// no horizon, and then the answer is that of [`next_change`].
+///
+/// Let `plain` be the answer of [`next_change`]:
+///
+/// - If `plain` is before `before`, the answer is `plain`.
+/// - Otherwise the answer is not before `before` and not after `plain`. Off
+///   the exact fragment the search stops at `before`, and the answer is
+///   `before` as a bound that is not exact. On the exact fragment the answer
+///   is `plain`, because the step function costs little to build.
+///
+/// So for every answer `held` at `before`, `held.sooner(answer)` equals
+/// `held.sooner(plain)`, including its `exact` flag where `plain` falls at
+/// `before` (law 200).
+#[must_use]
+pub fn next_change_before(
+    term: &Closed,
+    now: Instant,
+    env: &Env,
+    observation: Observation,
+    before: Option<Instant>,
+) -> NextChange {
     if let Some(observed) = observed(term, now, env, observation) {
         NextChange {
             at: observed.next_change(now),
             exact: true,
         }
     } else {
-        // An enclosure over all time that is one value proves "never", which
-        // is then the step itself.
-        let at = bounded(term, now, env, observation);
-        NextChange {
-            at,
-            exact: at.is_none(),
-        }
+        bounded(term, now, env, observation, before)
     }
 }
 
@@ -209,6 +255,21 @@ pub fn linked_next_change(
     env: &Env,
     observation: Observation,
 ) -> NextChange {
+    linked_next_change_before(linked, now, env, observation, None)
+}
+
+/// [`linked_next_change`] with a horizon, as [`next_change_before`] is for a
+/// closed term: an answer before `before` is the plain answer, and any other
+/// answer is not before `before` and not after the plain answer (law 200).
+/// The search stops at the first knot after `before`.
+#[must_use]
+pub fn linked_next_change_before(
+    linked: &Linked,
+    now: Instant,
+    env: &Env,
+    observation: Observation,
+    before: Option<Instant>,
+) -> NextChange {
     let seen = |at: Instant| {
         Seen::of(
             linked.at(at),
@@ -221,7 +282,7 @@ pub fn linked_next_change(
     loop {
         let (standing, next) = linked.stretch(from);
         if let Standing::Term(closed) = standing {
-            let inside = next_change(closed, from, env, observation);
+            let inside = next_change_before(closed, from, env, observation, before);
             // `from` is `now` or a knot at which the seen value did not
             // change, so the term's next change from `from` is a change from
             // `here`: inside the stretch, it is the answer.
@@ -238,6 +299,15 @@ pub fn linked_next_change(
                 exact: true,
             };
         };
+        // No change comes before `next`, so none comes before `before`.
+        // A change at `before` itself is still looked for, because the plain
+        // answer there is exact.
+        if before.is_some_and(|before| next > before) {
+            return NextChange {
+                at: before,
+                exact: false,
+            };
+        }
         if seen(next) != here {
             return NextChange {
                 at: Some(next),
@@ -290,22 +360,51 @@ const HORIZON: u32 = 55;
 /// bisection. Sound whatever the enclosure's tightness: the answer `t` is
 /// returned only where `[now, t − 1µs]` was proved one value, or `t` is the
 /// first microsecond after `now`.
-fn bounded(term: &Closed, now: Instant, env: &Env, observation: Observation) -> Option<Instant> {
+///
+/// The search proves no change before `before` and does not look past it.
+/// Where it proves that, the answer is `before`. The enclosure over `[now, t]`
+/// grows with `t`, so a search that ends at the horizon finds the same
+/// microsecond as one that does not, where that microsecond is before it.
+fn bounded(
+    term: &Closed,
+    now: Instant,
+    env: &Env,
+    observation: Observation,
+    before: Option<Instant>,
+) -> NextChange {
     let here = observation.observe(eval(term, now, env));
     let holds =
         |to: Option<Instant>| range(term, Span { from: now, to }, env).is(observation, here);
+    let never = NextChange {
+        at: None,
+        exact: true,
+    };
     if holds(None) {
-        return None;
+        return never;
     }
     let base = grain(now);
     // The microseconds from `base` to the last instant of the time axis,
     // where the search ends, and at most the horizon.
     let room = (LAST - base).num_microseconds().unwrap_or(i64::MAX);
     if room == 0 {
-        return None;
+        return never;
     }
-    let limit = room.min(1 << HORIZON);
     let at = |us: i64| advance(base, Duration::microseconds(us));
+    let farthest = room.min(1 << HORIZON);
+    // The last microsecond to look at, and the bound that the answer is where
+    // nothing there changes.
+    let (limit, end) = match before {
+        Some(before) if last_before(base, before) < farthest => (last_before(base, before), before),
+        _ => (farthest, at(farthest)),
+    };
+    let bound = |at| NextChange {
+        at: Some(at),
+        exact: false,
+    };
+    // A change is at least a microsecond after `base`.
+    if limit < 1 {
+        return bound(end);
+    }
     let holds_until = |us: i64| holds(Some(at(us)));
     // `same` is proved one value, or is 0, which nothing needs proved.
     let mut same = 0;
@@ -321,14 +420,27 @@ fn bounded(term: &Closed, now: Instant, env: &Env, observation: Observation) -> 
                     changed = middle;
                 }
             }
-            return Some(at(changed));
+            return bound(at(changed));
         }
         same = changed;
         if changed == limit {
             break;
         }
     }
-    Some(at(same))
+    bound(end)
+}
+
+/// The whole microseconds from `base` to the last instant before `before`,
+/// at most `i64::MAX`.
+fn last_before(base: Instant, before: Instant) -> i64 {
+    let span = before - base;
+    span.num_microseconds().map_or(i64::MAX, |us| {
+        if span == Duration::microseconds(us) {
+            us - 1
+        } else {
+            us
+        }
+    })
 }
 
 /// A stretch of time, `[from, to]`, for ever where `to` is `None`.

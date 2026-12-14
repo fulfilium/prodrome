@@ -29,6 +29,9 @@ pub mod standing;
 #[path = "calls.rs"]
 pub mod calls;
 
+#[path = "horizon.rs"]
+pub mod horizon;
+
 #[path = "todos.rs"]
 pub mod todos;
 
