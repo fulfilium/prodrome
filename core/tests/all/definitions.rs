@@ -180,7 +180,10 @@ fn a_defined_prints_and_parses_and_a_refused_body_is_unread() {
     let excluded = dag.excluded();
     assert_eq!(excluded.len(), 1);
     assert_eq!(excluded[0].name, name);
-    assert!(matches!(excluded[0].why, Some(Unread::Unparsed(_))));
+    assert!(matches!(
+        excluded[0].why,
+        prodrome::dag::Absent::Unread(Unread::Unparsed(_))
+    ));
 }
 
 /// Laws 31 and 37 on the side of definitions: two writers who define one
@@ -1000,7 +1003,10 @@ fn a_store_of_todos_written_before_definitions_opens_at_the_composed_schema() {
     let excluded = alone.dag().expect("reads").excluded();
     assert_eq!(excluded.len(), 1);
     assert_eq!(excluded[0].name, first);
-    assert!(matches!(excluded[0].why, Some(Unread::Unparsed(_))));
+    assert!(matches!(
+        excluded[0].why,
+        prodrome::dag::Absent::Unread(Unread::Unparsed(_))
+    ));
     let later = mk_spec_revised("ship", at, "ada", flat(0.4), "").expect("an event");
     assert!(
         alone.append(later.clone()).is_err(),

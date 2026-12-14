@@ -916,6 +916,16 @@ since this grammar has tuples and no mapping.
   takes any, parents first. An append decides on what the replica holds by
   the rules above, so two replicas holding the same objects write the same
   bytes, wherever each is held.
+- **A refused object** is an object that a replica holds and that the
+  remote it writes to refused. The replica keeps the object, so the person
+  who wrote it does not lose it, and it does not believe the object. A
+  replica in a page reads the rows `{hash, text, refused}` that the page
+  sends it, where `refused` holds the remote's words, and a row without it
+  is believed. Every reading leaves out each refused object and each object
+  that rests on one, as it leaves out a print that is no object (law 44),
+  and it names each refused object once, with the remote's words and the
+  objects that rest on it (law 201). The page decides which objects the
+  remote refused. The replica does not ask the remote.
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -5728,6 +5738,24 @@ before, at and after the answer without a horizon.
     `before`. With no horizon the answer is `plain`.
     `observe.rs::a_horizon_keeps_what_sooner_keeps`,
     `link_laws.rs::a_horizon_of_a_link_keeps_what_sooner_keeps`.
+
+Law 201 is law 44 for an object that the remote refused, over generated
+histories of the declared proposal schema, each with any objects marked as
+refused, with words.
+
+201. **A replica does not believe what the remote refused.** Let `held` be
+    the objects that a replica holds, and `refused` the objects among them
+    that the remote refused, each with its words. Let `doubted` be `refused`
+    and every object of `held` that rests on one of them, through parents or
+    deps. Every reading of the replica, less what it says it left out, is
+    the reading of a replica that holds `held` less `doubted` and has no
+    refusal. What the reading says it left out names each object of
+    `refused` once, with the words of its refusal, and beside it the
+    objects that rest on it, so that the objects named and the objects
+    resting on them are exactly `doubted`. A refused object that rests on
+    another refused object is named by itself, and it is not among the
+    objects resting on the other.
+    `wasm/exports/src/refused.rs::a_replica_reads_what_it_holds_less_what_the_remote_refused`.
 
 ## 10. Non-goals
 

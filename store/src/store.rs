@@ -1636,7 +1636,10 @@ mod tests {
             let excluded = at.dag().expect("reads").excluded();
             assert_eq!(excluded.len(), 1);
             assert_eq!(excluded[0].name, digest);
-            assert!(matches!(excluded[0].why, Some(Unread::Tampered(_))));
+            assert!(matches!(
+                excluded[0].why,
+                prodrome_dag::dag::Absent::Unread(Unread::Tampered(_))
+            ));
             assert_eq!(excluded[0].resting.len(), 1);
         }
         // `verify` REPORTS three things, and all are true: the file no longer

@@ -21,7 +21,7 @@ mod rests;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub use decode::{decode, read_print};
-pub use finding::{Excluded, Finding, Short, Unread};
+pub use finding::{Absent, Excluded, Finding, Short, Unread};
 pub use frontier::Frontier;
 pub use group::Group;
 use group::{Groups, Units};
@@ -66,6 +66,7 @@ pub struct Dag<E> {
     history: History<E>,
     waiting: BTreeMap<Hash, Envelope<E>>,
     unread: BTreeMap<Hash, Unread>,
+    refused: BTreeMap<Hash, String>,
     husks: BTreeSet<Hash>,
     groups: Groups,
 }
@@ -76,6 +77,7 @@ impl<E> FromIterator<(Hash, Envelope<E>)> for Dag<E> {
             history: History::new(objects.into_iter().collect()),
             waiting: BTreeMap::new(),
             unread: BTreeMap::new(),
+            refused: BTreeMap::new(),
             husks: BTreeSet::new(),
             groups: Groups::default(),
         }
@@ -157,6 +159,28 @@ impl<E> Dag<E> {
     #[doc(hidden)]
     pub fn set_unread(&mut self, unread: BTreeMap<Hash, Unread>) {
         self.unread = unread;
+    }
+
+    /// Leave out of the history each object of `refused`, which the remote
+    /// refused, with the words of its refusal. What rests on a refused
+    /// object waits with it, as what rests on an unread print waits, and
+    /// [`Dag::excluded`] names each refused object once, with the objects
+    /// that rest on it. A name that is not an object of this DAG is passed
+    /// over.
+    ///
+    /// This is the one function that makes a replica not believe an object:
+    /// the reading of a replica is the [`Dag::interior`] of the DAG that
+    /// has been through it (SPEC law 201). It leaves [`Dag::unread`] as it
+    /// was, since a refused print is an object and not a fault of its bytes.
+    /// [`Dag::verify`] of the result reads a refused object as a parent that
+    /// no object is; a caller that verifies the bytes verifies the DAG
+    /// before it refuses.
+    pub fn refuse(&mut self, refused: BTreeMap<Hash, String>) {
+        for (name, words) in refused {
+            if self.forget(&name).is_some() {
+                self.refused.insert(name, words);
+            }
+        }
     }
 
     /// For this library's own code; no promise.
@@ -444,6 +468,7 @@ impl<E> Dag<E> {
         let lacking: BTreeSet<&Hash> = self
             .unread
             .keys()
+            .chain(self.refused.keys())
             .chain(children.keys())
             .filter(|name| !self.holds(name))
             .collect();
@@ -454,7 +479,11 @@ impl<E> Dag<E> {
                 resting.remove(name);
                 Excluded {
                     name: *name,
-                    why: self.unread.get(name).cloned(),
+                    why: match (self.refused.get(name), self.unread.get(name)) {
+                        (Some(words), _) => Absent::Refused(words.clone()),
+                        (None, Some(why)) => Absent::Unread(why.clone()),
+                        (None, None) => Absent::NotHeld,
+                    },
                     resting,
                 }
             })
@@ -658,11 +687,12 @@ impl<E: Schema> Dag<E> {
         let excluded = self.excluded();
         let mut findings: Vec<Finding> = excluded
             .iter()
-            .filter_map(|lacked| {
-                lacked.why.clone().map(|why| Finding::Unread {
+            .filter_map(|lacked| match &lacked.why {
+                Absent::Unread(why) => Some(Finding::Unread {
                     name: lacked.name,
-                    why,
-                })
+                    why: why.clone(),
+                }),
+                Absent::NotHeld | Absent::Refused(_) => None,
             })
             .collect();
         // A name something rests on is a parent no object is.
@@ -671,7 +701,10 @@ impl<E: Schema> Dag<E> {
             .filter(|lacked| !lacked.resting.is_empty())
             .map(|lacked| Finding::Broken {
                 at: lacked.name,
-                why: lacked.why,
+                why: match lacked.why {
+                    Absent::Unread(why) => Some(why),
+                    Absent::NotHeld | Absent::Refused(_) => None,
+                },
             })
             .collect();
         if broken.is_empty() {

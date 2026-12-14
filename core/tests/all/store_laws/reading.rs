@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::OnceLock;
 
-use prodrome::dag::{Dag, Excluded, Finding, Unread};
+use prodrome::dag::{Absent, Dag, Excluded, Finding, Unread};
 use prodrome::declared::{Declaration, Declared};
 use prodrome::event::{canonical_envelope, parents_of, Actor, Hash, TodoEvent};
 use prodrome::reference::Todo;
@@ -175,7 +175,7 @@ fn quarantine_reads_without_it(
         let lacked: Vec<Excluded> = (!waiting.is_empty())
             .then(|| Excluded {
                 name: damaged,
-                why: None,
+                why: Absent::NotHeld,
                 resting: waiting.clone(),
             })
             .into_iter()
@@ -492,7 +492,7 @@ fn a_changed_print_is_read_again(store: &dyn WithDoors<Event>) {
     );
     assert!(matches!(
         &left_out.0.excluded()[..],
-        [Excluded { name: out, why: Some(Unread::Tampered(_)), .. }] if *out == name
+        [Excluded { name: out, why: Absent::Unread(Unread::Tampered(_)), .. }] if *out == name
     ));
     assert_eq!(left_out, read(&*store.open()));
     store.overwrite(&name, &bytes);

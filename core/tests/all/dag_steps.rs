@@ -154,7 +154,10 @@ fn excluded_names_an_unread_print_and_what_rests_on_it() {
     let excluded = dag.excluded();
     assert_eq!(excluded.len(), 1);
     assert_eq!(excluded[0].name, unread);
-    assert!(matches!(excluded[0].why, Some(Unread::Unparsed(_))));
+    assert!(matches!(
+        excluded[0].why,
+        prodrome::dag::Absent::Unread(Unread::Unparsed(_))
+    ));
     assert_eq!(
         excluded[0].resting,
         [seal_hash(&first), seal_hash(&second)].into()
