@@ -8,6 +8,16 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: the next change before a horizon makes one probe at the horizon
+
+- **`observe::next_change_before` tests the horizon first, off the exact
+  fragment.** When a horizon cuts the search, the search now evaluates the
+  enclosure once up to the horizon. If the term holds one value there, the
+  answer is the horizon. Before, the search also evaluated the enclosure at
+  1 µs, 2 µs, 4 µs and so on up to the horizon. Every answer is the same as
+  before (law 200), and no stored byte changes. On generated rows, 150 terms
+  of the shape conjunction of two decays take 0.7 ms where they took 10 ms.
+
 ### Added: a replica does not believe the objects that the remote refused
 
 - **A row of the objects that a page sends can carry `refused`, the

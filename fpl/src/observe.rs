@@ -406,6 +406,11 @@ fn bounded(
         return bound(end);
     }
     let holds_until = |us: i64| holds(Some(at(us)));
+    // The enclosure over `[now, t]` grows with `t`, so where it is one value
+    // up to the horizon, it is one value at every earlier microsecond.
+    if limit < farthest && holds_until(limit) {
+        return bound(end);
+    }
     // `same` is proved one value, or is 0, which nothing needs proved.
     let mut same = 0;
     for bit in 0..=HORIZON {
