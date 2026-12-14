@@ -8,6 +8,30 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Removed: the todo tree as a form of the plan
+
+- **A plan has one form: the situations that a program states, and the actions
+  that the effects of the other todos give.** `plan::leaves`, `plan::Leaf` and
+  `plan::Against` are deleted, and so are `groups::Moves` and `Shape::leaves`.
+  `Objective::price` and `Objective::price_of` take no base: the price is the
+  value of the plan divided by the expected value of the plan with the action
+  done now. `groups::Plan::read` takes the set of the todos that are
+  situations, and the new function `groups::moved` gives the todos that the
+  effects in force of the open todos move.
+- **The command line states effects.** The new verb `prodrome effects ID
+  EFFECTS` appends an `EffectsRevised` that holds the literal EFFECTS.
+  `plan_of` of the command line reads the plan with the situations that
+  `moved` gives. `list` and `show` give a price to each open todo that is not
+  a group and not moved by the effects of another todo, and a todo with no
+  price comes after the priced todos in the order that it has without a price.
+  A todo that states no effects moves nothing and has the price 1. To keep the
+  order of a store that relied on the old form, write the effects of each todo
+  with `prodrome effects`.
+- **Laws 149, 150 and 160 are retired.** Law 165 holds the bounds of a price
+  that laws 149 and 150 held, and law 173 states the price of a store. Laws
+  157, 164, 165, 169, 172 and 173 name no base. No stored byte changes, and
+  no store needs a migration, because no stored object holds the deleted forms.
+
 ### Changed: the plan prices an action by its effects
 
 - **A move of an action has a bound and a likelihood.** In `prodrome_fpl::plan`,

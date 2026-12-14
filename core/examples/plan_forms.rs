@@ -43,9 +43,14 @@ use prodrome::fpl::{
     weighted_power_mean, Closed, Env, Instant,
 };
 use prodrome::plan::{
-    self, Actions, Against, Course, Objective, Plan, Situations, HORIZON, PLAN_EXPONENT,
+    self, Actions, Course, Key, Objective, Plan, Situations, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::term::{self as kernel, expand, Bodies, CurvePoint, Expanded, KernelF, Term, LIMIT};
+
+#[path = "../tests/common/todos.rs"]
+mod todos;
+
+use todos::{Leaves, TodoState};
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -179,21 +184,21 @@ fn dip(origin: Instant, day: u32) -> Res<Term> {
 /// The course of a todo in form A: the authored term holds the importance.
 /// A priority is a flat reading `[progress]_d`, and a deadline is the CLI's
 /// decay from 0.55 to `d` over the lead time.
-fn course_a(todo: &Todo, origin: Instant) -> Res<plan::Leaf> {
+fn course_a(todo: &Todo, origin: Instant) -> Res<TodoState> {
     let own = |progress: f64| mk_offset(todo.d, mk_flat(progress)?);
     Ok(match todo.own {
-        Own::Done => plan::Leaf::Done,
-        Own::Open(progress) => plan::Leaf::Live(Course::Open(closed(&own(progress)?)?)),
+        Own::Done => TodoState::Done,
+        Own::Open(progress) => TodoState::Live(Course::Open(closed(&own(progress)?)?)),
         Own::Due { days, lead } => {
             let deadline = at_days(origin, days);
             let end = todo.d;
             let term = mk_decay(DEADLINE_START.max(end), end, deadline, span(lead), None)?;
-            plan::Leaf::Live(Course::Missable {
+            TodoState::Live(Course::Missable {
                 term: closed(&term)?,
                 deadline,
             })
         }
-        Own::Dip(day) => plan::Leaf::Live(Course::Open(closed(&mk_offset(
+        Own::Dip(day) => TodoState::Live(Course::Open(closed(&mk_offset(
             todo.d,
             dip(origin, day)?,
         )?)?)),
@@ -204,12 +209,12 @@ fn course_a(todo: &Todo, origin: Instant) -> Res<plan::Leaf> {
 /// builders of the module `plan`. A deadline is the builder `due`: the leaf
 /// reads 0.98 until the lead time before the deadline, falls to 0 at the
 /// deadline, and is missed at 0 after it.
-fn course_own(todo: &Todo, origin: Instant) -> Res<plan::Leaf> {
+fn course_own(todo: &Todo, origin: Instant) -> Res<TodoState> {
     Ok(match todo.own {
-        Own::Done => plan::Leaf::Done,
-        Own::Open(progress) => plan::Leaf::Live(plan::progress(progress)?),
-        Own::Due { days, lead } => plan::Leaf::Live(plan::due(at_days(origin, days), span(lead))?),
-        Own::Dip(day) => plan::Leaf::Live(Course::Open(closed(&dip(origin, day)?)?)),
+        Own::Done => TodoState::Done,
+        Own::Open(progress) => TodoState::Live(plan::progress(progress)?),
+        Own::Due { days, lead } => TodoState::Live(plan::due(at_days(origin, days), span(lead))?),
+        Own::Dip(day) => TodoState::Live(Course::Open(closed(&dip(origin, day)?)?)),
     })
 }
 
@@ -264,9 +269,15 @@ struct Kernel {
 }
 
 impl Kernel {
-    fn new(tree: &Term, todos: Vec<(String, plan::Leaf)>) -> Res<Kernel> {
-        let (situations, actions) =
-            plan::leaves(todos.into_iter().map(|(name, todo)| ((None, name), todo)))?;
+    fn new(tree: &Term, todos: Vec<(String, TodoState)>) -> Res<Kernel> {
+        let todos: BTreeMap<Key, TodoState> = todos
+            .into_iter()
+            .map(|(name, todo)| ((None, name), todo))
+            .collect();
+        let Leaves {
+            situations,
+            actions,
+        } = Leaves::of(&todos);
         Ok(Kernel {
             tree: expand(tree, &Bodies::default(), LIMIT),
             situations,
@@ -287,8 +298,8 @@ impl Kernel {
         let unread = todos
             .iter()
             .filter(|(_, todo)| match todo {
-                plan::Leaf::Done => true,
-                plan::Leaf::Live(course) => {
+                TodoState::Done => true,
+                TodoState::Live(course) => {
                     matches!(course.answer(now, &env), plan::Answer::Missed(_))
                 }
             })
@@ -332,12 +343,7 @@ impl Kernel {
         let objective = self.objective(now);
         self.situations
             .keys()
-            .map(|key| {
-                (
-                    key.1.clone(),
-                    objective.price(&Plan::new(), key, Against::EveryOtherDone),
-                )
-            })
+            .map(|key| (key.1.clone(), every_other_done(&objective, key)))
             .collect()
     }
 
@@ -357,6 +363,24 @@ impl Kernel {
                 (key.1.clone(), price)
             })
             .collect()
+    }
+}
+
+/// The price of form A: the value with every other todo done now and `key`
+/// as it is, divided by the value with every todo done now. The module
+/// `plan` prices a todo under a plan only, so the example states this
+/// quotient itself.
+fn every_other_done(objective: &Objective<'_>, key: &Key) -> f64 {
+    let mut done: Plan = objective
+        .actions
+        .keys()
+        .map(|key| (key.clone(), 0))
+        .collect();
+    let everything = objective.value(&done);
+    done.remove(key);
+    match (objective.value(&done), everything) {
+        (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
+        _ => 1.0,
     }
 }
 
@@ -391,7 +415,7 @@ impl Scene<'_> {
 /// A store whose leaves hold the own state of each todo (form B).
 struct OwnStore<'a> {
     root: &'a Shape,
-    todos: BTreeMap<String, plan::Leaf>,
+    todos: BTreeMap<String, TodoState>,
     d: BTreeMap<String, f64>,
 }
 
@@ -421,8 +445,8 @@ impl OwnStore<'_> {
             .iter()
             .map(|(name, todo)| {
                 let reading = match todo {
-                    plan::Leaf::Done => 1.0,
-                    plan::Leaf::Live(course) => match (scene.of(name), course.answer(now, &env)) {
+                    TodoState::Done => 1.0,
+                    TodoState::Live(course) => match (scene.of(name), course.answer(now, &env)) {
                         (Now::Done, plan::Answer::Ongoing(_)) => 1.0,
                         (Now::Done, plan::Answer::Missed(_))
                         | (Now::AsIs, plan::Answer::Ongoing(_) | plan::Answer::Missed(_)) => {
@@ -1142,10 +1166,10 @@ fn main() -> Res<()> {
                 })
                 .collect()
         };
-        if let plan::Leaf::Live(course) = course_a(todo, origin)? {
+        if let TodoState::Live(course) = course_a(todo, origin)? {
             lines.push([vec![format!("A {words}")], readings(&course, 0.0)].concat());
         }
-        if let plan::Leaf::Live(course) = course_own(todo, origin)? {
+        if let TodoState::Live(course) = course_own(todo, origin)? {
             lines.push(
                 [
                     vec![format!("B and C: offset {} on the leaf", todo.d)],
@@ -1157,7 +1181,7 @@ fn main() -> Res<()> {
         // A stored decay from `start` to `end` keeps its meaning as the leaf
         // `Decay(s, 0)` under the offset `end`, with `[s]_end = start`: the
         // translation of `plan::translate`.
-        if let plan::Leaf::Live(Course::Missable { term, deadline }) = course_a(todo, origin)? {
+        if let TodoState::Live(Course::Missable { term, deadline }) = course_a(todo, origin)? {
             if let Some((start, term)) = plan::translate(&term).and_then(|term| {
                 let start = decay_start(&term)?;
                 Some((start, term))

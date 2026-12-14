@@ -6,16 +6,6 @@ use prodrome_term::term::{Closed, KernelF};
 
 use crate::fpl::{fulfillment, Delta, Env, FplError, Instant};
 
-/// A todo as [`leaves`](crate::plan::leaves) takes it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Leaf {
-    /// The todo is done. The state carries no instant: the history of
-    /// events records when the todo was done.
-    Done,
-    /// The todo is not done, and it reads its course.
-    Live(Course),
-}
-
 /// What a course answers at an instant: the fulfillment of its term, `None`
 /// for `∅`, marked ongoing or missed.
 #[derive(Debug, Clone, Copy, PartialEq)]
