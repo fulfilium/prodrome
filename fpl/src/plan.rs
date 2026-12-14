@@ -8,18 +8,15 @@
 //! at seven instants: now, and 1, 2, 4, 8, 16 and 32 days after now.
 //!
 //! The module evaluates each layer of the tree with the evaluator of SPEC
-//! §7, and reads each situation by the rule of [`Objective::level_in`]. A
-//! tree of todos is the case where each todo is a situation and an action
-//! that moves itself ([`leaves`]).
+//! §7, and reads each situation by the rule of [`Objective::level_in`].
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use prodrome_data::instant::FplError;
 use prodrome_term::term::{Expanded, ExpandedF};
 
 pub use crate::action::{Action, Actions};
-pub use crate::course::{due, progress, Answer, Course, Leaf};
+pub use crate::course::{due, progress, Answer, Course};
 use crate::extreme::{greater, lesser};
 use crate::fpl::{advance, eval_layer, weighted_power_mean, Delta, Env, Instant};
 pub use crate::translate::translate;
@@ -44,66 +41,6 @@ pub type Situations = BTreeMap<Key, Course>;
 /// The actions that are done in a plan, each with the number of days after
 /// now at which it is done.
 pub type Plan = BTreeMap<Key, u32>;
-
-/// The plan that a price takes as its base.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Against {
-    /// Every action is done now, except the actions that are priced: they
-    /// are as they are in the plan.
-    EveryOtherDone,
-    /// The plan as it is. Two actions that raise the same situation then
-    /// each have the gain of doing it next.
-    ThePlan,
-}
-
-/// The situations and the actions of a tree of todos: each todo is a
-/// situation, and each todo that is not done is also an action that moves
-/// itself.
-///
-/// A todo that is done has the course `Open(Flat(1))`. A live todo has its
-/// own course, and its action raises it to the level 1 when done, with the
-/// likelihood 1. Where the course is `Missable`, the action has the deadline
-/// of the course and the missed level 1, so the course alone holds the missed
-/// reading. An action
-/// that is done after its deadline is not done, as a done day counts only
-/// where the course answers ongoing. So each reading, and the value and the
-/// price against [`Against::EveryOtherDone`], are what a todo has when the
-/// objective reads the course of the todo directly (law 160), where each
-/// missable course reads a number at its deadline.
-///
-/// # Errors
-///
-/// A level or an outcome that a constructor refuses. They are built from the
-/// level 1, so no input gives one.
-pub fn leaves(
-    todos: impl IntoIterator<Item = (Key, Leaf)>,
-) -> Result<(Situations, Actions), FplError> {
-    let mut situations = Situations::new();
-    let mut actions = Vec::new();
-    for (key, leaf) in todos {
-        match leaf {
-            Leaf::Done => {
-                situations.insert(key, progress(1.0)?);
-            }
-            Leaf::Live(course) => {
-                let raise = Move {
-                    bound: Bound::AtLeast { level: Level::ONE },
-                    likelihood: Likelihood::CERTAIN,
-                };
-                let action = match &course {
-                    Course::Open(_) => Action::Open(BTreeMap::from([(key.clone(), raise)])),
-                    Course::Missable { deadline, .. } => Action::Due {
-                        deadline: *deadline,
-                        moves: BTreeMap::from([(key.clone(), mk_outcome(raise, Level::ONE)?)]),
-                    },
-                };
-                actions.push((key.clone(), action));
-                situations.insert(key, course);
-            }
-        }
-    }
-    Ok((situations, actions.into_iter().collect()))
-}
 
 /// The weight of the reading `day` days after now: `0.1^(day/32)`, which is
 /// `discount^day` for the discount `0.1^(1/32)` of one day. Day 32 weighs
@@ -157,22 +94,17 @@ impl Objective<'_> {
         weighted_power_mean(readings, self.exponent)
     }
 
-    /// The price of `action` under `plan` against `against`. A low price
-    /// means that the action is urgent. See [`Objective::price_of`].
+    /// The price of `action` under `plan`. A low price means that the action
+    /// is urgent. See [`Objective::price_of`].
     #[must_use]
-    pub fn price(&self, plan: &Plan, action: &Key, against: Against) -> f64 {
-        self.price_of(plan, std::slice::from_ref(action), against)
+    pub fn price(&self, plan: &Plan, action: &Key) -> f64 {
+        self.price_of(plan, std::slice::from_ref(action))
     }
 
-    /// The price of the actions `left` together, as a quotient of two values.
-    ///
-    /// Against [`Against::EveryOtherDone`], the dividend is the value with
-    /// every action of `self.actions` done now, except that each of `left`
-    /// is as it is in `plan`, and the divisor is the expected value with
-    /// every action done ([`Objective::expected`]). Against
-    /// [`Against::ThePlan`], the dividend is the value of `plan`, and the
-    /// divisor is the expected value of `plan` with each of `left` done now.
-    /// Each dividend is the value in the world where every move holds.
+    /// The price of the actions `left` together, as a quotient of two values:
+    /// the dividend is the value of `plan` in the world where every move
+    /// holds, and the divisor is the expected value of `plan` with each of
+    /// `left` done now ([`Objective::expected`]).
     ///
     /// The price is 1 where the divisor is not counted or is 0, and where
     /// the dividend is not counted. A program prices a group by the actions
@@ -180,34 +112,18 @@ impl Objective<'_> {
     /// changes no value, and an action that moves no situation that the
     /// tree names has the price 1.
     ///
-    /// Where every move of `left` raises, and doing an action never lowers
-    /// the value, the price lies in `[value(plan), 1]` for every likelihood
-    /// (laws 149, 150 and 165). For any actions it lies in `[value(plan),
-    /// 1 / E]` against the plan, where `E` is the divisor (law 169). Its
-    /// negative logarithm is the unbounded form of the price.
+    /// For any actions the price lies in `[value(plan), 1 / E]`, where `E`
+    /// is the divisor (law 169). Where every move of `left` raises, and doing
+    /// an action never lowers the value, it lies in `[value(plan), 1]` for
+    /// every likelihood (law 165). Its negative logarithm is the unbounded
+    /// form of the price.
     #[must_use]
-    pub fn price_of(&self, plan: &Plan, left: &[Key], against: Against) -> f64 {
-        let (dividend, divisor) = match against {
-            Against::EveryOtherDone => {
-                let mut done: Plan = self.actions.keys().map(|key| (key.clone(), 0)).collect();
-                let divisor = self.expected(&done, left);
-                for action in left {
-                    match plan.get(action) {
-                        Some(day) => done.insert(action.clone(), *day),
-                        None => done.remove(action),
-                    };
-                }
-                (self.value(&done), divisor)
-            }
-            Against::ThePlan => {
-                let mut done = plan.clone();
-                for action in left {
-                    done.insert(action.clone(), 0);
-                }
-                (self.value(plan), self.expected(&done, left))
-            }
-        };
-        match (dividend, divisor) {
+    pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
+        let mut done = plan.clone();
+        for action in left {
+            done.insert(action.clone(), 0);
+        }
+        match (self.value(plan), self.expected(&done, left)) {
             (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
             _ => 1.0,
         }

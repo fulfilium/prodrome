@@ -3703,10 +3703,11 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
         .skip(1)
         .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
-    // The price of a group is the price of the todos below it together, so
-    // it is at most the price of any of them.
-    assert_eq!(order.first(), Some(&"week"), "{list}");
-    assert_eq!(order.last(), Some(&"plants"), "{list}");
+    // No todo states what it does, so each todo that is not a group is an
+    // action that moves nothing, with the price 1. A group has no price, so
+    // the groups come after the todos.
+    assert_eq!(order[..3], ["hotel", "plants", "report"], "{list}");
+    assert_eq!(order[3..], ["home", "week", "work"], "{list}");
 
     let tree = said(&root, &["list", "--groups", "--at", "2026-09-14"]);
     assert!(
@@ -3722,7 +3723,10 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
         shown.contains("rule       all of report, hotel (weight 2)"),
         "{shown}"
     );
-    assert!(shown.contains("plan price"), "{shown}");
+    // A group has no price. A todo that is not a group has one.
+    assert!(!shown.contains("plan price"), "{shown}");
+    let hotel = said(&root, &["show", "hotel", "--at", "2026-09-14"]);
+    assert!(hotel.contains("plan price"), "{hotel}");
 
     // Doing the report changes the prices, and the report leaves the tree.
     said(
@@ -3740,6 +3744,59 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
     // The rule still names the report. Its line is gone from the tree.
     assert!(!after.contains("  report  report"), "{after}");
     assert_ne!(after.lines().nth(1), tree.lines().nth(1));
+}
+
+/// `list` orders the todos of a store with a root by their prices, and a todo
+/// that another todo's effects move has no price and comes after the priced
+/// todos.
+#[test]
+fn list_orders_by_the_price_that_the_effects_state() {
+    let root = planned();
+    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
+    let with = |args: &[&'static str]| [args, &AT[..]].concat();
+    said(
+        &root,
+        &with(&["add", "week", "--body", "week", "--all-of", "report,plants"]),
+    );
+    said(
+        &root,
+        &with(&["add", "draft", "--body", "draft", "--priority", "50"]),
+    );
+    said(
+        &root,
+        &with(&[
+            "effects",
+            "draft",
+            "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))",
+        ]),
+    );
+    let list = said(&root, &["list", "--at", "2026-09-14"]);
+    let order: Vec<&str> = list
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    let price_of = |todo: &str| -> f64 {
+        let row = list
+            .lines()
+            .find(|line| line.split_whitespace().nth(1) == Some(todo))
+            .expect("a row");
+        row.split_whitespace()
+            .next()
+            .and_then(|number| number.parse().ok())
+            .expect("a number")
+    };
+    // `draft` moves `report`, so the report is a situation with no price. The
+    // prices that remain are in rising order, and the situation and the
+    // group come after them.
+    let (priced, unpriced) = order.split_at(3);
+    assert_eq!(unpriced, ["report", "week"], "{list}");
+    assert_eq!(priced.first(), Some(&"draft"), "{list}");
+    assert!(price_of("draft") < 1.0, "{list}");
+    assert!(
+        price_of(priced[0]) <= price_of(priced[1]) && price_of(priced[1]) <= price_of(priced[2]),
+        "{list}"
+    );
 }
 
 #[test]

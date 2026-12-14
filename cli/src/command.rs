@@ -286,11 +286,43 @@ pub enum Command {
         stamp: Stamp,
     },
 
+    /// Append an `EffectsRevised`: what doing the todo does, in force from
+    /// its instant on.
+    ///
+    /// EFFECTS is one literal of SPEC §4: `Open(moves=(…))` for a todo with
+    /// no deadline, and `Due(deadline=…, moves=(…))` for a todo with a
+    /// deadline. For example:
+    ///
+    ///   prodrome effects ship "Open(moves=(('release', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))"
+    ///
+    /// Each situation that the moves name is a todo. A todo that is the
+    /// situation of another todo's effects has no price, and `list` puts it
+    /// after the todos that have one. A todo with no `effects` moves nothing,
+    /// and it has the price 1.
+    ///
+    /// Exit status:
+    ///   0  the name of the object written is on the standard output
+    ///   2  the command refused: a bad argument, effects that do not
+    ///      parse, or a store that cannot be read or written
+    ///   3  the store holds no todo with this id
+    #[command(verbatim_doc_comment)]
+    Effects {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// What doing the todo does, as one literal.
+        #[arg(value_name = "EFFECTS")]
+        effects: String,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
     /// The open todos at an instant, most urgent first.
     ///
     /// Where the store has one group that no group names, the root, each todo
-    /// has a price against it, and the list is in the order of these prices.
-    /// The header names the root. A todo that no group names has the price 1.
+    /// that is not a situation of the effects of another todo has a price
+    /// against it, and the list is in the order of these prices. A todo that
+    /// has no price comes after the todos that have one. The header names the
+    /// root. A todo that no group names has the price 1.
     /// Where the store has no root, each todo has the price of its own
     /// spec.
     ///

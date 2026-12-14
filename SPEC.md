@@ -2854,10 +2854,10 @@ situation that no action moves reads its course. Moves do not add: two moves
 of one situation compose by `Most` and `Least`. A floor wins over every cap,
 so a plan that both lowers a situation and raises it reads the gain.
 
-A tree of todos is a case of this reading (law 160). Each todo is a
-situation. A todo that is done has the course `Open(Flat(1))`. A todo that
-is not done has its own course, and it is also an action that moves itself,
-with the bound `AtLeast(1)` and the likelihood 1. Where the course is
+A tree of todos is a case of this reading. Each todo is a situation. A todo
+that is done has the course `Open(Flat(1))`. A todo that is not done has its
+own course, and it is also an action that moves itself, with the bound
+`AtLeast(1)` and the likelihood 1. Where the course is
 `Missable`, the action has the deadline of the course and the missed level 1.
 So a todo reads 1 from the instant at which the plan does it, if the course
 answers `Ongoing` there, and else it reads the answer of its course at `t`. A
@@ -2888,16 +2888,12 @@ EXPECTED VALUE `E(x)` of a plan with `x` done now is the sum, over the worlds
 world `j`. Every move of an action other than `x` holds. It is not counted
 where the plan is not counted in a world that is read.
 
-The price of an action `x` under a plan `P` is a quotient of two values, and
-the program chooses its BASE. The dividend is the value of the base with `x`
-as it is in `P`, in the world where every move holds. The divisor is the
-expected value of the base with `x` done now. Against `EveryOtherDone`, the
-base does every other action now. Against `ThePlan`, the base is `P`, so the
-price is the value of `P` divided by `E(x)`. Where two actions raise the same
-situation, each has the price 1 against `EveryOtherDone`, and each has the
-gain of doing it next against `ThePlan`. A price is 1 where the divisor is
-not counted or is 0, and where the dividend is not counted. A price above 1
-means that doing `x` now costs value.
+The price of an action `x` under a plan `P` is a quotient of two values. The
+dividend is the value of `P` in the world where every move holds. The divisor
+is the expected value `E(x)` of `P` with `x` done now. Where two actions
+raise the same situation, each has the gain of doing it next. A price is 1
+where the divisor is not counted or is 0, and where the dividend is not
+counted. A price above 1 means that doing `x` now costs value.
 
 The price of the actions `X` together is the same quotient, with the worlds
 of `X` in the place of the worlds of `x`: the product of the worlds of each
@@ -2923,23 +2919,22 @@ it has no group, where each group is named, or where two or more groups are
 not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root, against the base that the program chooses,
-over the moves that the program chooses. With `Moves::Own`, each open todo is
-a situation, and it is an action that moves itself (law 160). With
-`Moves::Stated(situations)`, a todo whose key is in the set is a situation,
-and its function is its course. Any other todo reads `∅` in the tree. The
-actions are the open todos outside the set, each with the effects in force of
-its register (§4, law 168). The deadline of an action is the instant of the
+each open todo against the root, over the situations that the program
+chooses. A todo whose key is in the set of situations is a situation, and its
+function is its course. Any other todo reads `∅` in the tree. The actions are
+the open todos outside the set, each with the effects in force of its
+register (§4, law 168). The function `moved` gives the todos that the effects
+in force of the open todos move. The deadline of an action is the instant of the
 deadline of its effects. A todo whose effects register holds several
 candidates is in conflict, and its price is the least price over its
 candidates. The other actions read their first candidate while a candidate is
-priced. A todo that is not open reads 1 in the tree, as the price of a
-resolved todo is a flat 1.0. Under `Moves::Own`, an open todo that is not a
-group reads its function at the instant of the reading, and where that
-function does not link, the todo has no price. A todo that no group names has
-the price 1. Under `Moves::Stated`, a group has no price.
+priced. A situation that is not open reads 1 in the tree, as the price of a
+resolved todo is a flat 1.0. An open situation reads its function at the
+instant of the reading, and where that function does not link, it is not
+counted in the tree. A todo that no group names has the price 1. A group and a
+situation have no price.
 
-Laws 146 to 151, 154, 157 to 166 and 169 to 173.
+Laws 146 to 148, 151, 154, 157 to 159, 161 to 166 and 169 to 173.
 
 ## 8. Types an implementation must have
 
@@ -5353,9 +5348,9 @@ ready.
 
 Laws 146 to 151, and 157, are the value of a plan and the price of a todo (§7.6),
 over generated courses, environments, plans and trees whose references name
-four todos. Laws 147, 149 and 150 hold where doing a todo never lowers a
-reading of the tree, so their trees hold no todo under the gate of a `Gate`,
-and their courses read a number at every instant.
+four todos. Law 147 holds where doing a todo never lowers a reading of the
+tree, so its trees hold no todo under the gate of a `Gate`, and its courses
+read a number at every instant.
 
 146. **A course does not return from missed.** For any course, environment
     and instants `s ≤ t`, if the course answers `Missed(r)` at `s`, it
@@ -5373,13 +5368,11 @@ and their courses read a number at every instant.
     of the plan without it.
     `plan_laws.rs::law_148_doing_a_todo_after_its_deadline_changes_nothing`.
 
-149. **A price lies in `[0, 1]`.** Every price lies in `[0, 1]`, and the
-    price of a todo that reads 1 at every instant is 1.
-    `plan_laws.rs::law_149_a_price_lies_in_the_unit_interval`.
+149. **Retired.** Law 165 holds the bounds of a price, and it replaces this
+    law.
 
-150. **A price is at least the value of the plan.** If the value of a plan
-    is at least `v`, the price of every todo under the plan is at least `v`.
-    `plan_laws.rs::law_150_a_price_is_at_least_the_value_of_the_plan`.
+150. **Retired.** Law 165 holds the bounds of a price, and it replaces this
+    law.
 
 151. **A constant tree has its constant as its value.** A tree that reads
     the number `c` at every instant has the value `c` at every exponent.
@@ -5454,7 +5447,7 @@ writes that it has not posted.
     groups directly above each todo, as the plan of the fold.
     `plan_groups.rs::law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan`.
 
-Laws 160 to 166 are the reading of a tree over situations that actions move
+Laws 161 to 166 are the reading of a tree over situations that actions move
 (§7.6), over generated courses, actions, bounds, likelihoods, worlds,
 environments, plans and trees whose references name four situations. Laws
 161, 165 and 172 hold where every move of the action is a gain, and where
@@ -5464,16 +5457,8 @@ the action then lowers the level to `∅`. Laws 161, 165 and 172 also hold where
 doing an action never lowers a reading of the tree, so their trees hold no
 situation under the gate of a `Gate`.
 
-160. **A tree of todos is an instance.** For any todos, plan, environment
-    and instant, where each missable course reads a number at its deadline,
-    the level of each todo in the situations and actions of `leaves`, and the
-    value and the price against `EveryOtherDone` of a tree over them, are bit
-    for bit the reading, the value and the price of a todo that is done, or
-    that has its course and is read as §7.6 reads a todo: 1 from the day that
-    the plan does it, if the course answers `Ongoing` there, and else the
-    answer of the course. The deadline of the action of a todo is the
-    deadline of its course, and a day counts if it is at or before it.
-    `plan_laws.rs::law_160_a_tree_of_todos_is_an_instance`.
+160. **Retired.** Law 173 states the price of each todo of a store by its
+    effects, and it replaces this law.
 
 161. **Doing a gain never lowers a level.** For any plan and any world, an
     action whose moves all raise, with any likelihoods, that is added to the
@@ -5497,16 +5482,15 @@ situation under the gate of a `Gate`.
     `plan_laws.rs::law_163_the_order_of_the_actions_does_not_matter`.
 
 164. **An action that moves nothing has the price 1.** An action that moves no
-    situation that the tree names has the price 1 against `EveryOtherDone` and
-    against `ThePlan`, in any plan, for any likelihood. The price is 1 to
+    situation that the tree names has the price 1, in any plan, for any likelihood. The price is 1 to
     within the rounding of the sum of the worlds.
     `plan_laws.rs::law_164_an_action_that_moves_nothing_has_the_price_1`.
 
-165. **A price against the plan lies between the value and 1.** Where every
-    move of an action raises, and doing an action never lowers the value, the
-    price against `ThePlan` of an action that the plan does not do is at least
-    the value of the plan and at most 1, for any likelihoods.
-    `plan_laws.rs::law_165_a_price_against_the_plan_lies_between_the_value_and_1`.
+165. **A price lies between the value and 1.** Where every move of an action
+    raises, and doing an action never lowers the value, the price of an
+    action that the plan does not do is at least the value of the plan and at
+    most 1, for any likelihoods.
+    `plan_laws.rs::law_165_a_price_lies_between_the_value_and_1`.
 
 166. **A miss is a ceiling.** An action with a deadline that is not done by
     its deadline, or whose move fails in the world, holds each situation that
@@ -5538,12 +5522,12 @@ Laws 167 and 168 are the effects register of a todo (§4, §6).
     `registers.rs::the_effects_vectors_read_as_frozen`.
 
 Laws 169 to 172 are the price of an action by its effects (§7.6), over the
-same generated trees and actions as laws 160 to 166, and law 173 is the
+same generated trees and actions as laws 161 to 166, and law 173 is the
 reading of a store by them.
 
 169. **A price lies between the plan and the inverse of the mix.** For any
     action, with gains and costs, any plan and any likelihoods, the price
-    against `ThePlan` is at least `value(P)` and at most `1 / E(x)`, where
+    is at least `value(P)` and at most `1 / E(x)`, where
     `E(x) > 0`. The price is above 1 exactly where `E(x) < value(P)`: doing
     the action now costs value.
     `plan_laws.rs::a_price_lies_between_the_plan_and_the_inverse_of_the_mix`.
@@ -5562,15 +5546,15 @@ reading of a store by them.
 172. **A likelihood never raises the price of a gain.** For an action that
     the plan does not do, whose moves all raise, over a tree with no
     situation under a `Gate`, raising the likelihood of one move never raises
-    the price against `ThePlan`. Where the moves share one likelihood `p`, `E(x)
+    the price. Where the moves share one likelihood `p`, `E(x)
     = p · value(P with x done now) + (1 − p) · value(P)`.
     `plan_laws.rs::a_likelihood_never_raises_the_price_of_a_gain`.
 
-173. **A store prices an action by its effects in force.** Under
-    `Moves::Stated`, the price of each open todo that is not a situation,
-    against the empty plan, is the price of the kernel over the tree of the
-    root, the situations of the store, and the actions that the effects in
-    force of the todos give.
+173. **A store prices an action by its effects in force.** For any set of
+    situations, the price of each open todo that is not a situation, under
+    the empty plan, is the price of the kernel over the tree of the root, the
+    situations of the store, and the actions that the effects in force of the
+    todos give. A group and a situation have no price.
     `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
 
 Laws 190 to 193 are the entries of a todo (§4, §6).

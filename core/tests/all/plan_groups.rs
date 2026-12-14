@@ -3,8 +3,9 @@
 //!
 //! The tree has a root `all of trip, home (offset 0.5)`, and a group
 //! `trip`, `all of flights, hotel`. The root is strict, so the weakest member
-//! decides. The test builds the same tree again as one term, with the
-//! kernel's constructors, and reads it with the kernel's objective. The
+//! decides. The situations are `flights`, `hotel` and `home`, and one action
+//! moves each of them. The test builds the same tree again as one term, with
+//! the kernel's constructors, and reads it with the kernel's objective. The
 //! prices of the store must be the prices of that objective.
 
 use crate::common::{self, chain_of};
@@ -14,13 +15,14 @@ use prodrome::event::{
 };
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env};
 use prodrome::group::{Edge, Group, ALL_OF};
-use prodrome::groups::{in_force, Groups, Moves, Plan, Root};
-use prodrome::plan::{self, Action, Against, Leaf, Objective, PLAN_EXPONENT};
+use prodrome::groups::{in_force, Groups, Plan, Root};
+use prodrome::plan::{self, Action, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::term::{expand, Bodies, Member, Term, LIMIT};
 use prodrome::view::entries;
 use proptest::prelude::*;
+use std::collections::BTreeSet;
 
 type Event = TodoEvent<Payload>;
 
@@ -61,7 +63,34 @@ fn edge(member: &str, offset: f64) -> Edge {
     }
 }
 
-/// The log of the small tree, and the log after `done` is completed.
+/// The three situations of the small tree, each with its level.
+const SITUATIONS: [(&str, f64); 3] = [("flights", 0.2), ("hotel", 0.8), ("home", 0.8)];
+
+/// The actions of the small tree: `fly` raises `flights`, `stay` raises
+/// `hotel` and `water` raises `home`, each to the level 1.
+const RAISES: [(&str, &str); 3] = [("fly", "flights"), ("stay", "hotel"), ("water", "home")];
+
+/// The effects of an action that raises `situation` to the level 1.
+fn raising(situation: &str) -> Effects {
+    let raise = Move {
+        bound: Bound::AtLeast { level: Level::ONE },
+        likelihood: Likelihood::CERTAIN,
+    };
+    Effects::Open {
+        moves: [(id(situation), raise)].into(),
+    }
+}
+
+/// The write of the effects of the todo `todo`, and the todo before it.
+fn acting(todo: &str, effects: Effects) -> [Event; 2] {
+    [
+        written(todo, mk_flat(0.5).expect("valid")),
+        mk_effects_revised(todo, common::at(2, 12, 0), "ada", effects, "").expect("valid"),
+    ]
+}
+
+/// The log of the small tree and its three actions, and the log after each
+/// todo of `done` is completed.
 fn log(done: &[&str], home_offset: f64) -> Vec<Event> {
     let mut log = vec![
         written("flights", mk_flat(0.2).expect("valid")),
@@ -76,6 +105,9 @@ fn log(done: &[&str], home_offset: f64) -> Vec<Event> {
             group(vec![edge("trip", 0.0), edge("home", home_offset)]),
         ),
     ];
+    for (action, situation) in RAISES {
+        log.extend(acting(action, raising(situation)));
+    }
     log.extend(
         done.iter()
             .map(|todo| mk_completed(todo, common::at(2, 12, 0), "ada", "").expect("valid")),
@@ -83,19 +115,58 @@ fn log(done: &[&str], home_offset: f64) -> Vec<Event> {
     log
 }
 
-fn plan_of(log: &[Event]) -> Plan {
-    plan_with(log, &Moves::Own, Against::EveryOtherDone)
-}
-
-fn plan_with(log: &[Event], moves: &Moves, against: Against) -> Plan {
+/// The plan of `log` with the todos `situations` as its situations.
+fn plan_with(log: &[Event], situations: &[&str]) -> Plan {
     let at = common::at(9, 12, 0);
     let rows =
         entries(&chain_of(log), &fpl::Library::new(), at, &Untrusted::none()).expect("folds");
-    Plan::read(&rows, &Env::default(), fpl::instant_of(at), moves, against).expect("builds")
+    let situations: BTreeSet<_> = situations.iter().map(|name| id(name)).collect();
+    Plan::read(&rows, &Env::default(), fpl::instant_of(at), &situations).expect("builds")
 }
 
-/// The kernel's price of `left` over the tree as one term.
-fn kernel_price(done: &[&str], home_offset: f64, left: &[&str]) -> f64 {
+/// The plan of `log` with the situations of the small tree.
+fn plan_of(log: &[Event]) -> Plan {
+    plan_with(log, &SITUATIONS.map(|(name, _)| name))
+}
+
+/// The kernel's price of the action `name` over `tree`, where each
+/// situation of `levels` is at its level and each action of `actions`
+/// has its effects.
+fn kernel_price(
+    tree: &Term,
+    levels: &[(&str, f64)],
+    actions: &[(&str, &Effects)],
+    name: &str,
+) -> f64 {
+    let tree = expand(tree, &Bodies::default(), LIMIT);
+    let situations: plan::Situations = levels
+        .iter()
+        .map(|(name, level)| {
+            (
+                (None, (*name).to_owned()),
+                plan::progress(*level).expect("valid"),
+            )
+        })
+        .collect();
+    let actions: plan::Actions = actions
+        .iter()
+        .map(|(name, effects)| ((None, (*name).to_owned()), action_of(effects)))
+        .collect();
+    let env = Env::default();
+    let objective = Objective {
+        tree: &tree,
+        situations: &situations,
+        actions: &actions,
+        env: &env,
+        now: fpl::instant_of(common::at(9, 12, 0)),
+        exponent: PLAN_EXPONENT,
+    };
+    objective.price(&plan::Plan::new(), &(None, name.to_owned()))
+}
+
+/// The root `all of trip, home (offset home_offset)` of the small tree as one
+/// term, where `trip` is `all of flights, hotel`.
+fn small_tree(home_offset: f64) -> Term {
     let reference = |todo: &str| mk_ref(todo.to_owned()).expect("valid");
     let member = |term: Term| Member { weight: 1.0, term };
     let trip = mk_mean(
@@ -104,72 +175,67 @@ fn kernel_price(done: &[&str], home_offset: f64, left: &[&str]) -> f64 {
     )
     .expect("valid");
     let home = mk_offset(home_offset, reference("home")).expect("valid");
-    let tree = mk_mean(vec![member(trip), member(home)], ALL_OF).expect("valid");
-    let course = |value: f64| Leaf::Live(plan::progress(value).expect("valid"));
-    let state = |name: &str, value: f64| {
-        let todo = if done.contains(&name) {
-            Leaf::Done
-        } else {
-            course(value)
-        };
-        ((None, name.to_owned()), todo)
-    };
-    let (situations, actions) = plan::leaves([
-        state("flights", 0.2),
-        state("hotel", 0.8),
-        state("home", 0.8),
-    ])
-    .expect("valid");
-    let env = Env::default();
-    let at = common::at(9, 12, 0);
-    let tree = expand(&tree, &Bodies::default(), LIMIT);
-    let objective = Objective {
-        tree: &tree,
-        situations: &situations,
-        actions: &actions,
-        env: &env,
-        now: fpl::instant_of(at),
-        exponent: PLAN_EXPONENT,
-    };
-    let keys: Vec<plan::Key> = left.iter().map(|todo| (None, (*todo).to_owned())).collect();
-    objective.price_of(&plan::Plan::new(), &keys, Against::EveryOtherDone)
+    mk_mean(vec![member(trip), member(home)], ALL_OF).expect("valid")
+}
+
+/// The kernel's price of each action of the small tree, where each todo of
+/// `done` has the level 1.
+fn small_price(done: &[&str], home_offset: f64, name: &str) -> f64 {
+    let levels: Vec<(&str, f64)> = SITUATIONS
+        .iter()
+        .map(|(name, level)| (*name, if done.contains(name) { 1.0 } else { *level }))
+        .collect();
+    let effects: Vec<(&str, Effects)> = RAISES
+        .iter()
+        .map(|(action, situation)| (*action, raising(situation)))
+        .collect();
+    let actions: Vec<(&str, &Effects)> = effects.iter().map(|(name, e)| (*name, e)).collect();
+    kernel_price(&small_tree(home_offset), &levels, &actions, name)
 }
 
 #[test]
 fn a_price_is_the_price_of_the_kernel_over_the_tree_of_the_root() {
     let plan = plan_of(&log(&[], 0.5));
-    for (todo, left) in [
-        ("flights", vec!["flights"]),
-        ("hotel", vec!["hotel"]),
-        ("home", vec!["home"]),
-        ("trip", vec!["flights", "hotel"]),
-        ("root", vec!["flights", "hotel", "home"]),
-    ] {
-        let price = plan.price(&id(todo)).expect("priced");
-        let want = kernel_price(&[], 0.5, &left);
+    for (action, _) in RAISES {
+        let price = plan.price(&id(action)).expect("priced");
+        let want = small_price(&[], 0.5, action);
         assert!(
             (price - want).abs() < 1e-12,
-            "{todo}: {price} against {want}"
+            "{action}: {price} against {want}"
         );
     }
     // The strict group makes its weakest member the urgent one.
     let price = |todo: &str| plan.price(&id(todo)).expect("priced");
-    assert!(price("flights") < price("hotel"));
+    assert!(price("fly") < price("stay"));
     // The offset on the edge of `home` makes `home` count for less: without
-    // the offset its price is lower.
+    // the offset the price of the action that raises it is lower.
     let without = plan_of(&log(&[], 0.0));
-    assert!(price("home") > without.price(&id("home")).expect("priced"));
+    assert!(price("water") > without.price(&id("water")).expect("priced"));
+    // A situation and a group have no price.
+    for todo in ["flights", "hotel", "home", "trip", "root"] {
+        assert_eq!(plan.price(&id(todo)), None, "{todo}");
+    }
 }
 
-/// A resolved group is no group: a completed subgroup reads 1 as one todo,
+/// A resolved group is no group: a completed subgroup is a todo that reads 1,
 /// and a cancelled group that no group names is not a second root.
 #[test]
 fn a_resolved_group_is_a_todo_that_is_done() {
     let mut done = log(&["trip"], 0.5);
-    let plan = plan_of(&done);
+    let plan = plan_with(&done, &["trip", "home"]);
     assert!(plan.group(&id("trip")).is_none());
-    let price = plan.price(&id("home")).expect("priced");
-    let want = kernel_price(&["flights", "hotel"], 0.5, &["home"]);
+    let price = plan.price(&id("water")).expect("priced");
+    let reference = |todo: &str| mk_ref(todo.to_owned()).expect("valid");
+    let member = |term: Term| Member { weight: 1.0, term };
+    let home = mk_offset(0.5, reference("home")).expect("valid");
+    let tree = mk_mean(vec![member(reference("trip")), member(home)], ALL_OF).expect("valid");
+    let water = raising("home");
+    let want = kernel_price(
+        &tree,
+        &[("trip", 1.0), ("home", 0.8)],
+        &[("water", &water)],
+        "water",
+    );
     assert!((price - want).abs() < 1e-12, "{price} against {want}");
 
     done = log(&[], 0.5);
@@ -178,8 +244,8 @@ fn a_resolved_group_is_a_todo_that_is_done() {
     done.push(mk_cancelled("lastweek", common::at(2, 12, 0), "ada", "").expect("valid"));
     let plan = plan_of(&done);
     assert_eq!(plan.root(), &Root::One(id("root")));
-    let price = plan.price(&id("flights")).expect("priced");
-    let want = kernel_price(&[], 0.5, &["flights"]);
+    let price = plan.price(&id("fly")).expect("priced");
+    let want = small_price(&[], 0.5, "fly");
     assert!((price - want).abs() < 1e-12, "{price} against {want}");
 }
 
@@ -205,14 +271,13 @@ fn a_todo_has_every_group_that_names_it_in_id_order() {
 #[test]
 fn a_todo_that_is_done_changes_the_prices_of_the_rest() {
     let plan = plan_of(&log(&["flights"], 0.5));
-    assert_eq!(
-        plan.price(&id("flights")),
-        None,
-        "a todo that is done has no price"
-    );
-    let price = plan.price(&id("hotel")).expect("priced");
-    let want = kernel_price(&["flights"], 0.5, &["hotel"]);
+    let price = plan.price(&id("stay")).expect("priced");
+    let want = small_price(&["flights"], 0.5, "stay");
     assert!((price - want).abs() < 1e-12);
+    assert_ne!(
+        price,
+        plan_of(&log(&[], 0.5)).price(&id("stay")).expect("priced")
+    );
 }
 
 /// A store of the four todos of `common::terms::TODOS`. Each todo is a flat
@@ -255,8 +320,7 @@ proptest! {
         let rows = entries(&chain_of(&log), &fpl::Library::new(), at, &Untrusted::none())
             .expect("folds");
         let now = fpl::instant_of(at);
-        let plan = Plan::read(&rows, &Env::default(), now, &Moves::Own, Against::EveryOtherDone)
-            .expect("builds");
+        let plan = Plan::read(&rows, &Env::default(), now, &BTreeSet::new()).expect("builds");
         let groups = Groups::of(
             rows.iter()
                 .filter(|entry| entry.is_open())
@@ -300,9 +364,6 @@ proptest! {
         }
     }
 }
-
-/// The three situations of the small tree, each with its level.
-const SITUATIONS: [(&str, f64); 3] = [("flights", 0.2), ("hotel", 0.8), ("home", 0.8)];
 
 /// The effects of an action: gains and costs on some situations, and a
 /// deadline now and then. A missed level of a gain is not above its level.
@@ -376,16 +437,15 @@ fn action_of(effects: &Effects) -> Action {
 proptest! {
     #![proptest_config(common::cases::cases(256))]
 
-    /// Law 173: under `Moves::Stated`, the price of each open todo that is
-    /// not a situation is the price of the kernel over the tree of the root,
-    /// the situations of the store, and the actions that the effects in force
-    /// of the todos give. A group and a situation have no price.
+    /// Law 173: the price of each open todo that is not a situation is the
+    /// price of the kernel over the tree of the root, the situations of the
+    /// store, and the actions that the effects in force of the todos give.
+    /// A group and a situation have no price.
     #[test]
     fn under_stated_each_open_action_has_the_price_of_the_kernel(
         book in some_effects(),
         pay in some_effects(),
         done in prop::sample::subsequence(vec!["flights", "hotel"], 0..=2),
-        against in prop::sample::select(vec![Against::EveryOtherDone, Against::ThePlan]),
     ) {
         let mut store = log(&done, 0.5);
         for (todo, effects) in [("book", &book), ("pay", &pay)] {
@@ -395,41 +455,14 @@ proptest! {
                     .expect("valid"),
             );
         }
-        let stated = Moves::Stated(SITUATIONS.iter().map(|(name, _)| id(name)).collect());
-        let plan = plan_with(&store, &stated, against);
-
-        let reference = |todo: &str| mk_ref(todo.to_owned()).expect("valid");
-        let member = |term: Term| Member { weight: 1.0, term };
-        let trip = mk_mean(
-            vec![member(reference("flights")), member(reference("hotel"))],
-            ALL_OF,
-        )
-        .expect("valid");
-        let home = mk_offset(0.5, reference("home")).expect("valid");
-        let tree = mk_mean(vec![member(trip), member(home)], ALL_OF).expect("valid");
-        let tree = expand(&tree, &Bodies::default(), LIMIT);
-        let situations: plan::Situations = SITUATIONS
+        let plan = plan_of(&store);
+        let levels: Vec<(&str, f64)> = SITUATIONS
             .iter()
-            .map(|(name, level)| {
-                let level = if done.contains(name) { 1.0 } else { *level };
-                ((None, (*name).to_owned()), plan::progress(level).expect("valid"))
-            })
+            .map(|(name, level)| (*name, if done.contains(name) { 1.0 } else { *level }))
             .collect();
-        let actions: plan::Actions = [("book", &book), ("pay", &pay)]
-            .into_iter()
-            .map(|(name, effects)| ((None, name.to_owned()), action_of(effects)))
-            .collect();
-        let env = Env::default();
-        let objective = Objective {
-            tree: &tree,
-            situations: &situations,
-            actions: &actions,
-            env: &env,
-            now: fpl::instant_of(common::at(9, 12, 0)),
-            exponent: PLAN_EXPONENT,
-        };
+        let actions = [("book", &book), ("pay", &pay)];
         for name in ["book", "pay"] {
-            let want = objective.price(&plan::Plan::new(), &(None, name.to_owned()), against);
+            let want = kernel_price(&small_tree(0.5), &levels, &actions, name);
             let price = plan.price(&id(name)).expect("an open action has a price");
             prop_assert!((price - want).abs() <= 1e-12, "{name}: {price} against {want}");
         }

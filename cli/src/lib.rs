@@ -38,16 +38,16 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Hash, TodoEvent,
-    TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
+    Actor, Effects, Hash, TodoEvent, TodoId,
 };
 use prodrome::fold;
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
-use prodrome::groups::{self, Moves, Plan, Root};
-use prodrome::literal::{Datetime, ProdromeError};
+use prodrome::groups::{self, Plan, Root};
+use prodrome::literal::codec::Literal;
+use prodrome::literal::{parse_literal, Datetime, ProdromeError};
 use prodrome::names::Names;
-use prodrome::plan::Against;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
 use prodrome::registers;
@@ -57,6 +57,7 @@ use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::term::DEPTH;
+use prodrome::todo::TodoVocabulary;
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
 use prodrome::words::Words;
@@ -334,8 +335,7 @@ pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
         entries,
         env,
         prodrome::fpl::instant_of(reading.rows.at()),
-        &Moves::Own,
-        Against::EveryOtherDone,
+        &groups::moved(entries),
     )?)
 }
 
@@ -817,6 +817,20 @@ fn lifecycle(store: &Store, id: &str, stamp: &Stamp, make: MkLifecycle) -> Resul
     Ok(Outcome::said(digest.to_hex()))
 }
 
+/// An `EffectsRevised` of the todo `id`, from the literal `text`.
+fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome, Error> {
+    let todo = TodoId::new(id)?;
+    let at = price::instant(stamp.at.as_deref())?;
+    require_known(store, &todo, at)?;
+    let effects = parse_literal(text, &TodoVocabulary::<Todo>::default())
+        .and_then(|value| Effects::from_value(&value))
+        .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
+    let actor = actor_of(stamp)?;
+    let revised = mk_effects_revised(id, at, &actor, effects, &stamp.note)?;
+    let digest = store.append(of_todos(revised))?;
+    Ok(Outcome::said(digest.to_hex()))
+}
+
 /// Run one verb.
 ///
 /// # Errors
@@ -855,6 +869,12 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             detail,
             stamp,
         } => restate(&store, id, body, detail, stamp),
+
+        Command::Effects {
+            id,
+            effects: text,
+            stamp,
+        } => effects(&store, id, text, stamp),
 
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),

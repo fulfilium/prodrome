@@ -1,11 +1,11 @@
 //! The laws of the value of a plan and of the price of a todo (SPEC §7.6,
-//! laws 146 to 151), of the translation of the authored terms (law 154), and
-//! of the situations that actions move (laws 160 to 166 and 169 to 172), over
+//! laws 146 to 148, 151 and 157), of the translation of the authored terms (law 154), and
+//! of the situations that actions move (laws 161 to 166 and 169 to 172), over
 //! generated trees, and the worked examples and cases 1, 7 and 8 of
 //! `docs/design-plan-value.md`.
 //!
 //! A tree is an expanded term whose references name the situations
-//! `TODOS`. The laws of order (147, 149, 150, 161, 165 and 172) hold where
+//! `TODOS`. The laws of order (147, 161, 165 and 172) hold where
 //! doing an action raises each reading of the tree: every move of the action
 //! is a gain. Their trees therefore hold no situation under the gate of a
 //! `Gate`, and their courses read a number at every instant.
@@ -18,10 +18,11 @@ use chrono::Duration;
 use common::terms::{
     a_closed_leaf, a_term, a_valued_term, hours, members_of, moment, ok, refs_onto, TODOS,
 };
+use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant};
 use prodrome::plan::{
-    self, mk_outcome, Action, Actions, Against, Answer, Bound, Course, Holds, Key, Leaf, Level,
-    Likelihood, Move, Objective, Plan, Situations, World, HORIZON, PLAN_EXPONENT,
+    self, mk_outcome, Action, Actions, Answer, Bound, Course, Holds, Key, Level, Likelihood, Move,
+    Objective, Plan, Situations, World, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::term::{expand, Bodies, Expanded, Term, LIMIT};
 use proptest::prelude::*;
@@ -54,28 +55,11 @@ fn a_course() -> impl Strategy<Value = Course> {
 }
 
 /// The state of each todo that the tree names.
-type Todos = BTreeMap<Key, Leaf>;
-
-/// The situations and the actions of a tree of todos (law 160).
-struct Leaves {
-    situations: Situations,
-    actions: Actions,
-}
-
-impl Leaves {
-    fn of(todos: &Todos) -> Leaves {
-        let (situations, actions) =
-            plan::leaves(todos.clone()).expect("the leaves are built from the constant 1");
-        Leaves {
-            situations,
-            actions,
-        }
-    }
-}
+type Todos = BTreeMap<Key, TodoState>;
 
 /// One state for each of `TODOS`: done now and then, live otherwise.
 fn some_todos() -> impl Strategy<Value = Todos> {
-    let todo = prop_oneof![1 => Just(Leaf::Done), 5 => a_course().prop_map(Leaf::Live)];
+    let todo = prop_oneof![1 => Just(TodoState::Done), 5 => a_course().prop_map(TodoState::Live)];
     prop::collection::vec(todo, TODOS.len())
         .prop_map(|todos| TODOS.iter().map(|todo| key(todo)).zip(todos).collect())
 }
@@ -235,7 +219,7 @@ proptest! {
         let mut todos = todos;
         todos.insert(
             todo.clone(),
-            Leaf::Live(Course::Missable {
+            TodoState::Live(Course::Missable {
                 term: closed(&term),
                 deadline: moment(now + i64::from(due)),
             }),
@@ -244,49 +228,6 @@ proptest! {
         let at = objective(&tree, &leaves, &env, moment(now), exponent);
         let day = due / 24 + late;
         prop_assert_eq!(at.value(&doing(&plan, &todo, day)), at.value(&without(&plan, &todo)));
-    }
-
-    /// Law 149: every price lies in `[0, 1]`, and a todo that reads 1 at
-    /// every instant has the price 1.
-    #[test]
-    fn law_149_a_price_lies_in_the_unit_interval(
-        tree in a_tree(true),
-        todos in some_todos(),
-        env in common::terms::an_env(),
-        plan in a_plan(),
-        whole in prop::sample::select(TODOS.to_vec()),
-        now in hours(),
-        exponent in an_exponent(),
-    ) {
-        let mut todos = todos;
-        todos.insert(key(whole), Leaf::Live(Course::Open(closed(&ok(fpl::mk_flat(1.0))))));
-        let leaves = Leaves::of(&todos);
-        let at = objective(&tree, &leaves, &env, moment(now), exponent);
-        for todo in TODOS {
-            let price = at.price(&plan, &key(todo), Against::EveryOtherDone);
-            prop_assert!((0.0..=1.0 + 1e-12).contains(&price), "{todo}: {price}");
-        }
-        prop_assert_eq!(at.price(&plan, &key(whole), Against::EveryOtherDone), 1.0);
-    }
-
-    /// Law 150: every price is at least the value of the plan.
-    #[test]
-    fn law_150_a_price_is_at_least_the_value_of_the_plan(
-        tree in a_tree(true),
-        todos in some_todos(),
-        env in common::terms::an_env(),
-        plan in a_plan(),
-        now in hours(),
-        exponent in an_exponent(),
-    ) {
-        let leaves = Leaves::of(&todos);
-        let at = objective(&tree, &leaves, &env, moment(now), exponent);
-        if let Some(value) = at.value(&plan) {
-            for todo in TODOS {
-                let price = at.price(&plan, &key(todo), Against::EveryOtherDone);
-                prop_assert!(price >= value - 1e-12, "{todo}: {price} < {value}");
-            }
-        }
     }
 
     /// Law 157: the price of some todos together is at most the price of
@@ -306,11 +247,11 @@ proptest! {
         let part = &keys[..cut.min(keys.len())];
         let leaves = Leaves::of(&todos);
         let at = objective(&tree, &leaves, &env, moment(now), exponent);
-        let whole = at.price_of(&plan, &keys, Against::EveryOtherDone);
-        let less = at.price_of(&plan, part, Against::EveryOtherDone);
+        let whole = at.price_of(&plan, &keys);
+        let less = at.price_of(&plan, part);
         prop_assert!(whole <= less + 1e-12, "{whole} > {less}");
         if let [one] = &keys[..] {
-            prop_assert_eq!(whole, at.price(&plan, one, Against::EveryOtherDone));
+            prop_assert_eq!(whole, at.price(&plan, one));
         }
     }
 
@@ -333,7 +274,7 @@ proptest! {
         });
         let todos: Todos = TODOS
             .iter()
-            .map(|todo| (key(todo), Leaf::Live(Course::Open(closed(&flat())))))
+            .map(|todo| (key(todo), TodoState::Live(Course::Open(closed(&flat())))))
             .collect();
         let leaves = Leaves::of(&todos);
         let env = Env::new();
@@ -461,7 +402,7 @@ struct Tree {
 }
 
 impl Tree {
-    fn new(tree: &Term, todos: Vec<(&str, Leaf)>) -> Tree {
+    fn new(tree: &Term, todos: Vec<(&str, TodoState)>) -> Tree {
         let todos: Todos = todos
             .into_iter()
             .map(|(todo, state)| (key(todo), state))
@@ -475,11 +416,8 @@ impl Tree {
 
     /// The price of `todo` under the empty plan, at `now`.
     fn price(&self, now: Instant, todo: &str) -> f64 {
-        objective(&self.tree, &self.leaves, &self.env, now, PLAN_EXPONENT).price(
-            &Plan::new(),
-            &key(todo),
-            Against::EveryOtherDone,
-        )
+        objective(&self.tree, &self.leaves, &self.env, now, PLAN_EXPONENT)
+            .price(&Plan::new(), &key(todo))
     }
 }
 
@@ -494,8 +432,8 @@ fn leaf(todo: &str, d: f64) -> Term {
 }
 
 /// An open todo at the progress `f`.
-fn open(f: f64) -> Leaf {
-    Leaf::Live(plan::progress(f).expect("a progress in [0, 1]"))
+fn open(f: f64) -> TodoState {
+    TodoState::Live(plan::progress(f).expect("a progress in [0, 1]"))
 }
 
 fn near(price: f64, expected: f64) -> bool {
@@ -520,7 +458,7 @@ fn case_1_a_done_todo_reads_1() {
         .collect();
     for ((open_todo, done), p) in names.iter().zip([0.0, -0.5, -1.0, -2.0, -4.0]) {
         todos.push((open_todo.as_str(), open(0.0)));
-        todos.extend(done.iter().map(|name| (name.as_str(), Leaf::Done)));
+        todos.extend(done.iter().map(|name| (name.as_str(), TodoState::Done)));
         let members = done
             .iter()
             .chain([open_todo])
@@ -553,7 +491,7 @@ fn case_7_a_missed_todo_keeps_its_reading() {
         ),
         vec![
             ("wish", open(0.0)),
-            ("due", Leaf::Live(due)),
+            ("due", TodoState::Live(due)),
             ("other", open(0.5)),
         ],
     );
@@ -587,7 +525,7 @@ fn case_8_weights_keep_the_price_of_a_sibling() {
             ("sib3", open(0.0), 0.3),
         ]
     };
-    let tree = |parts: Vec<(&'static str, Leaf, f64)>, weight: f64| {
+    let tree = |parts: Vec<(&'static str, TodoState, f64)>, weight: f64| {
         let members = parts
             .iter()
             .map(|(todo, _, d)| {
@@ -609,12 +547,12 @@ fn case_8_weights_keep_the_price_of_a_sibling() {
     let split = tree(split, 0.5);
     let now = moment(0);
     for (tree, todo, price) in [
-        (&whole, "sib1", 0.8000),
-        (&whole, "sib3", 0.6316),
-        (&whole, "whole", 0.5000),
-        (&split, "sib1", 0.8000),
-        (&split, "sib3", 0.6316),
-        (&split, "half1", 0.6667),
+        (&whole, "sib1", 0.9189),
+        (&whole, "sib3", 0.8108),
+        (&whole, "whole", 0.6757),
+        (&split, "sib1", 0.9189),
+        (&split, "sib3", 0.8108),
+        (&split, "half1", 0.8378),
     ] {
         let found = tree.price(now, todo);
         assert!(near(found, price), "{todo}: {found} against {price}");
@@ -625,7 +563,7 @@ fn case_8_weights_keep_the_price_of_a_sibling() {
 /// todos that read 0.2, 0.8 and 0.8 under one mean with exponent -4.
 #[test]
 fn the_worked_example_of_the_design_note() {
-    let flat = |value: f64| Leaf::Live(Course::Open(closed(&ok(fpl::mk_flat(value)))));
+    let flat = |value: f64| TodoState::Live(Course::Open(closed(&ok(fpl::mk_flat(value)))));
     let todos: Todos = [
         (key("a"), flat(0.2)),
         (key("b"), flat(0.8)),
@@ -646,32 +584,17 @@ fn the_worked_example_of_the_design_note() {
 
     let none = Plan::new();
     assert!(near(at.value(&none).expect("counted"), 0.2627));
-    assert!(near(
-        at.price(&none, &key("a"), Against::EveryOtherDone),
-        0.2630
-    ));
-    assert!(near(
-        at.price(&none, &key("b"), Against::EveryOtherDone),
-        0.9066
-    ));
-    assert!(near(
-        at.price(&none, &key("c"), Against::EveryOtherDone),
-        0.9066
-    ));
+    assert!(near(at.price(&none, &key("a")), 0.3109));
+    assert!(near(at.price(&none, &key("b")), 0.9994));
+    assert!(near(at.price(&none, &key("c")), 0.9994));
 
     let a_on_day_4: Plan = [(key("a"), 4)].into();
     assert!(near(at.value(&a_on_day_4).expect("counted"), 0.4461));
-    assert!(near(
-        at.price(&a_on_day_4, &key("a"), Against::EveryOtherDone),
-        0.4885
-    ));
-    assert!(near(
-        at.price(&a_on_day_4, &key("b"), Against::EveryOtherDone),
-        0.9066
-    ));
+    assert!(near(at.price(&a_on_day_4, &key("a")), 0.5279));
+    assert!(near(at.price(&a_on_day_4, &key("b")), 0.9632));
 }
 
-// --- Situations and actions (laws 160 to 166) ----------------------------------
+// --- Situations and actions (laws 161 to 166) ----------------------------------
 
 /// The keys of the actions of a generated world. Each action moves some of
 /// the situations `TODOS`.
@@ -839,103 +762,8 @@ fn world_of(situations: Situations, specs: &[Spec], now: i64) -> Leaves {
     }
 }
 
-/// The reading of a todo that the objective gave before it read
-/// situations: 1 where the todo is done, or where the plan does it at an
-/// instant that is not after `at` and where the course answers ongoing, and
-/// else the reading of the course.
-fn read_as_a_todo(
-    todo: &Leaf,
-    day: Option<u32>,
-    now: Instant,
-    at: Instant,
-    env: &Env,
-) -> Option<f64> {
-    let course = match todo {
-        Leaf::Done => return Some(1.0),
-        Leaf::Live(course) => course,
-    };
-    let done = day
-        .map(|day| days_after(now, day))
-        .filter(|done| *done <= at && matches!(course.answer(*done, env), Answer::Ongoing(_)));
-    match done {
-        Some(_) => Some(1.0),
-        None => course.answer(at, env).reading(),
-    }
-}
-
-/// The value that the objective gave before it read situations, for the
-/// tree `Conj(refs of TODOS, p)`: the power mean over the days of the
-/// kernel's reading of the todos as [`read_as_a_todo`] reads them.
-fn value_as_todos(
-    todos: &Todos,
-    plan: &Plan,
-    p: f64,
-    now: Instant,
-    env: &Env,
-    exponent: f64,
-) -> Option<f64> {
-    let readings = HORIZON.iter().filter_map(|&day| {
-        let at = days_after(now, day);
-        let members = todos
-            .iter()
-            .map(|(todo, state)| {
-                match read_as_a_todo(state, plan.get(todo).copied(), now, at, env) {
-                    Some(reading) => ok(fpl::mk_flat(reading)),
-                    None => fpl::mk_absent(),
-                }
-            })
-            .collect();
-        let reading = fpl::fulfillment(&closed(&ok(fpl::mk_conj(members, p))), at, env)?;
-        Some((0.1f64.powf(f64::from(day) / 32.0), reading))
-    });
-    fpl::weighted_power_mean(readings, exponent)
-}
-
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
-
-    /// Law 160: a tree of todos is an instance. For any todos, plan,
-    /// environment, instant and exponent, the level of each todo, and the
-    /// value and the price against every other done of the tree
-    /// `Conj(todos, p)`, are bit for bit the reading, the value and the
-    /// price that the objective of todos gave, where each missable course
-    /// reads a number.
-    #[test]
-    fn law_160_a_tree_of_todos_is_an_instance(
-        todos in some_todos(),
-        env in common::terms::an_env(),
-        plan in a_plan(),
-        now in hours(),
-        later in -100i64..1500,
-        p in prop::sample::select(vec![-4.0, -1.0, 0.0]),
-        exponent in an_exponent(),
-    ) {
-        let (now, leaves) = (moment(now), Leaves::of(&todos));
-        let refs = TODOS.iter().map(|todo| ok(fpl::mk_ref((*todo).to_owned()))).collect();
-        let tree = expanded(&ok(fpl::mk_conj(refs, p)));
-        let at = objective(&tree, &leaves, &env, now, exponent);
-        let value = |plan: &Plan| value_as_todos(&todos, plan, p, now, &env, exponent);
-        prop_assert_eq!(at.value(&plan), value(&plan));
-        for todo in TODOS {
-            let key = key(todo);
-            let instant = now + Duration::hours(later);
-            prop_assert_eq!(
-                at.level(&plan, &key, instant),
-                read_as_a_todo(&todos[&key], plan.get(&key).copied(), now, instant, &env)
-            );
-            let mut done: Plan = todos.keys().map(|todo| (todo.clone(), 0)).collect();
-            let full = value(&done);
-            match plan.get(&key) {
-                Some(day) => done.insert(key.clone(), *day),
-                None => done.remove(&key),
-            };
-            let price = match (value(&done), full) {
-                (Some(left), Some(full)) if full > 0.0 => left / full,
-                _ => 1.0,
-            };
-            prop_assert_eq!(at.price(&plan, &key, Against::EveryOtherDone), price);
-        }
-    }
 
     /// Law 161: doing a gain never lowers a level. For an action whose
     /// moves all raise, on a day not past its deadline, in any world, at
@@ -1068,8 +896,7 @@ proptest! {
     }
 
     /// Law 164: an action that moves no situation that the tree names, or
-    /// that moves nothing, has the price 1 against either base, at any
-    /// likelihood. The expected value adds the weighted values of worlds
+    /// that moves nothing, has the price 1, at any likelihood. The expected value adds the weighted values of worlds
     /// that read alike, so the price is 1 to within rounding.
     #[test]
     fn law_164_an_action_that_moves_nothing_has_the_price_1(
@@ -1103,18 +930,16 @@ proptest! {
         if let Some(day) = idle_day {
             plan.insert(key("idle"), day);
         }
-        for against in [Against::EveryOtherDone, Against::ThePlan] {
-            let price = at.price(&plan, &key("idle"), against);
-            prop_assert!((price - 1.0).abs() <= 1e-12, "{price}");
-        }
+        let price = at.price(&plan, &key("idle"));
+        prop_assert!((price - 1.0).abs() <= 1e-12, "{price}");
     }
 
     /// Law 165: where every move of an action raises, and doing an action
     /// never lowers the value, the price of an action that the plan does not
-    /// do, against the plan, is at least the value of the plan and at most 1,
+    /// do, is at least the value of the plan and at most 1,
     /// at any likelihood.
     #[test]
-    fn law_165_a_price_against_the_plan_lies_between_the_value_and_1(
+    fn law_165_a_price_lies_between_the_value_and_1(
         tree in a_tree(true),
         situations in some_situations(),
         specs in some_specs(-48..1000, Moves::Gains),
@@ -1127,7 +952,7 @@ proptest! {
         let at = objective(&tree, &leaves, &env, moment(now), exponent);
         for action in ACTIONS {
             let plan = without(&plan, &key(action));
-            let price = at.price(&plan, &key(action), Against::ThePlan);
+            let price = at.price(&plan, &key(action));
             prop_assert!(price <= 1.0 + 1e-12, "{action}: {price}");
             if let Some(value) = at.value(&plan) {
                 prop_assert!(price >= value - 1e-12, "{action}: {price} < {value}");
@@ -1135,8 +960,7 @@ proptest! {
         }
     }
 
-    /// Law 169: for any action, with gains and costs, the price against the
-    /// plan lies in `[value(P), 1 / E]`, where `E` is the expected value of
+    /// Law 169: for any action, with gains and costs, the price lies in `[value(P), 1 / E]`, where `E` is the expected value of
     /// the plan with the action done now and `E > 0`.
     #[test]
     fn a_price_lies_between_the_plan_and_the_inverse_of_the_mix(
@@ -1152,7 +976,7 @@ proptest! {
         let at = objective(&tree, &leaves, &env, moment(now), exponent);
         for action in ACTIONS {
             let action = key(action);
-            let price = at.price(&plan, &action, Against::ThePlan);
+            let price = at.price(&plan, &action);
             let expected = at.expected(&doing(&plan, &action, 0), &[action]);
             if let (Some(value), Some(expected)) = (at.value(&plan), expected) {
                 if expected > 0.0 {
@@ -1272,7 +1096,7 @@ proptest! {
     /// Law 172: a likelihood never raises the price of a gain. For an action
     /// whose moves all raise, that the plan does not do, over a tree with no
     /// situation under a `Gate`, raising the likelihood of one move never
-    /// raises the price against the plan. Where its moves share one
+    /// raises the price. Where its moves share one
     /// likelihood `p`, the expected value of the plan with the action is
     /// `p · value(P with the action) + (1 − p) · value(P)`.
     #[test]
@@ -1296,7 +1120,7 @@ proptest! {
             let leaves = world_of(situations.clone(), &specs, now);
             let at = objective(&tree, &leaves, &env, moment(now), exponent);
             (
-                at.price(&plan, &action, Against::ThePlan),
+                at.price(&plan, &action),
                 at.expected(&doing(&plan, &action, 0), std::slice::from_ref(&action)),
                 at.value(&doing(&plan, &action, 0)),
                 at.value(&plan),
@@ -1454,20 +1278,9 @@ impl Example {
         }
     }
 
-    fn price(
-        &self,
-        actions: &[(&str, Action)],
-        due_in: i64,
-        plan: &Plan,
-        action: &str,
-        against: Against,
-    ) -> f64 {
+    fn price(&self, actions: &[(&str, Action)], due_in: i64, plan: &Plan, action: &str) -> f64 {
         let leaves = self.leaves(actions, due_in);
-        objective(&self.tree, &leaves, &self.env, self.now, PLAN_EXPONENT).price(
-            plan,
-            &key(action),
-            against,
-        )
+        objective(&self.tree, &leaves, &self.env, self.now, PLAN_EXPONENT).price(plan, &key(action))
     }
 }
 
@@ -1491,8 +1304,8 @@ fn the_worked_example_of_situations() {
     ];
     let with_a_copy = [&others[..], &[("a2", open(&[("backlog", 0.9)]))]].concat();
     let none = Plan::new();
-    let price = |actions: &[(&str, Action)], due_in, plan: &Plan, action, against| {
-        example.price(actions, due_in, plan, action, against)
+    let price = |actions: &[(&str, Action)], due_in, plan: &Plan, action| {
+        example.price(actions, due_in, plan, action)
     };
 
     let leaves = example.leaves(&others, 4);
@@ -1512,33 +1325,17 @@ fn the_worked_example_of_situations() {
     }
     near_to(at.value(&none).expect("counted"), 0.62526);
 
-    for (action, against, expected) in [
-        ("a", Against::ThePlan, 0.80561),
-        ("a", Against::EveryOtherDone, 0.80608),
-        ("b", Against::ThePlan, 0.88553),
-        ("b", Against::EveryOtherDone, 0.93319),
-        ("f", Against::ThePlan, 0.94011),
-        ("f", Against::EveryOtherDone, 0.83193),
-        ("n", Against::ThePlan, 1.0),
-        ("n", Against::EveryOtherDone, 1.0),
-    ] {
-        near_to(price(&others, 4, &none, action, against), expected);
+    for (action, expected) in [("a", 0.80561), ("b", 0.88553), ("f", 0.94011), ("n", 1.0)] {
+        near_to(price(&others, 4, &none, action), expected);
     }
     for (days, expected) in [(30, 0.96473), (10, 0.95583), (4, 0.94011), (1, 0.89564)] {
-        near_to(price(&others, days, &none, "f", Against::ThePlan), expected);
+        near_to(price(&others, days, &none, "f"), expected);
     }
     let after_b: Plan = [(key("b"), 0)].into();
-    near_to(price(&others, 4, &after_b, "a", Against::ThePlan), 0.87527);
-    near_to(price(&others, 4, &after_b, "f", Against::ThePlan), 0.90334);
+    near_to(price(&others, 4, &after_b, "a"), 0.87527);
+    near_to(price(&others, 4, &after_b, "f"), 0.90334);
     for action in ["a", "a2"] {
-        near_to(
-            price(&with_a_copy, 4, &none, action, Against::ThePlan),
-            0.80561,
-        );
-        near_to(
-            price(&with_a_copy, 4, &none, action, Against::EveryOtherDone),
-            1.0,
-        );
+        near_to(price(&with_a_copy, 4, &none, action), 0.80561);
     }
 }
 
@@ -1603,7 +1400,7 @@ fn the_worked_example_of_a_cost() {
             PLAN_EXPONENT,
         );
         let expected = at.expected(&now(name), &[key(name)]).expect("counted");
-        (at.price(&none, &key(name), Against::ThePlan), expected)
+        (at.price(&none, &key(name)), expected)
     };
     let (c_price, c_expected) = price(&risky, "c");
     near_to(c_expected, 0.64127);
