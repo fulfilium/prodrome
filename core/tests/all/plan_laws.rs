@@ -1,6 +1,6 @@
 //! The laws of the value of a plan and of the price of a todo (SPEC §7.6,
 //! laws 146 to 148, 151 and 157), of the translation of the authored terms (law 154), and
-//! of the situations that actions move (laws 161 to 166 and 169 to 172), over
+//! of the situations that actions move (laws 161 to 166, 169 to 172 and 199), over
 //! generated trees, and the worked examples and cases 1, 7 and 8 of
 //! `docs/design-plan-value.md`.
 //!
@@ -763,6 +763,19 @@ fn world_of(situations: Situations, specs: &[Spec], now: i64) -> Leaves {
     }
 }
 
+/// The price of `left` under `plan` by its definition (SPEC §7.6): the value
+/// of `plan`, divided by the expected value of `plan` with each action of
+/// `left` done now, and 1 where either is not counted or the divisor is 0.
+fn price_by_definition(at: &Objective, plan: &Plan, left: &[Key]) -> f64 {
+    let done = left
+        .iter()
+        .fold(plan.clone(), |plan, action| doing(&plan, action, 0));
+    match (at.value(plan), at.expected(&done, left)) {
+        (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
+        _ => 1.0,
+    }
+}
+
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
@@ -1138,6 +1151,42 @@ proptest! {
             let p = high.get();
             let mixed = if specs[index].moves.is_empty() { done } else { p * done + (1.0 - p) * value };
             prop_assert!((expected - mixed).abs() <= 1e-12, "{expected} != {mixed}");
+        }
+    }
+
+    /// Law 199: the prices of a batch are the prices of the definition. For
+    /// any tree, actions with gains, costs, deadlines and likelihoods, any
+    /// plan and any sets `lefts` of actions, `prices_of(plan, lefts)[i]` is,
+    /// bit for bit, the value of `plan` divided by the expected value of
+    /// `plan` with each action of `lefts[i]` done now. A key that names no
+    /// action is in some set.
+    #[test]
+    fn law_199_the_prices_of_a_batch_are_the_prices_of_the_definition(
+        tree in a_tree(false),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        plan in a_plan_over(ACTIONS),
+        lefts in prop::collection::vec(
+            prop::sample::subsequence(vec!["act0", "act1", "act2", "act3", "ghost"], 0..=5),
+            0..5,
+        ),
+        now in hours(),
+        exponent in an_exponent(),
+    ) {
+        let leaves = world_of(situations, &specs, now);
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        let lefts: Vec<Vec<Key>> = lefts
+            .iter()
+            .map(|names| names.iter().map(|name| key(name)).collect())
+            .collect();
+        let slices: Vec<&[Key]> = lefts.iter().map(Vec::as_slice).collect();
+        let batched = at.prices_of(&plan, &slices);
+        prop_assert_eq!(batched.len(), lefts.len());
+        for (left, batched) in lefts.iter().zip(batched) {
+            let defined = price_by_definition(&at, &plan, left);
+            prop_assert_eq!(batched.to_bits(), defined.to_bits(), "{:?}: {} != {}", left, batched, defined);
+            prop_assert_eq!(at.price_of(&plan, left).to_bits(), defined.to_bits());
         }
     }
 }

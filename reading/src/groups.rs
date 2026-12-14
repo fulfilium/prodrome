@@ -313,27 +313,27 @@ impl<'a> World<'a> {
         Ok(expand(&term, Bodies::none(), LIMIT))
     }
 
-    /// The price of each open action under the objective.
+    /// The price of each open action under the objective, from one batch of
+    /// the kernel ([`Objective::prices_of`]). An action in conflict is also
+    /// priced once for each of its other candidates, and has the least price.
     fn prices(&self, objective: &Located) -> Result<BTreeMap<Located, f64>, FplError> {
         let tree = self.tree_of(objective)?;
         let none = kernel::Plan::new();
-        let price = |actions: &kernel::Actions, left: &[kernel::Key]| {
-            self.objective(&tree, actions).price_of(&none, left)
-        };
-        let mut prices = BTreeMap::new();
-        for at in &self.state.priced {
-            let key = key_of(at);
-            let left = std::slice::from_ref(&key);
-            let rivals = self.state.rivals.get(&key).into_iter().flatten();
-            let least = rivals.fold(price(&self.state.actions, left), |least, rival| {
-                least.min(price(
-                    &self.state.actions.replacing(&key, rival.clone()),
-                    left,
-                ))
+        let objective = self.objective(&tree, &self.state.actions);
+        let keys: Vec<kernel::Key> = self.state.priced.iter().map(key_of).collect();
+        let lefts: Vec<&[kernel::Key]> = keys.iter().map(std::slice::from_ref).collect();
+        let prices = objective.prices_of(&none, &lefts);
+        let mut least = BTreeMap::new();
+        for ((at, key), price) in self.state.priced.iter().zip(&keys).zip(prices) {
+            let rivals = self.state.rivals.get(key).into_iter().flatten();
+            let price = rivals.fold(price, |least, rival| {
+                let actions = self.state.actions.replacing(key, rival.clone());
+                let price = self.objective(&tree, &actions).price(&none, key);
+                least.min(price)
             });
-            prices.insert(at.clone(), least);
+            least.insert(at.clone(), price);
         }
-        Ok(prices)
+        Ok(least)
     }
 
     fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {

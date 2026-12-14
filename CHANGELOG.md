@@ -8,6 +8,20 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: the plan prices all open actions in one pass
+
+- **The time to read the prices of a plan grows with the number of open
+  actions, and no longer with its square.** `Objective::prices_of(plan,
+  lefts)` gives the price of each set of actions of `lefts` under `plan`. It
+  evaluates `value(plan)` once and reads the level of each situation once for
+  all the sets, and for each set it adjusts only the situations that the set
+  moves. Each price is, bit for bit, the price that `price_of` gave before
+  (law 199). `Objective::price_of` and `Objective::price` call the same code
+  with one set, and `Plan::read_with` uses one batch for all open todos. No
+  stored byte and no observable value changes. The bench
+  `cargo bench -p prodrome-core --bench plan_read` reads a generated store of
+  150, 600 and 1000 open actions on 8 situations.
+
 ### Changed: the plan reads a set of stores, priced under any objective
 
 - **BREAKING: `groups::Plan::read` is removed.** The new function
