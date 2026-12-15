@@ -1,10 +1,11 @@
 # Upgrading
 
 This page tells you how to move a store, and a program, from the last
-release, v0.12.0 (2026-11-30), or from a commit of `main` after it, to the
-current `main`. It lists each breaking change, what a store written before
-the change reads as under `main`, and the steps to move it. The pull
-requests #170 to #219 are the merged changes since v0.12.0.
+release before 0.13.0, v0.12.0 (2026-11-30), or from a commit of `main`
+after it, to release 0.13.0 (2026-12-15) and to the later `main`. It lists
+each breaking change, what a store written before the change reads as under
+0.13.0, and the steps to move it. The pull requests #170 to #219 are the
+changes that 0.13.0 holds, and #220 added this page.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
 what a program computes from a store at an instant, such as the price of a
@@ -275,7 +276,7 @@ of `wasm/` that read a store, such as `Todos`, stay.
   where a field of the schema is a `Term()`. No schema of v0.12.0 has such a
   field, so no schema of v0.12.0 is refused.
 - The headings of `CHANGELOG.md` for 0.10.0 to 0.12.0 hold the entries of
-  each release. The entries of `[Unreleased]` are the changes after v0.12.0.
+  each release. The section `[0.13.0]` holds the changes after v0.12.0.
 
 ## The rule for the next change
 

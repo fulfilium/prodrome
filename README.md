@@ -69,17 +69,17 @@ read. This is a `Cargo.toml` of a program that opens a store:
 
 ```toml
 [dependencies]
-prodrome-dag = "=0.12.0"
-prodrome-data = "=0.12.0"
-prodrome-memo = "=0.12.0"
-prodrome-store = "=0.12.0"
+prodrome-dag = "=0.13.0"
+prodrome-data = "=0.13.0"
+prodrome-memo = "=0.13.0"
+prodrome-store = "=0.13.0"
 ```
 
 This is the dependency on the facade:
 
 ```toml
 [dependencies]
-prodrome = { package = "prodrome-core", version = "=0.12.0" }
+prodrome = { package = "prodrome-core", version = "=0.13.0" }
 ```
 
 A program that depends on several of these crates gives each the same
@@ -108,7 +108,7 @@ newest commit, which can do more than the release (`CHANGELOG.md` lists
 what):
 
 ```console
-$ cargo install prodrome-cli --version 0.12.0 --locked
+$ cargo install prodrome-cli --version 0.13.0 --locked
 $ cargo install --git https://github.com/fulfilium/prodrome prodrome-cli
 $ nix build github:fulfilium/prodrome#prodrome-cli
 ```

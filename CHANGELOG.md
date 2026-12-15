@@ -8,6 +8,17 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-15
+
+This release holds the changes of the pull requests #170 to #220. A plan
+prices an open todo by its effects, and it reads a set of stores under any
+objective. A todo carries effects and entries. A replica leaves out the
+objects that a remote refused. The viewer, `typst/` and `typst-wasm/` are
+removed. `docs/UPGRADING.md` lists each breaking change, what a store that
+v0.12.0 or a commit of `main` wrote reads as now, and the steps to move it.
+Each entry below that says BREAKING, or that lists calls that no longer
+compile, names its entry on that page.
+
 ### Added: the upgrade page, and a rule that keeps it
 
 - **`docs/UPGRADING.md` lists each breaking change since v0.12.0.** For each
@@ -67,7 +78,8 @@ constructor's fields never change, in any release.
   `NotHeld` (was `None`), `Unread(why)` (was `Some(why)`) and
   `Refused(words)`. `verify` of a page does not report a refused object,
   since the bytes of the object are sound. No stored byte changes, and no
-  row without `refused` reads differently.
+  row without `refused` reads differently. `docs/UPGRADING.md` (entry 6)
+  lists the change of call.
 
 ### Added: a horizon for the next change
 
@@ -106,7 +118,8 @@ constructor's fields never change, in any release.
   root of the store as the objective. `Plan::read_unpriced` gives the
   readings of the groups and no price, for a store that has no one root.
   `groups::moved` is replaced by `Moves::of`, and `Plan::lacks` names each
-  member that the set of stores does not hold.
+  member that the set of stores does not hold. `docs/UPGRADING.md` (entry 7)
+  lists the changed calls.
 - **BREAKING: the store of `plan::Key` is a sum.** The key of a situation or
   an action was a pair of an option and a name, and `None` meant both "this
   store" and "the legacy chain". The key is now a `Node`: a `Prodrome`, which
@@ -258,9 +271,12 @@ constructor's fields never change, in any release.
   `.github/scripts/assemble-site.sh`. Links to the old site keep working: the
   address grammar is the same. The new page has no editor on the item page,
   no selection of text by dragging, and no glyphs outside the Latin, Greek
-  and Cyrillic ranges. NO STORED BYTE CHANGES.
+  and Cyrillic ranges. NO STORED BYTE CHANGES. `docs/UPGRADING.md` (entry 8)
+  lists the removed exports.
 
 ### Changed: calls that no longer compile (a minor change below 1.0)
+
+`docs/UPGRADING.md` (entries 6 and 7) lists these calls in tables.
 
 - **`plan::Todos` and `plan::Todo` are removed. `plan::Objective` reads
   situations and actions.** `Objective` has the fields `situations:
