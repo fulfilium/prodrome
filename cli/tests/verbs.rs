@@ -3746,6 +3746,71 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
     assert_ne!(after.lines().nth(1), tree.lines().nth(1));
 }
 
+/// Law 207: where the store has one root, each row of `list --json` and of
+/// `show --json` has a `price`, the number that `list` prints in its price
+/// column, at full precision, and `null` where the row has no number. A store
+/// with no root adds no key.
+#[test]
+fn json_rows_carry_the_price_that_the_list_prints() {
+    let root = planned();
+    let at = "2026-09-14";
+    assert!(json(&root, &["list", "--at", at])["entries"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .all(|row| row.get("price").is_none()));
+
+    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
+    let with = |args: &[&'static str]| [args, &AT[..]].concat();
+    said(
+        &root,
+        &with(&["add", "week", "--body", "week", "--all-of", "report,plants"]),
+    );
+    said(
+        &root,
+        &with(&["add", "draft", "--body", "draft", "--priority", "50"]),
+    );
+    said(
+        &root,
+        &with(&[
+            "effects",
+            "draft",
+            "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))",
+        ]),
+    );
+    let text = said(&root, &["list", "--at", at]);
+    let answer = json(&root, &["list", "--at", at]);
+    let rows = answer["entries"].as_array().expect("rows");
+    assert_eq!(rows.len(), 5, "{text}");
+    let mut numbers = 0;
+    for (column, id) in text_rows(&text) {
+        let row = rows
+            .iter()
+            .find(|row| row["todo"] == id.as_str())
+            .expect("a row");
+        let price = &row["price"];
+        match price.as_f64() {
+            Some(number) => {
+                assert_eq!(format!("{number:.3}"), column, "{id}");
+                numbers += 1;
+            }
+            None => {
+                assert!(price.is_null(), "{id}: {price}");
+                assert!(["∅", "—"].contains(&column.as_str()), "{id}: {column}");
+            }
+        }
+    }
+    assert!(numbers >= 3, "{text}");
+    let draft = json(&root, &["show", "draft", "--at", at]);
+    let row = &draft["entries"][0];
+    let listed = rows
+        .iter()
+        .find(|row| row["todo"] == "draft")
+        .expect("a row");
+    assert_eq!(row["price"], listed["price"]);
+    assert!(row["price"].is_number());
+}
+
 /// `list` orders the todos of a store with a root by their prices, and a todo
 /// that another todo's effects move has no price and comes after the priced
 /// todos.

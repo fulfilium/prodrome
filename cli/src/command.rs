@@ -339,8 +339,10 @@ pub enum Command {
     ///
     /// With `--json`, print one JSON object on one line, in the shape that the
     /// WebAssembly module's `entries` prints, with the open todos as its rows.
-    /// The key `order` lists their ids, most urgent first. A program reads
-    /// that object and not the text.
+    /// The key `order` lists their ids, most urgent first. Where the store has
+    /// one root, each row adds the key `price`: the number of the price column
+    /// of the text, at full precision, or `null` for a row with no number. A
+    /// program reads that object and not the text.
     ///
     /// Exit status:
     ///   0  the answer is on the standard output

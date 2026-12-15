@@ -1692,7 +1692,11 @@ policy does not bind is a claim, as for the other registers (§5).
    prodrome that holds a `Defined`, `{genesis, names}`, with each word of
    the prodrome and the hashes of the bodies that its register reads under
    the policy, sorted, none for a word that the policy binds no `Defined`
-   of. A program that reads 0.11.0's keys reads this JSON.
+   of. A program that reads 0.11.0's keys reads this JSON. Where the store
+   has one root (§7.6), the command line's `list --json` and `show --json`
+   add one key to each row, `price`: the number of the price column of
+   `list`, at full precision, or `null` where the row has no number (law
+   207). The WebAssembly module's row has no such key.
    `confidence` shows whether the
    answer is the confirmed reading whole: a claim refused, a candidate
    content record the policy does not `confirm`, or both. Checked against `conformance/view/*.py` — SEEDED, not
@@ -5829,6 +5833,17 @@ steps.
     are equal or either is not counted. With law 199, the value that each
     pull divides by is the dividend of each price of the batch.
     `plan_laws.rs::law_206_the_pulls_of_a_batch_are_the_pulls_of_the_definition`.
+
+Law 207 is the price in the command line's JSON.
+
+207. **A row's price is the number that `list` prints.** In a store with one
+    root, each row of `list --json` and `show --json` has the key `price`.
+    Its value is the number of the price column of `list`, at full
+    precision, so that the column is the value rounded to three places, or
+    `null` where the column holds `∅` or `—`. A store with no root, or with
+    several, adds no key to a row, and the row's `value` is the number of
+    the column.
+    `verbs.rs::json_rows_carry_the_price_that_the_list_prints`.
 
 ## 10. Non-goals
 

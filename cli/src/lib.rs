@@ -925,7 +925,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
-                return Ok(Outcome::said(json::list(&reading)?));
+                let plan = plan_of(&reading)?;
+                return Ok(Outcome::said(json::list(&reading, &plan)?));
             }
             let plan = plan_of(&reading)?;
             let mut waits = Waits::of(&reading, store.policy());
@@ -947,8 +948,9 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let reading = read(&store, at, with_stores(&store, &with.dirs)?)?;
             if *json {
                 verified(&store, &reading)?;
+                let plan = plan_of(&reading)?;
                 let waits = Waits::of(&reading, store.policy());
-                return json::show(&reading, &waits, &todo)?
+                return json::show(&reading, &plan, &waits, &todo)?
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }

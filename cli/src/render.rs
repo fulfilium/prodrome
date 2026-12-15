@@ -46,6 +46,14 @@ fn column(plan: &Plan, entry: &Row) -> String {
     }
 }
 
+/// The number that `list` prints in a row's price column, at full precision:
+/// the price against the root where the plan has one, else the row's own
+/// reading, and `None` for a row that reads `∅` or does not link.
+pub fn listed(plan: &Plan, entry: &Row) -> Option<f64> {
+    plan.price(&located(entry))
+        .or_else(|| entry.value().ok().flatten())
+}
+
 /// The number that orders a row in `list`: its price against the root where
 /// the store has a root, else the row's own reading.
 fn number(plan: &Plan, entry: &Row) -> Option<f64> {
