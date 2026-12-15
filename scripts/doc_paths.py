@@ -73,6 +73,8 @@ HISTORICAL = {
     "viewer/assemble.sh": ".github/scripts/assemble-site.sh",
     # Deleted with this repository's own viewer.
     "typst/": None,
+    "typst-wasm/": None,
+    "viewer/": None,
     "typst/lib.typ": None,
     "/data.json": None,
 }

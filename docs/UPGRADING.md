@@ -1,0 +1,285 @@
+# Upgrading
+
+This page tells you how to move a store, and a program, from the last
+release, v0.12.0 (2026-11-30), or from a commit of `main` after it, to the
+current `main`. It lists each breaking change, what a store written before
+the change reads as under `main`, and the steps to move it. The pull
+requests #170 to #219 are the merged changes since v0.12.0.
+
+A *store* is the directory of objects that Prodrome writes. A *reading* is
+what a program computes from a store at an instant, such as the price of a
+todo.
+
+## In five lines
+
+1. Copy the store directory. A copy is a backup, because a store only grows.
+2. Run `prodrome verify` on the store with the new binary. If it reports an
+   object that `index.json` does not list, run `prodrome manifest` (entry 2).
+3. If the store holds a group that `prodrome add --all-of` wrote, and a
+   commit of `main` from #200 (2026-12-10) to #212 (2026-12-12) wrote it,
+   every todo of the group's tree now prices at 1. Follow entry 1.
+4. Run `prodrome list` and compare it with the list that you had.
+5. After you write to the store with the new binary, do not read it with
+   v0.12.0 any more (entry 3).
+
+## Which entries apply to you
+
+| Your store was written by | Entries that apply |
+|---|---|
+| v0.12.0, with no group | 2, 3 and 4. Its `list`, `show` and `--json` print the same text under `main`. |
+| A commit of `main` from #200 to #212, with a group | 1 to 4 |
+| A commit of `main` from #213 on | 2, 3 and 4 |
+
+A program that links the library also reads entries 5 to 8.
+
+The check "the same text" is a run of both binaries on one generated store
+of two todos, a done todo and a todo with a deadline: `list`, `show` and
+`list --json` print the same bytes.
+
+## 1. The todo tree is deleted (#213)
+
+**What changed.** From #200 to #212, the command line priced each todo
+against the *root*, the one group that no group names. In that form, each
+todo that is not a group was a situation and also an action that moves
+itself: doing the todo raised its own level to 1, with likelihood 1. A
+todo's place in the tree of groups said what it moves.
+
+#213 deletes this form. A plan now has two kinds of todo:
+
+- A *situation* is a todo that the effects of another open todo name. It has
+  a level, which its own price gives.
+- An *action* is an open todo that is not a situation. It has *effects*: the
+  situations that doing it raises or lowers, each with a bound and a
+  likelihood. The new verb `prodrome effects` writes them.
+
+One todo cannot be both. The tree form needed no effects, so a store in that
+form holds none.
+
+**What the store reads as under `main`.**
+
+- `prodrome verify` prints `ok`. No object is refused, and no message
+  appears.
+- A todo that states no effects moves nothing, so it has the price 1.
+  `list` prints 1.000 for each todo that is not a group, and `show` prints
+  `plan price 1.000 against the root <id>`. Nothing says why.
+- A group keeps its reading, and `list` prints it after the todos that are
+  not groups. The `waits on` lines of `show` and `list --groups` do not
+  change.
+- The old prices are not reproduced by any effects. The old price divided
+  the value with every other todo done by the value with every todo done.
+  The new price divides the value of the plan as it is by the expected value
+  of the plan with the action done now (law 173).
+
+**Why no verb moves the tree.** A verb that moves the tree without a
+decision of the owner of the store does not exist, for three reasons.
+
+- The old form joined two things in one todo, the situation and the action.
+  The new form needs two todos, so the move must write new todos, and the
+  owner of the store chooses their ids and words.
+- The move needs a choice for each todo: is it a situation (a goal such as
+  "the tests pass"), or an action (a task such as "make the tests pass")? A
+  store does not record this.
+- A rule that gives every todo a twin that moves it would write effects, and
+  the prices would no longer be all 1, but they would not be the prices of
+  the old form, and the twin would duplicate each todo.
+
+**The steps.** For each todo that the tree held, decide which kind it is.
+
+1. A todo that states a goal stays as it is. It becomes a situation when an
+   action names it. Its price, which the old store gave it, is its level.
+2. For a task, add an action with `prodrome add`, and write what it does
+   with `prodrome effects`. The literal of `effects` is `Open(moves=(…))`,
+   or `Due(deadline=…, moves=(…))` for an action with a deadline. A move is
+   `(situation, Move(bound=AtLeast(level=L), likelihood=P))` for a gain, and
+   `AtMost(level=L)` for a cost. The command `prodrome effects --help`
+   describes the literal.
+3. Close the action when you do the task. Close the situation when its goal
+   holds.
+
+**A worked example.** The store below has three todos. The todo `release` is
+a group of `docs` and `tests`, and a commit of 2026-12-11 wrote it.
+`cli/tests/fixtures/tree-form/` holds these objects, and the test
+`cli/tests/upgrading.rs` runs the commands of this page on them, so each
+printed line is the output of the build that holds this page.
+
+Under `main`, both todos price at 1:
+
+```console
+$ prodrome verify
+ok: 7 objects, 3 heads
+$ prodrome list --at 2026-12-12T12:00:00
+3 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
+1.000  docs     the docs are written
+1.000  tests    the tests pass
+0.455  release  release 1.0
+```
+
+Here the owner decides that `docs` and `tests` are goals, and adds one task
+for each. Each task raises its goal to 1 with likelihood 1:
+
+```console
+$ prodrome add write-docs --body "write the docs" --priority 50 --actor ada --at 2026-12-12T09:00:00
+$ prodrome add fix-tests --body "make the tests pass" --priority 50 --actor ada --at 2026-12-12T09:00:00
+$ prodrome effects write-docs "Open(moves=(('docs', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
+$ prodrome effects fix-tests "Open(moves=(('tests', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
+$ prodrome verify
+ok: 13 objects, 5 heads
+$ prodrome list --at 2026-12-12T12:00:00
+5 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
+0.657  write-docs  write the docs
+0.962  fix-tests   make the tests pass
+0.400  docs        the docs are written
+0.455  release     release 1.0
+0.600  tests       the tests pass
+```
+
+The two actions now have different prices, and no price is 1. `docs` and
+`tests` are situations, so they have no price of their own: `list` prints
+the number that their own price gives (0.400 and 0.600) and puts them after
+the actions. The old store printed 0.473 for `docs` and 0.692 for `tests`.
+The new numbers are not the old numbers, because the price has a new
+definition (law 173).
+
+## 2. `verify` checks `index.json` (#189)
+
+**What changed.** `prodrome manifest` is a new verb. It writes `index.json`
+in the store directory: the sorted names of the objects. When a store holds
+an `index.json`, `verify` reports an object that the file does not list
+(`unlisted`), a name that the file lists and `objects/` does not hold
+(`unheld`), and a file that is no list of names (`manifest`).
+
+**What the store reads as under `main`.** A store with no `index.json` reads
+as before. A store with an `index.json` that is older than its objects
+fails: `prodrome verify` exits 1, and it prints one line for each missing
+object:
+
+```text
+object 12d9bdc5… is not listed in index.json (SPEC §3): write the manifest again with `prodrome manifest`
+```
+
+(Each line prints the 64 digits of the name.) A reading with `--json`
+refuses the store: `prodrome: the store does not verify, so --json prints no
+answer: …`. Readings without `--json` still answer.
+
+**The steps.** Run `prodrome manifest` in the store directory, and commit
+the new `index.json` beside `objects/`. Run it again after each write.
+
+## 3. A store that `main` writes is not readable by v0.12.0
+
+**What changed.** `main` adds constructors to the stored format. Objects
+that use them are new objects, and no constructor that v0.12.0 holds
+changes. The new constructors are:
+
+- `Mean` and `Member`, a term, which `prodrome add --all-of` writes for a
+  group (#198, #200).
+- `EffectsRevised`, `Open`, `Due`, `Move`, `AtLeast`, `AtMost` and `Outcome`,
+  which `prodrome effects` writes (#210, #213).
+- `EntryRevised`, the entries of a todo (#212).
+- `SealedSlot` and `DroppedSlot`, for a schema that seals content (#190).
+- `Term()`, a field type of a declared schema (#171).
+- The directory `groups/`, which holds the records of groups of objects that
+  a program admits together with `EventStore::admit` (#184). The command line
+  writes no such record.
+
+**What a store reads as.** A store that holds none of these objects reads
+under `main` as it does under v0.12.0. A store that holds one reads under
+v0.12.0 with the object left out. For example, v0.12.0 prints this for a
+group:
+
+```text
+object d17265c8… failed to parse: parse_literal: unknown constructor "Member"
+```
+
+and `list` names the same object as left out, so the group is missing from
+the reading.
+
+**The steps.** None for a store that v0.12.0 wrote. After the first write of
+one of these objects, read the store only with `main` or a later build.
+
+## 4. An append refuses an object that nests too deep (#171)
+
+**What changed.** An append refuses an event whose object would print with
+more than 128 levels of nesting, and it writes nothing (law 126). Release
+v0.12.0 wrote such an object, and every reader left it out.
+
+**What a store reads as.** A store that holds such an object keeps it, and
+every reading still leaves it out, as before. `verify` still reports it as
+an object that does not parse.
+
+**The steps.** None. A store never deletes an object, so nothing removes the
+report.
+
+## 5. A done todo in the value of a tree reads 1 (#198)
+
+**What changed.** In `plan::Objective::value`, a reference to a done todo
+reads 1 where it read no value before, and a reference to a todo whose
+course is missed reads the missed reading of its course.
+
+**What a store reads as.** v0.12.0 has no module `plan`, so no store of
+v0.12.0 is affected. A program that called `value` on a commit of #195 to
+#197 reads a different number for a tree that holds a done todo.
+
+**The steps.** None. Compare the value before and after.
+
+## 6. Library calls that no longer compile, from v0.12.0
+
+A program that links the crates of v0.12.0 changes these calls. No stored
+byte changes with any of them.
+
+| Item | Before | Now |
+|---|---|---|
+| `Hash` (#194) | `as_str()`, `as_ref()`, `into_string()`, `digest()`; `Token::as_str()` | `to_hex()` gives a `String`, and `to_digest()` gives the 32 bytes; `Token::to_hex()` |
+| `Excluded::why` (#217) | `Option<Unread>` | the enum `Absent`: `NotHeld` (was `None`), `Unread(why)` (was `Some(why)`), and `Refused(words)` |
+| `Dag::settle` (#186) | gives nothing | gives the names that left the history |
+| `Memory::tips` (#186) | gives `&BTreeSet<Hash>` | gives an owned `BTreeSet<Hash>` |
+| `lacked_among` of `prodrome-dag` (#186) | a public function | removed |
+| `Since` (#199) | `Since::Token` and the other variants | a new variant `Tips`: a `match` with no `_` arm needs an arm |
+| `KernelF` and `TermF` (#198) | no `Mean` | a new variant `Mean { members, p }` |
+| `declared::Type` and `Datum` (#171) | no term | new variants `Type::Term` and `Datum::Term` |
+| `codec::Sum` (#204) | no `position` | a required method `position`, which `#[derive(Literal)]` writes |
+| `headed_len`, `headed_names`, `headed_table` (#207) | take no tail | take the tail as a new argument; the functions are hidden |
+| `NoteSite::parse` (#212) | `parse(text)` | `parse("Note.on", text)`; `as_str` is the method of the new trait `Word`, and `ALL` is a slice |
+| `prodrome_cli::render::{list, show}` (#200) | take the reading | take the reading and the `Plan` (`plan_of` gives it) |
+
+## 7. Library calls of the plan, from a commit of `main`
+
+v0.12.0 has no module `plan`. These changes concern a program that linked a
+commit of `main` from #195 to #212.
+
+| Item | Before | Now |
+|---|---|---|
+| `plan::Todos`, `plan::Todo` (#209) | `Objective` held `todos: &Todos` | `Objective` holds `situations` and `actions` |
+| `plan::leaves`, `Leaf`, `Against`, `groups::Moves`, `Shape::leaves` (#213) | the tree form | removed; `Objective::price` and `price_of` take no base |
+| `groups::Plan::read` (#214) | read one store | removed; `Plan::read_with(set, objective, now, moves, against)` reads a set of stores, and `Plan::read_unpriced` gives the readings of the groups only |
+| `groups::moved` (#214) | gave the situations of one store | `Moves::of` gives the situations of each store of a set |
+| `plan::Key` (#214) | a pair of an option and a name | a `Node`, which is a `Prodrome` and a key |
+| `Edge::member` (#214) | a todo of the store | a `Referent`: a todo of the store, or of another store |
+
+## 8. The viewer, `typst/` and `typst-wasm/` are removed (#203)
+
+The directories `viewer/`, `typst/` and `typst-wasm/`, the flake packages
+that built them, and their exports (`highlight`, `complete`, `hover`,
+`typst_version`, `add_font`, `Project`, `Sandbox`, `compile_html`) are
+deleted. The GitHub Pages site builds the `prosopon-viewer` package of
+another repository instead. The address grammar of a link to the site does
+not change. A program that called one of these exports must change its call. The exports
+of `wasm/` that read a store, such as `Todos`, stay.
+
+## What did not break
+
+- Each verb of v0.12.0 takes the same arguments, and it prints the same text
+  for a store that v0.12.0 wrote. The new verbs (`restate`, `manifest`,
+  `effects`) and the new options (`--all-of`, `--weight`, `--offset`,
+  `--exponent`, `--without`, `list --groups`) only add.
+- A declared schema that names an event `Mean` or `Member` is refused only
+  where a field of the schema is a `Term()`. No schema of v0.12.0 has such a
+  field, so no schema of v0.12.0 is refused.
+- The headings of `CHANGELOG.md` for 0.10.0 to 0.12.0 hold the entries of
+  each release. The entries of `[Unreleased]` are the changes after v0.12.0.
+
+## The rule for the next change
+
+A change that breaks a stored form, a reading, a verb or a public call lands
+with its entry on this page, in the same pull request. "Migrate, then
+delete" covers each store form that the last release could write. `AGENTS.md`
+states the rule.

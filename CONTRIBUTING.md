@@ -102,6 +102,9 @@ these things in the same pull request:
 3. Add an entry to [`CHANGELOG.md`](CHANGELOG.md). If the change affects the
    stored format, say so.
 
+If your change is breaking, add an entry to [`docs/UPGRADING.md`](docs/UPGRADING.md)
+in the same pull request. `AGENTS.md` describes what the entry holds.
+
 Do not change the fields of a stored constructor that a release contains.
 Stores that exist today contain those bytes, and the name of each object is
 the hash of its bytes. To store new data, add a new constructor.
