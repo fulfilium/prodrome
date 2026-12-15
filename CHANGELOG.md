@@ -8,6 +8,16 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the value of a sequence of actions
+
+- **`plan::in_sequence` and `Objective::sequence_value` value actions that
+  one follows another.** Each action of a sequence has the whole hours that
+  it takes. `in_sequence` gives the plan that does each action on the day
+  that it ends, and `sequence_value` gives the expected value of that plan
+  over the worlds of all its actions. A program compares two orders of the
+  same actions by their values. The command line and the WebAssembly module
+  do not change. No stored byte changes (SPEC §7.6, laws 209 to 211).
+
 ### Fixed: `Completes:` accepts a row that the store holds only as a content record
 
 - **A `Completes:` line can name an item whose first event is a content

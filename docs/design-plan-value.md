@@ -292,7 +292,10 @@ in a move is a question for each application, not for the kernel.
 The best order of the todos over the days is not part of this design. The
 value of a plan is not a sum over days of a cost of one day, so no exact
 dynamic program finds the best plan. A program can compare plans with
-`Objective::value`, and it can choose the next todo by its price.
+`Objective::value`, and it can choose the next todo by its price. A program
+that has the actions in an order, with the hours that each takes, compares
+the orders with `Objective::sequence_value` (SPEC §7.6, laws 209 to 211).
+The search over the orders is still the program's.
 
 The kernel does not share work between prices, and it does not add
 machinery for very large stores. The plain evaluation, with a cost
