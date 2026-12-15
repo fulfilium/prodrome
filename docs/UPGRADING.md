@@ -227,6 +227,19 @@ v0.12.0 is affected. A program that called `value` on a commit of #195 to
 A program that links the crates of v0.12.0 changes these calls. No stored
 byte changes with any of them.
 
+To link the crates of 0.13.0, point the `Cargo.toml` of the program at the
+git tag `v0.13.0`. Give each Prodrome crate the same tag, and take none from
+crates.io (the crates.io registry holds 0.12.0, not 0.13.0):
+
+```toml
+[dependencies]
+prodrome-data = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
+prodrome-store = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
+```
+
+To link a commit of `main`, write `rev = "<commit>"` in place of
+`tag = "v0.13.0"`, in each crate.
+
 | Item | Before | Now |
 |---|---|---|
 | `Hash` (#194) | `as_str()`, `as_ref()`, `into_string()`, `digest()`; `Token::as_str()` | `to_hex()` gives a `String`, and `to_digest()` gives the 32 bytes; `Token::to_hex()` |
