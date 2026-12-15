@@ -407,10 +407,13 @@ impl<'a> Known<'a> {
         })
     }
 
+    /// Whether the store holds the item: a `Created` or a content record
+    /// names it. A todo exists from its first event (SPEC law 87).
     pub(crate) fn has_item(&self, todo: &str) -> bool {
-        self.events
-            .iter()
-            .any(|event| matches!(event, TodoEvent::Created(e) if e.todo.as_str() == todo))
+        self.events.iter().any(|event| {
+            matches!(event, TodoEvent::Created(_) | TodoEvent::Authored(_))
+                && event.todo().as_str() == todo
+        })
     }
 
     /// The acceptance `actor` already wrote for `todo` at `at`, if any.
