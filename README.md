@@ -345,6 +345,8 @@ documentation lists the forms and the options.
 
 - [The guide](docs/guide.md) describes the model first. Then it describes the
   Rust API, the files on disk, and WebAssembly.
+- [The term kernel](docs/kernel.md) lists the forms of a term on one page,
+  with an example that the documentation tests run.
 - [A store you can share later](docs/guide-a-store-you-can-share-later.md)
   describes the choices that cannot change after a store's first object: the
   genesis, the actor names, one store for each audience, the schema and the

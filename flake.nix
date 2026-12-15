@@ -47,7 +47,8 @@
         # reason. For the same reason the workspace check holds
         # `docs/guide-a-store-you-can-share-later.md`: `cli/tests/guide.rs`
         # runs its commands, and `prodrome-core`'s documentation tests run
-        # its Rust samples. It holds `docs/UPGRADING.md` too: `cli/tests/upgrading.rs`
+        # its Rust samples. It holds `docs/kernel.md` too: `prodrome-term`'s
+        # documentation tests run its Rust example. It holds `docs/UPGRADING.md` too: `cli/tests/upgrading.rs`
         # runs its commands. It holds `README.md` too: `prodrome-core`'s
         # documentation tests run its Rust example, so a README edit rebuilds
         # the workspace check. It also holds `.github/scripts/verify-roadmap.sh`:
@@ -269,7 +270,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./README.md ./docs/guide-a-store-you-can-share-later.md ./docs/UPGRADING.md ./.github/scripts/verify-roadmap.sh ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./README.md ./docs/guide-a-store-you-can-share-later.md ./docs/kernel.md ./docs/UPGRADING.md ./.github/scripts/verify-roadmap.sh ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''
