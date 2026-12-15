@@ -37,8 +37,9 @@
         '';
 
         # WHAT A BUILD IS ALLOWED TO SEE. Narrowed with `fileset` rather than
-        # handed `./.`, so an edit to a file that no build reads does not change a derivation's hash,
-        # and narrowed per derivation, so each rebuilds only for its own
+        # handed `./.`, so an edit to a file that no build reads does not
+        # change a derivation's hash, and narrowed per derivation, so each
+        # rebuilds only for its own
         # crates. Every member's manifest is always in: cargo loads the whole
         # workspace to build any part of it. `conformance/` is in the
         # workspace check because the tests read those vectors: a check that

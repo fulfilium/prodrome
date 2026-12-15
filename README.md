@@ -156,38 +156,38 @@ and runs this program. For a longer program, see the
 [quick start](core/src/lib.rs) in the crate documentation.
 
 ```rust
-# use prodrome::composed::{self, Composed};
-# use prodrome::event::{mk_created, mk_spec_revised};
-# use prodrome::fpl::{delta_from_hours, instant_of, mk_decay};
-# use prodrome::literal::{Datetime, ProdromeError};
-# use prodrome::policy::Untrusted;
-# use prodrome::reference::Todo;
-# use prodrome::schema::{both::Both, side::Side};
-# use prodrome::sides::Sided;
-# use prodrome::store::EventStore;
-# use prodrome::view::entries;
-# fn main() -> Result<(), ProdromeError> {
-# let dir = std::env::temp_dir().join("prodrome-readme-example");
-# let _ = std::fs::remove_dir_all(&dir);
-let vocabulary = composed::vocabulary::<Todo>().expect("the schemas compose");
-let store = EventStore::<Composed<Todo>, _>::at(&dir, Untrusted::none(), vocabulary);
-store.init("work")?;
-let todo = |event| Both::of(Side::Left(event));
-let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
-store.append(todo(mk_created("write-the-report", at, "ada", "write the report", "")?))?;
-let deadline = instant_of(Datetime::new(2026, 9, 15, 17, 0, 0, 0)?);
-let spec = mk_decay(0.55, 0.05, deadline, delta_from_hours(72.0), None)?;
-store.append(todo(mk_spec_revised("write-the-report", at, "ada", spec, "")?))?;
-store.append(todo(mk_created("water-the-plants", at, "ada", "water the plants", "")?))?;
+use prodrome::composed::{self, Composed};
+use prodrome::event::{mk_created, mk_spec_revised};
+use prodrome::fpl::{delta_from_hours, instant_of, mk_decay};
+use prodrome::literal::{Datetime, ProdromeError};
+use prodrome::policy::Untrusted;
+use prodrome::reference::Todo;
+use prodrome::schema::{both::Both, side::Side};
+use prodrome::sides::Sided;
+use prodrome::store::EventStore;
+use prodrome::view::entries;
+fn main() -> Result<(), ProdromeError> {
+    let dir = std::env::temp_dir().join("prodrome-readme-example");
+    let _ = std::fs::remove_dir_all(&dir);
+    let vocabulary = composed::vocabulary::<Todo>().expect("the schemas compose");
+    let store = EventStore::<Composed<Todo>, _>::at(&dir, Untrusted::none(), vocabulary);
+    store.init("work")?;
+    let todo = |event| Both::of(Side::Left(event));
+    let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
+    store.append(todo(mk_created("write-the-report", at, "ada", "write the report", "")?))?;
+    let deadline = instant_of(Datetime::new(2026, 9, 15, 17, 0, 0, 0)?);
+    let spec = mk_decay(0.55, 0.05, deadline, delta_from_hours(72.0), None)?;
+    store.append(todo(mk_spec_revised("write-the-report", at, "ada", spec, "")?))?;
+    store.append(todo(mk_created("water-the-plants", at, "ada", "water the plants", "")?))?;
 
-let (nodes, bodies) = Composed::<Todo>::sides(store.dag()?.nodes()?);
-let now = Datetime::new(2026, 9, 14, 0, 0, 0, 0)?;
-let rows = entries(&nodes, &bodies, now, store.policy())?;
-assert_eq!(rows.len(), 2);
-assert!(rows.iter().all(|row| row.state() == "open"));
-# let _ = std::fs::remove_dir_all(&dir);
-# Ok(())
-# }
+    let (nodes, bodies) = Composed::<Todo>::sides(store.dag()?.nodes()?);
+    let now = Datetime::new(2026, 9, 14, 0, 0, 0, 0)?;
+    let rows = entries(&nodes, &bodies, now, store.policy())?;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.state() == "open"));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}
 ```
 
 ### Plan with groups
