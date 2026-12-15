@@ -384,7 +384,10 @@ pub enum Command {
     ///
     /// Where the store has one group that no group names, the root, the line
     /// `plan price` gives the price of the todo against it, as `list`
-    /// prints it. For a group, the line `rule` gives its rule in words.
+    /// prints it. For a group, the line `rule` gives its rule in words. The
+    /// line `effects` gives the effects in force as the literal that
+    /// `prodrome effects` takes, one line for each candidate of a conflict.
+    /// A todo that no `effects` wrote moves nothing and has no such line.
     ///
     /// The line `spec` prints each call of a word by the word: `claim(0.7,
     /// 0.4)`, and not the expansion of its body. A call whose body no word
@@ -413,7 +416,8 @@ pub enum Command {
     /// With `--json`, print one JSON object on one line, in the shape that
     /// `list --json` prints, with this todo as its only row, and the key
     /// `priced_by`: the writes of the price that the reading names, each
-    /// with its `actor`, `at` and `note`.
+    /// with its `actor`, `at` and `note`. The key `effects` lists the
+    /// effects in force, each as the literal that `prodrome effects` takes.
     ///
     /// Exit status:
     ///   0  the answer is on the standard output

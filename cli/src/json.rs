@@ -10,7 +10,7 @@ use prodrome_wire::{json_entries, Ambiguous, Select};
 use serde_json::Value;
 
 use crate::price::iso;
-use crate::render::listed;
+use crate::render::{effects_literal, listed};
 use crate::waits::Waits;
 use crate::Reading;
 
@@ -49,7 +49,11 @@ pub fn list(reading: &Reading, plan: &Plan) -> Result<String, Ambiguous> {
 /// adds one), and the key `priced_by`, the
 /// writes that the reading of the todo's spec register names under the
 /// policy at the instant ([`Waits::priced`]), each with its `actor`, its
-/// `at` and its `note`: one write, or each candidate of a conflict.
+/// `at` and its `note`: one write, or each candidate of a conflict. The key
+/// `effects` lists the effects in force, each candidate as the literal that
+/// `prodrome effects` takes: one literal, or one for each candidate of a
+/// conflict. A todo that no `EffectsRevised` wrote has the literal of effects
+/// that move nothing.
 ///
 /// # Errors
 ///
@@ -80,7 +84,8 @@ pub fn show(
             })
         })
         .collect();
-    // `json_entries` answers an object, whose keys this adds one to.
+    // `json_entries` answers an object, whose keys this adds two to.
     answer["priced_by"] = serde_json::Value::Array(priced);
+    answer["effects"] = row.reading.effects.iter().map(effects_literal).collect();
     Ok(Some(answer.to_string()))
 }

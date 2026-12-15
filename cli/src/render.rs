@@ -5,11 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use prodrome::event::TodoId;
+use prodrome::event::{Effects, TodoId};
 use prodrome::fold::Kind;
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
 use prodrome::group::Group;
 use prodrome::groups::{in_force, located, Located, Plan, Root, Shape};
+use prodrome::literal::codec::Literal;
+use prodrome::literal::print_literal;
 use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order_by, Confidence, Loop, Price, Provisional, Standing, Unlinked};
@@ -320,6 +322,21 @@ fn defined(reading: &Reading) -> Vec<String> {
         .collect()
 }
 
+/// The effects in force of a todo, each candidate as the literal that
+/// `prodrome effects` takes. A todo that no `EffectsRevised` wrote moves
+/// nothing and has no line.
+fn effects_written(entry: &Row) -> Vec<String> {
+    match entry.reading.effects.as_slice() {
+        [only] if *only == Effects::default() => Vec::new(),
+        candidates => candidates.iter().map(effects_literal).collect(),
+    }
+}
+
+/// The effects as the literal that `prodrome effects` takes.
+pub fn effects_literal(effects: &Effects) -> String {
+    print_literal(&effects.to_value())
+}
+
 /// A field of `show`: its name in a column of eleven, and its value. A name
 /// of eleven characters or more is followed by one space. A field with no
 /// value is not printed.
@@ -500,6 +517,7 @@ pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) ->
         Group::of_term(in_force(entry.spec(), instant_of(reading.rows.at())))
             .map_or(String::new(), |group| group.rule()),
     );
+    field(&mut out, "effects", lines(effects_written(entry)));
     field(
         &mut out,
         "calls",
