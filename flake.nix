@@ -37,8 +37,9 @@
         '';
 
         # WHAT A BUILD IS ALLOWED TO SEE. Narrowed with `fileset` rather than
-        # handed `./.`, so a README edit does not change a derivation's hash,
-        # and narrowed per derivation, so each rebuilds only for its own
+        # handed `./.`, so an edit to a file that no build reads does not
+        # change a derivation's hash, and narrowed per derivation, so each
+        # rebuilds only for its own
         # crates. Every member's manifest is always in: cargo loads the whole
         # workspace to build any part of it. `conformance/` is in the
         # workspace check because the tests read those vectors: a check that
@@ -47,7 +48,9 @@
         # `docs/guide-a-store-you-can-share-later.md`: `cli/tests/guide.rs`
         # runs its commands, and `prodrome-core`'s documentation tests run
         # its Rust samples. It holds `docs/UPGRADING.md` too: `cli/tests/upgrading.rs`
-        # runs its commands. It also holds `.github/scripts/verify-roadmap.sh`:
+        # runs its commands. It holds `README.md` too: `prodrome-core`'s
+        # documentation tests run its Rust example, so a README edit rebuilds
+        # the workspace check. It also holds `.github/scripts/verify-roadmap.sh`:
         # `cli/tests/roadmap_check.rs` runs the script over fixture stores.
         # The roadmap is not in any of them: it lives on the
         # `roadmap-data` branch, DATA the binary reads and not source the
@@ -266,7 +269,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ./docs/UPGRADING.md ./.github/scripts/verify-roadmap.sh ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./README.md ./docs/guide-a-store-you-can-share-later.md ./docs/UPGRADING.md ./.github/scripts/verify-roadmap.sh ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''

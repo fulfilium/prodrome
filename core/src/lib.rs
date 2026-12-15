@@ -185,6 +185,13 @@ pub mod laws;
 #[doc = include_str!("../../docs/guide-a-store-you-can-share-later.md")]
 pub struct GuideAStoreYouCanShareLater;
 
+/// The Rust example of `README.md`, which `cargo test` runs as a
+/// documentation test, so that the README cannot drift from the API. The
+/// item exists only when rustdoc collects the tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../README.md")]
+pub struct Readme;
+
 // The readings of a schema's history and their instances for the todo
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
