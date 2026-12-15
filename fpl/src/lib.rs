@@ -22,6 +22,7 @@ pub mod chain;
 mod course;
 mod extreme;
 pub mod fpl;
+mod gap;
 mod lack;
 mod link;
 mod mean;

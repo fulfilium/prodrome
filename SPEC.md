@@ -2938,6 +2938,43 @@ the ceilings with `Least`, which return one of their arguments and do not
 depend on the order. The cost of the batch is in the order of the number of
 actions that move situations, and not of its square.
 
+**The gaps of a plan.** A price ranks the actions that exist. The GAPS of a
+plan rank the situations, so that a program can see where the objective
+needs actions that no one wrote down. `Objective::gaps(P, step)` gives, for
+each situation of the objective in the order of the keys, its PULL and its
+COVER. The STEP is a number in `(0, 1]`, 0.2 by default, and it is the same
+for every situation.
+
+Let `L` be the level of the situation `s` now under `P`, in the world where
+every move holds, and `to = min(1, L + step)`. The RISE of `s` is a gain
+`AtLeast(to)` of `s` with the likelihood 1 that is done now. So the rise
+holds `s` at or above `to` at every instant from now on, and it changes no
+other situation. The pull of `s` is `value(P with the rise) / value(P)`. It
+is 1 where the two values are equal and where either is not counted, so it
+is +∞ where `value(P)` is 0 and the rise gives a value above 0.
+
+The cover of `s` is the share of the step that the gains of the actions
+already claim. Take the gains `AtLeast(d_i)` on `s`, with the likelihoods
+`p_i`, of each action that is done by now when the plan does it now, with
+`d_1 ≥ d_2 ≥ …`. A cost is no cover, and an action whose deadline is before
+now gives none. Each gain holds with its likelihood, independently, and the
+gains that hold compose by `Most`, as the level does. The greatest gain
+that holds is `d_i` with the chance `p_i · (1 − p_1) · … · (1 − p_{i−1})`.
+The cover is
+
+```
+cover(s) = Σ_i p_i · Π_{j<i} (1 − p_j) · clamp(d_i − L, 0, step) / step
+```
+
+and it lies in `[0, 1]`. Where `L` is not counted, the pull is 1 and the
+cover is 0. A situation with a high pull and a low cover is a gap.
+
+The gaps read the levels of the situations and `value(P)` once, as the
+prices of a batch do, and they share that reading with the prices: the
+value that each pull divides by is the dividend of each price. Then they
+read one value for each situation, so the cost is in the order of the
+number of situations.
+
 Against a plan whose moves all have the likelihood 1, the plan has one world,
 and the price of `x` mixes its worlds exactly. Against a plan that holds an
 action with a likelihood below 1, the price mixes the worlds of `x` alone, and
@@ -3020,7 +3057,7 @@ functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198 and 199.
+198, 199 and 202 to 206.
 
 ## 8. Types an implementation must have
 
@@ -5756,6 +5793,42 @@ refused, with words.
     another refused object is named by itself, and it is not among the
     objects resting on the other.
     `wasm/exports/src/refused.rs::a_replica_reads_what_it_holds_less_what_the_remote_refused`.
+
+Laws 202 to 206 are the gaps of a plan (§7.6), over generated trees,
+situations, actions with gains, costs, deadlines and likelihoods, plans and
+steps.
+
+202. **A situation outside the tree has the pull 1.** If the tree names no
+    reference to the situation `s`, the pull of `s` is 1, for every plan and
+    every step.
+    `plan_laws.rs::law_202_a_situation_outside_the_tree_has_the_pull_1`.
+
+203. **A pull lies between 1 and the inverse of the value.** For every tree,
+    the pull of each situation is at most `1 / value(P)`. Over a tree with no
+    situation under the gate of a `Gate`, a rise never lowers the value, and
+    the pull is at least 1.
+    `plan_laws.rs::law_203_a_pull_lies_between_1_and_the_inverse_of_the_value`.
+
+204. **Under "all of", a higher level has no higher pull.** Over a tree that
+    is a `Mean` of the situations with a negative exponent, and with the
+    levels of the other situations fixed, the pull of a situation does not
+    rise as its level rises. The strict mean gives the most to its lowest
+    member.
+    `plan_laws.rs::law_204_under_all_of_a_higher_level_has_no_higher_pull`.
+
+205. **A cover is a share that a likelihood never lowers.** Each cover lies
+    in `[0, 1]`. The cover of a situation that no action raises, of the
+    actions that can be done now, is 0. Raising the likelihood of one move
+    never lowers a cover.
+    `plan_laws.rs::law_205_a_cover_is_a_share_that_a_likelihood_never_lowers`.
+
+206. **The pulls of a batch are the pulls of the definition.** For any tree,
+    any actions with gains, costs, deadlines and likelihoods, any plan `P`
+    and any step, the pull of each situation is, bit for bit, the value of
+    `P` with the rise divided by `value(P)`, with the pull 1 where the two
+    are equal or either is not counted. With law 199, the value that each
+    pull divides by is the dividend of each price of the batch.
+    `plan_laws.rs::law_206_the_pulls_of_a_batch_are_the_pulls_of_the_definition`.
 
 ## 10. Non-goals
 
