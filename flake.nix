@@ -46,7 +46,8 @@
         # reason. For the same reason the workspace check holds
         # `docs/guide-a-store-you-can-share-later.md`: `cli/tests/guide.rs`
         # runs its commands, and `prodrome-core`'s documentation tests run
-        # its Rust samples. It also holds `.github/scripts/verify-roadmap.sh`:
+        # its Rust samples. It holds `docs/UPGRADING.md` too: `cli/tests/upgrading.rs`
+        # runs its commands. It also holds `.github/scripts/verify-roadmap.sh`:
         # `cli/tests/roadmap_check.rs` runs the script over fixture stores.
         # The roadmap is not in any of them: it lives on the
         # `roadmap-data` branch, DATA the binary reads and not source the
@@ -265,7 +266,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ./.github/scripts/verify-roadmap.sh ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./docs/guide-a-store-you-can-share-later.md ./docs/UPGRADING.md ./.github/scripts/verify-roadmap.sh ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''
