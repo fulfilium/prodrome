@@ -8,6 +8,18 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the gaps of an objective, from the reading's plan
+
+- **`Plan::gaps_with(set, objective, now, moves, against, step)` gives the
+  pull and the cover of each situation, by its todo.** It reads the same
+  stores, moves and objective as `Plan::read_with`, and it returns a
+  `BTreeMap<Located, Gap>` from one call of `Objective::gaps` under the empty
+  plan. A reader of the `reading` crate no longer builds a kernel objective to
+  get the gaps. `Plan::read_with` does not compute them, so a reader that
+  needs only prices pays nothing for them. `groups::Gap` and `groups::Step`
+  are the kernel types of the same names. No price, no reading and no stored
+  byte changes.
+
 ## [0.13.0] - 2026-12-15
 
 This release holds the changes of the pull requests #170 to #220. A plan
