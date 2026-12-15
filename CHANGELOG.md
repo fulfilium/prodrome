@@ -8,6 +8,12 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a Rust example in the README that CI runs
+
+- **`README.md` shows a Rust program that opens a store, writes three
+  events and reads the rows.** The documentation tests of `prodrome-core`
+  compile and run it. No stored byte and no API changes.
+
 ### Added: the price of a row in `list --json`
 
 - **`list --json` and `show --json` give the price of each row at full
