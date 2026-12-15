@@ -21,6 +21,8 @@ use prodrome::event::{canonical_envelope, seal_hash, Actor, Envelope, TodoEvent}
 use prodrome::genesis::mk_genesis;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
+use prodrome::schema::both::Both;
+use prodrome::schema::side::Side;
 use prodrome_cli::command::Cli;
 use prodrome_cli::others::Others;
 use prodrome_cli::{open, read, run, Outcome, Store};
@@ -430,6 +432,36 @@ fn an_unmerged_pull_request_is_checked_and_writes_nothing() {
         assert!(said.contains("completes gh-12"), "{said}");
     }
     assert_eq!(objects(&root), before);
+}
+
+/// A row that the store holds only as a content record, with no `Created`, is
+/// an item that `Completes:` can name (SPEC law 87).
+#[test]
+fn a_completes_line_names_an_item_that_is_only_authored() {
+    let root = a_store();
+    let store = open(&root, Untrusted::none()).expect("opens");
+    let at = instant_of("2026-09-01T00:00:00Z").expect("an instant");
+    let record = prodrome::reference::mk_authored(
+        "gh-12",
+        at,
+        "ada",
+        "todo",
+        at,
+        "an item",
+        None,
+        vec![],
+        "",
+        "",
+        "",
+        None,
+        vec![],
+        vec![],
+        "",
+    )
+    .expect("valid");
+    store.append(Both::of(Side::Left(record))).expect("appends");
+    let said = github(&root, "pull-request-opened.json");
+    assert!(said.contains("completes gh-12"), "{said}");
 }
 
 #[test]

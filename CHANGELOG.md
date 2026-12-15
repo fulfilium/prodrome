@@ -8,6 +8,14 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Fixed: `Completes:` accepts a row that the store holds only as a content record
+
+- **A `Completes:` line can name an item whose first event is a content
+  record.** The check used to refuse such an id, because it looked only for
+  a `Created` event. A todo exists from its first event (law 87), so the check
+  now reads a `Created` or a content record as the item. No stored byte
+  changes.
+
 ### Added: a Rust example in the README that CI runs
 
 - **`README.md` shows a Rust program that opens a store, writes three
