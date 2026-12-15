@@ -7,6 +7,9 @@
 //! The value of a plan is a weighted power mean of the readings of the tree
 //! at seven instants: now, and 1, 2, 4, 8, 16 and 32 days after now.
 //!
+//! [`Objective::gaps`] reads, for each situation, how much a rise of its
+//! level is worth and how much of that rise the actions already claim.
+//!
 //! The module evaluates each layer of the tree with the evaluator of SPEC
 //! §7, and reads each situation by the rule of [`Objective::level_in`].
 
@@ -19,9 +22,11 @@ use prodrome_term::term::{Expanded, ExpandedF, Term};
 pub use crate::action::{Action, Actions};
 use crate::batch::Base;
 pub use crate::course::{due, progress, Answer, Course};
+use crate::extreme::greater;
 use crate::fpl::{
     advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
 };
+pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
 use crate::pull::Pulls;
 pub use crate::translate::translate;
@@ -160,7 +165,8 @@ impl Objective<'_> {
     /// form of the price.
     #[must_use]
     pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
-        self.priced(&Base::new(self, plan), self.value(plan), left)
+        let (base, dividend) = self.batch(plan);
+        self.priced(&base, dividend, left)
     }
 
     /// The price of each of `lefts` under `plan`, as [`Objective::price_of`]
@@ -173,11 +179,19 @@ impl Objective<'_> {
     /// situations cost time in the order of `n`, and not of `n` squared.
     #[must_use]
     pub fn prices_of(&self, plan: &Plan, lefts: &[&[Key]]) -> Vec<f64> {
-        let (base, dividend) = (Base::new(self, plan), self.value(plan));
+        let (base, dividend) = self.batch(plan);
         lefts
             .iter()
             .map(|left| self.priced(&base, dividend, left))
             .collect()
+    }
+
+    /// The two things that every reading of a batch shares: the levels of
+    /// the situations under `plan`, and the value of `plan` in the world
+    /// where every move holds. [`Objective::prices_of`] and
+    /// [`Objective::gaps`] each call it once (law 206).
+    pub(crate) fn batch<'s>(&'s self, plan: &'s Plan) -> (Base<'s>, Option<f64>) {
+        (Base::new(self, plan), self.value(plan))
     }
 
     /// The quotient of `dividend` by the expected value of the plan of `base`
@@ -304,6 +318,18 @@ impl Objective<'_> {
                 match levels {
                     Levels::Rule(plan) => self.level_in(plan, &key, at, world),
                     Levels::Batch { base, left } => base.level(left, &key, at, world),
+                    Levels::Raised {
+                        base,
+                        situation,
+                        to,
+                    } => {
+                        let level = base.level(&[], &key, at, world);
+                        if key == **situation && at >= self.now {
+                            greater(level, Some(*to))
+                        } else {
+                            level
+                        }
+                    }
                 }
             }
             ExpandedF::Unexpanded(_) => None,
@@ -318,4 +344,12 @@ pub(crate) enum Levels<'s, 'o> {
     /// From the levels that `base` holds for its plan, with each action of
     /// `left` done now.
     Batch { base: &'s Base<'o>, left: &'s [Key] },
+    /// From the levels that `base` holds for its plan, with `situation` held
+    /// at or above `to` at every instant from now on, as a gain to `to` that
+    /// is done now and holds.
+    Raised {
+        base: &'s Base<'o>,
+        situation: &'s Key,
+        to: f64,
+    },
 }

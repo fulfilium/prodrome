@@ -1,6 +1,7 @@
 //! The laws of the value of a plan and of the price of a todo (SPEC §7.6,
 //! laws 146 to 148, 151 and 157), of the translation of the authored terms (law 154), and
-//! of the situations that actions move (laws 161 to 166, 169 to 172 and 199), over
+//! of the situations that actions move (laws 161 to 166, 169 to 172 and 199), of
+//! the pull and the cover of a situation (laws 202 to 206), over
 //! generated trees, and the worked examples and cases 1, 7 and 8 of
 //! `docs/design-plan-value.md`.
 //!
@@ -22,7 +23,7 @@ use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
     self, mk_outcome, Action, Actions, Answer, Bound, Course, Holds, Key, Level, Likelihood, Move,
-    Objective, Plan, Situations, World, HORIZON, PLAN_EXPONENT,
+    Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::term::{expand, Bodies, Expanded, Term, LIMIT};
 use proptest::prelude::*;
@@ -1464,4 +1465,204 @@ fn the_worked_example_of_a_cost() {
     near_to(k_expected, 0.60642);
     near_to(k_price, 1.03108);
     assert!(k_price >= 0.62526 && k_price <= 1.0 / k_expected);
+}
+
+fn a_step() -> impl Strategy<Value = Step> {
+    prop::sample::select(vec![0.05, 0.2, 0.5, 1.0])
+        .prop_map(|step| Step::new(step).expect("a step in (0, 1]"))
+}
+
+/// The pull of `situation` under `plan` by its definition (SPEC §7.6): the
+/// value of `plan` with a gain of `situation` to `min(1, L + step)` that is
+/// done now and holds, divided by the value of `plan`, and 1 where the two
+/// values are equal or either is not counted. `L` is the level of
+/// `situation` now. The pull is 1 where `L` is not counted.
+fn pull_by_definition(at: &Objective, plan: &Plan, situation: &Key, step: Step) -> f64 {
+    let Some(now) = at.level(plan, situation, at.now) else {
+        return 1.0;
+    };
+    let rise = Move {
+        bound: Bound::AtLeast {
+            level: level((now + step.get()).min(1.0)),
+        },
+        likelihood: Likelihood::CERTAIN,
+    };
+    let actions: Actions = at
+        .actions
+        .iter()
+        .map(|(name, action)| (name.clone(), action.clone()))
+        .chain([(
+            key("rise"),
+            Action::Open([(situation.clone(), rise)].into()),
+        )])
+        .collect();
+    let raised = Objective {
+        actions: &actions,
+        ..*at
+    };
+    match (raised.value(&doing(plan, &key("rise"), 0)), at.value(plan)) {
+        (Some(raised), Some(value)) if raised != value => raised / value,
+        _ => 1.0,
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 202: the pull of a situation that the tree does not reach is 1.
+    #[test]
+    fn law_202_a_situation_outside_the_tree_has_the_pull_1(
+        tree in a_tree(false),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        plan in a_plan_over(ACTIONS),
+        to in a_level(),
+        now in hours(),
+        exponent in an_exponent(),
+        step in a_step(),
+    ) {
+        let mut leaves = world_of(situations, &specs, now);
+        leaves.situations.insert(key("unnamed"), Course::Open(closed(&ok(fpl::mk_flat(to.get())))));
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        let gaps = at.gaps(&plan, step);
+        prop_assert_eq!(gaps.len(), TODOS.len() + 1);
+        for gap in gaps.iter().filter(|gap| gap.situation == key("unnamed")) {
+            prop_assert_eq!(gap.pull, 1.0);
+        }
+    }
+
+    /// Law 203: over a tree with no situation under the gate of a `Gate`,
+    /// the pull of each situation is at least 1, and for every tree it is at
+    /// most `1 / value(P)`.
+    #[test]
+    fn law_203_a_pull_lies_between_1_and_the_inverse_of_the_value(
+        tree in a_tree(true),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        plan in a_plan_over(ACTIONS),
+        now in hours(),
+        exponent in an_exponent(),
+        step in a_step(),
+    ) {
+        let leaves = world_of(situations, &specs, now);
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        for gap in at.gaps(&plan, step) {
+            prop_assert!(gap.pull >= 1.0 - 1e-12, "{:?}", gap);
+            if let Some(value) = at.value(&plan).filter(|value| *value > 0.0) {
+                prop_assert!(gap.pull * value <= 1.0 + 1e-12, "{:?}, {}", gap, value);
+            }
+        }
+    }
+
+    /// Law 204: under "all of", a `Mean` with a negative exponent, the pull
+    /// of a situation does not rise as its level rises, with the levels of
+    /// the other situations fixed.
+    #[test]
+    fn law_204_under_all_of_a_higher_level_has_no_higher_pull(
+        weights in prop::collection::vec(0.25f64..4.0, TODOS.len()),
+        p in prop::sample::select(vec![-8.0, -4.0, -1.0]),
+        levels in prop::collection::vec(a_level(), TODOS.len()),
+        index in 0..TODOS.len(),
+        (low, high) in (a_level(), a_level()).prop_map(|(a, b)| if a.get() <= b.get() { (a, b) } else { (b, a) }),
+        now in hours(),
+        exponent in an_exponent(),
+        step in a_step(),
+    ) {
+        let members = weights
+            .into_iter()
+            .zip(TODOS)
+            .map(|(weight, todo)| (weight, ok(fpl::mk_ref(todo.to_owned()))))
+            .collect();
+        let tree = expanded(&ok(fpl::mk_mean(members_of(members), p)));
+        let env = Env::new();
+        let pull_at = |at_level: Level| {
+            let mut levels = levels.clone();
+            levels[index] = at_level;
+            let leaves = Leaves {
+                situations: TODOS
+                    .iter()
+                    .zip(&levels)
+                    .map(|(todo, at)| (key(todo), Course::Open(closed(&ok(fpl::mk_flat(at.get()))))))
+                    .collect(),
+                actions: Actions::default(),
+            };
+            let at = objective(&tree, &leaves, &env, moment(now), exponent);
+            let gaps = at.gaps(&Plan::new(), step);
+            gaps[index].pull
+        };
+        let (lower, higher) = (pull_at(low), pull_at(high));
+        prop_assert!(lower >= higher * (1.0 - 1e-12), "{lower} < {higher}");
+    }
+
+    /// Law 205: a cover lies in `[0, 1]`. It is 0 for a situation that no
+    /// action that can be done now raises, and raising the likelihood of one
+    /// move never lowers a cover.
+    #[test]
+    fn law_205_a_cover_is_a_share_that_a_likelihood_never_lowers(
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        plan in a_plan_over(ACTIONS),
+        index in 0..ACTIONS.len(),
+        moved in 0usize..3,
+        (low, high) in (a_likelihood(), a_likelihood()).prop_map(|(a, b)| if a.get() <= b.get() { (a, b) } else { (b, a) }),
+        now in hours(),
+        step in a_step(),
+    ) {
+        let tree = expanded(&fpl::mk_absent());
+        let covers = |specs: &[Spec]| {
+            let leaves = world_of(situations.clone(), specs, now);
+            let at = objective(&tree, &leaves, &env, moment(now), PLAN_EXPONENT);
+            at.gaps(&plan, step).into_iter().map(|gap| gap.cover).collect::<Vec<f64>>()
+        };
+        for (todo, cover) in TODOS.iter().zip(covers(&specs)) {
+            prop_assert!((0.0..=1.0).contains(&cover), "{todo}: {cover}");
+            let raised = specs.iter().any(|spec| {
+                spec.done_by(0, 0)
+                    && spec.moves.iter().any(|(moved, done, _)| {
+                        *moved == *todo && matches!(done.bound, Bound::AtLeast { .. })
+                    })
+            });
+            if !raised {
+                prop_assert_eq!(cover, 0.0, "{}", todo);
+            }
+        }
+        let set = |to: Likelihood| {
+            let mut specs = specs.clone();
+            specs[index] = specs[index].with_likelihoods(|at, was| if at == moved { to } else { was });
+            covers(&specs)
+        };
+        for (lower, higher) in set(low).into_iter().zip(set(high)) {
+            prop_assert!(higher >= lower - 1e-12, "{higher} < {lower}");
+        }
+    }
+
+    /// Law 206: the pulls of a batch are the pulls of the definition. For any
+    /// tree, actions with gains, costs, deadlines and likelihoods, any plan
+    /// and any step, the pull of each situation is, bit for bit, the value of
+    /// the plan with the rise divided by `value(P)`, the dividend of each
+    /// price of `prices_of` (law 199).
+    #[test]
+    fn law_206_the_pulls_of_a_batch_are_the_pulls_of_the_definition(
+        tree in a_tree(false),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        plan in a_plan_over(ACTIONS),
+        now in hours(),
+        exponent in an_exponent(),
+        step in a_step(),
+    ) {
+        let leaves = world_of(situations, &specs, now);
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        let gaps = at.gaps(&plan, step);
+        let order: Vec<&Key> = leaves.situations.keys().collect();
+        prop_assert_eq!(gaps.iter().map(|gap| &gap.situation).collect::<Vec<_>>(), order);
+        for gap in &gaps {
+            let defined = pull_by_definition(&at, &plan, &gap.situation, step);
+            prop_assert_eq!(gap.pull.to_bits(), defined.to_bits(), "{:?}: {}", gap, defined);
+        }
+    }
 }

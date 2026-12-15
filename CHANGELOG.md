@@ -8,6 +8,17 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the gaps of a plan show where actions are missing
+
+- **`Objective::gaps(plan, step)` gives the pull and the cover of each
+  situation.** The pull is the value of the plan with the level of the
+  situation raised by `step` from now on, divided by the value of the plan.
+  The cover is the share of that step that the gains of the actions already
+  claim, by their likelihoods. A situation with a high pull and a low cover
+  needs actions that no one wrote down. `Step::DEFAULT` is 0.2. The gaps and
+  `prices_of` read the levels and the value of the plan once, through one
+  shared helper (laws 202 to 206). No price and no stored byte changes.
+
 ### Changed: the next change before a horizon makes one probe at the horizon
 
 - **`observe::next_change_before` tests the horizon first, off the exact
