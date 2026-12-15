@@ -27,3 +27,10 @@ pub mod word;
 #[cfg(test)]
 #[path = "../../core/tests/common/cases.rs"]
 mod cases;
+
+/// The Rust example of `docs/kernel.md`, which `cargo test` runs as a
+/// documentation test, so that the page cannot drift from the API. The item
+/// exists only when rustdoc collects the tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../docs/kernel.md")]
+struct KernelPage;

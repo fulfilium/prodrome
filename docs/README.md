@@ -10,6 +10,9 @@ specification.
 - [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
   describes the choices that cannot change after a store's first object,
   for a program that keeps a store alone today and may share it later.
+- [`kernel.md`](kernel.md) lists the 17 forms of the term kernel, each with
+  its shape, its reading and an example, and walks one term from its
+  construction to its normal form.
 - [`UPGRADING.md`](UPGRADING.md) lists each breaking change since the last
   release, what a store in the old form reads as, and the steps to move it.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
