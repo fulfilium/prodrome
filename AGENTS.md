@@ -29,6 +29,37 @@ after the last law on `main`, and never change the number of a law that a
 release holds. `scripts/law_numbers.py` checks the numbers, and each "law N"
 in the repository.
 
+## Write the upgrade entry of a breaking change
+
+A change is *breaking* if it changes a stored form, a reading, a verb of the
+command line, or a public call of a crate, so that a program or a store
+that worked with the last release does not work, or reads differently,
+with your change.
+
+If your change is breaking, add its entry to `docs/UPGRADING.md` in the same
+pull request. The entry says what changed, what a store that the last
+release or an earlier commit of `main` wrote reads as now (name the exact
+output, such as "each todo prices at 1" or the text of the refusal), and the
+steps to move the store, with the `prodrome` commands that do it. Test the
+steps: put each command in a `console` block, and run the block in a test, as
+`cli/tests/upgrading.rs` does.
+
+"Migrate, then delete" applies to each store form that the last release could
+write, and not only to the stores that the authors hold. When your change
+deletes a form, a field, a verb, a card act or a reading path, do one of
+these things in the same pull request:
+
+1. Write one verb that moves a store in the old form to the new form, and
+   test it on a fixture store that the old build wrote.
+2. If the move needs a decision of the owner of the store, say so in the
+   entry, and give the smallest worked example: a small store before and
+   after, with the exact commands.
+
+Do not write that "no store needs a migration" until you have read a store
+in the old form with your build. A form that only `main` wrote, between two
+releases, is also a form to move, as long as a commit of `main` is a version
+that a program can pin.
+
 ## Name what a pull request completes
 
 If a pull request against `main` completes a roadmap item, add a line

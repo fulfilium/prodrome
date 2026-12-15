@@ -10,6 +10,8 @@ specification.
 - [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
   describes the choices that cannot change after a store's first object,
   for a program that keeps a store alone today and may share it later.
+- [`UPGRADING.md`](UPGRADING.md) lists each breaking change since the last
+  release, what a store in the old form reads as, and the steps to move it.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
   and which changes affect the stored format.

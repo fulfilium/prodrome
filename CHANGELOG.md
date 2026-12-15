@@ -8,6 +8,24 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the upgrade page, and a rule that keeps it
+
+- **`docs/UPGRADING.md` lists each breaking change since v0.12.0.** For each
+  change it says what changed, what a store that v0.12.0, or a commit of
+  `main` after it, wrote reads as under `main`, and the steps to move the
+  store. The first entry is the deleted todo tree. A store that a commit
+  from 2026-12-10 to 2026-12-12 wrote holds groups and no effects, so each
+  todo of it prices at 1. No verb can move it, because each todo needs a
+  decision (a goal, or a task, and what the task raises). The page gives a
+  three-todo store before and after, with the commands, and the test
+  `cli/tests/upgrading.rs` runs them on a fixture store that the build before
+  the deletion wrote. The test shares the reader of `console` blocks with
+  `cli/tests/guide.rs` (`cli/tests/console/mod.rs`). `AGENTS.md` and
+  `CONTRIBUTING.md` now require an entry on the page in the pull request of
+  each breaking change, and say that "migrate, then delete" covers each store
+  form that the last release could write. No reading and no stored byte
+  changes.
+
 ### Added: the gaps of a plan show where actions are missing
 
 - **`Objective::gaps(plan, step)` gives the pull and the cover of each
@@ -120,13 +138,15 @@ constructor's fields never change, in any release.
   `moved` gives. `list` and `show` give a price to each open todo that is not
   a group and not moved by the effects of another todo, and a todo with no
   price comes after the priced todos in the order that it has without a price.
-  A todo that states no effects moves nothing and has the price 1. To keep the
-  order of a store that relied on the old form, write the effects of each todo
-  with `prodrome effects`.
+  A todo that states no effects moves nothing and has the price 1. A store
+  that a commit of `main` from 2026-12-10 to 2026-12-12 wrote has groups and
+  no effects, so each todo of it prices at 1. `docs/UPGRADING.md` (entry 1)
+  shows how to move such a store, with the commands.
 - **Laws 149, 150 and 160 are retired.** Law 165 holds the bounds of a price
   that laws 149 and 150 held, and law 173 states the price of a store. Laws
-  157, 164, 165, 169, 172 and 173 name no base. No stored byte changes, and
-  no store needs a migration, because no stored object holds the deleted forms.
+  157, 164, 165, 169, 172 and 173 name no base. No stored byte changes. No
+  release wrote the tree form, but a commit of `main` did, and its store
+  needs the steps of `docs/UPGRADING.md`.
 
 ### Changed: the plan prices an action by its effects
 

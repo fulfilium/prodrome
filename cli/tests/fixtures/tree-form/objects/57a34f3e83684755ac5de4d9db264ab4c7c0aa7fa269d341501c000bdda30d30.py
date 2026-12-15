@@ -1,0 +1,1 @@
+Change(genesis='16479ca4960ca5b87d67a6304bee7d94445d0d2f09257b3c53cbb829291ddc7d', deps=('f2bfd1d02bfedc437afdd34df458d07d339349a213f8c772e0ee2f7e43484d85',), event=SpecRevised(todo='release', at=datetime(2026, 12, 11, 9, 0, 0), actor='ada', spec=Mean(members=(Member(weight=1.0, term=Ref(todo='docs')), Member(weight=1.0, term=Ref(todo='tests'))), p=-4.0), note=''))
