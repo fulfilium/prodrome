@@ -8,6 +8,17 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the price of a row in `list --json`
+
+- **`list --json` and `show --json` give the price of each row at full
+  precision.** Where the store has one root, each row adds the key `price`:
+  the number of the price column of `list`, which the text rounds to three
+  places, or `null` where the column holds `∅` or `—`. The key `value` is
+  the row's own reading, and it differs from `price` where a plan prices the
+  row against the root. A store with no root adds no key, and `value` is
+  then the number of the column. The WebAssembly module's row does not change
+  (SPEC law 207). No stored byte changes.
+
 ### Added: the gaps of an objective, from the reading's plan
 
 - **`Plan::gaps_with(set, objective, now, moves, against, step)` gives the
