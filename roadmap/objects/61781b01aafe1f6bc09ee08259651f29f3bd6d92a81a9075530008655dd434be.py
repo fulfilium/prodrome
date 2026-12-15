@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('c73162e3f10c94c26b893f80b09cd1f8e49bac5cf9feba1e33c5ad8cef1f80ef',), event=Completed(todo='readmeexample', at=datetime(2026, 12, 15, 7, 37, 22, 92978), actor='bmabsout', note='prodrome 226 merged; lint job ran the README doctest'))
