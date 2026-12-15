@@ -1546,7 +1546,12 @@ more are a conflict, which a row shows whole (§6.7). A todo that no
 `EffectsRevised` wrote reads the one candidate `Open(moves=())`. None of the
 folds of this section reads the effects register, so the environment, the
 specs and the function of a todo do not depend on it. A writer that the
-policy does not bind is a claim, as for the other registers (§5).
+policy does not bind is a claim, as for the other registers (§5). The
+command line's `show` prints the candidates of the register as the line
+`effects`, each as the literal that `effects` takes (§4), with no line for
+the one candidate `Open(moves=())`, and `show --json` adds the key
+`effects`, the array of those literals, with that one literal where no
+`EffectsRevised` was written (law 208).
 
 1. `env(t, policy)`, the environment, in two halves. `outcomes : TodoId →
    set of candidate bindings`: the candidates of the todo's state register,
@@ -5844,6 +5849,16 @@ Law 207 is the price in the command line's JSON.
     several, adds no key to a row, and the row's `value` is the number of
     the column.
     `verbs.rs::json_rows_carry_the_price_that_the_list_prints`.
+
+Law 208 is the effects in the command line's `show`.
+
+208. **`show` names the effects in force as the literals that `effects`
+    takes.** The line `effects` of `show` and the key `effects` of `show
+    --json` give each candidate of the effects register, in the print of §4.
+    A todo that no `EffectsRevised` wrote has no line, and the key holds the
+    one literal `Open(moves=())`. Given as the argument of `effects`, a
+    literal that `show` prints writes the same effects.
+    `verbs.rs::show_names_the_effects_in_force_as_the_literals_that_effects_takes`.
 
 ## 10. Non-goals
 

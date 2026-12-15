@@ -19,6 +19,17 @@ constructor's fields never change, in any release.
   then the number of the column. The WebAssembly module's row does not change
   (SPEC law 207). No stored byte changes.
 
+### Added: the effects in force in `show`
+
+- **`show` and `show --json` give the effects in force of a todo.** The line
+  `effects` of `show` gives each candidate of the effects register as the
+  literal that `prodrome effects` takes, so a program can compare it with the
+  effects that it wants and write only when they differ. A todo that no
+  `EffectsRevised` wrote has no line. `show --json` adds the key `effects`,
+  the array of those literals, and it holds `Open(moves=())` for such a todo.
+  The rows of `list --json` do not change (SPEC law 208). No stored byte
+  changes.
+
 ### Added: the gaps of an objective, from the reading's plan
 
 - **`Plan::gaps_with(set, objective, now, moves, against, step)` gives the

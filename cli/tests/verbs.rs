@@ -3811,6 +3811,47 @@ fn json_rows_carry_the_price_that_the_list_prints() {
     assert!(row["price"].is_number());
 }
 
+/// Law 208: `show` names the effects in force of a todo as the literals that
+/// `prodrome effects` takes, in the line `effects` and in the key `effects`
+/// of `show --json`. A todo that no `EffectsRevised` wrote has no line, and
+/// the key holds the literal of effects that move nothing. A literal that
+/// `show` prints, given again to `effects`, writes the same effects.
+#[test]
+fn show_names_the_effects_in_force_as_the_literals_that_effects_takes() {
+    let root = planned();
+    let at = "2026-09-14";
+    let none = said(&root, &["show", "hotel", "--at", at]);
+    assert!(!none.contains("\neffects"), "{none}");
+    assert_eq!(
+        json(&root, &["show", "hotel", "--at", at])["effects"],
+        serde_json::json!(["Open(moves=())"])
+    );
+
+    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
+    let with = |args: &[&'static str]| [args, &AT[..]].concat();
+    let open = "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))";
+    let due = "Due(deadline=datetime(2026, 9, 20, 0, 0, 0), moves=(('plants', Outcome(done=Move(bound=AtMost(level=0.25), likelihood=0.5), missed=0.75)),))";
+    for (todo, literal) in [("hotel", open), ("plants", due)] {
+        said(&root, &with(&["effects", todo, literal]));
+        let text = said(&root, &["show", todo, "--at", at]);
+        assert_eq!(field(&text, "effects"), literal, "{text}");
+        assert_eq!(
+            json(&root, &["show", todo, "--at", at])["effects"],
+            serde_json::json!([literal])
+        );
+    }
+
+    // The literal that `show` prints is one that `effects` takes.
+    let printed = field(&said(&root, &["show", "hotel", "--at", at]), "effects");
+    let mut argv = vec!["effects", "report", printed.as_str()];
+    argv.extend(AT);
+    said(&root, &argv);
+    assert_eq!(
+        field(&said(&root, &["show", "report", "--at", at]), "effects"),
+        open
+    );
+}
+
 /// `list` orders the todos of a store with a root by their prices, and a todo
 /// that another todo's effects move has no price and comes after the priced
 /// todos.
