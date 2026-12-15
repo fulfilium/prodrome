@@ -2984,6 +2984,18 @@ value that each pull divides by is the dividend of each price. Then they
 read one value for each situation, so the cost is in the order of the
 number of situations.
 
+**The value of a sequence.** A SEQUENCE is a list of actions, each with the
+whole hours `h_i` that it takes. The plan of the sequence, `in_sequence`,
+does the action at place `i` on the day `ceil((h_1 + … + h_i) / 24)`, the
+first day that is not before the end of the action. An action that the
+sequence names twice is done on the day of its first place, and the hours of
+its second place still pass. The VALUE OF THE SEQUENCE is the expected value
+of its plan over the worlds of every action of the sequence: the sum, over
+the product of the worlds of those actions, of the weight of the world times
+the value of the plan in it. A program that has the same actions in two
+orders compares the two values, and it chooses the order of the greater
+value. The search over the orders is the program's.
+
 Against a plan whose moves all have the likelihood 1, the plan has one world,
 and the price of `x` mixes its worlds exactly. Against a plan that holds an
 action with a likelihood below 1, the price mixes the worlds of `x` alone, and
@@ -5859,6 +5871,33 @@ Law 208 is the effects in the command line's `show`.
     one literal `Open(moves=())`. Given as the argument of `effects`, a
     literal that `show` prints writes the same effects.
     `verbs.rs::show_names_the_effects_in_force_as_the_literals_that_effects_takes`.
+
+Law 209 is the days of a sequence, law 210 is its base cases, and law 211 is
+its order.
+
+209. **A sequence does each action when it ends.** For a sequence of
+    actions with whole hours, let `e_i = h_1 + … + h_i`. The plan of the
+    sequence maps the action at the first place `i` that names it to the
+    least day `d` with `24 d ≥ e_i`. So the days do not fall along the
+    sequence, a sequence of actions of no hours does every action on day 0,
+    and the plan holds each action that the sequence names once.
+    `plan_laws.rs::law_209_a_sequence_does_each_action_when_it_ends`.
+
+210. **A sequence of no hours is the divisor of a price.** The value of the
+    empty sequence is `value(∅)`. The price of an action `x` under the
+    empty plan is `value(∅)` divided by the value of the sequence of `x` and
+    0 hours, bit for bit, with the price 1 where either value is not counted
+    or the divisor is 0.
+    `plan_laws.rs::law_210_a_sequence_of_no_hours_is_the_divisor_of_a_price`.
+
+211. **A shorter duration never lowers the value of a sequence.** For any
+    tree with no situation under the gate of a `Gate`, any actions whose
+    moves are all gains, with any likelihoods and deadlines, and any
+    sequence: if one duration is made shorter, the value of the sequence is
+    not lower, or the two values are both not counted. The action and each
+    action after it are done on a day that is not later. By law 161 no level
+    falls, and the value of each world does not fall.
+    `plan_laws.rs::law_211_a_shorter_duration_never_lowers_the_value_of_a_sequence`.
 
 ## 10. Non-goals
 

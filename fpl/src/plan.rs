@@ -29,6 +29,7 @@ use crate::fpl::{
 pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
 use crate::pull::Pulls;
+pub use crate::sequence::{in_sequence, HOURS_PER_DAY};
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};

@@ -1,7 +1,8 @@
 //! The laws of the value of a plan and of the price of a todo (SPEC §7.6,
 //! laws 146 to 148, 151 and 157), of the translation of the authored terms (law 154), and
 //! of the situations that actions move (laws 161 to 166, 169 to 172 and 199), of
-//! the pull and the cover of a situation (laws 202 to 206), over
+//! the pull and the cover of a situation (laws 202 to 206), of the value of a
+//! sequence of actions (laws 209 to 211), over
 //! generated trees, and the worked examples and cases 1, 7 and 8 of
 //! `docs/design-plan-value.md`.
 //!
@@ -22,8 +23,8 @@ use common::terms::{
 use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
-    self, mk_outcome, Action, Actions, Answer, Bound, Course, Holds, Key, Level, Likelihood, Move,
-    Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
+    self, in_sequence, mk_outcome, Action, Actions, Answer, Bound, Course, Holds, Key, Level,
+    Likelihood, Move, Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::term::{expand, Bodies, Expanded, Term, LIMIT};
 use proptest::prelude::*;
@@ -1663,6 +1664,116 @@ proptest! {
         for gap in &gaps {
             let defined = pull_by_definition(&at, &plan, &gap.situation, step);
             prop_assert_eq!(gap.pull.to_bits(), defined.to_bits(), "{:?}: {}", gap, defined);
+        }
+    }
+}
+
+// --- Sequences (laws 209 to 211) -----------------------------------------------
+
+/// Some of `ACTIONS` in some order, each with 0 to 120 hours.
+fn a_sequence() -> impl Strategy<Value = Vec<(Key, u32)>> {
+    prop::sample::subsequence(ACTIONS.to_vec(), 0..=ACTIONS.len())
+        .prop_shuffle()
+        .prop_flat_map(|names| {
+            let hours = prop::collection::vec(0u32..120, names.len());
+            (Just(names), hours)
+        })
+        .prop_map(|(names, hours)| names.into_iter().map(key).zip(hours).collect())
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 209: the plan of a sequence does each action on the first day that
+    /// is not before the end of the action, where the end is the sum of the
+    /// hours up to and including the action. So the days do not fall along
+    /// the sequence, a sequence of actions of no hours does everything now,
+    /// and an action that the sequence names twice is done on the day of its
+    /// first place.
+    #[test]
+    fn law_209_a_sequence_does_each_action_when_it_ends(
+        sequence in a_sequence(),
+        again in 0u32..120,
+        extra in 0usize..4,
+    ) {
+        let mut sequence = sequence;
+        if !sequence.is_empty() {
+            let repeated = sequence[extra % sequence.len()].0.clone();
+            sequence.push((repeated, again));
+        }
+        let plan = in_sequence(&sequence);
+        let mut end = 0u32;
+        let mut last = 0u32;
+        let mut seen = Vec::new();
+        for (action, hours) in &sequence {
+            end += hours;
+            if seen.contains(&action) {
+                continue;
+            }
+            seen.push(action);
+            let day = plan[action];
+            prop_assert!(i64::from(day) * 24 >= i64::from(end), "{day} days end before {end} hours");
+            prop_assert!(day == 0 || (i64::from(day) - 1) * 24 < i64::from(end), "{day} is not the first day");
+            prop_assert!(day >= last, "{day} < {last}");
+            last = day;
+        }
+        prop_assert_eq!(plan.len(), seen.len());
+        let instant: Vec<(Key, u32)> = sequence.iter().map(|(action, _)| (action.clone(), 0)).collect();
+        prop_assert!(in_sequence(&instant).values().all(|day| *day == 0));
+    }
+
+    /// Law 210: the value of the empty sequence is the value of the empty
+    /// plan, and the price of an action under the empty plan is the value of
+    /// the empty plan divided by the value of the sequence of that action
+    /// and no hours, with the price 1 where either is not counted or the
+    /// divisor is 0 (§7.6).
+    #[test]
+    fn law_210_a_sequence_of_no_hours_is_the_divisor_of_a_price(
+        tree in a_tree(false),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Any),
+        env in common::terms::an_env(),
+        now in hours(),
+        exponent in an_exponent(),
+    ) {
+        let leaves = world_of(situations, &specs, now);
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        prop_assert_eq!(at.sequence_value(&[]), at.value(&Plan::new()));
+        for action in ACTIONS {
+            let price = match (at.value(&Plan::new()), at.sequence_value(&[(key(action), 0)])) {
+                (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
+                _ => 1.0,
+            };
+            prop_assert_eq!(at.price(&Plan::new(), &key(action)).to_bits(), price.to_bits(), "{}", action);
+        }
+    }
+
+    /// Law 211: where every move of every action raises, and no situation
+    /// stands under the gate of a `Gate`, a shorter duration never lowers
+    /// the value of a sequence, for any likelihoods and deadlines. The
+    /// action and each action after it are done on a day that is not later,
+    /// and law 161 gives the rest.
+    #[test]
+    fn law_211_a_shorter_duration_never_lowers_the_value_of_a_sequence(
+        tree in a_tree(true),
+        situations in some_situations(),
+        specs in some_specs(-48..1000, Moves::Gains),
+        env in common::terms::an_env(),
+        sequence in a_sequence(),
+        index in 0usize..4,
+        cut in 0u32..120,
+        now in hours(),
+        exponent in an_exponent(),
+    ) {
+        prop_assume!(!sequence.is_empty());
+        let leaves = world_of(situations, &specs, now);
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        let at_index = index % sequence.len();
+        let mut shorter = sequence.clone();
+        shorter[at_index].1 = sequence[at_index].1.min(cut);
+        match (at.sequence_value(&sequence), at.sequence_value(&shorter)) {
+            (Some(long), Some(short)) => prop_assert!(short >= long - 1e-12, "{short} < {long}"),
+            (long, short) => prop_assert_eq!(long, short),
         }
     }
 }

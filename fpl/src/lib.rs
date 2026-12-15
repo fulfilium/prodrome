@@ -9,7 +9,8 @@
 //!   [`observe::Observation`] of the value changes, and
 //!   [`observe::next_change_before`] stops the search at a horizon.
 //! - Plan: [`plan::Objective`] values a plan over a tree whose references
-//!   name situations, and prices each action by it.
+//!   name situations, and prices each action by it. It also values a
+//!   sequence of actions with their durations.
 //!
 //! [`fpl`] re-exports each item of `prodrome_term::fpl`, so a program that
 //! uses this crate names a constructor and the evaluator at one path.
@@ -30,6 +31,7 @@ mod node;
 pub mod observe;
 pub mod plan;
 mod pull;
+mod sequence;
 mod snapshot;
 mod stores;
 mod translate;
