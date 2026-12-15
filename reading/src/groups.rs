@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use prodrome_data::instant::FplError;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
+pub use prodrome_fpl::plan::{Gap, Step};
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
@@ -195,6 +196,31 @@ impl Plan {
         world.into_plan(prices)
     }
 
+    /// The gaps of `objective` over `set`, read as [`Plan::read_with`] reads
+    /// it: the same rows, instant, `moves` and `against`, and the empty plan.
+    /// The result holds the pull and the cover ([`Objective::gaps`], with the
+    /// rise `step`) of each situation that `moves` holds and that counts, by
+    /// the todo of the situation. The `situation` of each [`Gap`] is the key
+    /// that the kernel names that todo by. A situation that the objective
+    /// does not reach has the pull 1 and the cover 0, as the kernel gives.
+    ///
+    /// This reading is separate from [`Plan::read_with`], because a reader
+    /// that needs only prices does not pay for one value per situation.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`].
+    pub fn gaps_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        objective: &Located,
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+        step: Step,
+    ) -> Result<BTreeMap<Located, Gap>, FplError> {
+        World::of(set, now, moves, against)?.gaps(objective, step)
+    }
+
     /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:
     /// the readings of the groups, and no price. A reader that finds no one
     /// root in a store has no objective to give.
@@ -334,6 +360,19 @@ impl<'a> World<'a> {
             least.insert(at.clone(), price);
         }
         Ok(least)
+    }
+
+    /// The gaps of the situations under the objective, from one call of
+    /// [`Objective::gaps`] under the empty plan, by the todo of each
+    /// situation.
+    fn gaps(&self, objective: &Located, step: Step) -> Result<BTreeMap<Located, Gap>, FplError> {
+        let tree = self.tree_of(objective)?;
+        let gaps = self
+            .objective(&tree, &self.state.actions)
+            .gaps(&kernel::Plan::new(), step);
+        // `Objective::gaps` gives one gap for each key of the situations, in
+        // the order of the keys, and `situated` has the same keys.
+        Ok(self.state.situated.values().cloned().zip(gaps).collect())
     }
 
     fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {

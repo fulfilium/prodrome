@@ -8,19 +8,21 @@
 //! the kernel's constructors, and reads it with the kernel's objective. The
 //! prices of the store must be the prices of that objective.
 
+use std::collections::BTreeMap;
+
 use crate::common::{self, chain_of};
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, Bound, Effects, Level, Likelihood,
     Move, TodoEvent,
 };
-use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env, Prodrome, Stores};
+use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env, Instant, Prodrome, Stores};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
-use prodrome::groups::{in_force, Groups, Located, Moves, Plan, Root};
+use prodrome::groups::{in_force, Groups, Located, Moves, Plan, Root, Step};
 use prodrome::plan::{self, Action, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::term::{expand, Bodies, Member, Term, LIMIT};
-use prodrome::view::{entries, stores_with};
+use prodrome::view::{entries, stores_with, Entry};
 use proptest::prelude::*;
 
 type Event = TodoEvent<Payload>;
@@ -119,18 +121,22 @@ fn log(done: &[&str], home_offset: f64) -> Vec<Event> {
     log
 }
 
-/// The plan of the legacy chain `log`, priced under its root where it has
-/// one, with the todos `situations` as its situations.
-fn plan_with(log: &[Event], situations: &[&str]) -> Plan {
+/// What a reader of the legacy chain `log` holds: its rows, the instant of
+/// the reading, the todos `situations` as its situations, and the stores.
+fn rows_of(log: &[Event], situations: &[&str]) -> (Vec<Entry<Event>>, Instant, Moves, Stores) {
     let nodes = chain_of(log);
     let (when, policy) = (common::at(9, 12, 0), Untrusted::none());
     let rows = entries(&nodes, &fpl::Library::new(), when, &policy).expect("folds");
     let stores =
         stores_with(&nodes, &fpl::Library::new(), when, &policy, &Stores::new()).expect("reads");
-    let (now, moves) = (
-        fpl::instant_of(when),
-        situations.iter().map(|name| at(name)).collect::<Moves>(),
-    );
+    let moves = situations.iter().map(|name| at(name)).collect::<Moves>();
+    (rows, fpl::instant_of(when), moves, stores)
+}
+
+/// The plan of the legacy chain `log`, priced under its root where it has
+/// one, with the todos `situations` as its situations.
+fn plan_with(log: &[Event], situations: &[&str]) -> Plan {
+    let (rows, now, moves, stores) = rows_of(log, situations);
     match Groups::read(&rows, now, &stores).root(&Prodrome::Legacy) {
         Root::One(root) => Plan::read_with(&rows, &(Prodrome::Legacy, root), now, &moves, &stores),
         Root::Several(_) | Root::Missing => Plan::read_unpriced(&rows, now, &moves, &stores),
@@ -138,7 +144,6 @@ fn plan_with(log: &[Event], situations: &[&str]) -> Plan {
     .expect("builds")
 }
 
-/// The plan of `log` with the situations of the small tree.
 fn plan_of(log: &[Event]) -> Plan {
     plan_with(log, &SITUATIONS.map(|(name, _)| name))
 }
@@ -220,6 +225,53 @@ fn small_price(done: &[&str], home_offset: f64, name: &str) -> f64 {
         .collect();
     let actions: Vec<(&str, &Effects)> = effects.iter().map(|(name, e)| (*name, e)).collect();
     kernel_price(&small_tree(home_offset), &levels, &actions, name)
+}
+
+/// The gaps of `Plan::gaps_with` are the gaps of the kernel's objective over
+/// the tree of the objective, by the todo of each situation. The store has
+/// the situations `flights` and `hotel` under `trip`. The action `fly` moves
+/// `flights`, and no action moves `hotel`.
+#[test]
+fn the_gaps_of_a_plan_are_the_gaps_of_the_kernel_by_todo() {
+    let mut store = vec![
+        written("flights", mk_flat(0.2).expect("valid")),
+        written("hotel", mk_flat(0.8).expect("valid")),
+        written(
+            "trip",
+            group(vec![edge("flights", 0.0), edge("hotel", 0.0)]),
+        ),
+    ];
+    store.extend(acting("fly", raising("flights")));
+    let (rows, now, moves, stores) = rows_of(&store, &["flights", "hotel"]);
+    let read =
+        Plan::gaps_with(&rows, &at("trip"), now, &moves, &stores, Step::DEFAULT).expect("builds");
+
+    let key = |name: &str| plan::Key::new(Prodrome::Legacy, name);
+    let tree = mk_mean(
+        ["flights", "hotel"]
+            .map(|todo| Member {
+                weight: 1.0,
+                term: mk_ref(todo.to_owned()).expect("valid"),
+            })
+            .to_vec(),
+        ALL_OF,
+    )
+    .expect("valid");
+    let action = action_of(&Prodrome::Legacy, &raising("flights"));
+    let kernel = in_kernel(
+        &tree,
+        &[(key("flights"), 0.2), (key("hotel"), 0.8)],
+        &[(key("fly"), action)],
+        |objective| objective.gaps(&plan::Plan::new(), Step::DEFAULT),
+    );
+    let expected: BTreeMap<Located, plan::Gap> = kernel
+        .into_iter()
+        .map(|gap| (at(&gap.situation.key), gap))
+        .collect();
+
+    assert_eq!(read, expected);
+    assert!(read[&at("flights")].cover > 0.0);
+    assert_eq!(read[&at("hotel")].cover, 0.0);
 }
 
 #[test]

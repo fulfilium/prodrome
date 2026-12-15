@@ -59,6 +59,8 @@ impl FromIterator<Located> for Moves {
 /// the todos that have a price.
 pub(super) struct State {
     pub situations: kernel::Situations,
+    /// The todo of each key of `situations`.
+    pub situated: BTreeMap<kernel::Key, Located>,
     pub actions: kernel::Actions,
     /// For an action in conflict, the candidates after the first. The first
     /// candidate is in `actions`.
@@ -89,6 +91,7 @@ pub(super) fn state<P: Payload>(
         .iter()
         .filter(|entry| groups.group(&located(entry)).is_none());
     let mut courses = kernel::Situations::new();
+    let mut situated = BTreeMap::new();
     let mut actions = Vec::new();
     let mut rivals = BTreeMap::new();
     let mut priced = BTreeSet::new();
@@ -97,8 +100,10 @@ pub(super) fn state<P: Payload>(
         let key = key_of(&at);
         if moves.contains(&at) {
             if !entry.is_open() {
+                situated.insert(key.clone(), at);
                 courses.insert(key, kernel::progress(1.0)?);
             } else if let Standing::Term(closed) = entry.linked().at(now) {
+                situated.insert(key.clone(), at);
                 courses.insert(key, course(closed));
             }
         } else if entry.is_open() {
@@ -116,6 +121,7 @@ pub(super) fn state<P: Payload>(
     }
     Ok(State {
         situations: courses,
+        situated,
         actions: actions.into_iter().collect(),
         rivals,
         priced,
