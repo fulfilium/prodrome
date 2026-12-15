@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-cli"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "clap",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "prodrome-core",
@@ -587,7 +587,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-dag"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "ed25519-dalek",
  "prodrome-data",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-data"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "ed25519-dalek",
@@ -610,7 +610,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-declared"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-data",
  "prodrome-term",
@@ -619,7 +619,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-derive"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "proc-macro2",
  "prodrome-core",
@@ -630,7 +630,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-digest"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-data",
  "prodrome-memo",
@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-fpl"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "prodrome-data",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-github"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "clap",
  "prodrome-cli",
@@ -659,14 +659,14 @@ dependencies = [
 
 [[package]]
 name = "prodrome-json"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-derive",
 ]
 
 [[package]]
 name = "prodrome-memo"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "memchr",
  "prodrome-data",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-nest"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-dag",
  "prodrome-data",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-reading"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-dag",
  "prodrome-data",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-slot"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chacha20poly1305",
  "prodrome-dag",
@@ -710,7 +710,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-store"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-core",
  "prodrome-dag",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-tags"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-dag",
  "prodrome-data",
@@ -732,7 +732,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-term"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "chrono",
  "prodrome-data",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-todo"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-data",
  "prodrome-term",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-wasm"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-core",
  "prodrome-wasm-exports",
@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-wasm-exports"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-core",
  "prodrome-wire",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "prodrome-wire"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "prodrome-dag",
  "prodrome-data",
