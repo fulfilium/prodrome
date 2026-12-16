@@ -245,6 +245,16 @@ impl Schema for Deposit {
     fn husk(print: &Other<'_>) -> Option<HuskObject<Self>> {
         HuskObject::of_other(print).ok()
     }
+
+    fn filled(&self) -> Deposit {
+        match &self.says {
+            Says::Deposited(slots) => Deposit {
+                says: Says::Deposited(slots.iter().map(Slot::filled).collect()),
+                ..self.clone()
+            },
+            Says::Labelled(_) => self.clone(),
+        }
+    }
 }
 
 impl Husking for Deposit {

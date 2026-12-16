@@ -52,7 +52,7 @@ pub(crate) enum Draft {
     Titled { letter: u8, title: u8 },
 }
 
-fn a_draft() -> impl Strategy<Value = Draft> {
+pub(crate) fn a_draft() -> impl Strategy<Value = Draft> {
     prop_oneof![
         3 => (0..3_u8, prop::collection::vec(prop::option::of(0..3_u8), 1..4))
             .prop_map(|(letter, parts)| Draft::Wrote { letter, parts }),

@@ -81,4 +81,16 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     fn husk(_print: &Other<'_>) -> Option<HuskObject<Self>> {
         None
     }
+
+    /// The event with a part of filler in each part that a husk dropped, under
+    /// the same key name (SPEC §3, "A husk", and "Rewrite"). The answer holds
+    /// no dropped part, and a husk drops its filler again to this event.
+    ///
+    /// The default has no dropped part, so it answers the event itself. A
+    /// schema that implements [`Husking`] must answer it, as it must answer
+    /// [`Schema::husk`].
+    #[must_use]
+    fn filled(&self) -> Self {
+        self.clone()
+    }
 }

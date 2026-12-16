@@ -12,7 +12,8 @@ use crate::schema::Schema;
 /// A schema whose events hold sealed parts, each under a named key, which a holder may drop.
 ///
 /// A schema that implements it must also answer [`Schema::husk`] with [`HuskObject::of_other`],
-/// so that every store at the schema reads its husks.
+/// so that every store at the schema reads its husks, and answer [`Schema::filled`], so that a
+/// rewrite of a store can write a husk again.
 pub trait Husking: Schema {
     /// The name of the key that a part was sealed under.
     type Seal: Ord;

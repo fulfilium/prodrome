@@ -260,8 +260,8 @@ since this grammar has tuples and no mapping.
   each sealed part replaced by its DROPPED form, which names the key and
   holds nothing a key opens. The store keeps the husk under the name of
   the whole change, and the husk does not hash to that name. A schema has
-  husks when it declares them (`Husking`, and `Schema::husk`); at every other
-  schema a print that does not hash to its name is tampered, as above.
+  husks when it declares them (`Husking`, `Schema::husk` and `Schema::filled`);
+  at every other schema a print that does not hash to its name is tampered, as above.
   - A loader hashes the bytes once. Bytes that hash to the name are the
     whole. Other bytes are read as a husk at the schema's husk vocabulary,
     which has the dropped forms and no sealed form, but only where the
@@ -665,6 +665,65 @@ since this grammar has tuples and no mapping.
   it attests the same down-set. No fold reads a snapshot, and no change
   depends on one. When to write one is
   the host's call.
+- **`rewrite(store, plan, map, sign)`** moves the objects of a store once, in
+  place. An application uses it to move an old stored form to a new form, and
+  then deletes the reader of the old form. It names no application type. It
+  takes the store's lock, and it records the heads and the mark as every
+  write does.
+  - The PLAN says of an object one of three things: keep it, leave it out, or
+    write its event again. An object that the plan does not name is kept. A
+    name that the store does not hold has no effect. `map` is a function from
+    the old event to the new event.
+  - A rewrite renames only what must change. An object's name is the hash of
+    its print, so an object that changes its name changes the name of each
+    object that rests on it. The rewrite writes again each object that the
+    plan names, and each object that rests on one that changed its name.
+    Every other object keeps its bytes, its name and its signatures. An
+    object written again keeps the genesis that it names and the event that
+    it holds, unless the plan wrote its event again, and it names the new
+    names of what it rested on.
+  - Where an object is left out, each object that rests on it rests on what
+    it rested on. This holds for each field that names many objects: the
+    `deps` of a change or of a revocation, and the `tips` of a snapshot. Where
+    this makes one name in a field rest on another name in the same field,
+    the rewrite drops the name that the other rests on, so that `verify`
+    reports no `redundant`. An object is left out too when a field that holds
+    one name names a left-out object: the genesis of an object, the object
+    that a signature signs, the `previous` of a snapshot. A snapshot that
+    has no tip left is left out. So leaving out a set of objects that is
+    closed upward, with each object that rests on one of them, renames
+    nothing (law 222).
+  - A `Signed` covers a name (§5), so an object that changes its name loses
+    its signatures. For each signature of such an object by a key that
+    `sign` holds, the rewrite writes a new signature by that key over the new
+    name. It does not write a signature by a key that `sign` does not hold.
+    A snapshot that rests on a changed object is written again as any object
+    is, so the key that signed it signs it again, where `sign` holds the key
+    (law 227). A signature of an object that stays is not written again.
+  - A husk (above) that the rewrite writes again stays a husk. `map` takes the
+    event that the husk holds, with each dropped part, and gives the new
+    event with each dropped part. The rewrite makes the whole that the new
+    husk stands for by `Schema::filled`, which puts filler in each dropped
+    part under the name of the same key, and hashes the whole. The husk is
+    the print that the store places under that name. The whole is not placed
+    (law 228). A schema that has husks answers `Schema::filled`.
+  - The rewrite places the new objects first, parents first, and then
+    removes the files of the old objects, children first. At each step the
+    store holds a set of objects that is closed under parents. A stop leaves
+    the old objects and some of the new ones, and the same call again
+    finishes the work, because a name that the store does not hold has no
+    effect.
+  - The answer holds each object that the store held, by its old name, with
+    one of three outcomes: it stays, it is written again under a new name, or
+    it is left out. An object whose new print is its old print stays. A DRY
+    RUN, which takes no lock and writes nothing, answers what the rewrite
+    answers (law 226).
+  - The rewrite refuses, and writes nothing, in these cases: an object that
+    it would change is a `Sealed` or a `Woven`, or a member of a group (the
+    record of a group names its members), or `map` gives for a husk an event
+    that does not print as a husk. A field of an event that names an object by
+    its name, such as a `Reference` (§6), is not changed, so `map` must not
+    need the new name of another object.
 - **Linearisation** is Kahn's algorithm over parents with a min-heap on the
   name: deterministic, causal first, and arbitrary only between incomparable
   objects, which the name orders and no instant does. It orders an entity's
@@ -5983,6 +6042,46 @@ rounding of each equality.
     1 after, anchored at `φ = 0`, the level is `B` before the day of the
     action and `D` from that day on.
     `plan_laws.rs::link_reading::law_220_a_gain_done_once_reads_the_judged_level_and_then_its_level`.
+
+221. **The empty plan writes nothing.** A rewrite with a plan that names no
+    object writes no file, renames no object, and leaves the store verified.
+    `rewrite.rs::the_empty_plan_writes_nothing`.
+
+222. **Leaving out a set closed upward renames nothing.** If `U` holds each
+    object that rests on an object of `U`, a rewrite that leaves out exactly
+    `U` leaves out each object of `U`, keeps the bytes of every other object
+    under its name, and leaves the store verified.
+    `rewrite.rs::leaving_out_an_up_closed_set_renames_nothing`.
+
+223. **The order of two survivors is the order of their originals.** For two
+    objects that stay in the store, one rests on the other after the rewrite
+    if and only if it rested on the other before.
+    `rewrite.rs::the_order_of_survivors_is_the_order_of_their_originals`.
+
+224. **A rename that its dependencies cause keeps the event.** An object that
+    the plan does not name, and that the rewrite writes again because an
+    object it rests on changed its name, has the `event_id` that it had.
+    `rewrite.rs::a_renamed_dependent_keeps_its_event_id`.
+
+225. **A rewritten store verifies.** After any rewrite, `verify` reports no
+    finding of a store that verified before.
+    `rewrite.rs::a_rewritten_store_verifies`.
+
+226. **A dry run answers what the rewrite answers.** For any store and plan,
+    the dry run writes nothing, and its answer is the answer of the rewrite
+    that follows it.
+    `rewrite.rs::a_dry_run_answers_as_the_rewrite_does`.
+
+227. **A rewrite signs again with the keys that it holds.** An object that
+    stays has the signatures that it had. An object that the rewrite writes
+    again has a signature by each key that `sign` holds and that signed it
+    before, and no other signature.
+    `rewrite.rs::a_rewrite_signs_again_with_the_keys_it_holds`.
+
+228. **A husk that a rewrite writes again is a husk.** The file under the new
+    name of each such husk is the print of a husk, and it does not hash to
+    its name. The store holds no other file that does not hash to its name.
+    `rewrite.rs::a_husk_written_again_is_a_husk`.
 
 ## 10. Non-goals
 

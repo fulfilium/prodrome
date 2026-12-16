@@ -62,6 +62,18 @@ impl Slot {
         }
     }
 
+    /// The slot as a whole holds it, where a husk dropped the content: a sealed slot under the
+    /// same key whose box holds no content, only the length of a tag. Nothing opens it, so a
+    /// whole that holds it stands only as the name that a husk is kept under. A sealed slot
+    /// stays as it is.
+    #[must_use]
+    pub fn filled(&self) -> Slot {
+        match self {
+            Slot::Sealed(_) => self.clone(),
+            Slot::Dropped(key) => Slot::Sealed(Sealed::new(*key, [0; 24], vec![0; TAG])),
+        }
+    }
+
     /// The slot as a husk holds it. A register reads this form, or [`Slot::key`], so that a
     /// whole and its husk write the same value.
     #[must_use]
