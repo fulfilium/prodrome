@@ -98,6 +98,8 @@ pub mod json;
 pub mod json_text;
 pub mod linked;
 #[cfg(test)]
+mod lossy;
+#[cfg(test)]
 mod refused;
 #[cfg(test)]
 mod review;
@@ -648,9 +650,10 @@ struct Sent {
 }
 
 /// A set of objects, read once at the schema `E`: what every export below
-/// asks its question of. The bytes cross from JavaScript once, into the
-/// [`Dag`]; nothing here holds them twice until the first [`append`], when
-/// the replica becomes a [`MemoryStore`] holding them with their prints.
+/// asks its question of. The bytes cross from JavaScript once. The replica
+/// reads them into the [`Dag`], and it keeps each print as it was sent until
+/// its first write ([`append`] or [`sign`]). That write receives the history
+/// into a [`MemoryStore`] from those prints, and the store keeps them.
 ///
 /// TOTAL OVER WHAT IT HOLDS. Its history is the largest down-set of the
 /// objects ([`Dag::interior`]), as a store's is (SPEC law 40): a print that
@@ -674,8 +677,22 @@ pub struct Replica<E: Schema> {
     /// What the history leaves out of `prints`, and why. An append writes
     /// over the history, so nothing it writes rests on what is left out.
     excluded: Vec<Excluded>,
-    /// The store an append writes into, once one has.
-    store: Option<MemoryStore<E>>,
+    /// What a write writes into: the prints sent, or the store that the
+    /// first write made of them.
+    writer: Writer<E>,
+}
+
+/// What a [`Replica`] writes into.
+enum Writer<E: Schema> {
+    /// Each print sent under its name, as it was sent, before any write.
+    /// The first write receives the history from these bytes, and never from
+    /// a new print of the object that the schema read from them: a schema's
+    /// reader can keep less than the bytes hold, and then the new print has
+    /// another hash (SPEC law 209).
+    Sent(BTreeMap<Hash, Vec<u8>>),
+    /// The store that the first write made, which holds the history and
+    /// every object written since, with their prints.
+    Store(Box<MemoryStore<E>>),
 }
 
 impl<E: Schema> Replica<E> {
@@ -713,7 +730,7 @@ impl<E: Schema> Replica<E> {
     ) -> Replica<E> {
         let mut seen = BTreeSet::new();
         let mut sent = Vec::new();
-        let mut prints = Vec::new();
+        let mut prints = BTreeMap::new();
         let mut refused = BTreeMap::new();
         for ObjectIn { hash, text, belief } in objects {
             let computed = name_of(&text);
@@ -721,7 +738,7 @@ impl<E: Schema> Replica<E> {
             let named = match Hash::new(hash.clone()) {
                 Ok(name) => {
                     if !twice {
-                        prints.push((name, Ok(text.into_bytes())));
+                        prints.insert(name, text.into_bytes());
                         if let Belief::Refused(words) = belief {
                             refused.insert(name, words);
                         }
@@ -737,17 +754,23 @@ impl<E: Schema> Replica<E> {
                 twice,
             });
         }
-        let prints = Arc::new(Dag::from_prints(&schema, prints, sender));
-        let (history, excluded) = Replica::believed(&prints, refused);
+        let read = Arc::new(Dag::from_prints(
+            &schema,
+            prints
+                .iter()
+                .map(|(name, print)| (*name, Ok(print.clone()))),
+            sender,
+        ));
+        let (history, excluded) = Replica::believed(&read, refused);
         let nodes = Replica::order(&sent, &history);
         Replica {
             schema,
             sent,
-            prints,
+            prints: read,
             history,
             nodes,
             excluded,
-            store: None,
+            writer: Writer::Sent(prints),
         }
     }
 
@@ -1055,24 +1078,24 @@ fn write<E: Schema>(
     genesis: Option<Hash>,
     write: impl FnOnce(&MemoryStore<E>) -> Result<Hash, Refusal>,
 ) -> Result<String, Refusal> {
-    let mut store = if let Some(store) = replica.store.take() {
-        store
-    } else {
-        // The replica's own history, read as its keeper's: a husk it holds
-        // is taken as it is held (SPEC §3).
-        let dag = &replica.history;
-        let store = MemoryStore::at(replica.schema.clone());
-        store
-            .receive(
-                dag.tips(),
-                &|name| {
-                    dag.get(name)
-                        .map(|object| canonical_envelope(object).into_bytes())
-                },
+    let mut store = match std::mem::replace(&mut replica.writer, Writer::Sent(BTreeMap::new())) {
+        Writer::Store(store) => *store,
+        Writer::Sent(prints) => {
+            // The replica's own history, from the prints as they were sent,
+            // read as its keeper's: a husk it holds is taken as it is held
+            // (SPEC §3).
+            let store = MemoryStore::at(replica.schema.clone());
+            let received = store.receive(
+                replica.history.tips(),
+                &|name| prints.get(name).cloned(),
                 Sender::Keeper,
-            )
-            .map_err(|e| e.to_string())?;
-        store
+            );
+            if let Err(refusal) = received {
+                replica.writer = Writer::Sent(prints);
+                return Err(refusal.to_string());
+            }
+            store
+        }
     };
     if let Some(genesis) = genesis {
         store = store.in_genesis(genesis);
@@ -1085,8 +1108,9 @@ fn write<E: Schema>(
         replica.prints = Arc::clone(&replica.history);
     }
     let appended = write(&store);
-    let history = store.held().map_err(|e| e.to_string())?.dag;
-    replica.store = Some(store);
+    let held = store.held();
+    replica.writer = Writer::Store(Box::new(store));
+    let history = held.map_err(|e| e.to_string())?.dag;
     replica.nodes = history.nodes().map_err(|e| e.to_string());
     replica.history = history;
     if one {

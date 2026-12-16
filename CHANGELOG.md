@@ -8,6 +8,19 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Fixed: a replica in a page writes over objects that its schema reads with a loss
+
+- **A write of a replica in a page no longer prints an admitted object
+  again.** A schema's reader can keep less than a print holds, for example
+  where it reads an old field as a default. The print of such an object
+  then has another hash than the name of the bytes that the replica
+  admitted. The first `append` or `sign` of the replica printed each object
+  of its history again, so it refused with "object X hashes to Y, tampered
+  or corrupt", and every later write to that replica refused too. The
+  replica now keeps each print as the page sent it until its first write,
+  and that write receives the history from those bytes (SPEC law 209). No
+  stored byte and no public call changes.
+
 ### Fixed: `Completes:` accepts a row that the store holds only as a content record
 
 - **A `Completes:` line can name an item whose first event is a content
