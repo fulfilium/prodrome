@@ -9,13 +9,18 @@ with exponent -4 reads "all of", and an exponent of 0 reads "most of". An
 *action* has *moves*. A move says "if the action is done, it holds situation
 `s` at level `x` or above, with likelihood `p`". The *link reading* gives
 the level that the situation has with the action only partly done, from a
-judged level `B` and the action's fulfillment at that judgment. The value of
-a plan is a discounted mean of the root over seven days up to 32 days. The
+judged level `B` and the action's fulfillment at that judgment. In the link
+reading, `D` is the level of the situation with the action fully done, `f` is
+the action's fulfillment, and `phi` is the fulfillment at the judgment. The
+value of a plan is the weighted power mean, with exponent 0.5 by default, of
+seven readings of the root: now, and 1, 2, 4, 8, 16 and 32 days after now. The
+reading `d` days after now weighs `0.1^(d/32)`. The
 *price* of an action is the value of the plan divided by the expected value
 with the action done now. A *gap* is a situation whose rise adds much value
-and that no open action claims.
+and that no open action claims. The *pull* of a situation is the value of the
+plan with the situation raised by a step, divided by the value of the plan.
 
-How I read the sources. I opened each source below in this session. Where a
+How I read the sources. I opened each source below for this page. Where a
 source is paywalled, I name what I could read. I did not read the book of
 Keeney and Raiffa in full. I did not open Keeney's *Value-Focused Thinking*
 (Harvard University Press, 1992), so this page says nothing about it.
@@ -114,7 +119,7 @@ of them with more nodes. I did not check how.
 - Howard and Matheson (above), section 15.1, "The value of clairvoyance".
   I saw the heading and the key words, and I did not follow the method.
 - Krause and Guestrin, "Near-optimal nonmyopic value of information in
-  graphical models", arXiv:1207.1394 (2005),
+  graphical models", UAI 2005, arXiv:1207.1394 (posted 2012),
   <https://arxiv.org/abs/1207.1394>. I read the abstract, the introduction
   and the section on submodularity. It ranks observations by
   their marginal increase of a value, and it proves that the greedy choice is
