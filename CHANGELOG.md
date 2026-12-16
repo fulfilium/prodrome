@@ -8,6 +8,19 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the link reading of an action's gain in the plan value
+
+- **`prodrome_fpl::plan` reads a gain by its link, beside the floor.** The new
+  methods `Objective::level_with`, `value_with` and `expected_with` take
+  `Gains::Floor`, which is the reading that `level_in`, `value_in` and
+  `expected` give, or `Gains::Link(&Anchors)`. The link reading gives a
+  situation the level that the links of its gains imply, from its latest
+  judgment and the fulfillment of each action then (SPEC §7.6, laws 210 to
+  220). A cost and a missed level still cap the level. A caller that keeps the
+  floor reads the same values as before. `Plan::anchors_with` of
+  `prodrome-reading` reads the anchors from a set of stores. No stored byte
+  changes.
+
 ### Fixed: a replica in a page writes over objects that its schema reads with a loss
 
 - **A write of a replica in a page no longer prints an admitted object
