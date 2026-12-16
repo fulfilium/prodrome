@@ -32,6 +32,8 @@ specification.
 - [`viewer.md`](viewer.md) describes how GitHub Pages publishes the Prosopon store viewer with the roadmap.
 - [`script-law.md`](script-law.md) describes how to run the script law
   (SPEC law 68) over an application's own schema.
+- [`plan-model-sources.md`](plan-model-sources.md) compares the planning model
+  of the `fpl` crate with four fields of the literature.
 - [`github-agent.md`](github-agent.md) describes the issue mirror and the
   pricing bot, and the limits of trust in them.
 
