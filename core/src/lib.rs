@@ -236,5 +236,7 @@ pub use prodrome_dag::{dag, policy, registers, sign};
 pub use prodrome_digest as digest;
 pub use prodrome_nest as nest;
 pub use prodrome_slot as slot;
+#[cfg(unix)]
+pub use prodrome_store::rewrite;
 pub use prodrome_store::{snapshot, store};
 pub use prodrome_tags as tags;

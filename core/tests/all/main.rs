@@ -88,6 +88,7 @@ mod replica;
 mod rests;
 mod rests_on;
 mod review;
+mod rewrite;
 mod schedule;
 mod schema_laws;
 mod script;
