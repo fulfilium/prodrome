@@ -283,7 +283,11 @@ since this grammar has tuples and no mapping.
     as a stranger's, unless the page names itself their keeper
     (`fromKeeper`): the module cannot know where the page got the bytes,
     and the page can. It reads its own history, when it writes, as its
-    keeper's, and a husk's row in its `verify` says `husk: true`.
+    keeper's, and a husk's row in its `verify` says `husk: true`. Its
+    first write receives its history from the prints that the page sent,
+    as they were sent, and never from a new print of an object that it
+    read: a schema's reader can keep less than the print holds, and then
+    the new print has another hash (law 209).
   - THE DIRECTORY IS ITS OWN KEEPER'S WORD. A store reads every file of
     `objects/` as their keeper, so the party that writes a file there
     speaks as keeper: the store itself, or a program that puts files there
@@ -5859,6 +5863,22 @@ Law 208 is the effects in the command line's `show`.
     one literal `Open(moves=())`. Given as the argument of `effects`, a
     literal that `show` prints writes the same effects.
     `verbs.rs::show_names_the_effects_in_force_as_the_literals_that_effects_takes`.
+
+Law 209 is a write of a replica in a page (§3, "A replica"), over generated
+histories of notes, read at a schema whose reader keeps no part of one
+field of each note.
+
+209. **A replica's write does not print an admitted object again.** Let a
+    replica in a page hold the prints that the page sent it, read at a
+    schema whose reader can keep less than a print holds, so that the print
+    of an object that it read can differ from the bytes that it admitted.
+    An append to the replica writes the same object, under the same name
+    and with the same print, as an append to a store at that schema that
+    received the same prints. So the append does not depend on whether each
+    admitted object prints again to its name, and the new change names the
+    admitted objects as its deps.
+    `wasm/exports/src/lossy.rs::a_replica_appends_over_the_prints_it_admitted`,
+    `wasm/exports/src/lossy.rs::a_write_rests_on_the_name_that_the_replica_admitted`.
 
 ## 10. Non-goals
 
