@@ -8,6 +8,25 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: `rewrite` moves the objects of a store in place
+
+- **`prodrome_store::rewrite::rewrite(store, plan, map, sign)` rewrites a
+  store once, under its lock.** A `Plan` keeps, leaves out, or writes again
+  each object. The rewrite renames only the objects that must change: the
+  objects that the plan writes again, and each object that rests on one of
+  them. Every other object keeps its bytes, its name and its signatures. A
+  signature by a key in `Signers` is made again over the new name, and a
+  signature by another key is not. A husk stays a husk, and its whole is never
+  placed. The answer, `Moved`, gives for each object that the store held its
+  new name, or that it is left out. `dry_run` gives the same answer and
+  writes nothing (SPEC §3, "`rewrite`", laws 221 to 228). The rewrite is the
+  piece that an application uses to move an old stored form to a new one.
+- **`Schema::filled` gives the filler of a husk's dropped parts.** The
+  default answers the event itself, which is right for a schema with no
+  husks. A schema that implements `Husking` answers it, as it answers
+  `Schema::husk`. `Slot::filled` of `prodrome-slot` does this for a slot. No
+  stored byte changes.
+
 ### Added: the link reading of an action's gain in the plan value
 
 - **`prodrome_fpl::plan` reads a gain by its link, beside the floor.** The new
