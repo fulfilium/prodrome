@@ -26,6 +26,11 @@ impl Pulls {
     /// The level of a situation whose course reads `reading`: the greater of
     /// the floor and the lesser of the reading and the ceiling.
     pub fn level(self, reading: Option<f64>) -> Option<f64> {
-        greater(self.floor, lesser(reading, self.ceiling))
+        greater(self.floor, self.capped(reading))
+    }
+
+    /// The lesser of `level` and the ceiling.
+    pub fn capped(self, level: Option<f64>) -> Option<f64> {
+        lesser(level, self.ceiling)
     }
 }

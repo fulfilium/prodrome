@@ -2993,6 +2993,51 @@ and the price of `x` mixes its worlds exactly. Against a plan that holds an
 action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
 
+**The link reading of a gain.** The level of a situation above gives each
+gain a floor. A second reading gives a gain a link. The caller of
+`Objective::level_with`, `value_with` and `expected_with` chooses the reading
+by an argument: `Gains::Floor` is the reading above, and `Gains::Link` holds
+the anchors that the link reading needs. The functions without `_with` read
+the floor.
+
+An action has one FULFILLMENT `f` in `[0, 1]` for each instant. An action that
+is done once has `f = 0` until the plan does it and `f = 1` after. An action
+that recurs has a `Recur` as its function (§7.3), and `f` is the fulfillment
+of that term, where a pass of the plan is one more pass of the todo. The
+function `Plan::anchors_with` of `prodrome-reading` gives an action this
+fulfillment where the function of the todo in force is a `Recur`.
+
+A JUDGMENT of a situation is a level that it had at an instant up to now. The
+judgments of an open situation are the instant from which the todo exists and
+each instant at which its link starts a new stretch, each with the
+fulfillment of the stretch read at that instant. A LINK `x → g` is a gain
+`AtLeast(D)` of the action `x` on the situation `g`, whose move holds in the
+world. The ANCHOR of the situation is its latest judgment `(t_j, B)` at which
+the fulfillment `f_x` of some link is below 1. Each link has `φ = f_x(t_j)`
+at the anchor, read without the plan. A link with `φ = 1`, or with `D ≤ B`,
+has no effect. A situation with no judgment at which a link has `f_x < 1`
+has no anchor.
+
+With `δ = (D − B) / ((1 − B) − φ (1 − D))`, the link has the factor
+`(1 − δ f) / (1 − δ φ)` at the fulfillment `f`. For `D ≥ B`, `δ` lies in
+`[0, 1)`, and with `k = (1 − B) / (1 − D)`, `δ = (k − 1) / (k − φ)`. The links
+that have an effect give the level
+
+```
+level(t) = max(0, 1 − (1 − B) · Π_i (1 − δ_i f_i(t)) / (1 − δ_i φ_i))
+```
+
+where `f_i(t)` is the fulfillment of the action `i` under the plan at `t`. For
+one link, the level is `L0 + (D − L0) f` with `L0 = (B − D φ) / (1 − φ)`, cut
+at 0, so it is `B` at `f = φ` and `D` at `f = 1`. This level replaces the
+reading of the course. A situation with no link that has an effect reads its
+course.
+
+A cost (`AtMost`) and the missed level of a deadline are a ceiling, as in the
+floor reading, and the level of the situation is the least of the ceiling and
+the level of the links. A likelihood only chooses the worlds in which a link
+holds. It does not change `B`, `φ` or the level at the present.
+
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 todos, its members. A member is a `Ref` to a todo of the store of the group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
@@ -3070,7 +3115,7 @@ functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199 and 202 to 206.
+198, 199, 202 to 206 and 210 to 220.
 
 ## 8. Types an implementation must have
 
@@ -5879,6 +5924,65 @@ field of each note.
     admitted objects as its deps.
     `wasm/exports/src/lossy.rs::a_replica_appends_over_the_prints_it_admitted`,
     `wasm/exports/src/lossy.rs::a_write_rests_on_the_name_that_the_replica_admitted`.
+
+Laws 210 to 220 are the link reading of a gain (§7.6), over generated
+levels, links and situations. The levels `B`, `D` and `φ` and the
+fulfillment `f` are generated in `[0, 1]`, with `D ≥ B` where a law says it,
+and a situation has up to five links. A tolerance of `1e-9` bounds the
+rounding of each equality.
+
+210. **A link at its anchor reads the judged level.** For a link with an
+    effect, the level at `f = φ` is `B`.
+    `plan_laws.rs::link_reading::law_210_a_link_at_its_anchor_reads_the_judged_level`.
+
+211. **A link at full fulfillment reads its level.** For a link with an
+    effect, the level at `f = 1` is `D`.
+    `plan_laws.rs::link_reading::law_211_a_link_at_full_fulfillment_reads_its_level`.
+
+212. **A link to a higher level does not fall.** For `D ≥ B` and `φ < 1`, `δ`
+    lies in `[0, 1)`, and the level does not fall as `f` rises. Where
+    `L0 ≥ 0`, the level is `L0 + (D − L0) f`.
+    `plan_laws.rs::link_reading::law_212_a_link_to_a_higher_level_does_not_fall`.
+
+213. **A link reads a level.** For any `B`, `D`, `φ` and `f`, the level
+    lies in `[0, 1]`.
+    `plan_laws.rs::link_reading::law_213_a_link_reads_a_level`.
+
+214. **A full fulfillment at the judgment gives no anchor.** Where `φ = 1`,
+    the link has no effect, and a situation with only that link reads its
+    course.
+    `plan_laws.rs::link_reading::law_214_a_full_fulfillment_at_the_judgment_gives_no_anchor`.
+
+215. **The level at the judgment is the judged level.** At the instant of
+    the anchor, the level of the situation is `B`, whatever the links and
+    the plan.
+    `plan_laws.rs::link_reading::law_215_the_level_at_the_judgment_is_the_judged_level`.
+
+216. **A new link leaves the present level, and a rise never lowers it.**
+    Adding a link with `D ≥ B` that the plan does not do leaves the level
+    now as it was. Raising the fulfillment of any one link never lowers the
+    level.
+    `plan_laws.rs::link_reading::law_216_a_new_link_leaves_the_present_level`,
+    `plan_laws.rs::link_reading::law_216_raising_a_fulfillment_never_lowers_the_level`.
+
+217. **The order of the links does not matter.** The level is the same for
+    each order of the actions of a situation.
+    `plan_laws.rs::link_reading::law_217_the_order_of_the_links_does_not_matter`.
+
+218. **Several links read a level.** For any links, plan and instant, the
+    level of the situation lies in `[0, 1]`.
+    `plan_laws.rs::link_reading::law_218_the_level_with_several_links_is_a_level`.
+
+219. **No link gives no effect.** Where no action gains the situation, the
+    link reading is the floor reading: the course under the ceiling of the
+    costs.
+    `plan_laws.rs::link_reading::law_219_no_link_gives_no_effect`.
+
+220. **A gain that is done once reads the judged level, then its level.**
+    For one link whose fulfillment is 0 before the plan does the action and
+    1 after, anchored at `φ = 0`, the level is `B` before the day of the
+    action and `D` from that day on.
+    `plan_laws.rs::link_reading::law_220_a_gain_done_once_reads_the_judged_level_and_then_its_level`.
 
 ## 10. Non-goals
 

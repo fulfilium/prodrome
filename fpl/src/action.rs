@@ -10,12 +10,13 @@
 use std::collections::BTreeMap;
 
 use crate::extreme::lesser;
-use crate::fpl::Instant;
+use crate::fpl::{fulfillment, Env, Instant};
 use crate::plan::{after, Key};
 use crate::pull::Pulls;
 use crate::world::Holds;
 use prodrome_data::level::Likelihood;
 use prodrome_data::moves::{Bound, Move, Outcome};
+use prodrome_term::term::Closed;
 
 /// What an action does: the situations that it moves, and how.
 #[derive(Debug, Clone, PartialEq)]
@@ -125,18 +126,50 @@ impl Action {
         pulls
     }
 
+    /// The instant at which the action is done, in a plan that does it `day`
+    /// days after `now`, or does not do it. An action with a deadline that is
+    /// done after the deadline is not done.
+    pub(crate) fn done_at(&self, now: Instant, day: Option<u32>) -> Option<Instant> {
+        let done = after(now, day?);
+        match self {
+            Action::Open(_) => Some(done),
+            Action::Due { deadline, .. } => (done <= *deadline).then_some(done),
+        }
+    }
+
     /// Whether the action is done at or before `by`, in a plan that does it
-    /// `day` days after `now`, or does not do it. An action with a deadline
-    /// that is done after the deadline is not done.
+    /// `day` days after `now`, or does not do it.
     pub(crate) fn done_by(&self, now: Instant, day: Option<u32>, by: Instant) -> bool {
-        day.is_some_and(|day| {
-            let done = after(now, day);
-            done <= by
-                && match self {
-                    Action::Open(_) => true,
-                    Action::Due { deadline, .. } => done <= *deadline,
-                }
-        })
+        self.done_at(now, day).is_some_and(|done| done <= by)
+    }
+}
+
+/// How the fulfillment of an action moves with time: the number in `[0, 1]`
+/// that says how much of the action is done. The link reading of a gain
+/// reads it (SPEC §7.6).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum Fulfillment {
+    /// An action that is done once: 0 until it is done, and 1 after.
+    #[default]
+    Once,
+    /// An action that recurs. The term is its function, a `Recur` that reads
+    /// the passes of the todo `todo`. A pass of the plan is one more pass.
+    Recurring { todo: String, term: Closed },
+}
+
+impl Fulfillment {
+    /// The fulfillment at `at`, where the action has the passes of `env` and
+    /// the plan does it at `done`. `None` is `∅`.
+    pub(crate) fn at(&self, at: Instant, done: Option<Instant>, env: &Env) -> Option<f64> {
+        match (self, done) {
+            (Fulfillment::Once, done) => Some(f64::from(done.is_some_and(|done| done <= at))),
+            (Fulfillment::Recurring { term, .. }, None) => fulfillment(term, at, env),
+            (Fulfillment::Recurring { todo, term }, Some(done)) => {
+                let mut passed = env.clone();
+                passed.tended.entry(todo.clone()).or_default().insert(done);
+                fulfillment(term, at, &passed)
+            }
+        }
     }
 }
 

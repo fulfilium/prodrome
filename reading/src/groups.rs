@@ -26,7 +26,7 @@ use std::collections::BTreeMap;
 use prodrome_data::instant::FplError;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
-pub use prodrome_fpl::plan::{Gap, Step};
+pub use prodrome_fpl::plan::{Anchors, Gap, Step};
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
@@ -36,6 +36,7 @@ use prodrome_todo::payload::Payload;
 use crate::fold;
 use crate::view::Entry;
 
+mod anchors;
 mod moves;
 mod set;
 
@@ -219,6 +220,20 @@ impl Plan {
         step: Step,
     ) -> Result<BTreeMap<Located, Gap>, FplError> {
         World::of(set, now, moves, against)?.gaps(objective, step)
+    }
+
+    /// The anchors of the link reading ([`prodrome_fpl::plan::Gains::Link`])
+    /// over `set`, read as [`Plan::read_with`] reads it: the same rows,
+    /// instant, `moves` and `against`. See the judgments of each situation and
+    /// the fulfillment of each action in [`Anchors`].
+    #[must_use]
+    pub fn anchors_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+    ) -> Anchors {
+        anchors::read(moves, set, &Groups::read(set, now, against), now, against)
     }
 
     /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:

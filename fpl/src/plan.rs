@@ -19,16 +19,18 @@ use std::convert::Infallible;
 use prodrome_data::event::Hash;
 use prodrome_term::term::{Expanded, ExpandedF, Term};
 
-pub use crate::action::{Action, Actions};
+pub use crate::action::{Action, Actions, Fulfillment};
 use crate::batch::Base;
 pub use crate::course::{due, progress, Answer, Course};
 use crate::extreme::greater;
 use crate::fpl::{
     advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
 };
+pub use crate::gain::{Anchors, Gains, Judgment};
 pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
 use crate::pull::Pulls;
+pub use crate::shortfall::{level as linked_level, Link};
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};
@@ -128,7 +130,14 @@ impl Objective<'_> {
     /// is counted.
     #[must_use]
     pub fn value_in(&self, plan: &Plan, world: &World) -> Option<f64> {
-        self.value_by(&Levels::Rule(plan), world)
+        self.value_with(Gains::Floor, plan, world)
+    }
+
+    /// The value of `plan` in `world`, where `gains` gives the level of a
+    /// gain to a situation. See [`Objective::value_in`].
+    #[must_use]
+    pub fn value_with(&self, gains: Gains, plan: &Plan, world: &World) -> Option<f64> {
+        self.value_by(&Levels::Rule(plan, gains), world)
     }
 
     /// The value in `world` of the plan that `levels` reads.
@@ -217,7 +226,14 @@ impl Objective<'_> {
     /// without the moves of `x` (law 172).
     #[must_use]
     pub fn expected(&self, plan: &Plan, left: &[Key]) -> Option<f64> {
-        self.expected_by(&Levels::Rule(plan), left)
+        self.expected_with(Gains::Floor, plan, left)
+    }
+
+    /// The expected value over the worlds of `left`, where `gains` gives the
+    /// level of a gain to a situation. See [`Objective::expected`].
+    #[must_use]
+    pub fn expected_with(&self, gains: Gains, plan: &Plan, left: &[Key]) -> Option<f64> {
+        self.expected_by(&Levels::Rule(plan, gains), left)
     }
 
     /// The expected value of the plan that `levels` reads, over the worlds of
@@ -257,6 +273,26 @@ impl Objective<'_> {
         at: Instant,
         world: &World,
     ) -> Option<f64> {
+        self.level_with(Gains::Floor, plan, situation, at, world)
+    }
+
+    /// The level of `situation` at `at` under `plan` in `world`, where
+    /// `gains` gives the level of a gain to a situation.
+    ///
+    /// With [`Gains::Floor`] it is [`Objective::level_in`]. With
+    /// [`Gains::Link`] the gains that count make no floor. Their links give
+    /// the level instead of the reading of the course, and the ceiling
+    /// still caps it. A situation with no gain that has an anchor reads its
+    /// course under the ceiling.
+    #[must_use]
+    pub fn level_with(
+        &self,
+        gains: Gains,
+        plan: &Plan,
+        situation: &Key,
+        at: Instant,
+        world: &World,
+    ) -> Option<f64> {
         let course = self.situations.get(situation)?;
         let pulls =
             self.actions
@@ -266,7 +302,13 @@ impl Objective<'_> {
                     let holds = world.holds(key, done.likelihood);
                     pulls.and(action.pulls(situation, done, self.now, day, holds, at))
                 });
-        pulls.level(self.course_reading(course, situation, at))
+        let reading = self.course_reading(course, situation, at);
+        match gains {
+            Gains::Floor => pulls.level(reading),
+            Gains::Link(anchors) => {
+                pulls.capped(anchors.gained(self, plan, situation, at, world).or(reading))
+            }
+        }
     }
 
     /// The reading of `course`, the course of `situation`, at `at`.
@@ -279,11 +321,11 @@ impl Objective<'_> {
         course.answer(at, self.env_of(situation)).reading()
     }
 
-    /// The environment that the course of `situation` reads against.
-    fn env_of(&self, situation: &Key) -> &Env {
+    /// The environment that the course of the todo `key` reads against.
+    pub(crate) fn env_of(&self, key: &Key) -> &Env {
         self.envs
             .iter()
-            .find(|(prodrome, _)| *prodrome == situation.prodrome)
+            .find(|(prodrome, _)| *prodrome == key.prodrome)
             .map_or(self.env, |(_, env)| *env)
     }
 
@@ -297,7 +339,7 @@ impl Objective<'_> {
     /// The reading of the tree at `at` under `plan` in `world`.
     #[must_use]
     pub fn reading_in(&self, plan: &Plan, at: Instant, world: &World) -> Option<f64> {
-        self.read(self.tree, at, &Levels::Rule(plan), world)
+        self.read(self.tree, at, &Levels::Rule(plan, Gains::Floor), world)
     }
 
     /// The reading of `tree` at `at` in `world`, where `levels` gives the
@@ -316,7 +358,7 @@ impl Objective<'_> {
             ExpandedF::Ref { store, entity } => {
                 let key = key_of_leaf(store.as_deref(), entity)?;
                 match levels {
-                    Levels::Rule(plan) => self.level_in(plan, &key, at, world),
+                    Levels::Rule(plan, gains) => self.level_with(*gains, plan, &key, at, world),
                     Levels::Batch { base, left } => base.level(left, &key, at, world),
                     Levels::Raised {
                         base,
@@ -339,8 +381,8 @@ impl Objective<'_> {
 
 /// Where a reading of the tree gets the level of a situation.
 pub(crate) enum Levels<'s, 'o> {
-    /// From [`Objective::level_in`], under the plan.
-    Rule(&'s Plan),
+    /// From [`Objective::level_with`], under the plan.
+    Rule(&'s Plan, Gains<'s>),
     /// From the levels that `base` holds for its plan, with each action of
     /// `left` done now.
     Batch { base: &'s Base<'o>, left: &'s [Key] },
