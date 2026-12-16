@@ -53,7 +53,7 @@ pub fn rewrite<E: Schema, Pol: Policy<E>>(
     map: impl Fn(&E) -> E,
     sign: &Signers,
 ) -> Result<Moved, Refusal> {
-    let mut decision = store.decide()?;
+    let mut decision = store.decision()?;
     let resolved = Resolved::of(decision.dag(), plan, &map, sign)?;
     decision.replace(resolved.placed, &resolved.gone)?;
     Ok(resolved.moved)

@@ -15,7 +15,6 @@
 //! `prodrome-core` re-exports each module at the same path under
 //! `prodrome::`.
 
-#[cfg(unix)]
 pub mod rewrite;
 pub mod snapshot;
 pub mod store;

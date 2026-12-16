@@ -259,7 +259,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     }
 
     /// [`EventStore::decide`], on every target: what each write begins with.
-    fn decision(&self) -> Result<Decision<'_, E, Pol>, ProdromeError> {
+    pub(crate) fn decision(&self) -> Result<Decision<'_, E, Pol>, ProdromeError> {
         let locked = self.lock()?;
         let mut memory = self.memory();
         self.decided(&mut memory)?;

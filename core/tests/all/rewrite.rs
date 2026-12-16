@@ -281,7 +281,7 @@ fn stamped(store: &Store) -> BTreeMap<String, (u64, u64, i64, i64)> {
 }
 
 proptest! {
-    #![proptest_config(common::cases::cases(32))]
+    #![proptest_config(common::cases::cases(64))]
 
     /// Law 221: the empty plan writes nothing. No file of `objects/` is
     /// written again, no object is renamed, and the store verifies.

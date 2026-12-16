@@ -260,8 +260,8 @@ since this grammar has tuples and no mapping.
   each sealed part replaced by its DROPPED form, which names the key and
   holds nothing a key opens. The store keeps the husk under the name of
   the whole change, and the husk does not hash to that name. A schema has
-  husks when it declares them (`Husking`, and `Schema::husk`); at every other
-  schema a print that does not hash to its name is tampered, as above.
+  husks when it declares them (`Husking`, `Schema::husk` and `Schema::filled`);
+  at every other schema a print that does not hash to its name is tampered, as above.
   - A loader hashes the bytes once. Bytes that hash to the name are the
     whole. Other bytes are read as a husk at the schema's husk vocabulary,
     which has the dropped forms and no sealed form, but only where the

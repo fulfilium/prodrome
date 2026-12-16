@@ -62,40 +62,40 @@ impl<E: Schema> Resolved<E> {
             ProdromeError::Store(format!("the objects rest on each other at {stuck}"))
         })?;
         let mut images = Images::new(dag)?;
-        let mut outcomes = BTreeMap::new();
+        let mut outcomes: Vec<(Hash, Outcome)> = Vec::new();
         let mut placed: Vec<Printed<E>> = Vec::new();
-        for name in &order {
-            let object = objects[name];
+        for name in order {
+            let Some(object) = objects.get(name) else {
+                continue;
+            };
             let husk = dag.husks().contains(name);
             let outcome = match fate(name, object, husk, plan, map, sign, &images)? {
                 Fate::Stays => Outcome::Stays,
                 Fate::Left => {
-                    images.leave(**name, images.beneath(beneath_of(object)));
+                    images.leave(*name, images.beneath(beneath_of(object)));
                     Outcome::Left
                 }
                 Fate::Written(printed) => {
                     let new = *printed.0.name();
-                    images.rename(**name, new);
-                    if new != **name {
-                        placed.push(printed);
-                    }
-                    if new == **name {
+                    images.rename(*name, new);
+                    if new == *name {
                         Outcome::Stays
                     } else {
+                        placed.push(printed);
                         Outcome::Renamed(new)
                     }
                 }
             };
-            outcomes.insert(**name, outcome);
+            outcomes.push((*name, outcome));
         }
         grouped_members_stay(dag, &outcomes)?;
         let mut seen = BTreeSet::new();
         placed.retain(|(verified, _)| seen.insert(*verified.name()));
-        let gone = order
+        let gone = outcomes
             .iter()
             .rev()
-            .filter(|name| outcomes[**name] != Outcome::Stays && !seen.contains(**name))
-            .map(|name| **name)
+            .filter(|(name, outcome)| *outcome != Outcome::Stays && !seen.contains(name))
+            .map(|(name, _)| *name)
             .collect();
         Ok(Resolved {
             moved: outcomes.into_iter().collect(),
@@ -131,10 +131,10 @@ fn fate<E: Schema>(
         },
         Rebound::Object(rebound) => match act {
             None if rebound == *object => Ok(Fate::Stays),
-            None | Some(Act::Leave) => place(name, rebound, husk).map(Fate::Written),
+            None | Some(Act::Leave) => printed(name, rebound, husk).map(Fate::Written),
             Some(Act::Again) => {
                 let again = again(name, rebound, map)?;
-                place(name, again, husk).map(Fate::Written)
+                printed(name, again, husk).map(Fate::Written)
             }
         },
     }
@@ -164,7 +164,7 @@ fn again<E: Schema>(
 /// it stands for is `object` with filler in each dropped part. The whole is
 /// hashed and never placed: its name is the name of the husk, which is
 /// placed.
-fn place<E: Schema>(name: &Hash, object: Envelope<E>, husk: bool) -> Result<Printed<E>, Refusal> {
+fn printed<E: Schema>(name: &Hash, object: Envelope<E>, husk: bool) -> Result<Printed<E>, Refusal> {
     if !husk {
         return Ok(Verified::sealed(object)?);
     }
@@ -198,18 +198,15 @@ fn filled<E: Schema>(object: &Envelope<E>) -> Envelope<E> {
 
 /// Each member of a group stays as it is: a record of a group names its
 /// members, and a rewrite does not write a record again.
-fn grouped_members_stay<E>(
-    dag: &Dag<E>,
-    outcomes: &BTreeMap<Hash, Outcome>,
-) -> Result<(), Refusal> {
-    let moved = dag
-        .groups()
+fn grouped_members_stay<E>(dag: &Dag<E>, outcomes: &[(Hash, Outcome)]) -> Result<(), Refusal> {
+    let moved = outcomes
         .iter()
-        .flat_map(|group| group.members())
-        .find(|member| {
-            outcomes
-                .get(member)
-                .is_some_and(|outcome| *outcome != Outcome::Stays)
+        .filter(|(_, outcome)| *outcome != Outcome::Stays)
+        .map(|(name, _)| name)
+        .find(|name| {
+            dag.groups()
+                .iter()
+                .any(|group| group.members().contains(name))
         });
     match moved {
         Some(member) => Err(Refusal::Grouped(*member)),
