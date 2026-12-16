@@ -164,11 +164,7 @@ fn again<E: Schema>(
 /// it stands for is `object` with filler in each dropped part. The whole is
 /// hashed and never placed: its name is the name of the husk, which is
 /// placed.
-fn place<E: Schema>(
-    name: &Hash,
-    object: Envelope<E>,
-    husk: bool,
-) -> Result<Printed<E>, Refusal> {
+fn place<E: Schema>(name: &Hash, object: Envelope<E>, husk: bool) -> Result<Printed<E>, Refusal> {
     if !husk {
         return Ok(Verified::sealed(object)?);
     }
@@ -210,7 +206,11 @@ fn grouped_members_stay<E>(
         .groups()
         .iter()
         .flat_map(|group| group.members())
-        .find(|member| outcomes.get(member).is_some_and(|outcome| *outcome != Outcome::Stays));
+        .find(|member| {
+            outcomes
+                .get(member)
+                .is_some_and(|outcome| *outcome != Outcome::Stays)
+        });
     match moved {
         Some(member) => Err(Refusal::Grouped(*member)),
         None => Ok(()),

@@ -64,15 +64,17 @@ fn a_drawn() -> impl Strategy<Value = Drawn> {
         prop::collection::vec(any::<bool>(), 16),
         0..3_u8,
     )
-        .prop_map(|(drafts, branch, side, tail, husked, unheld, snapshots)| Drawn {
-            drafts,
-            branch,
-            side,
-            tail,
-            husked,
-            unheld,
-            snapshots,
-        })
+        .prop_map(
+            |(drafts, branch, side, tail, husked, unheld, snapshots)| Drawn {
+                drafts,
+                branch,
+                side,
+                tail,
+                husked,
+                unheld,
+                snapshots,
+            },
+        )
 }
 
 /// The objects of `objects`, each by its name, received by `store` as one
