@@ -101,6 +101,21 @@ impl<E: Schema> Verified<E> {
         ))
     }
 
+    /// A husk, and the print that its file holds, kept under `name`: the
+    /// hash of the whole that the husk stands for, whose bytes the store
+    /// never holds.
+    pub fn husked(name: Hash, husk: HuskObject<E>) -> Printed<E> {
+        let print = husk.print().into_bytes();
+        (
+            Verified {
+                name,
+                object: husk.into_object(),
+                form: Form::Husk,
+            },
+            print,
+        )
+    }
+
     pub fn name(&self) -> &Hash {
         &self.name
     }

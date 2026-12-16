@@ -21,6 +21,7 @@ mod overlay;
 mod prints;
 mod publish;
 mod record;
+mod replace;
 mod replica;
 #[cfg(target_os = "linux")]
 mod syncfs;
@@ -55,7 +56,8 @@ pub use decision::{Decision, Stopped};
 pub use doors::Doors;
 use levelled::{Level, Levelled};
 use manifest::Manifest;
-use memory::{Memory, Seen, Verified};
+use memory::{Memory, Seen};
+pub(crate) use memory::{Printed, Verified};
 pub use memory_store::MemoryStore;
 pub use overlay::Overlay;
 pub use prints::verify_prints;

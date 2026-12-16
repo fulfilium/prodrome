@@ -9,11 +9,14 @@
 //! - Replicate: [`store::Replica`], [`store::sync`], [`store::accept`],
 //!   [`store::Doors`], [`store::Sender`] and [`store::frontier`]; cut an
 //!   answer into pieces with [`store::pieces`].
+//! - Rewrite in place: [`rewrite::rewrite`] and [`rewrite::dry_run`].
 //! - Attest: [`snapshot::attest`].
 //!
 //! `prodrome-core` re-exports each module at the same path under
 //! `prodrome::`.
 
+#[cfg(unix)]
+pub mod rewrite;
 pub mod snapshot;
 pub mod store;
 

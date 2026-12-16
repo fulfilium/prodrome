@@ -44,6 +44,18 @@ impl Part {
         }
     }
 
+    /// The part as a whole holds it: a part that a husk dropped holds an
+    /// empty box.
+    fn filled(&self) -> Part {
+        match self {
+            Part::Dropped { key } => Part::Boxed {
+                key: key.clone(),
+                sealed: String::new(),
+            },
+            Part::Clear(_) | Part::Boxed { .. } => self.clone(),
+        }
+    }
+
     fn to_value(&self) -> Value {
         match self {
             Part::Clear(text) => Value::call("Clear", vec![field("text", Value::str(text))]),
@@ -325,6 +337,16 @@ impl Schema for Letter {
 
     fn husk(print: &Other<'_>) -> Option<HuskObject<Self>> {
         HuskObject::of_other(print).ok()
+    }
+
+    fn filled(&self) -> Letter {
+        match &self.says {
+            Says::Wrote(parts) => Letter {
+                says: Says::Wrote(parts.iter().map(Part::filled).collect()),
+                ..self.clone()
+            },
+            Says::Titled(_) => self.clone(),
+        }
     }
 }
 
