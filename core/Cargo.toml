@@ -52,6 +52,13 @@ name = "observe_history"
 path = "benches/observe_history.rs"
 harness = false
 
+# The time of a sync between two replicas, printed by a plain `main`: run it
+# with `cargo bench -p prodrome-core --bench sync`.
+[[bench]]
+name = "sync"
+path = "benches/sync.rs"
+harness = false
+
 [dependencies]
 # The law kit's strategies, with the `laws` feature only.
 proptest = { version = "1", optional = true }
