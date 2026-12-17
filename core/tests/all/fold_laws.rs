@@ -155,7 +155,7 @@ fn folds(log: &[Event], t: Datetime, policy: &impl Policy<TodoEvent<Todo>>) -> F
 proptest! {
     #![proptest_config(crate::common::cases::cases(128))]
 
-    /// §9.2, THE PREFIX LAW — nothing rewrites history. Append an event later
+    /// Law 2, THE PREFIX LAW — nothing rewrites history. Append an event later
     /// than the log's last, and at every earlier moment every todo's function
     /// reads exactly what it read before, against the environment of that
     /// moment.
@@ -221,7 +221,7 @@ proptest! {
         }
     }
 
-    /// §9.3, first half — INDEPENDENT EVENTS COMMUTE. Shuffle the log, then
+    /// Law 3, first half — INDEPENDENT EVENTS COMMUTE. Shuffle the log, then
     /// restore each todo's own order: that is a linearisation of the per-todo
     /// partial order, which is exactly what "independent" means. Every fold
     /// answers the same, so each is a function of the event SET and two
@@ -259,7 +259,7 @@ proptest! {
         prop_assert_eq!(folds(&relinearised, t, &policy), folds(&log, t, &policy));
     }
 
-    /// §9.3, second half — THE STAMP IS DATA, NOT ORDER. Shift every `at` by
+    /// Law 3, second half — THE STAMP IS DATA, NOT ORDER. Shift every `at` by
     /// the same amount and move the question by the same amount: the time
     /// machine's window moves, and no register's winner changes.
     #[test]
@@ -335,7 +335,7 @@ proptest! {
         }
     }
 
-    /// §9.10 — UNDER A POLICY THAT BINDS EVERYTHING THE TWO READINGS ARE ONE.
+    /// Law 10 — UNDER A POLICY THAT BINDS EVERYTHING THE TWO READINGS ARE ONE.
     ///
     /// [`Everything`]'s whole content is that no event claims, so the CLAIMED
     /// reading (§6.7, taken under it) and the CONFIRMED one (taken under the
@@ -359,7 +359,7 @@ proptest! {
         }
     }
 
-    /// §9.11 — A CLAIMING EVENT NEVER MOVES THE CONFIRMED READING.
+    /// Law 11 — A CLAIMING EVENT NEVER MOVES THE CONFIRMED READING.
     ///
     /// Append one event the policy only lets CLAIM — a lifecycle write or a
     /// repricing from an actor on the roster, at any instant, about any todo —
@@ -393,7 +393,7 @@ proptest! {
         }
     }
 
-    /// §9.12 — STANDING SELECTS EVENTS, NOT POSITIONS.
+    /// Law 12 — STANDING SELECTS EVENTS, NOT POSITIONS.
     ///
     /// [`Policy::standing`] is a function of the event alone: not of the log it
     /// sits in, not of where in the log it sits, not of the moment being asked
@@ -474,7 +474,7 @@ proptest! {
 proptest! {
     #![proptest_config(crate::common::cases::cases(128))]
 
-    /// A TENDING LEAVES STATE ALONE. Append a binding `Tended` about any todo
+    /// Law 15 — A TENDING LEAVES STATE ALONE. Append a binding `Tended` about any todo
     /// at any instant, and at every moment every outcome, spec, content record
     /// and function is what it was, no register is written, and every entry
     /// keeps its state, its function and its content — an open todo stays on
@@ -852,7 +852,7 @@ proptest! {
     // the budget buys graphs rather than repetitions.
     #![proptest_config(crate::common::cases::cases(24))]
 
-    /// §6.6 — CONFLICTS ARE EXACTLY THE REGISTERS BOTH BRANCHES WROTE (the
+    /// Law 6, §6.6 — CONFLICTS ARE EXACTLY THE REGISTERS BOTH BRANCHES WROTE (the
     /// shared prefix's writes are ancestors of both and never conflict); A
     /// MERGE SETTLES NOTHING, because it carries no write; and a write that
     /// DESCENDS FROM BOTH settles every register it writes.

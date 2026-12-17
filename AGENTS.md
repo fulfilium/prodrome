@@ -244,10 +244,6 @@ fn least_is_a_semilattice(a in a_term(), b in a_term(), c in a_term(), env in an
 Configure each property test through `core/tests/common/cases.rs`, so that
 `PRODROME_MAX_CASES` applies to it.
 
-**Exception.** The doc comments of the tests do not cite laws 14, 15, 16,
-22, 30 to 33, 35, 38 and 39 by number, although tests check them. Add the
-number when you change one of these tests.
-
 ### 9. Put one concept in each file
 
 Name each file for its concept, and put the main type first.

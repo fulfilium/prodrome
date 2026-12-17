@@ -151,6 +151,8 @@ fn every_dag_vector_derives_the_heads_its_old_files_named() {
     assert!(forked > 0, "some vectors' old files named two heads");
 }
 
+/// Law 8: every DAG of `conformance/dag.py` linearises, names its tips and
+/// parents, and verifies as the reference does.
 #[test]
 fn every_dag_vector_linearises_tips_parents_and_verifies_alike() {
     let data = vectors("dag.py");

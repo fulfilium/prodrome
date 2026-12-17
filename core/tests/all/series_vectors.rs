@@ -139,7 +139,7 @@ fn every_series_has_the_reference_knots() {
     replay("series.py", 60);
 }
 
-/// §9.7: on an EXACT fragment, interpolation between two adjacent knots equals
+/// Law 7: on an EXACT fragment, interpolation between two adjacent knots equals
 /// evaluation. Checked at nine points inside every interval of every exact
 /// vector — this is the claim the graph rests on, and the reason `exact` is
 /// reported rather than assumed.

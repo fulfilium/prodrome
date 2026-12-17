@@ -88,6 +88,8 @@ fn replay(file: &str, expected: usize) {
     );
 }
 
+/// Law 8: every term of `conformance/fpl.py` prints, evaluates to within 1e-9,
+/// normalises and explains as the reference does.
 #[test]
 fn every_term_prints_evaluates_normalises_and_explains_as_the_reference() {
     replay("fpl.py", 150);
