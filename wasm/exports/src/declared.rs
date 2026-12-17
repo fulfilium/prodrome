@@ -31,7 +31,7 @@ fn event(says: Says, d: u32, actor: &str) -> Declared {
         actor: Actor::new(actor).expect("an actor"),
         says,
     };
-    Declared::from_value(&schema, &proposal.to_value()).expect("a declared event")
+    Declared::from_value(&schema, proposal.to_value()).expect("a declared event")
 }
 
 fn answer(text: Result<String, wasm_bindgen::JsError>) -> Value {

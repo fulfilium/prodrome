@@ -18,7 +18,7 @@ pub(super) fn read_canonical<T: Record>(
     text: &str,
     uncanonical: &'static str,
 ) -> Result<T, ProdromeError> {
-    let read = T::from_value(&parse_literal(text, &Table(&[T::CONSTRUCTOR]))?)?;
+    let read = T::from_value(parse_literal(text, &Table(&[T::CONSTRUCTOR]))?)?;
     if print_literal(&read.to_value()) == text {
         Ok(read)
     } else {

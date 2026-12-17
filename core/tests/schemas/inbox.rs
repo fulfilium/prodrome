@@ -183,8 +183,9 @@ impl Schema for Inbox {
         Value::call(name, fields)
     }
 
-    fn from_value(_: &InboxVocabulary, value: &Value) -> Result<Inbox, ProdromeError> {
-        let call: &Call = prodrome::literal::codec::call(value)?;
+    fn from_value(_: &InboxVocabulary, value: Value) -> Result<Inbox, ProdromeError> {
+        let mut call: Call = prodrome::literal::codec::call(value)?;
+        let call = &mut call;
         let says = match call.name.as_str() {
             "Proposed" => Says::Proposed(string_field(call, "text")?),
             "Serves" => Says::Serves {

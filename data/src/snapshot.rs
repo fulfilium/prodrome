@@ -41,7 +41,7 @@ impl Snapshot {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<Snapshot, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<Snapshot, ProdromeError> {
         mk_snapshot(
             Hash::new(string_field(call, "genesis")?)?,
             hashes(call, "tips")?,

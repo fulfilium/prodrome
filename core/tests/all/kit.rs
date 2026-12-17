@@ -167,7 +167,7 @@ impl Body for Mark {
         }
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<MarkEvent, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<MarkEvent, ProdromeError> {
         let mark = match fields.name() {
             "Set" => Mark::Set,
             "Seen" => Mark::Seen,

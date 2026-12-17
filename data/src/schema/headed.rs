@@ -103,7 +103,7 @@ pub trait Body: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// # Errors
     ///
     /// A field is missing or does not read, or [`Body::admits`] refuses.
-    fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError>;
+    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError>;
 }
 
 /// The fields of a key, at the start of an event's print; a key of several
@@ -214,8 +214,8 @@ impl<B: Body> Schema for Event<B> {
         record(constructor, fields)
     }
 
-    fn from_value(_: &Constructors<B>, value: &Value) -> Result<Self, ProdromeError> {
-        B::parse(&Fields::among(value, B::NAME, B::EVENTS)?)
+    fn from_value(_: &Constructors<B>, value: Value) -> Result<Self, ProdromeError> {
+        B::parse(&mut Fields::among(value, B::NAME, B::EVENTS)?)
     }
 
     fn key(&self) -> &B::Key {

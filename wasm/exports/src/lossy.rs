@@ -59,7 +59,7 @@ impl Body for Mood {
         (NOTED, vec![self.0.to_value()])
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Kept, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Kept, ProdromeError> {
         Ok(Event::of(
             fields.get("note")?,
             fields.get("at")?,
@@ -89,7 +89,7 @@ impl Body for Plain {
 
     /// Reads the mood, so that a note without one does not parse, and
     /// keeps none of it.
-    fn parse(fields: &Fields<'_>) -> Result<Lossy, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Lossy, ProdromeError> {
         let _mood: String = fields.get("mood")?;
         Ok(Event::of(
             fields.get("note")?,

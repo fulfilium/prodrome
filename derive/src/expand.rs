@@ -103,7 +103,7 @@ fn expand_record(core: &Core, target: &Target, record: &Record) -> TokenStream {
             }
 
             fn from_call(
-                call: &#literal::Call,
+                call: &mut #literal::Call,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
                 #reads
                 #build
@@ -122,9 +122,9 @@ fn expand_record(core: &Core, target: &Target, record: &Record) -> TokenStream {
             }
 
             fn from_value(
-                value: &#literal::Value,
+                value: #literal::Value,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
-                <Self as #codec::Record>::from_call(#codec::call_of(value, #name)?)
+                <Self as #codec::Record>::from_call(&mut #codec::call_of(value, #name)?)
             }
         }
     }
@@ -174,7 +174,7 @@ fn expand_sum(core: &Core, target: &Target, variants: &[Variant]) -> TokenStream
             }
 
             fn from_arm(
-                call: &#literal::Call,
+                call: &mut #literal::Call,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
                 match call.name.as_str() {
                     #(#arms_read)*
@@ -192,9 +192,9 @@ fn expand_sum(core: &Core, target: &Target, variants: &[Variant]) -> TokenStream
             }
 
             fn from_value(
-                value: &#literal::Value,
+                value: #literal::Value,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
-                <Self as #codec::Sum>::from_arm(#codec::call(value)?)
+                <Self as #codec::Sum>::from_arm(&mut #codec::call(value)?)
             }
         }
     }
@@ -356,9 +356,10 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
             }
 
             fn from_value(
-                value: &#literal::Value,
+                value: #literal::Value,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
-                let call = #codec::call(value)?;
+                let mut call = #codec::call(value)?;
+                let call = &mut call;
                 let #sum_local = <#sum as #codec::Sum>::from_arm(call)?;
                 #reads
                 #build
@@ -435,14 +436,14 @@ fn expand_newtype(core: &Core, target: &Target, newtype: &Newtype) -> TokenStrea
             }
 
             fn from_value(
-                value: &#literal::Value,
+                value: #literal::Value,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
                 let inner = <#inner as #codec::Literal>::from_value(value)?;
                 #build
             }
 
             fn from_field(
-                value: &#literal::Value,
+                value: #literal::Value,
                 context: &dyn ::std::fmt::Display,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
                 let inner = <#inner as #codec::Literal>::from_field(value, context)?;

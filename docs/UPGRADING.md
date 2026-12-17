@@ -31,7 +31,7 @@ todo.
 | A commit of `main` from #200 to #212, with a group | 1 to 4 |
 | A commit of `main` from #213 on | 2, 3 and 4 |
 
-A program that links the library also reads entries 5 to 8.
+A program that links the library also reads entries 5 to 9.
 
 The check "the same text" is a run of both binaries on one generated store
 of two todos, a done todo and a todo with a deadline: `list`, `show` and
@@ -278,6 +278,31 @@ deleted. The GitHub Pages site builds the `prosopon-viewer` package of
 another repository instead. The address grammar of a link to the site does
 not change. A program that called one of these exports must change its call. The exports
 of `wasm/` that read a store, such as `Todos`, stay.
+
+## 9. A read takes a literal by move, and an envelope holds its event in an `Arc`
+
+A program that links a commit of `main` before this change, or v0.13.0,
+changes these calls. No stored byte changes, and no store needs a move: each
+object reads as the same value as before.
+
+| Item | Before | Now |
+|---|---|---|
+| `Literal::from_value`, `Schema::from_value`, `Husking::read_dropped`, `Slot::from_value` | take `&Value` | take `Value`; clone the value first where the caller needs it again |
+| `Literal::from_field`, `codec::text`, `codec::tuple`, `codec::call`, `codec::call_of` | take `&Value`, and answer a reference into it | take `Value` and answer an owned value |
+| `Record::from_call`, `Sum::from_arm`, `Heads::from_call`, `EntryRevised::from_call` | take `&Call` | take `&mut Call`, and remove each field that they read |
+| `Fields<'v>`, `Fields::get(&self)`, `Body::parse(&Fields)` | borrow the value, and read a field many times | `Fields` holds the call, `get` takes `&mut self` and removes the field, and `parse` takes `&mut Fields` |
+| `payload::required`, `string_field`, `string_or_empty`, `datetime_field`, `bool_field`, `tuple_field`, `tuple_or_empty`, `spec_field`, `strings`, `as_string`, `expect_call` | take `&Call` or `&Value`, and answer references | take `&mut Call` or `Value`, and answer owned values |
+| `Envelope::Sealed`, `Envelope::Woven`, `Change::event` | hold `E` and `Option<E>` | hold `Arc<E>` and `Option<Arc<E>>`; `Envelope::event` still gives `&E`, and `Envelope::shared_event` gives the `Arc` |
+| `Envelope::into_event`, `Node::into_event` | give `Option<E>` | give `Option<Arc<E>>`; `Arc::unwrap_or_clone` gives the event |
+
+To write a reader of a call by hand, take each field once, in the order of
+the smart constructor:
+
+```rust
+fn from_call(call: &mut Call) -> Result<Mark, ProdromeError> {
+    Mark::new(string_field(call, "item")?, datetime_field(call, "at")?)
+}
+```
 
 ## What did not break
 

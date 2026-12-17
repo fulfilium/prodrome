@@ -68,8 +68,8 @@ impl Literal for Verdict {
         }
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        let fields = Fields::among(value, "Verdict", &[ACCEPT, REVISE])?;
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        let mut fields = Fields::among(value, "Verdict", &[ACCEPT, REVISE])?;
         match fields.name() {
             "Accept" => Ok(Verdict::Accept),
             "Revise" => Ok(Verdict::Revise {
@@ -129,8 +129,8 @@ impl Literal for Review {
         )
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        let fields = Fields::of(value, REVIEW)?;
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        let mut fields = Fields::of(value, REVIEW)?;
         Ok(Review {
             reviewer: fields.get("reviewer")?,
             at: fields.get("at")?,
@@ -214,9 +214,9 @@ proptest! {
     #[test]
     fn a_value_reads_back_from_its_literal(review in a_review()) {
         let value = review.to_value();
-        prop_assert_eq!(Review::from_value(&value), Ok(review.clone()));
+        prop_assert_eq!(Review::from_value(value.clone()), Ok(review.clone()));
         let parsed = parse_literal(&print_literal(&value), &VOCABULARY).expect("a print parses");
-        prop_assert_eq!(Review::from_value(&parsed), Ok(review));
+        prop_assert_eq!(Review::from_value(parsed), Ok(review));
     }
 }
 
@@ -238,19 +238,19 @@ fn a_head_comes_before_the_body() {
 #[test]
 fn a_read_refuses_what_no_value_prints() {
     let set = |items: &[i64]| Value::Tuple(items.iter().copied().map(Value::int).collect());
-    assert!(BTreeSet::<u32>::from_value(&set(&[2, 1])).is_err());
-    assert!(BTreeSet::<u32>::from_value(&set(&[1, 1])).is_err());
-    assert!(u32::from_value(&Value::int(i64::from(u32::MAX) + 1)).is_err());
-    assert!(u32::from_value(&Value::int(-1)).is_err());
-    assert!(String::from_value(&Value::int(1)).is_err());
-    assert!(Tag::from_value(&Value::str("")).is_err());
-    assert!(Depth::from_value(&Value::str("deep")).is_err());
-    assert!(NaiveDate::from_value(&Value::str("2026-13-01")).is_err());
-    assert!(Verdict::from_value(&record(("Reject", &[]), vec![])).is_err());
+    assert!(BTreeSet::<u32>::from_value(set(&[2, 1])).is_err());
+    assert!(BTreeSet::<u32>::from_value(set(&[1, 1])).is_err());
+    assert!(u32::from_value(Value::int(i64::from(u32::MAX) + 1)).is_err());
+    assert!(u32::from_value(Value::int(-1)).is_err());
+    assert!(String::from_value(Value::int(1)).is_err());
+    assert!(Tag::from_value(Value::str("")).is_err());
+    assert!(Depth::from_value(Value::str("deep")).is_err());
+    assert!(NaiveDate::from_value(Value::str("2026-13-01")).is_err());
+    assert!(Verdict::from_value(record(("Reject", &[]), vec![])).is_err());
     assert!(arm(&Value::int(1)).is_err());
 
     let accepted = Verdict::Accept.to_value();
-    assert!(Fields::of(&accepted, REVISE).is_err());
-    let fields = Fields::of(&accepted, ACCEPT).expect("an accept");
+    assert!(Fields::of(accepted.clone(), REVISE).is_err());
+    let mut fields = Fields::of(accepted, ACCEPT).expect("an accept");
     assert!(fields.get::<String>("reason").is_err());
 }

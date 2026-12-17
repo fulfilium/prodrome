@@ -152,8 +152,8 @@ impl Literal for Thread {
         )
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        let fields = Fields::of(value, THREAD)?;
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        let mut fields = Fields::of(value, THREAD)?;
         Ok(Thread {
             first: fields.get("first")?,
             replies: fields.get("replies")?,
@@ -240,9 +240,9 @@ proptest! {
     #[test]
     fn a_derived_value_reads_back_from_its_literal(thread in a_thread()) {
         let value = thread.to_value();
-        prop_assert_eq!(Thread::from_value(&value), Ok(thread.clone()));
+        prop_assert_eq!(Thread::from_value(value.clone()), Ok(thread.clone()));
         let parsed = parse_literal(&print_literal(&value), &VOCABULARY).expect("a print parses");
-        prop_assert_eq!(Thread::from_value(&parsed), Ok(thread));
+        prop_assert_eq!(Thread::from_value(parsed), Ok(thread));
     }
 }
 
@@ -263,7 +263,7 @@ fn a_nested_refusal_reads_as_a_path() {
         }
     }
     assert_eq!(
-        Thread::from_value(&Value::Call(call)),
+        Thread::from_value(Value::Call(call)),
         Err(ProdromeError::invalid(
             "Thread.first: Review.remark must be a string, got Bool(true)"
         ))
@@ -315,7 +315,7 @@ fn a_read_fills_a_skipped_and_a_defaulted_field() {
         panic!("a record prints as a call");
     };
     call.fields.retain(|(name, _)| name != "closed");
-    let read = Reviewed::from_value(&Value::Call(call)).expect("a review");
+    let read = Reviewed::from_value(Value::Call(call)).expect("a review");
     assert_eq!(
         read,
         Reviewed {
@@ -330,7 +330,7 @@ fn a_read_fills_a_skipped_and_a_defaulted_field() {
 /// refusal, with the messages of the core's own kinds.
 #[test]
 fn a_derived_read_names_what_it_refuses() {
-    let refusal = |value: &Value| match Reviewed::from_value(value) {
+    let refusal = |value: &Value| match Reviewed::from_value(value.clone()) {
         Ok(read) => panic!("{read:?} is read"),
         Err(error) => error.to_string(),
     };
@@ -391,10 +391,10 @@ fn a_field_with_its_own_codec_reads_through_the_smart_constructor() {
         print_literal(&labelled.to_value()),
         "Labelled(label='draft')"
     );
-    assert_eq!(Labelled::from_value(&labelled.to_value()), Ok(labelled));
+    assert_eq!(Labelled::from_value(labelled.to_value()), Ok(labelled));
     let empty = Value::call("Labelled", vec![("label".to_owned(), Value::str(""))]);
     assert_eq!(
-        Labelled::from_value(&empty),
+        Labelled::from_value(empty),
         Err(ProdromeError::invalid("a tag is not empty"))
     );
 }
@@ -456,8 +456,9 @@ mod by_hand {
         }
     }
 
-    pub fn from_value(value: &Value) -> Result<Line, ProdromeError> {
-        let call = call(value)?;
+    pub fn from_value(value: Value) -> Result<Line, ProdromeError> {
+        let mut call = call(value)?;
+        let call = &mut call;
         let shape = match call.name.as_str() {
             "Opened" => Shape::Opened {
                 title: string_field(call, "title")?,
@@ -477,7 +478,7 @@ mod by_hand {
                 .map_err(|refused| refused.within(&format!("{}.actor", call.name)))?,
             shape,
             rests_on: tuple_field(call, "rests_on")?
-                .iter()
+                .into_iter()
                 .map(|hash| {
                     Hash::from_value(hash)
                         .map_err(|refused| refused.within(&format!("{}.rests_on", call.name)))
@@ -628,7 +629,7 @@ proptest! {
     #[test]
     fn a_record_with_a_sum_prints_as_the_hand_written_codec(line in a_line()) {
         prop_assert_eq!(line.to_value(), by_hand::to_value(&line));
-        prop_assert_eq!(Line::from_value(&line.to_value()), Ok(line));
+        prop_assert_eq!(Line::from_value(line.to_value()), Ok(line));
     }
 
     /// The derived read of a line changed in up to four places is the
@@ -640,7 +641,7 @@ proptest! {
         changes in prop::collection::vec(a_change(&["Opened", "Closed", "Paused", "Other"]), 0..5),
     ) {
         let value = changed(line.to_value(), &changes);
-        prop_assert_eq!(Line::from_value(&value), by_hand::from_value(&value));
+        prop_assert_eq!(Line::from_value(value.clone()), by_hand::from_value(value));
     }
 }
 
@@ -688,7 +689,7 @@ fn a_type_that_names_the_core_by_another_path_reads_back() {
         print_literal(&mark.to_value()),
         "Mark(by='ada', kind=Noted(text='one'))"
     );
-    assert_eq!(Mark::from_value(&mark.to_value()), Ok(mark));
+    assert_eq!(Mark::from_value(mark.to_value()), Ok(mark));
 }
 
 // --- a host's newtype over a todo's identifier ------------------------------
@@ -704,15 +705,15 @@ struct Ticket(TodoId);
 fn a_newtype_over_a_todo_id_derives() {
     let ticket = Ticket(TodoId::new("t-1").expect("a todo id"));
     assert_eq!(print_literal(&ticket.to_value()), "'t-1'");
-    assert_eq!(Ticket::from_value(&ticket.to_value()), Ok(ticket));
+    assert_eq!(Ticket::from_value(ticket.to_value()), Ok(ticket));
     assert_eq!(
-        Ticket::from_value(&Value::str("T 1")),
+        Ticket::from_value(Value::str("T 1")),
         Err(ProdromeError::invalid(
             "todo id must match ^[a-z0-9_-]+$ (nonempty), got \"T 1\""
         ))
     );
     assert_eq!(
-        Ticket::from_field(&Value::None, &"Mark.ticket"),
+        Ticket::from_field(Value::None, &"Mark.ticket"),
         Err(ProdromeError::invalid(
             "Mark.ticket must be a string, got None"
         ))
@@ -773,7 +774,7 @@ fn a_held_record_gives_the_sum_its_constructor() {
         ",
     );
     assert_eq!(
-        Proposal::from_value(&Value::call("Draft", vec![])),
+        Proposal::from_value(Value::call("Draft", vec![])),
         Err(ProdromeError::invalid(
             "Draft is not one of Proposal's constructors"
         ))
@@ -812,15 +813,15 @@ proptest! {
             Proposal::Memo(memo) => prop_assert_eq!(&value, &memo.to_value()),
             Proposal::Dropped { .. } => {}
         }
-        prop_assert_eq!(Proposal::from_value(&value), Ok(proposal.clone()));
+        prop_assert_eq!(Proposal::from_value(value.clone()), Ok(proposal.clone()));
         let filed = Filed { at, proposal };
-        prop_assert_eq!(Filed::from_value(&filed.to_value()), Ok(filed));
+        prop_assert_eq!(Filed::from_value(filed.to_value()), Ok(filed));
 
         let value = changed(value, &changes);
-        let read = Proposal::from_value(&value);
+        let read = Proposal::from_value(value.clone());
         let by_name = match value.as_call().map(|call| call.name.as_str()) {
-            Some("Email") => Draft::from_value(&value).map(Proposal::Email),
-            Some("Memo") => Memo::from_value(&value).map(Proposal::Memo),
+            Some("Email") => Draft::from_value(value.clone()).map(Proposal::Email),
+            Some("Memo") => Memo::from_value(value.clone()).map(Proposal::Memo),
             _ => read.clone(),
         };
         prop_assert_eq!(read, by_name);
@@ -914,7 +915,7 @@ impl Body for Memory {
         self.headed_arm()
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Notebook, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Notebook, ProdromeError> {
         <Self as Stored>::parse_event(fields)
     }
 }
@@ -989,7 +990,7 @@ pub(crate) fn every_constructor_reads_back<T: Debug + PartialEq>(
     table: &'static [Constructor],
     examples: &[T],
     print: impl Fn(&T) -> Value,
-    read: impl Fn(&Value) -> Result<T, ProdromeError>,
+    read: impl Fn(Value) -> Result<T, ProdromeError>,
 ) {
     let vocabulary = Table(table);
     let mut shown = BTreeSet::new();
@@ -1012,7 +1013,7 @@ pub(crate) fn every_constructor_reads_back<T: Debug + PartialEq>(
         let text = print_literal(&value);
         let parsed = parse_literal(&text, &vocabulary).expect("the table parses its own print");
         assert_eq!(parsed, value);
-        let back = read(&parsed).expect("a print reads back");
+        let back = read(parsed).expect("a print reads back");
         assert_eq!(&back, example);
         assert_eq!(print_literal(&print(&back)), text, "the same bytes");
     }
@@ -1122,10 +1123,7 @@ fn a_body_prints_the_lines_that_were_written_by_hand() {
     for (event, line) in each_event().iter().zip(lines) {
         assert_eq!(print_literal(&event.to_value()), line);
         let value = parse_literal(line, &vocabulary).expect("a line of the schema");
-        assert_eq!(
-            Notebook::from_value(&vocabulary, &value).as_ref(),
-            Ok(event)
-        );
+        assert_eq!(Notebook::from_value(&vocabulary, value).as_ref(), Ok(event));
     }
 
     let turns = [
@@ -1171,23 +1169,23 @@ fn a_body_prints_as_the_record_with_a_sum_of_its_head() {
 #[test]
 fn a_read_of_a_held_sum_refuses_in_the_words_of_a_sum() {
     assert_eq!(
-        Said::from_value(&Value::call("Asked", vec![])),
+        Said::from_value(Value::call("Asked", vec![])),
         Err(ProdromeError::invalid(
             "Asked is not one of Said's constructors"
         ))
     );
     assert_eq!(
-        Said::from_value(&Value::call("AskedForget", vec![])),
+        Said::from_value(Value::call("AskedForget", vec![])),
         Err(ProdromeError::invalid("AskedForget(...) is missing topic"))
     );
     let vocabulary = Constructors::<Memory>::default();
     let unknown = Value::call("Remembered", vec![]);
     assert_eq!(
-        Notebook::from_value(&vocabulary, &unknown),
+        Notebook::from_value(&vocabulary, unknown),
         Err(ProdromeError::invalid("Remembered(...) is missing text"))
     );
     assert_eq!(
-        Notebook::from_value(&vocabulary, &Value::call("Other", vec![])),
+        Notebook::from_value(&vocabulary, Value::call("Other", vec![])),
         Err(ProdromeError::invalid(
             "Other is not one of Memory's constructors"
         ))

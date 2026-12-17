@@ -46,7 +46,7 @@ impl Genesis {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<Genesis, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<Genesis, ProdromeError> {
         mk_genesis(&string_field(call, "label")?, &string_field(call, "nonce")?)
     }
 }

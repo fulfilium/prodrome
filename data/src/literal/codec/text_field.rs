@@ -15,6 +15,6 @@ pub fn to_value<T: AsRef<str>>(value: &T) -> Value {
 /// # Errors
 ///
 /// `value` is not a string.
-pub fn from_field(value: &Value, context: &dyn Display) -> Result<String, ProdromeError> {
+pub fn from_field(value: Value, context: &dyn Display) -> Result<String, ProdromeError> {
     String::from_field(value, context)
 }

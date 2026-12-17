@@ -3,7 +3,7 @@
 
 use prodrome_data::event::{Actor, Hash};
 use prodrome_data::fold::{grows, Climb, Frontier, Order, Product, Register};
-use prodrome_data::literal::{print_literal, Call, Datetime, ProdromeError, Value};
+use prodrome_data::literal::{print_literal, Datetime, ProdromeError, Value};
 use prodrome_data::payload::required;
 use prodrome_data::schema::reference::Reference;
 use prodrome_data::schema::Schema;
@@ -32,39 +32,40 @@ pub enum Datum {
 
 impl Datum {
     /// `value` as a value of the type `ty`, through every smart constructor.
-    fn parse(ty: &Type, value: &Value, context: &str) -> Result<Datum, ProdromeError> {
-        let refused = || {
+    fn parse(ty: &Type, value: Value, context: &str) -> Result<Datum, ProdromeError> {
+        let refused = |value: &Value| {
             ProdromeError::invalid(format!(
                 "{context} must be a value of {ty:?}, got {value:?}"
             ))
         };
         match (ty, value) {
-            (Type::Text, Value::Str(text)) => Ok(Datum::Text(text.clone())),
-            (Type::Integer, Value::Int(int)) => {
-                int.as_i64().map(Datum::Integer).ok_or_else(refused)
-            }
-            (Type::Real, Value::Float(float)) => Real::of_literal(*float)
+            (Type::Text, Value::Str(text)) => Ok(Datum::Text(text)),
+            (Type::Integer, Value::Int(int)) => match int.as_i64() {
+                Some(integer) => Ok(Datum::Integer(integer)),
+                None => Err(refused(&Value::Int(int))),
+            },
+            (Type::Real, Value::Float(float)) => Real::of_literal(float)
                 .map(Datum::Real)
                 .map_err(|why| why.within(&context)),
             (Type::Real, Value::Int(int)) => Err(ProdromeError::invalid(format!(
                 "{context} is a real, so its literal is a float such as 1.0, not the \
                  integer {}",
-                print_literal(&Value::Int(int.clone()))
+                print_literal(&Value::Int(int))
             ))),
-            (Type::Instant, Value::Datetime(at)) => Ok(Datum::Instant(*at)),
+            (Type::Instant, Value::Datetime(at)) => Ok(Datum::Instant(at)),
             (Type::Reference | Type::ReferenceTo(_), Value::Str(text)) => {
-                Ok(Datum::Reference(Hash::new(text.clone())?))
+                Ok(Datum::Reference(Hash::new(text)?))
             }
-            (Type::Enum(alternatives), Value::Str(text)) if alternatives.contains(text) => {
-                Ok(Datum::Alternative(text.clone()))
+            (Type::Enum(alternatives), Value::Str(text)) if alternatives.contains(&text) => {
+                Ok(Datum::Alternative(text))
             }
             (Type::List(item), Value::Tuple(items)) => items
-                .iter()
+                .into_iter()
                 .map(|value| Datum::parse(item, value, context))
                 .collect::<Result<_, _>>()
                 .map(Datum::List),
-            (Type::Term, value) => TermDatum::parse(value, context).map(Datum::Term),
-            _ => Err(refused()),
+            (Type::Term, value) => TermDatum::parse(&value, context).map(Datum::Term),
+            (_, other) => Err(refused(&other)),
         }
     }
 
@@ -176,10 +177,13 @@ impl Schema for Declared {
         )
     }
 
-    fn from_value(schema: &Declaration, value: &Value) -> Result<Declared, ProdromeError> {
-        let call: &Call = value
-            .as_call()
-            .ok_or_else(|| ProdromeError::invalid("a declared event is a constructor call"))?;
+    fn from_value(schema: &Declaration, value: Value) -> Result<Declared, ProdromeError> {
+        let Value::Call(mut call) = value else {
+            return Err(ProdromeError::invalid(
+                "a declared event is a constructor call",
+            ));
+        };
+        let call = &mut call;
         let event = schema.event(&call.name).ok_or_else(|| {
             ProdromeError::invalid(format!("{} is not an event of this schema", call.name))
         })?;
@@ -189,7 +193,8 @@ impl Schema for Declared {
             .iter()
             .zip(&shape.types)
             .map(|(name, ty)| {
-                Datum::parse(ty, required(call, name)?, &format!("{}.{name}", call.name))
+                let value = required(call, name)?;
+                Datum::parse(ty, value, &format!("{}.{name}", call.name))
             })
             .collect::<Result<Vec<_>, _>>()?;
         for (slot, field) in &shape.writes {

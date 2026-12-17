@@ -70,7 +70,7 @@ fn sealed(slot: &Slot) -> &Sealed {
 fn reprinted(slot: &Slot) -> Slot {
     let text = print_literal(&slot.to_value());
     let value = parse_literal(&text, &Table(&[SEALED, DROPPED])).expect("parses");
-    Slot::from_value(&value).expect("a slot")
+    Slot::from_value(value).expect("a slot")
 }
 
 proptest! {
@@ -115,7 +115,7 @@ proptest! {
         changed[at] = if changed[at] == b'0' { b'1' } else { b'0' };
         let changed = String::from_utf8(changed).expect("text");
         let changed = Slot::from_value(
-            &parse_literal(&changed, &Table(&[SEALED])).expect("parses"),
+            parse_literal(&changed, &Table(&[SEALED])).expect("parses"),
         )
         .expect("a slot");
         prop_assert_eq!(keyring.read(&changed), Err(NotOpened::Forged(name)));

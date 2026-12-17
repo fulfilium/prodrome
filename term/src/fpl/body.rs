@@ -86,8 +86,8 @@ impl Literal for Body {
         Body::to_value(self)
     }
 
-    fn from_value(value: &literal::Value) -> Result<Body, ProdromeError> {
-        Body::from_value(value).map_err(|refusal| ProdromeError::invalid(refusal.to_string()))
+    fn from_value(value: literal::Value) -> Result<Body, ProdromeError> {
+        Body::from_value(&value).map_err(|refusal| ProdromeError::invalid(refusal.to_string()))
     }
 }
 

@@ -75,7 +75,7 @@ impl Body for Entry {
         }
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Note, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Note, ProdromeError> {
         let entry = match fields.name() {
             "Titled" => Entry::Titled(fields.get("title")?),
             "Viewed" => Entry::Viewed,

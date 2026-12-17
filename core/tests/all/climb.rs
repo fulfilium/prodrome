@@ -481,7 +481,7 @@ impl Body for Height {
         )
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Level, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Level, ProdromeError> {
         Ok(HeadedEvent::of(
             fields.get("level")?,
             fields.get("at")?,

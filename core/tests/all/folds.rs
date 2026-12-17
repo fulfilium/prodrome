@@ -40,6 +40,7 @@ fn events_of(log: &Value) -> Vec<Event> {
             parse_envelope::<TodoEvent<Todo>>(&Default::default(), &object)
                 .unwrap_or_else(|e| panic!("seed {seed}: {e}"))
                 .into_event()
+                .map(std::sync::Arc::unwrap_or_clone)
                 .expect("a Sealed carries its event")
         })
         .collect()

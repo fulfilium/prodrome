@@ -165,12 +165,13 @@ fn field(name: &str, value: Value) -> (String, Value) {
 
 /// The event that `value` prints. The vocabulary that parsed `value`
 /// decides which form of a slot it holds.
-fn deposit(value: &Value) -> Result<Deposit, ProdromeError> {
-    let call: &Call = prodrome::literal::codec::call(value)?;
+fn deposit(value: Value) -> Result<Deposit, ProdromeError> {
+    let mut call: Call = prodrome::literal::codec::call(value)?;
+    let call = &mut call;
     let says = match call.name.as_str() {
         "Deposited" => Says::Deposited(
             tuple_field(call, "slots")?
-                .iter()
+                .into_iter()
                 .map(Slot::from_value)
                 .collect::<Result<_, _>>()?,
         ),
@@ -219,7 +220,7 @@ impl Schema for Deposit {
 
     /// A whole: its vocabulary has no `DroppedSlot`, so a husk's print
     /// never parses as a whole.
-    fn from_value(_: &DepositVocabulary, value: &Value) -> Result<Deposit, ProdromeError> {
+    fn from_value(_: &DepositVocabulary, value: Value) -> Result<Deposit, ProdromeError> {
         deposit(value)
     }
 
@@ -274,7 +275,7 @@ impl Husking for Deposit {
 
     /// The husk vocabulary has no `SealedSlot`, so every slot that
     /// `value` holds is dropped.
-    fn read_dropped(value: &Value) -> Result<Deposit, ProdromeError> {
+    fn read_dropped(value: Value) -> Result<Deposit, ProdromeError> {
         deposit(value)
     }
 

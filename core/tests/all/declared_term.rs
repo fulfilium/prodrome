@@ -149,7 +149,7 @@ fn stored(store: &MemoryStore<Declared>, name: &Hash) -> Declared {
     let print = store.print(name).expect("the store holds the object");
     let text = String::from_utf8(print).expect("an object is text");
     match parse_envelope::<Declared>(store.schema(), &text) {
-        Ok(Envelope::Change(change)) => change.event,
+        Ok(Envelope::Change(change)) => std::sync::Arc::unwrap_or_clone(change.event),
         other => panic!("the object is a change, got {other:?}"),
     }
 }

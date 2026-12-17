@@ -21,12 +21,13 @@ pub trait Record: Literal {
     fn values(&self) -> Vec<Value>;
 
     /// Reads the fields of `call` by name, whatever its name, and ignores a
-    /// field that the constructor does not name.
+    /// field that the constructor does not name. Each read removes its field
+    /// from `call`.
     ///
     /// # Errors
     ///
     /// A field is missing or does not read, or the smart constructor refuses.
-    fn from_call(call: &Call) -> Result<Self, ProdromeError>;
+    fn from_call(call: &mut Call) -> Result<Self, ProdromeError>;
 
     fn fields(&self) -> Vec<(&'static str, Value)> {
         Self::CONSTRUCTOR
@@ -54,33 +55,36 @@ impl Display for Site<'_> {
 
 /// For this library's own code; no promise. How a derived field is read.
 #[doc(hidden)]
-pub type Reader<T> = fn(&Value, &dyn Display) -> Result<T, ProdromeError>;
+pub type Reader<T> = fn(Value, &dyn Display) -> Result<T, ProdromeError>;
 
+/// Removes the field `name` from `call` and answers its value.
+///
 /// # Errors
 ///
 /// `call` lacks the field.
-pub(crate) fn required<'a>(call: &'a Call, name: &str) -> Result<&'a Value, ProdromeError> {
-    call.field(name)
+pub(crate) fn required(call: &mut Call, name: &str) -> Result<Value, ProdromeError> {
+    call.take(name)
         .ok_or_else(|| ProdromeError::invalid(format!("{}(...) is missing {name}", call.name)))
 }
 
 /// For this library's own code; no promise. Reads a required field.
 #[doc(hidden)]
-pub fn read<T>(call: &Call, name: &str, reader: Reader<T>) -> Result<T, ProdromeError> {
-    reader(required(call, name)?, &site(call, name))
+pub fn read<T>(call: &mut Call, name: &str, reader: Reader<T>) -> Result<T, ProdromeError> {
+    let value = required(call, name)?;
+    reader(value, &site(call, name))
 }
 
 /// For this library's own code; no promise. Reads a field that may be absent.
 #[doc(hidden)]
 pub fn read_or_default<T: Default>(
-    call: &Call,
+    call: &mut Call,
     name: &str,
     reader: Reader<T>,
 ) -> Result<T, ProdromeError> {
-    call.field(name).map_or_else(
-        || Ok(T::default()),
-        |value| reader(value, &site(call, name)),
-    )
+    match call.take(name) {
+        Some(value) => reader(value, &site(call, name)),
+        None => Ok(T::default()),
+    }
 }
 
 fn site<'a>(call: &'a Call, field: &'a str) -> Site<'a> {
@@ -93,19 +97,26 @@ fn site<'a>(call: &'a Call, field: &'a str) -> Site<'a> {
 /// # Errors
 ///
 /// `value` is not a call.
-pub fn call(value: &Value) -> Result<&Call, ProdromeError> {
-    value.as_call().ok_or_else(|| {
-        ProdromeError::invalid(format!("expected a constructor call, got {value:?}"))
-    })
+pub fn call(value: Value) -> Result<Call, ProdromeError> {
+    match value {
+        Value::Call(call) => Ok(call),
+        other => Err(not_a_call(&other)),
+    }
+}
+
+/// The refusal of a `value` that is not a call.
+pub(crate) fn not_a_call(value: &Value) -> ProdromeError {
+    ProdromeError::invalid(format!("expected a constructor call, got {value:?}"))
 }
 
 /// For this library's own code; no promise. The call of `name` in `value`.
 #[doc(hidden)]
-pub fn call_of<'a>(value: &'a Value, name: &str) -> Result<&'a Call, ProdromeError> {
-    match value.as_call() {
-        Some(call) if call.name == name => Ok(call),
+pub fn call_of(value: Value, name: &str) -> Result<Call, ProdromeError> {
+    match value {
+        Value::Call(call) if call.name == name => Ok(call),
         other => Err(ProdromeError::invalid(format!(
-            "expected a {name}(...), got {other:?}"
+            "expected a {name}(...), got {:?}",
+            other.as_call()
         ))),
     }
 }

@@ -69,7 +69,7 @@ impl Body for Flag {
         (constructor, Vec::new())
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<FlagEvent, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<FlagEvent, ProdromeError> {
         let flag = match fields.name() {
             "SetOff" => Flag::Off,
             "SetOn" => Flag::On,

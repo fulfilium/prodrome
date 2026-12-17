@@ -253,8 +253,9 @@ impl Schema for Review {
         }
     }
 
-    fn from_value(_: &ReviewVocabulary, value: &Value) -> Result<Review, ProdromeError> {
-        let call: &Call = prodrome::literal::codec::call(value)?;
+    fn from_value(_: &ReviewVocabulary, value: Value) -> Result<Review, ProdromeError> {
+        let mut call: Call = prodrome::literal::codec::call(value)?;
+        let call = &mut call;
         let pr = Pr::new(&string_field(call, "pr")?)?;
         let at = datetime_field(call, "at")?;
         let actor = Actor::new(string_field(call, "actor")?)?;

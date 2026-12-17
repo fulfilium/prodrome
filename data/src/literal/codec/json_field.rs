@@ -29,7 +29,7 @@ pub fn to_value<T: Serialize>(value: &T) -> Value {
 ///
 /// `value` is not a string, or its text is not the JSON of a `T`.
 pub fn from_field<T: DeserializeOwned>(
-    value: &Value,
+    value: Value,
     context: &dyn Display,
 ) -> Result<T, ProdromeError> {
     let text = String::from_field(value, context)?;

@@ -123,7 +123,7 @@ impl Body for Move {
         (MOVED, vec![Value::str(self.0.as_str())])
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Floored, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Floored, ProdromeError> {
         let phase: String = fields.get("phase")?;
         Ok(Event::of(
             fields.get("review")?,

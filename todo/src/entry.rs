@@ -102,7 +102,7 @@ impl EntryRevised {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<EntryRevised, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<EntryRevised, ProdromeError> {
         mk_entry_revised(
             &string_field(call, "todo")?,
             datetime_field(call, "at")?,

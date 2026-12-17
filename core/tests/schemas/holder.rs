@@ -161,8 +161,9 @@ impl<I: Schema> Schema for Holder<I> {
         )
     }
 
-    fn from_value(_: &HolderVocabulary, value: &Value) -> Result<Holder<I>, ProdromeError> {
-        let call: &Call = prodrome::literal::codec::call(value)?;
+    fn from_value(_: &HolderVocabulary, value: Value) -> Result<Holder<I>, ProdromeError> {
+        let mut call: Call = prodrome::literal::codec::call(value)?;
+        let call = &mut call;
         if call.name != "Placed" {
             return Err(prodrome::literal::codec::no_arm("Holder", &call.name));
         }

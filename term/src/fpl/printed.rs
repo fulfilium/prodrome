@@ -265,8 +265,8 @@ impl literal::codec::Literal for Term {
         Term::to_value(self)
     }
 
-    fn from_value(value: &literal::Value) -> Result<Term, ProdromeError> {
-        Ok(Term::from_value(value)?)
+    fn from_value(value: literal::Value) -> Result<Term, ProdromeError> {
+        Ok(Term::from_value(&value)?)
     }
 }
 

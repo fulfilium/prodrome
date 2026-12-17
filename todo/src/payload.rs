@@ -59,6 +59,6 @@ pub fn record_signature<P: Payload>() -> Vec<&'static str> {
 }
 
 /// A field that is a term (SPEC §7) or `None`.
-pub fn spec_field(call: &Call, name: &str) -> Result<Option<Term>, ProdromeError> {
+pub fn spec_field(call: &mut Call, name: &str) -> Result<Option<Term>, ProdromeError> {
     codec::read(call, name, Option::<Term>::from_field)
 }

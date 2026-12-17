@@ -115,7 +115,7 @@ impl Part for Definition {
         (DEFINED, vec![self.body.to_value(), self.note.to_value()])
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Definitions, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Definitions, ProdromeError> {
         Ok(mk_defined(
             fields.get("name")?,
             fields.get("at")?,

@@ -427,7 +427,7 @@ The host's `Body` impl forwards three items, and keeps the rest:
 impl Body for Said {
     const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
     fn fields(&self) -> (Constructor, Vec<Value>) { self.headed_arm() }
-    fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
         <Self as Stored>::parse_event(fields)
     }
     // type Key, Register, Registers, Refusal, NAME, writes, asks, admits

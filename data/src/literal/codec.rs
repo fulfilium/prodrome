@@ -26,6 +26,7 @@ pub mod text_field;
 pub use crate::headed_constructors;
 pub use pinned::assert_pinned;
 pub use prodrome_derive::Literal;
+use record::not_a_call;
 pub(crate) use record::required;
 pub use record::{call, call_of, read, read_or_default, Reader, Record, Site};
 pub use sum::{
@@ -36,7 +37,11 @@ pub use sum::{
 pub type Constructor = (&'static str, &'static [&'static str]);
 
 /// A type with one stored literal form, which reads back exactly:
-/// `from_value(&x.to_value()) == Ok(x)`.
+/// `from_value(x.to_value()) == Ok(x)`.
+///
+/// A read takes the value by move, so a string of the value becomes the
+/// string of the result without a copy. A caller that needs the value after
+/// the read clones it first.
 ///
 /// [`Literal::from_value`] and [`Literal::from_field`] must accept the same
 /// values and read each as the same value; only the words of a refusal differ.
@@ -50,7 +55,7 @@ pub trait Literal: Sized {
 
     /// # Errors
     /// A refusal names the part of `value` that does not read.
-    fn from_value(value: &Value) -> Result<Self, ProdromeError>;
+    fn from_value(value: Value) -> Result<Self, ProdromeError>;
 
     /// Reads the value of the field `context`, and names the context in every
     /// refusal, so that a refusal in a nested record reads as a path, such as
@@ -58,7 +63,7 @@ pub trait Literal: Sized {
     ///
     /// # Errors
     /// A refusal names the field and the part of `value` that does not read.
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         Self::from_value(value).map_err(|refused| refused.within(context))
     }
 }
@@ -100,20 +105,21 @@ pub fn tailed(
 }
 
 /// The fields of a call of one constructor, read by name, for a hand-written
-/// impl; it refuses a value in the same words as a derived impl.
-#[derive(Debug, Clone, Copy)]
-pub struct Fields<'v> {
-    call: &'v Call,
+/// impl; it refuses a value in the same words as a derived impl. A read
+/// removes the field from the call, so the result owns the field's value.
+#[derive(Debug)]
+pub struct Fields {
+    call: Call,
 }
 
-impl<'v> Fields<'v> {
+impl Fields {
     /// Reads `value` as a call of one of `constructors`, the constructors of
     /// the sum `sum`.
     ///
     /// # Errors
     /// The value is not a call of a constructor in `constructors`.
     pub fn among(
-        value: &'v Value,
+        value: Value,
         sum: &str,
         constructors: &[Constructor],
     ) -> Result<Self, ProdromeError> {
@@ -127,18 +133,18 @@ impl<'v> Fields<'v> {
 
     /// # Errors
     /// The value is not a call of `constructor`.
-    pub fn of(value: &'v Value, constructor: Constructor) -> Result<Self, ProdromeError> {
+    pub fn of(value: Value, constructor: Constructor) -> Result<Self, ProdromeError> {
         call_of(value, constructor.0).map(|call| Self { call })
     }
 
     /// For a reader of a field that is not a [`Literal`].
     #[must_use]
-    pub fn call(&self) -> &'v Call {
-        self.call
+    pub fn call(&mut self) -> &mut Call {
+        &mut self.call
     }
 
     #[must_use]
-    pub fn name(&self) -> &'v str {
+    pub fn name(&self) -> &str {
         &self.call.name
     }
 
@@ -146,8 +152,8 @@ impl<'v> Fields<'v> {
     ///
     /// # Errors
     /// The field is absent or does not read; the error names the field.
-    pub fn get<T: Literal>(&self, name: &str) -> Result<T, ProdromeError> {
-        read(self.call, name, T::from_field)
+    pub fn get<T: Literal>(&mut self, name: &str) -> Result<T, ProdromeError> {
+        read(&mut self.call, name, T::from_field)
     }
 }
 
@@ -156,7 +162,10 @@ impl<'v> Fields<'v> {
 /// # Errors
 /// The value is not a call.
 pub fn arm(value: &Value) -> Result<&str, ProdromeError> {
-    call(value).map(|call| call.name.as_str())
+    value
+        .as_call()
+        .map(|call| call.name.as_str())
+        .ok_or_else(|| not_a_call(value))
 }
 
 /// The refusal of a constructor `name` that is not a variant of `sum`, which
@@ -170,7 +179,7 @@ pub fn no_arm(sum: &str, name: &str) -> ProdromeError {
 ///
 /// # Errors
 /// The value is not a string, or `T` refuses it.
-pub fn text<T>(value: &Value) -> Result<T, ProdromeError>
+pub fn text<T>(value: Value) -> Result<T, ProdromeError>
 where
     T: TryFrom<String>,
     T::Error: Display,
@@ -204,7 +213,7 @@ macro_rules! text_literal {
             }
 
             fn from_value(
-                value: &$crate::literal::Value,
+                value: $crate::literal::Value,
             ) -> ::std::result::Result<Self, $crate::literal::ProdromeError> {
                 $crate::literal::codec::text(value)
             }
@@ -266,9 +275,9 @@ macro_rules! word_literal {
             }
 
             fn from_value(
-                value: &$crate::literal::Value,
+                value: $crate::literal::Value,
             ) -> ::std::result::Result<Self, $crate::literal::ProdromeError> {
-                $crate::literal::codec::word(value, $all, $print)
+                $crate::literal::codec::word(&value, $all, $print)
             }
         }
     )+};
@@ -279,17 +288,22 @@ impl Literal for String {
         Value::str(self.as_str())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        value
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| ProdromeError::invalid(format!("expected a string, got {value:?}")))
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        match value {
+            Value::Str(text) => Ok(text),
+            other => Err(ProdromeError::invalid(format!(
+                "expected a string, got {other:?}"
+            ))),
+        }
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
-        value.as_str().map(str::to_owned).ok_or_else(|| {
-            ProdromeError::invalid(format!("{context} must be a string, got {value:?}"))
-        })
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+        match value {
+            Value::Str(text) => Ok(text),
+            other => Err(ProdromeError::invalid(format!(
+                "{context} must be a string, got {other:?}"
+            ))),
+        }
     }
 }
 
@@ -298,18 +312,18 @@ impl Literal for bool {
         Value::Bool(*self)
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         match value {
-            Value::Bool(flag) => Ok(*flag),
+            Value::Bool(flag) => Ok(flag),
             other => Err(ProdromeError::invalid(format!(
                 "expected a bool, got {other:?}"
             ))),
         }
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         match value {
-            Value::Bool(flag) => Ok(*flag),
+            Value::Bool(flag) => Ok(flag),
             other => Err(ProdromeError::invalid(format!(
                 "{context} must be a bool, got {other:?}"
             ))),
@@ -328,8 +342,8 @@ macro_rules! natural {
                 Value::Int(Int { negative: false, digits: self.to_string() })
             }
 
-            fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-                match value {
+            fn from_value(value: Value) -> Result<Self, ProdromeError> {
+                match &value {
                     Value::Int(int) if !int.is_negative() => int.digits().parse().ok(),
                     _ => None,
                 }
@@ -350,18 +364,18 @@ impl Literal for Datetime {
         Value::Datetime(*self)
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         match value {
-            Value::Datetime(at) => Ok(*at),
+            Value::Datetime(at) => Ok(at),
             other => Err(ProdromeError::invalid(format!(
                 "expected a datetime, got {other:?}"
             ))),
         }
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         match value {
-            Value::Datetime(at) => Ok(*at),
+            Value::Datetime(at) => Ok(at),
             other => Err(ProdromeError::invalid(format!(
                 "{context} must be a datetime, got {other:?}"
             ))),
@@ -375,7 +389,7 @@ impl Literal for NaiveDate {
         Value::str(self.format("%Y-%m-%d").to_string())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         let text = String::from_value(value)?;
         NaiveDate::parse_from_str(&text, "%Y-%m-%d")
             .map_err(|failed| ProdromeError::invalid(format!("{text:?} is no day: {failed}")))
@@ -387,14 +401,14 @@ impl<T: Literal> Literal for Option<T> {
         self.as_ref().map_or(Value::None, Literal::to_value)
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         match value {
             Value::None => Ok(None),
             other => T::from_value(other).map(Some),
         }
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         match value {
             Value::None => Ok(None),
             other => T::from_field(other, context).map(Some),
@@ -410,11 +424,11 @@ impl<T: Literal> Literal for Box<T> {
         T::to_value(self)
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         T::from_value(value).map(Box::new)
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         T::from_field(value, context).map(Box::new)
     }
 }
@@ -424,18 +438,18 @@ impl<T: Literal> Literal for Vec<T> {
         Value::Tuple(self.iter().map(Literal::to_value).collect())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        value
-            .as_tuple()
-            .ok_or_else(|| ProdromeError::invalid(format!("expected a tuple, got {value:?}")))?
-            .iter()
-            .map(T::from_value)
-            .collect()
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        match value {
+            Value::Tuple(items) => items.into_iter().map(T::from_value).collect(),
+            other => Err(ProdromeError::invalid(format!(
+                "expected a tuple, got {other:?}"
+            ))),
+        }
     }
 
-    fn from_field(value: &Value, context: &dyn Display) -> Result<Self, ProdromeError> {
+    fn from_field(value: Value, context: &dyn Display) -> Result<Self, ProdromeError> {
         tuple(value, context)?
-            .iter()
+            .into_iter()
             .map(|item| T::from_field(item, context))
             .collect()
     }
@@ -446,10 +460,11 @@ impl<T: Literal> Literal for Vec<T> {
 /// # Errors
 ///
 /// `value` is not a tuple.
-pub fn tuple<'v>(value: &'v Value, context: &dyn Display) -> Result<&'v [Value], ProdromeError> {
-    value
-        .as_tuple()
-        .ok_or_else(|| ProdromeError::invalid(format!("{context} must be a tuple")))
+pub fn tuple(value: Value, context: &dyn Display) -> Result<Vec<Value>, ProdromeError> {
+    match value {
+        Value::Tuple(items) => Ok(items),
+        _ => Err(ProdromeError::invalid(format!("{context} must be a tuple"))),
+    }
 }
 
 /// A set prints as a sorted tuple with each member once; a read refuses any
@@ -459,7 +474,7 @@ impl<T: Literal + Ord> Literal for BTreeSet<T> {
         Value::Tuple(self.iter().map(Literal::to_value).collect())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         let listed = Vec::<T>::from_value(value)?;
         if listed.windows(2).any(|pair| pair[0] >= pair[1]) {
             return Err(ProdromeError::invalid(
@@ -481,17 +496,23 @@ impl<K: Literal + Ord, V: Literal> Literal for BTreeMap<K, V> {
         )
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        let items = value
-            .as_tuple()
-            .ok_or_else(|| ProdromeError::invalid(format!("expected a tuple, got {value:?}")))?;
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        let Value::Tuple(items) = value else {
+            return Err(ProdromeError::invalid(format!(
+                "expected a tuple, got {value:?}"
+            )));
+        };
         let mut pairs = Vec::with_capacity(items.len());
         for item in items {
-            match item.as_tuple() {
-                Some([key, value]) => pairs.push((K::from_value(key)?, V::from_value(value)?)),
-                _ => {
+            let pair = match item {
+                Value::Tuple(items) => <[Value; 2]>::try_from(items).map_err(Value::Tuple),
+                other => Err(other),
+            };
+            match pair {
+                Ok([key, value]) => pairs.push((K::from_value(key)?, V::from_value(value)?)),
+                Err(other) => {
                     return Err(ProdromeError::invalid(format!(
-                        "a map holds (key, value) pairs, got {item:?}"
+                        "a map holds (key, value) pairs, got {other:?}"
                     )))
                 }
             }

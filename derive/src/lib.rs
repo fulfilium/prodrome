@@ -114,7 +114,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///   a read sets it to its type's `Default`.
 /// - `#[literal(with = path)]` on a field: the field prints with
 ///   `path::to_value(&field) -> Value` and reads with
-///   `path::from_field(&Value, &dyn Display) -> Result<T, ProdromeError>`.
+///   `path::from_field(Value, &dyn Display) -> Result<T, ProdromeError>`.
 ///   `prodrome::literal::codec::text_field` and
 ///   `prodrome::literal::codec::blank_field`
 ///   are two such modules. With the feature `json` of the crate,
@@ -268,7 +268,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///     "Comment(author='ada', lines=('one',), resolved=False)"
 /// );
 /// assert_eq!(Remark::CONSTRUCTOR, ("Comment", &["author", "lines", "resolved"][..]));
-/// assert_eq!(Remark::from_value(&remark.to_value()), Ok(remark));
+/// assert_eq!(Remark::from_value(remark.to_value()), Ok(remark));
 ///
 /// // A call that lacks `resolved` reads it as `false`.
 /// let short = Value::call(
@@ -278,7 +278,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///         ("lines".to_owned(), Value::Tuple(vec![])),
 ///     ],
 /// );
-/// assert!(!Remark::from_value(&short).expect("a comment").resolved);
+/// assert!(!Remark::from_value(short).expect("a comment").resolved);
 /// ```
 ///
 /// # A sum
@@ -301,7 +301,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///     Verdict::CONSTRUCTORS,
 ///     &[("Accept", &[][..]), ("Revise", &["reason"][..])]
 /// );
-/// assert_eq!(Verdict::from_value(&verdict.to_value()), Ok(verdict));
+/// assert_eq!(Verdict::from_value(verdict.to_value()), Ok(verdict));
 /// ```
 /// # A sum whose variant holds a record
 ///
@@ -326,7 +326,7 @@ use syn::{parse_macro_input, DeriveInput};
 /// let proposal = Proposal::Email(Draft { to: "ada".to_owned() });
 /// assert_eq!(print_literal(&proposal.to_value()), "Email(to='ada')");
 /// assert_eq!(Proposal::CONSTRUCTORS, &[Draft::CONSTRUCTOR, ("Dropped", &[][..])]);
-/// assert_eq!(Proposal::from_value(&proposal.to_value()), Ok(proposal));
+/// assert_eq!(Proposal::from_value(proposal.to_value()), Ok(proposal));
 /// ```
 ///
 /// # A sum whose variant holds a sum
@@ -359,7 +359,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///         ("Stopped", &[][..]),
 ///     ]
 /// );
-/// assert_eq!(Said::from_value(&said.to_value()), Ok(said));
+/// assert_eq!(Said::from_value(said.to_value()), Ok(said));
 /// ```
 ///
 /// # A record with a sum
@@ -392,7 +392,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///     Line::CONSTRUCTORS,
 ///     &[("Opened", &["actor", "title"][..]), ("Paused", &["actor"][..])]
 /// );
-/// assert_eq!(Line::from_value(&line.to_value()), Ok(line));
+/// assert_eq!(Line::from_value(line.to_value()), Ok(line));
 /// ```
 ///
 /// # A body of an event
@@ -439,7 +439,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///         self.headed_arm()
 ///     }
 ///
-///     fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+///     fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
 ///         <Self as Stored>::parse_event(fields)
 ///     }
 /// }

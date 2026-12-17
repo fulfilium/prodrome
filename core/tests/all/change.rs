@@ -431,6 +431,6 @@ proptest! {
         let Envelope::Change(change) = moved.load(&twin).expect("loads") else {
             panic!("an append writes a change")
         };
-        prop_assert_eq!(event_id(&change.event), receipt.1);
+        prop_assert_eq!(event_id(change.event.as_ref()), receipt.1);
     }
 }

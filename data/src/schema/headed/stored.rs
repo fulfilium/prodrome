@@ -15,7 +15,7 @@
 //!         self.headed_arm()
 //!     }
 //!
-//!     fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+//!     fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
 //!         <Self as Stored>::parse_event(fields)
 //!     }
 //!     // The key, the registers, `writes`, `asks` and `admits` are the host's.
@@ -57,7 +57,7 @@ pub trait Stored: Body + Sum {
     ///
     /// The call has no variant of the body, a field is missing or does not
     /// read, or [`Body::admits`] refuses.
-    fn parse_event(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError>
+    fn parse_event(fields: &mut Fields) -> Result<Event<Self>, ProdromeError>
     where
         Self::Key: Literal,
     {

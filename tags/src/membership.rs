@@ -148,7 +148,7 @@ impl<S: Tagging> Body for Membership<S> {
         }
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<MembershipEvent<S>, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<MembershipEvent<S>, ProdromeError> {
         let presence = match fields.name() {
             "Added" => Presence::On,
             "Removed" => Presence::Off,

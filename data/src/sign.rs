@@ -126,7 +126,7 @@ impl Signed {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<Signed, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<Signed, ProdromeError> {
         Ok(Signed {
             object: Hash::new(string_field(call, "object")?)?,
             key: PublicKey::new(string_field(call, "key")?)?,
@@ -157,7 +157,7 @@ impl KeyAdded {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<KeyAdded, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<KeyAdded, ProdromeError> {
         Ok(KeyAdded {
             genesis: Hash::new(string_field(call, "genesis")?)?,
             actor: Actor::new(string_field(call, "actor")?)?,
@@ -208,7 +208,7 @@ impl KeyRevoked {
         )
     }
 
-    pub(crate) fn from_call(call: &Call) -> Result<KeyRevoked, ProdromeError> {
+    pub(crate) fn from_call(call: &mut Call) -> Result<KeyRevoked, ProdromeError> {
         mk_key_revoked(
             Hash::new(string_field(call, "genesis")?)?,
             hashes(call, "deps")?,

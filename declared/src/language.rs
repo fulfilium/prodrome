@@ -174,30 +174,30 @@ fn grammar(detail: impl Into<String>) -> Refusal {
     Refusal::new(Law::Grammar, detail)
 }
 
-fn call<'v>(value: &'v Value, names: &[&str]) -> Result<&'v Call, Refusal> {
-    value
-        .as_call()
-        .filter(|call| names.contains(&call.name.as_str()))
-        .ok_or_else(|| grammar(format!("expected one of {names:?}, got {value:?}")))
+fn call(value: Value, names: &[&str]) -> Result<Call, Refusal> {
+    match value {
+        Value::Call(call) if names.contains(&call.name.as_str()) => Ok(call),
+        other => Err(grammar(format!("expected one of {names:?}, got {other:?}"))),
+    }
 }
 
-fn text(value: &Value) -> Result<String, Refusal> {
-    value
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| grammar(format!("expected a string, got {value:?}")))
+fn text(value: Value) -> Result<String, Refusal> {
+    match value {
+        Value::Str(text) => Ok(text),
+        other => Err(grammar(format!("expected a string, got {other:?}"))),
+    }
 }
 
 fn each<T>(
-    call: &Call,
+    call: &mut Call,
     field: &str,
-    read: impl Fn(&Value) -> Result<T, Refusal>,
+    read: impl Fn(Value) -> Result<T, Refusal>,
 ) -> Result<Vec<T>, Refusal> {
     let items = tuple_field(call, field).map_err(|e| grammar(e.to_string()))?;
-    items.iter().map(read).collect()
+    items.into_iter().map(read).collect()
 }
 
-fn name(call: &Call, field: &str) -> Result<String, Refusal> {
+fn name(call: &mut Call, field: &str) -> Result<String, Refusal> {
     string_field(call, field).map_err(|e| grammar(e.to_string()))
 }
 
@@ -210,11 +210,11 @@ impl Form {
     /// language.
     pub fn parse(text: &str) -> Result<Form, Refusal> {
         let value = parse_literal(text, &Table(SIGNATURES)).map_err(|e| grammar(e.to_string()))?;
-        let schema = call(&value, &["Schema"])?;
+        let mut schema = call(value, &["Schema"])?;
         Ok(Form {
-            key: name(schema, "key")?,
-            events: each(schema, "events", Event::from_value)?,
-            registers: each(schema, "registers", Register::from_value)?,
+            key: name(&mut schema, "key")?,
+            events: each(&mut schema, "events", Event::from_value)?,
+            registers: each(&mut schema, "registers", Register::from_value)?,
         })
     }
 
@@ -263,16 +263,16 @@ impl Form {
 }
 
 impl Event {
-    fn from_value(value: &Value) -> Result<Event, Refusal> {
-        let event = call(value, &["Event"])?;
+    fn from_value(value: Value) -> Result<Event, Refusal> {
+        let mut event = call(value, &["Event"])?;
         Ok(Event {
-            name: name(event, "name")?,
-            fields: each(event, "fields", |value| {
-                let field = call(value, &["Field"])?;
+            name: name(&mut event, "name")?,
+            fields: each(&mut event, "fields", |value| {
+                let mut field = call(value, &["Field"])?;
                 Ok(Field {
-                    name: name(field, "name")?,
+                    name: name(&mut field, "name")?,
                     ty: Type::from_value(
-                        required(field, "type").map_err(|e| grammar(e.to_string()))?,
+                        required(&mut field, "type").map_err(|e| grammar(e.to_string()))?,
                     )?,
                 })
             })?,
@@ -304,8 +304,8 @@ impl Event {
 }
 
 impl Type {
-    fn from_value(value: &Value) -> Result<Type, Refusal> {
-        let ty = call(
+    fn from_value(value: Value) -> Result<Type, Refusal> {
+        let mut ty = call(
             value,
             &[
                 "Text",
@@ -323,14 +323,14 @@ impl Type {
             "Integer" => Type::Integer,
             "Real" => Type::Real,
             "Instant" => Type::Instant,
-            "Reference" => match ty.field("to") {
+            "Reference" => match ty.take("to") {
                 None => Type::Reference,
                 Some(to) => Type::ReferenceTo(text(to)?),
             },
-            "Enum" => Type::Enum(each(ty, "alternatives", text)?),
+            "Enum" => Type::Enum(each(&mut ty, "alternatives", text)?),
             "Term" => Type::Term,
             _ => Type::List(Box::new(Type::from_value(
-                required(ty, "item").map_err(|e| grammar(e.to_string()))?,
+                required(&mut ty, "item").map_err(|e| grammar(e.to_string()))?,
             )?)),
         })
     }
@@ -373,35 +373,41 @@ impl Type {
 }
 
 impl Register {
-    fn from_value(value: &Value) -> Result<Register, Refusal> {
-        let register = call(value, &["Register"])?;
-        let order = call(
-            required(register, "order").map_err(|e| grammar(e.to_string()))?,
+    fn from_value(value: Value) -> Result<Register, Refusal> {
+        let mut register = call(value, &["Register"])?;
+        let mut order = call(
+            required(&mut register, "order").map_err(|e| grammar(e.to_string()))?,
             &["Discrete", "Total", "Machine", "Inclusion"],
         )?;
         Ok(Register {
-            name: name(register, "name")?,
+            name: name(&mut register, "name")?,
             order: match order.name.as_str() {
                 "Discrete" => Poset::Discrete,
-                "Total" => match order.field("least") {
+                "Total" => match order.take("least") {
                     None => Poset::Total,
-                    Some(least) => Poset::TotalFrom(Least::from_value(least)?),
+                    Some(least) => Poset::TotalFrom(Least::from_value(&least)?),
                 },
                 "Inclusion" => Poset::Inclusion,
-                _ => Poset::Machine(each(order, "covers", |pair| match pair.as_tuple() {
-                    Some([lower, upper]) => Ok((text(lower)?, text(upper)?)),
-                    _ => Err(grammar(format!(
-                        "a cover is a (lower, upper) pair, got {pair:?}"
-                    ))),
+                _ => Poset::Machine(each(&mut order, "covers", |pair| {
+                    let pair = match pair {
+                        Value::Tuple(items) => <[Value; 2]>::try_from(items).map_err(Value::Tuple),
+                        other => Err(other),
+                    };
+                    match pair {
+                        Ok([lower, upper]) => Ok((text(lower)?, text(upper)?)),
+                        Err(pair) => Err(grammar(format!(
+                            "a cover is a (lower, upper) pair, got {pair:?}"
+                        ))),
+                    }
                 })?),
             },
-            inflationary: bool_field(register, "inflationary")
+            inflationary: bool_field(&mut register, "inflationary")
                 .map_err(|e| grammar(e.to_string()))?,
-            writes: each(register, "writes", |value| {
-                let write = call(value, &["Write"])?;
+            writes: each(&mut register, "writes", |value| {
+                let mut write = call(value, &["Write"])?;
                 Ok(Write {
-                    event: name(write, "event")?,
-                    field: name(write, "field")?,
+                    event: name(&mut write, "event")?,
+                    field: name(&mut write, "field")?,
                 })
             })?,
         })
