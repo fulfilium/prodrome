@@ -178,7 +178,7 @@ fn a_conjunction_of_schedules_lifts_to_the_root() {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// `mk_piecewise` IS the normal form: it emits nothing but well-formed
+    /// Law 5: `mk_piecewise` IS the normal form: it emits nothing but well-formed
     /// schedules, at every depth, on any term the constructors admit.
     #[test]
     fn mk_piecewise_is_a_normal_form(term in a_term()) {
@@ -189,7 +189,7 @@ proptest! {
         }
     }
 
-    /// Unit: a schedule with no transitions IS its head, and is returned as such.
+    /// Law 5, unit: a schedule with no transitions IS its head, and is returned as such.
     #[test]
     fn mk_piecewise_unit(term in a_term()) {
         prop_assert_eq!(mk_piecewise(term.clone(), vec![]).expect("no instants to order"), term);
@@ -206,7 +206,7 @@ proptest! {
         );
     }
 
-    /// Idempotent: re-splitting a normal form at its own instants changes nothing.
+    /// Law 5, idempotent: re-splitting a normal form at its own instants changes nothing.
     #[test]
     fn mk_piecewise_is_idempotent(term in a_term()) {
         if let TermF::Kernel(KernelF::Piecewise(schedule)) = term.out() {
@@ -216,7 +216,7 @@ proptest! {
         }
     }
 
-    /// §9.5: `normalize` preserves every reading — it moves the schedule to the
+    /// Law 5: `normalize` preserves every reading — it moves the schedule to the
     /// root, it does not re-price anything.
     #[test]
     fn normalize_preserves_every_reading(
@@ -235,14 +235,14 @@ proptest! {
         }
     }
 
-    /// Idempotent, and structurally so — not merely equal at every instant.
+    /// Law 5: `normalize` is idempotent, and structurally so — not merely equal at every instant.
     #[test]
     fn normalize_is_idempotent(term in a_term()) {
         let once = normal(&term);
         prop_assert_eq!(normal(&once), once);
     }
 
-    /// Nothing buried: after `normalize` no schedule hides under an operator
+    /// Law 5, nothing buried: after `normalize` no schedule hides under an operator
     /// that reads its subterms pointwise, nor under a Shift, which translates
     /// the instants it crosses. Within and After are the stated exceptions —
     /// neither commutes with a partition.
@@ -617,7 +617,7 @@ proptest! {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// `last_tended` reads AS OF `now`: the latest tending at or before it, none
+    /// Law 16: `last_tended` reads AS OF `now`: the latest tending at or before it, none
     /// before the first, and a tending dated later changes nothing.
     #[test]
     fn the_last_tending_is_read_as_of_now(

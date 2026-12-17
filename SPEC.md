@@ -3279,21 +3279,43 @@ Against `conformance/*.py` and on generated inputs:
    body, at every instant, also before the `Defined`'s `at`, and changes no
    other reading and no number into another number (law 118). With both
    halves recorded, exact.
+   `fold_laws.rs::appending_a_later_event_changes_no_earlier_moment`; the
+   first exception is `fold_laws.rs::a_late_first_half_of_the_head_re_heads_the_curve`.
 3. Independent events commute; a uniform shift of every `at` changes no
    reading.
+   `fold_laws.rs::independent_events_commute` and
+   `fold_laws.rs::a_uniform_shift_changes_no_winner`.
 4. `history.at(t) == env(t)`: by definition, since both are the registers
-   folded at `t` (§6.5).
+   folded at `t` (§6.5). The one function `fold::read` in `dag/src/fold.rs`
+   makes each of them, so no test compares two implementations; the vectors
+   still check the reading:
+   `folds.rs::every_log_folds_to_the_references_env_specs_content_flatten_and_history`.
 5. `mk_piecewise` is a normal form: unit, join, idempotent, no adjacent
    repeats. `normalize` preserves every reading, leaves nothing buried, and is
    idempotent.
+   `fpl_laws.rs::mk_piecewise_is_a_normal_form`,
+   `fpl_laws.rs::mk_piecewise_unit`, `fpl_laws.rs::mk_piecewise_is_idempotent`,
+   `fpl_laws.rs::normalize_preserves_every_reading`,
+   `fpl_laws.rs::normalize_buries_no_schedule` and
+   `fpl_laws.rs::normalize_is_idempotent`.
 6. The folds are the register projections (§6), so there are not two
    implementations to compare; conflicts are exactly the registers both
    branches wrote; a merge settles nothing; a descending write settles.
+   The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
+   fold a register projection: it keeps the writes that no other write
+   descends from, and `Frontier::is_conflict` is true when it keeps two or
+   more. No second implementation exists to compare. The conflict clauses are
+   checked by
+   `fold_laws.rs::conflicts_are_the_concurrent_writes_and_a_descending_write_settles`.
 7. Interpolation between series knots equals evaluation on the exact
    fragment: a line between two numbers, `∅` between two `∅`s, and a pair
    with one absent end only ever the second before a jump.
+   `series_vectors.rs::interpolation_between_exact_knots_equals_evaluation`.
 8. Fulfillment within 1e-9 of the reference on every vector; hashes, prints,
    linearisations, frontiers and `verify` findings exactly.
+   `fpl_vectors.rs::every_term_prints_evaluates_normalises_and_explains_as_the_reference`,
+   `folds.rs::every_log_folds_to_the_references_env_specs_content_flatten_and_history`
+   and `dag.rs::every_dag_vector_linearises_tips_parents_and_verifies_alike`.
 9. **The view is the composition** (§6.7): on any DAG and at any moment,
    every field of every entry equals the fold it is named by, and the rows
    are exactly the todos the events mention. Against `conformance/view/*.py`
@@ -3309,11 +3331,13 @@ show that the parameter can do nothing but select.
     equal at every moment: every fold answers the same, no entry carries a
     claim, and no entry is provisional. The empty reference roster is that
     policy and answers alike.
+    `fold_laws.rs::the_two_readings_agree_under_a_policy_that_binds_everything`.
 11. **A claiming event never moves the confirmed reading.** Append an event the
     policy only lets `Claim`, at any instant and about any todo, and every
     confirmed answer at every moment is the answer it was — the environment,
     the specs, the content, the functions, the whole history. It is stored and
     it is shown; it is not folded.
+    `fold_laws.rs::a_claiming_event_never_moves_the_confirmed_reading`.
 12. **Standing selects events, not positions.** Because `standing` is a
     function of the object and of a reading of the object set, never of a
     position, folding under a policy equals folding the sub-log of the
@@ -3322,6 +3346,7 @@ show that the parameter can do nothing but select.
     reordering. Which events count is a function of the object SET (law 42
     for a policy that reads the proof); law 25 is the other half, that no
     linear extension of the DAG reads differently.
+    `fold_laws.rs::standing_selects_events_and_not_positions`.
 
 Law 13 quantifies over the ENVIRONMENT, and it is what makes §7.1's compiler an
 optimisation rather than a second evaluator.
@@ -3377,6 +3402,8 @@ Laws 15 and 16 are §7.3's: care is a set, and recurrence reads it as of now.
     a tending dated later changes nothing it answers. On
     `core/tests/all/fold_laws.rs`'s generators, which draw `Tended` among the
     other kinds, and `core/tests/all/fpl_laws.rs`'s.
+    `fold_laws.rs::a_tending_changes_no_state_spec_or_content` and
+    `fpl_laws.rs::the_last_tending_is_read_as_of_now`.
 16. **Recurrence reads time as §7.3 says.** With the last tending of `x` at
     `s`, `Recur(x, anchor, term, pending)` at `s + d` equals `term` at
     `anchor + d`; with no tending at or before `now` it equals `pending` at
@@ -3389,6 +3416,7 @@ Laws 15 and 16 are §7.3's: care is a set, and recurrence reads it as of now.
     generators; and against `conformance/recur.py`, written BY HAND from
     these laws — `Tended` prints folded under the reference policy, a claimed
     pass among them, and exact term prints with readings to 1e-9.
+    `fpl_laws.rs::the_last_tending_is_read_as_of_now`.
 
 Law 17 is §3's: the tips are the objects, so a union of stores is a union of
 files.
@@ -4096,7 +4124,7 @@ description.
     move to its interior), with each fact asked for before and after every
     step, the kept tips and the kept order, or the refusal to order, equal
     those of a DAG read fresh from the same objects.
-    `dag.rs::tests::a_kept_fact_is_the_fresh_one`.
+    `dag_steps.rs::a_kept_fact_is_the_fresh_one`.
 
 Laws 60 to 63 are the record of a store's heads (§3), over generated
 scripts of writes by three handles of one store of record and of other

@@ -102,6 +102,9 @@ fn logs() -> Vec<Value> {
     each(&vectors("folds.py"), "logs").to_vec()
 }
 
+/// Laws 4 and 8: every log of `conformance/folds.py` folds to the reference's
+/// environment, specs, content, functions and `history_at`, so the history at a
+/// moment is the environment.
 #[test]
 fn every_log_folds_to_the_references_env_specs_content_flatten_and_history() {
     let logs = logs();
