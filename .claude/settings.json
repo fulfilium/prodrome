@@ -1,3 +1,4 @@
 {
+  "autoCompactWindow": 200000,
   "crossSessionInbound": "accept"
 }
