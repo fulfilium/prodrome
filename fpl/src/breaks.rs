@@ -8,6 +8,7 @@ use crate::fpl::{
     advance, delta_of_us, div_delta, eval, fulfillment, retreat, us_of, Closed, Env, Instant,
     Linked, Standing, Unknown,
 };
+use crate::reach::{reading, Reach};
 use prodrome_term::term::KernelF;
 
 /// Where a term changes slope, where it jumps, and whether knots there are the
@@ -27,6 +28,21 @@ impl Breaks {
         Breaks {
             exact: false,
             ..Breaks::default()
+        }
+    }
+
+    /// The breakpoints of a child, at the instants of the layer that reads it
+    /// at `reach`. A child that the layer reads at more than one instant, or
+    /// at an instant that depends on the environment, is sampled.
+    fn through(self, reach: Reach) -> Self {
+        match reach {
+            Reach::Same => self,
+            Reach::Moved(delta) => Breaks {
+                slopes: self.slopes.iter().map(|at| retreat(*at, delta)).collect(),
+                jumps: self.jumps.iter().map(|at| retreat(*at, delta)).collect(),
+                exact: self.exact,
+            },
+            Reach::Window(_) | Reach::Folded { .. } | Reach::Slid { .. } => Breaks::sampled(),
         }
     }
 
@@ -73,6 +89,7 @@ pub fn breakpoints(term: &Closed) -> Breaks {
 
 /// The breakpoints of one layer, from the breakpoints of its children.
 fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
+    let layer = reading(&layer).map(|(child, reach)| (child.0, child.1.clone().through(*reach)));
     match layer {
         KernelF::Least { terms } => least(terms),
         KernelF::Flat { .. } | KernelF::Absent => Breaks::default(),
@@ -108,18 +125,13 @@ fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
                 .sum::<Breaks>()
                 + transitions
         }
-        // Affine in the child.
+        // Affine in the child, which a `Shift` reads at its own instant plus the delta.
         KernelF::Offset {
             term: (_, term), ..
+        }
+        | KernelF::Shift {
+            term: (_, term), ..
         } => term,
-        KernelF::Shift {
-            delta,
-            term: (_, term),
-        } => Breaks {
-            slopes: term.slopes.iter().map(|at| retreat(*at, delta)).collect(),
-            jumps: term.jumps.iter().map(|at| retreat(*at, delta)).collect(),
-            exact: term.exact,
-        },
         KernelF::OffsetBy {
             delta: (_, delta),
             term: (_, term),
