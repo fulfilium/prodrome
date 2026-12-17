@@ -22,8 +22,9 @@ pub use prodrome_term::fpl::*;
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::schema::{self, Fields, Slot};
 pub use prodrome_term::term::Closed;
-use prodrome_term::term::{self as kernel, CurvePoint, KernelF};
+use prodrome_term::term::{CurvePoint, KernelF};
 
+use crate::reach::{reading, Reach};
 pub(crate) use span::within_instants;
 use span::{ratio, rem_euclid};
 
@@ -204,88 +205,82 @@ pub(crate) fn eval_layer<A, E>(
     env: &Env,
     read: &mut impl FnMut(&A, Instant) -> Result<Option<f64>, E>,
 ) -> Result<Option<f64>, E> {
-    Ok(match layer {
-        KernelF::Flat { value } => Some(*value),
+    let mut here = |(child, reach): (&A, Reach)| read(child, reach.first(now));
+    // The piece in force is one lookup; `reading` would copy the whole schedule.
+    if let KernelF::Piecewise(schedule) = layer {
+        return here((schedule.at(now), Reach::Same));
+    }
+    Ok(match reading(layer) {
+        KernelF::Flat { value } => Some(value),
         KernelF::Decay {
             start,
             end,
             end_date,
             lead_up,
             start_date,
-        } => Some(eval_decay(
-            *start,
-            *end,
-            *end_date,
-            *lead_up,
-            *start_date,
-            now,
-        )),
-        KernelF::Curve { points } => Some(eval_curve(points, now)),
+        } => Some(eval_decay(start, end, end_date, lead_up, start_date, now)),
+        KernelF::Curve { points } => Some(eval_curve(&points, now)),
         KernelF::Absent => None,
         KernelF::Conj { terms, p } => {
-            let vs = terms
-                .iter()
-                .map(|t| read(t, now))
-                .collect::<Result<Vec<_>, _>>()?;
-            conj(&vs, *p)
+            let vs = terms.into_iter().map(here).collect::<Result<Vec<_>, _>>()?;
+            conj(&vs, p)
         }
-        KernelF::Least { terms } => least(terms.iter().map(|t| read(t, now)))?,
+        KernelF::Least { terms } => least(terms.into_iter().map(here))?,
         KernelF::Mean { members, p } => {
             let members = members
-                .iter()
-                .map(|member| Ok((member.weight, read(&member.term, now)?)))
+                .into_iter()
+                .map(|member| Ok((member.weight, here(member.term)?)))
                 .collect::<Result<Vec<_>, _>>()?;
-            mean(members, *p)
+            mean(members, p)
         }
-        KernelF::Offset { delta, term } => read(term, now)?.map(|x| offset(x, *delta)),
+        KernelF::Offset { delta, term } => here(term)?.map(|x| offset(x, delta)),
         // An absent gate is no gate; an absent body is `∅`.
-        KernelF::Gate { gate, body } => match read(body, now)? {
+        KernelF::Gate { gate, body } => match here(body)? {
             None => None,
-            Some(body) => Some(read(gate, now)?.map_or(body, |gate| (1.0 - gate).max(body))),
+            Some(body) => Some(here(gate)?.map_or(body, |gate| (1.0 - gate).max(body))),
         },
-        KernelF::Shift { delta, term } => read(term, advance(now, *delta))?,
-        KernelF::Within { window, p, term } => {
-            let vs = within_instants(now, *window)
-                .map(|at| read(term, at))
+        KernelF::Shift { term, .. } | KernelF::Periodic { term, .. } => here(term)?,
+        KernelF::Within {
+            term: (child, reach),
+            p,
+            ..
+        } => {
+            let vs = reach
+                .instants(now)
+                .map(|at| read(child, at))
                 .collect::<Result<Vec<_>, _>>()?;
-            conj(&vs, *p)
+            conj(&vs, p)
         }
-        KernelF::Importance { w, term } => read(term, now)?.map(|x| x.powf(*w)),
+        KernelF::Importance { w, term } => here(term)?.map(|x| x.powf(w)),
         // A conflict reads as its most urgent candidate.
         KernelF::After {
             event,
-            anchor,
-            term,
+            term: (term, reach),
             pending,
             ..
-        } => least(bound(env, event, now).map(|binding| match binding {
-            None => read(pending, now),
+        } => least(bound(env, &event, now).map(|binding| match binding {
+            None => here(pending),
             // The body slides by the slippage: authored against `anchor`,
             // re-anchored to the actual completion.
-            Some(Outcome::Completed(done)) => read(term, retreat(now, done - *anchor)),
+            Some(Outcome::Completed(done)) => here((term, reach.slid(done))),
             // Moot AS PRICING — reporting must surface it (§7, After).
             Some(Outcome::Cancelled(_)) => Ok(Some(1.0)),
         }))?,
         KernelF::Recur {
             todo,
-            anchor,
-            term,
+            term: (term, reach),
             pending,
-        } => match last_tended(env, todo, now) {
-            None => read(pending, now)?,
+            ..
+        } => match last_tended(env, &todo, now) {
+            None => here(pending)?,
             // After's slide, from the last pass instead of the completion.
-            Some(tended) => read(term, retreat(now, tended - *anchor))?,
+            Some(tended) => here((term, reach.slid(tended)))?,
         },
-        KernelF::Periodic {
-            period,
-            anchor,
-            term,
-        } => read(term, phase(*period, *anchor, now))?,
-        KernelF::Piecewise(schedule) => read(schedule.at(now), now)?,
+        KernelF::Piecewise(schedule) => here(*schedule.at(now))?,
         // An absent offset is no offset; an absent term is `∅`.
-        KernelF::OffsetBy { delta, term } => match read(term, now)? {
+        KernelF::OffsetBy { delta, term } => match here(term)? {
             None => None,
-            Some(x) => Some(read(delta, now)?.map_or(x, |delta| offset(x, delta))),
+            Some(x) => Some(here(delta)?.map_or(x, |delta| offset(x, delta))),
         },
     })
 }
@@ -438,121 +433,41 @@ pub fn explained(term: &Closed, now: Instant, env: &Env) -> Explanation {
 fn explain(term: &Closed, now: Instant, env: &Env) -> Explanation {
     let value = eval(term, now, env);
     let mut notes = scalar_notes(term);
-    let node: KernelF<Explanation> = match term.out() {
-        KernelF::Flat { value } => KernelF::Flat { value: *value },
-        KernelF::Decay {
-            start,
-            end,
-            end_date,
-            lead_up,
-            start_date,
-        } => KernelF::Decay {
-            start: *start,
-            end: *end,
-            end_date: *end_date,
-            lead_up: *lead_up,
-            start_date: *start_date,
-        },
-        KernelF::Curve { points } => KernelF::Curve {
-            points: points.clone(),
-        },
-        KernelF::Conj { terms, p } => {
-            let kids: Vec<Explanation> = terms.iter().map(|t| explain(t, now, env)).collect();
-            // An absent member bears no share, and a conjunction with no value apportions nothing.
-            if let Some(value) = value {
-                let vs: Vec<f64> = kids.iter().filter_map(|k| k.value).collect();
-                notes.insert(
-                    "certifies".into(),
-                    Note::One(Scalar::Float(min_fulfillment(value, vs.len(), *p))),
-                );
-                let mut shares = member_shares(&vs, *p).into_iter();
-                notes.insert(
-                    "shares".into(),
-                    Note::Many(
-                        kids.iter()
-                            .map(|k| {
-                                Scalar::Float(match k.value {
-                                    Some(_) => shares.next().expect("one share per value"),
-                                    None => 0.0,
-                                })
-                            })
-                            .collect(),
-                    ),
-                );
-            }
-            KernelF::Conj { terms: kids, p: *p }
-        }
-        KernelF::Least { terms } => KernelF::Least {
-            terms: terms.iter().map(|t| explain(t, now, env)).collect(),
-        },
-        KernelF::Mean { members, p } => KernelF::Mean {
-            members: members
-                .iter()
-                .map(|member| kernel::Member {
-                    weight: member.weight,
-                    term: explain(&member.term, now, env),
-                })
-                .collect(),
-            p: *p,
-        },
-        KernelF::Offset { delta, term } => KernelF::Offset {
-            delta: *delta,
-            term: explain(term, now, env),
-        },
-        KernelF::Importance { w, term } => KernelF::Importance {
-            w: *w,
-            term: explain(term, now, env),
-        },
-        KernelF::Gate { gate, body } => KernelF::Gate {
-            gate: explain(gate, now, env),
-            body: explain(body, now, env),
-        },
-        KernelF::OffsetBy { delta, term } => KernelF::OffsetBy {
-            delta: explain(delta, now, env),
-            term: explain(term, now, env),
-        },
-        KernelF::Shift { delta, term } => KernelF::Shift {
-            delta: *delta,
-            term: explain(term, advance(now, *delta), env),
-        },
-        KernelF::Within { window, p, term } => {
-            // The peak is over the samples that have a value, as the mean is; with none, `now`.
-            let sampled: Vec<(Instant, f64)> = within_instants(now, *window)
-                .filter_map(|t| eval(term, t, env).map(|v| (t, v)))
-                .collect();
-            let vs: Vec<f64> = sampled.iter().map(|(_, v)| *v).collect();
-            let shares = member_shares(&vs, *p);
-            // `max(range(n), key=…)` keeps the FIRST maximal index.
-            let mut peak = 0usize;
-            for (i, s) in shares.iter().enumerate() {
-                if *s > shares[peak] {
-                    peak = i;
-                }
-            }
-            let at = match sampled.get(peak) {
-                Some((at, _)) => {
-                    notes.insert("peakAt".into(), iso_note(*at));
-                    notes.insert("peakShare".into(), Note::One(Scalar::Float(shares[peak])));
-                    *at
-                }
-                None => now,
+    let layer = reading(term.out());
+    // Each child explained at its own reach, except the child that the layer
+    // reads at the instant `away`: the peak sample of a `Within`, and the
+    // slide of `After`, `Recur` and `Periodic`.
+    let through = |away: Instant| {
+        layer.map(|(child, reach)| {
+            let at = match reach {
+                Reach::Window(_) | Reach::Slid { .. } | Reach::Folded { .. } => away,
+                Reach::Same | Reach::Moved(_) => reach.first(now),
             };
-            KernelF::Within {
-                window: *window,
-                p: *p,
-                term: explain(term, at, env),
+            explain(child, at, env)
+        })
+    };
+    let node = match &layer {
+        KernelF::Conj { p, .. } => {
+            let node = through(now);
+            if let (Some(value), KernelF::Conj { terms: kids, .. }) = (value, &node) {
+                conj_notes(&mut notes, value, kids, *p);
             }
+            node
         }
+        KernelF::Within {
+            p,
+            term: (child, reach),
+            ..
+        } => through(peak(&mut notes, child, *reach, *p, now, env)),
         KernelF::After {
             event,
-            anchor,
-            term,
-            pending,
-            needs,
+            term: (child, reach),
+            pending: (pending, _),
+            ..
         } => {
             let reading = |binding: &Option<Outcome>| match binding {
                 None => eval(pending, now, env),
-                Some(Outcome::Completed(done)) => eval(term, retreat(now, *done - *anchor), env),
+                Some(Outcome::Completed(done)) => eval(child, reach.slid(*done).first(now), env),
                 Some(Outcome::Cancelled(_)) => Some(1.0),
             };
             let urgent = bound(env, event, now)
@@ -565,74 +480,126 @@ fn explain(term: &Closed, now: Instant, env: &Env) -> Explanation {
             let (label, at) = match urgent {
                 None => ("pending", now),
                 // The slippage the parent applied.
-                Some(Outcome::Completed(done)) => ("completed", retreat(now, done - *anchor)),
+                Some(Outcome::Completed(done)) => ("completed", reach.slid(done).first(now)),
                 Some(Outcome::Cancelled(_)) => ("cancelled", now),
             };
             notes.insert("bound".into(), Note::One(Scalar::Text(label.to_string())));
-            KernelF::After {
-                event: event.clone(),
-                anchor: *anchor,
-                term: explain(term, at, env),
-                pending: explain(pending, now, env),
-                needs: *needs,
-            }
+            through(at)
         }
         KernelF::Recur {
             todo,
-            anchor,
-            term,
-            pending,
-        } => {
-            let at = match last_tended(env, todo, now) {
-                None => {
-                    notes.insert("bound".into(), Note::One(Scalar::Text("pending".into())));
-                    now
-                }
-                Some(tended) => {
-                    notes.insert("bound".into(), Note::One(Scalar::Text("tended".into())));
-                    notes.insert("tended".into(), iso_note(tended));
-                    notes.insert(
-                        "agoHours".into(),
-                        Note::One(Scalar::Float(hours(now - tended))),
-                    );
-                    retreat(now, tended - *anchor)
-                }
-            };
-            KernelF::Recur {
-                todo: todo.clone(),
-                anchor: *anchor,
-                term: explain(term, at, env),
-                pending: explain(pending, now, env),
+            term: (_, reach),
+            ..
+        } => match last_tended(env, todo, now) {
+            None => {
+                notes.insert("bound".into(), Note::One(Scalar::Text("pending".into())));
+                through(now)
             }
-        }
+            Some(tended) => {
+                notes.insert("bound".into(), Note::One(Scalar::Text("tended".into())));
+                notes.insert("tended".into(), iso_note(tended));
+                notes.insert(
+                    "agoHours".into(),
+                    Note::One(Scalar::Float(hours(now - tended))),
+                );
+                through(reach.slid(tended).first(now))
+            }
+        },
         KernelF::Periodic {
-            period,
             anchor,
-            term,
+            term: (_, reach),
+            ..
         } => {
-            let at = phase(*period, *anchor, now);
+            let at = reach.first(now);
             notes.insert("cycleStart".into(), iso_note(retreat(now, at - *anchor)));
-            KernelF::Periodic {
-                period: *period,
-                anchor: *anchor,
-                term: explain(term, at, env),
-            }
+            through(at)
         }
         KernelF::Piecewise(schedule) => {
-            let (since, in_f) = schedule.since(now);
-            let pieces = schedule.knots().len();
-            notes.insert("pieces".into(), Note::One(Scalar::Int(pieces as i64)));
+            let (since, _) = schedule.since(now);
+            notes.insert(
+                "pieces".into(),
+                Note::One(Scalar::Int(schedule.knots().len() as i64)),
+            );
             notes.insert(
                 "since".into(),
                 Note::One(Scalar::Text(since.map(iso).unwrap_or_default())),
             );
-            KernelF::Piecewise(Schedule::constant(explain(in_f, now, env)))
+            KernelF::Piecewise(Schedule::constant(explain(schedule.at(now).0, now, env)))
         }
-        KernelF::Absent => KernelF::Absent,
+        KernelF::Flat { .. }
+        | KernelF::Decay { .. }
+        | KernelF::Curve { .. }
+        | KernelF::Least { .. }
+        | KernelF::Mean { .. }
+        | KernelF::Offset { .. }
+        | KernelF::Gate { .. }
+        | KernelF::Shift { .. }
+        | KernelF::Importance { .. }
+        | KernelF::OffsetBy { .. }
+        | KernelF::Absent => through(now),
     };
     Explanation {
         value,
         notes,
         node: Box::new(node),
+    }
+}
+
+/// The notes of a `Conj` that has a value: the floor that it certifies for
+/// its worst member, and the share of each member. An absent member bears no
+/// share.
+fn conj_notes(notes: &mut BTreeMap<String, Note>, value: f64, kids: &[Explanation], p: f64) {
+    let vs: Vec<f64> = kids.iter().filter_map(|k| k.value).collect();
+    notes.insert(
+        "certifies".into(),
+        Note::One(Scalar::Float(min_fulfillment(value, vs.len(), p))),
+    );
+    let mut shares = member_shares(&vs, p).into_iter();
+    notes.insert(
+        "shares".into(),
+        Note::Many(
+            kids.iter()
+                .map(|k| {
+                    Scalar::Float(match k.value {
+                        Some(_) => shares.next().expect("one share per value"),
+                        None => 0.0,
+                    })
+                })
+                .collect(),
+        ),
+    );
+}
+
+/// The sample of a `Within` at which its child bears the greatest share, and
+/// the notes of that sample. The peak is over the samples that have a value,
+/// as the mean is; with none, it is `now`.
+fn peak(
+    notes: &mut BTreeMap<String, Note>,
+    child: &Closed,
+    reach: Reach,
+    p: f64,
+    now: Instant,
+    env: &Env,
+) -> Instant {
+    let sampled: Vec<(Instant, f64)> = reach
+        .instants(now)
+        .filter_map(|t| eval(child, t, env).map(|v| (t, v)))
+        .collect();
+    let vs: Vec<f64> = sampled.iter().map(|(_, v)| *v).collect();
+    let shares = member_shares(&vs, p);
+    // `max(range(n), key=…)` keeps the FIRST maximal index.
+    let mut peak = 0usize;
+    for (i, s) in shares.iter().enumerate() {
+        if *s > shares[peak] {
+            peak = i;
+        }
+    }
+    match sampled.get(peak) {
+        Some((at, _)) => {
+            notes.insert("peakAt".into(), iso_note(*at));
+            notes.insert("peakShare".into(), Note::One(Scalar::Float(shares[peak])));
+            *at
+        }
+        None => now,
     }
 }

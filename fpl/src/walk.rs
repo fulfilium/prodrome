@@ -57,7 +57,9 @@ impl Read {
     fn of(self, reach: Reach) -> Read {
         match reach {
             Reach::Same => self,
-            Reach::Moved(_) | Reach::Window(_) | Reach::Anchored(_) => Read::Moved,
+            Reach::Moved(_) | Reach::Window(_) | Reach::Folded { .. } | Reach::Slid { .. } => {
+                Read::Moved
+            }
         }
     }
 
