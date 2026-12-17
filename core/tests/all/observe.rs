@@ -9,14 +9,14 @@ use std::num::NonZeroU32;
 
 use crate::common::horizon::a_cut;
 use crate::common::terms::{
-    a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok, Kinds,
+    a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok, Kinds, EVENTS,
 };
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Outcome};
 use prodrome::observe::{
     next_change, next_change_before, observed, NextChange, Observation, Rounding,
 };
-use prodrome::term::Term;
+use prodrome::term::{KernelF, Term};
 use proptest::prelude::*;
 
 fn an_observation() -> impl Strategy<Value = Observation> {
@@ -270,6 +270,218 @@ proptest! {
         let answer = next_change_before(&term, now, &env, observation, Some(before));
         cut.agrees(plain, answer, before)?;
         prop_assert_eq!(next_change_before(&term, now, &env, observation, None), plain);
+    }
+}
+
+// --- Law 229: a term cut to the instants from `now` on reads as the term
+
+/// Each knot of each `Piecewise` of `term`, at any depth, and each anchor of a
+/// layer that reads its child from the anchor on: the instants where a cut
+/// can go wrong.
+fn edges(term: &Closed) -> Vec<Instant> {
+    term.cata(|layer: KernelF<Vec<Instant>>| {
+        let own: Vec<Instant> = match &layer {
+            KernelF::Piecewise(schedule) => schedule.knots().iter().map(|(at, _)| *at).collect(),
+            KernelF::After { anchor, .. }
+            | KernelF::Recur { anchor, .. }
+            | KernelF::Periodic { anchor, .. } => vec![*anchor],
+            KernelF::Flat { .. }
+            | KernelF::Decay { .. }
+            | KernelF::Curve { .. }
+            | KernelF::Absent
+            | KernelF::Conj { .. }
+            | KernelF::Least { .. }
+            | KernelF::Mean { .. }
+            | KernelF::Offset { .. }
+            | KernelF::Gate { .. }
+            | KernelF::OffsetBy { .. }
+            | KernelF::Shift { .. }
+            | KernelF::Within { .. }
+            | KernelF::Importance { .. } => Vec::new(),
+        };
+        layer
+            .children()
+            .into_iter()
+            .flatten()
+            .copied()
+            .chain(own)
+            .collect()
+    })
+}
+
+/// A term with history: a `Piecewise` of several pieces, under the layers
+/// that read a child at other instants than their own (`Shift` back,
+/// `Within`, `Periodic`, and the `term` branch of `After` and `Recur`), and
+/// under pointwise layers, up to three levels. The instants lie on a narrow
+/// grid, so that a layer often reads a piece that ends before `now`.
+fn a_history_term() -> impl Strategy<Value = Term> {
+    let near = || -48i64..48;
+    let history = (
+        a_closed_leaf(),
+        prop::collection::btree_set(near(), 1..5),
+        prop::collection::vec(a_closed_leaf(), 4),
+    )
+        .prop_map(|(head, ats, pieces)| {
+            ok(fpl::mk_piecewise(
+                head,
+                ats.into_iter()
+                    .zip(pieces)
+                    .map(|(at, piece)| (moment(at), piece))
+                    .collect(),
+            ))
+        });
+    history.prop_recursive(3, 12, 2, move |inner| {
+        prop_oneof![
+            (
+                prop::sample::select(EVENTS.to_vec()),
+                near(),
+                inner.clone(),
+                inner.clone()
+            )
+                .prop_map(|(e, a, t, p)| ok(fpl::mk_after(
+                    e.to_string(),
+                    moment(a),
+                    t,
+                    p,
+                    None
+                ))),
+            (
+                prop::sample::select(EVENTS.to_vec()),
+                near(),
+                inner.clone(),
+                inner.clone()
+            )
+                .prop_map(|(e, a, t, p)| ok(fpl::mk_recur(
+                    e.to_string(),
+                    moment(a),
+                    t,
+                    p
+                ))),
+            (1i64..96, near(), inner.clone()).prop_map(|(p, a, t)| ok(fpl::mk_periodic(
+                Duration::hours(p),
+                moment(a),
+                t
+            ))),
+            (-96i64..=0, inner.clone()).prop_map(|(h, t)| ok(fpl::mk_shift(Duration::hours(h), t))),
+            (1i64..24, inner.clone()).prop_map(|(w, t)| ok(fpl::mk_within(
+                Duration::hours(w),
+                -1.0,
+                t
+            ))),
+            prop::collection::vec(inner, 1..3).prop_map(|ts| ok(fpl::mk_least(ts))),
+        ]
+    })
+}
+
+/// Each of `EVENTS` completed, cancelled or tended near the instants of
+/// [`a_history_term`], or as [`an_env`] draws it.
+fn a_near_env() -> impl Strategy<Value = Env> {
+    let near = || -48i64..48;
+    prop_oneof![
+        1 => an_env().boxed(),
+        2 => (
+            prop::collection::vec(prop::option::of((any::<bool>(), near())), 3),
+            prop::collection::vec(prop::collection::btree_set(near(), 0..3), 3),
+        )
+            .prop_map(|(bound, tended)| {
+                let mut env = Env::new();
+                for ((name, bound), tendings) in EVENTS.iter().zip(bound).zip(tended) {
+                    if let Some((completed, at)) = bound {
+                        let outcome = if completed {
+                            Outcome::Completed(moment(at))
+                        } else {
+                            Outcome::Cancelled(moment(at))
+                        };
+                        env.outcomes.insert((*name).to_string(), [Some(outcome)].into());
+                    }
+                    if !tendings.is_empty() {
+                        env.tended.insert(
+                            (*name).to_string(),
+                            tendings.into_iter().map(moment).collect(),
+                        );
+                    }
+                }
+                env
+            })
+            .boxed(),
+    ]
+}
+
+/// An instant a microsecond before, at, or a microsecond after one of
+/// `edges`, or one of [`an_instant`] where `edges` is empty or the draw
+/// says so.
+#[derive(Debug, Clone)]
+enum Near {
+    Edge(prop::sample::Index, i64),
+    Any(Instant),
+}
+
+fn a_near() -> impl Strategy<Value = Near> {
+    prop_oneof![
+        3 => (any::<prop::sample::Index>(), -1i64..=1).prop_map(|(i, us)| Near::Edge(i, us)),
+        1 => an_instant().prop_map(Near::Any),
+    ]
+}
+
+impl Near {
+    fn at(&self, edges: &[Instant]) -> Instant {
+        match self {
+            Near::Edge(index, us) if !edges.is_empty() => {
+                *index.get(edges) + Duration::microseconds(*us)
+            }
+            Near::Edge(_, _) => moment(0),
+            Near::Any(at) => *at,
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 229: the cut of a term to the instants from `now` on reads as the
+    /// term at each instant `t` from `now` on, against each environment. The
+    /// cut of that cut at `t` is the cut of the term at `t`. So `observed`,
+    /// `next_change` and the bound search with a horizon answer from `t` for
+    /// the cut as for the term. Terms of every constructor with `Piecewise`
+    /// at any depth, and `now` and `t` before, at and after each knot and
+    /// anchor.
+    #[test]
+    fn a_term_cut_from_now_reads_as_the_term_from_now(
+        term in prop_oneof![a_sampled_term(), a_history_term()],
+        env in a_near_env(),
+        observation in an_observation(),
+        now in a_near(),
+        later in prop::collection::vec(a_near(), 1..4),
+        cut in a_cut(),
+    ) {
+        let whole = closed(&term);
+        let edges = edges(&whole);
+        let now = now.at(&edges);
+        let onward = fpl::onward(&whole, now);
+        let one = Duration::microseconds(1);
+        let mut instants: Vec<Instant> = later.iter().map(|near| near.at(&edges)).collect();
+        instants.push(now);
+        for t in instants.into_iter().filter(|t| *t >= now) {
+            for at in [t, t + one, t + Duration::hours(1)] {
+                prop_assert_eq!(
+                    fpl::fulfillment(&onward, at, &env),
+                    fpl::fulfillment(&whole, at, &env),
+                    "at {} from {}", at, now
+                );
+            }
+            prop_assert_eq!(fpl::onward(&onward, t), fpl::onward(&whole, t), "cut at {} then {}", now, t);
+            prop_assert_eq!(
+                observed(&onward, t, &env, observation),
+                observed(&whole, t, &env, observation)
+            );
+            let plain = next_change(&whole, t, &env, observation);
+            prop_assert_eq!(next_change(&onward, t, &env, observation), plain);
+            let before = Some(cut.before(plain, t));
+            prop_assert_eq!(
+                next_change_before(&onward, t, &env, observation, before),
+                next_change_before(&whole, t, &env, observation, before)
+            );
+        }
     }
 }
 

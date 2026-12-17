@@ -8,6 +8,25 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: `observe` reads a term from the instant that it asks about
+
+- **`fpl::onward(term, from)` cuts a closed term to the instants from
+  `from` on.** The result reads as the term at each instant at or after
+  `from` (SPEC §7, "From an instant on", law 229). It leaves out each piece
+  of a `Piecewise` that no such instant reads, and it does not visit a piece
+  that it leaves out. `observe::next_change`, `next_change_before`,
+  `observed`, `linked_next_change`, `linked_next_change_before` and
+  `linked_observed` cut the term first. A term that keeps a long history of
+  past pieces now costs these functions what its present and future cost.
+  The bench `cargo bench -p prodrome-core --bench observe_history` shows a
+  group of ten children with 60 rewrites each: `observed` falls from about
+  12 ms to 0.15 ms, and the bound search from about 145 ms to 0.36 ms.
+- A past piece off the exact fragment no longer makes an answer a bound. So
+  `observed` gives a schedule, and `next_change` gives an exact answer, for
+  a term whose pieces from `now` on are all on the exact fragment. Each such
+  answer is the next step of the value (law 38). No stored byte changes, and
+  the hash of a term does not change.
+
 ### Added: `rewrite` moves the objects of a store in place
 
 - **`prodrome_store::rewrite::rewrite(store, plan, map, sign)` rewrites a

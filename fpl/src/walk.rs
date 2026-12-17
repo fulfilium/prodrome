@@ -12,6 +12,7 @@ use crate::fpl::Instant;
 use crate::lack::Lack;
 use crate::link::Links;
 use crate::node::{Node, Prodrome};
+use crate::reach::{reaches, Reach, Reads};
 use crate::stores::Stores;
 #[cfg(feature = "oracle")]
 use crate::unknown::Unknown;
@@ -31,82 +32,33 @@ pub enum Read {
 }
 
 /// A layer of the kernel as a walk reads it: the schedule of a `Piecewise`,
-/// whose branches the caller reads, or the layer with each child paired
-/// with its mode.
-pub(crate) enum Modes<'a, A> {
-    /// A `Piecewise`. The mode decides which of its branches count, so the
-    /// caller reads them, and each branch keeps the parent's mode.
-    Pieces(&'a Schedule<A>),
-    /// Any other layer, with each child paired with the mode in which the
-    /// walk reads it.
-    Children(KernelF<(&'a A, Read)>),
-}
+/// whose branches the caller reads, and each branch keeps the parent's mode,
+/// or the layer with each child paired with the mode in which the walk reads
+/// it.
+pub(crate) type Modes<'a, A> = Reads<'a, A, Read>;
 
 impl Read {
     /// `layer` as a walk in mode `self` reads it
-    /// (`docs/design-loops-heal.md`, section 1.2). The child of `Shift`,
-    /// `Within` and `Periodic`, and the `term` branch of `After` and `Recur`,
-    /// are read in mode every piece. The `pending` branch of `After` and
-    /// `Recur` is read at the instant of its parent, so it keeps the parent's
-    /// mode, as every other child does. A `Piecewise` is the caller's to
-    /// read.
+    /// (`docs/design-loops-heal.md`, section 1.2). A child that the layer
+    /// reads at the layer's own instant ([`Reach::Same`]) keeps the parent's
+    /// mode. Every other child is read in mode every piece: the child of
+    /// `Shift`, `Within` and `Periodic`, and the `term` branch of `After` and
+    /// `Recur`. A `Piecewise` is the caller's to read.
     pub(crate) fn modes<A>(self, layer: &KernelF<A>) -> Modes<'_, A> {
-        Modes::Children(match layer {
-            KernelF::Piecewise(schedule) => return Modes::Pieces(schedule),
-            KernelF::Shift { delta, term } => KernelF::Shift {
-                delta: *delta,
-                term: (term, Read::Moved),
-            },
-            KernelF::Within { window, p, term } => KernelF::Within {
-                window: *window,
-                p: *p,
-                term: (term, Read::Moved),
-            },
-            KernelF::Periodic {
-                period,
-                anchor,
-                term,
-            } => KernelF::Periodic {
-                period: *period,
-                anchor: *anchor,
-                term: (term, Read::Moved),
-            },
-            KernelF::After {
-                event,
-                anchor,
-                term,
-                pending,
-                needs,
-            } => KernelF::After {
-                event: event.clone(),
-                anchor: *anchor,
-                term: (term, Read::Moved),
-                pending: (pending, self),
-                needs: *needs,
-            },
-            KernelF::Recur {
-                todo,
-                anchor,
-                term,
-                pending,
-            } => KernelF::Recur {
-                todo: todo.clone(),
-                anchor: *anchor,
-                term: (term, Read::Moved),
-                pending: (pending, self),
-            },
-            layer @ (KernelF::Flat { .. }
-            | KernelF::Decay { .. }
-            | KernelF::Curve { .. }
-            | KernelF::Absent
-            | KernelF::Conj { .. }
-            | KernelF::Least { .. }
-            | KernelF::Mean { .. }
-            | KernelF::Offset { .. }
-            | KernelF::Importance { .. }
-            | KernelF::Gate { .. }
-            | KernelF::OffsetBy { .. }) => layer.map(|child| (child, self)),
-        })
+        match reaches(layer) {
+            Reads::Pieces(schedule) => Reads::Pieces(schedule),
+            Reads::Children(layer) => {
+                Reads::Children(layer.map(|(child, reach)| (*child, self.of(*reach))))
+            }
+        }
+    }
+
+    /// The mode of a child that a layer read in mode `self` reads at `reach`.
+    fn of(self, reach: Reach) -> Read {
+        match reach {
+            Reach::Same => self,
+            Reach::Moved(_) | Reach::Window(_) | Reach::Anchored(_) => Read::Moved,
+        }
     }
 
     /// The branches of `schedule` that a walk in mode `self` at `at` reads:

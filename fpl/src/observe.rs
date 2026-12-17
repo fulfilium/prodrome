@@ -9,8 +9,8 @@ use chrono::{Duration, Timelike};
 
 use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{
-    advance, delta_of_us, div_delta, eval, mean, offset, phase, power_mean, retreat, us_of, Closed,
-    Delta, Env, Instant, Linked, Outcome, Standing, Unknown, LAST, WITHIN_SAMPLES,
+    advance, delta_of_us, div_delta, eval, mean, offset, onward, phase, power_mean, retreat, us_of,
+    Closed, Delta, Env, Instant, Linked, Outcome, Standing, Unknown, LAST, WITHIN_SAMPLES,
 };
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::KernelF;
@@ -178,6 +178,10 @@ pub fn next_change(term: &Closed, now: Instant, env: &Env, observation: Observat
 /// So for every answer `held` at `before`, `held.sooner(answer)` equals
 /// `held.sooner(plain)`, including its `exact` flag where `plain` falls at
 /// `before` (law 200).
+///
+/// The function reads the term cut to the instants from `now` on
+/// ([`onward`]), so a piece of the term that no instant from `now` on reads
+/// adds no cost and does not take the term off the exact fragment (law 229).
 #[must_use]
 pub fn next_change_before(
     term: &Closed,
@@ -186,13 +190,14 @@ pub fn next_change_before(
     observation: Observation,
     before: Option<Instant>,
 ) -> NextChange {
-    if let Some(observed) = observed(term, now, env, observation) {
+    let term = onward(term, now);
+    if let Some(observed) = observed_onward(&term, now, env, observation) {
         NextChange {
             at: observed.next_change(now),
             exact: true,
         }
     } else {
-        bounded(term, now, env, observation, before)
+        bounded(&term, now, env, observation, before)
     }
 }
 
@@ -200,11 +205,22 @@ pub fn next_change_before(
 /// `observation ∘ ⟦term⟧(·, env)` on `[from, ∞)`, with a knot at every later
 /// microsecond where the value changes.
 ///
-/// `None` off the exact fragment, where only the bound of [`next_change`] is
-/// known. The function reads each breakpoint on its own, because a jump or a
+/// `None` where the term cut to the instants from `from` on ([`onward`]) is
+/// off the exact fragment, where only the bound of [`next_change`] is known.
+/// The function reads each breakpoint on its own, because a jump or a
 /// crossing lands on it.
 #[must_use]
 pub fn observed(
+    term: &Closed,
+    from: Instant,
+    env: &Env,
+    observation: Observation,
+) -> Option<Schedule<Option<u32>>> {
+    observed_onward(&onward(term, from), from, env, observation)
+}
+
+/// [`observed`] of a term that [`onward`] cut at `from`.
+fn observed_onward(
     term: &Closed,
     from: Instant,
     env: &Env,
@@ -321,8 +337,9 @@ pub fn linked_next_change_before(
 /// What `observation` sees of `linked` from `from` on, as a step function
 /// with a knot wherever the seen value changes: [`observed`] of the closed
 /// term on each `Term` stretch, joined with the stretches of the schedule.
-/// `None` where the closed term of a stretch that reaches past `from` is
-/// off the exact fragment.
+/// `None` where the closed term of a stretch that reaches past `from`, cut to
+/// the instants from the later of `from` and the start of the stretch
+/// ([`onward`]), is off the exact fragment.
 #[must_use]
 pub fn linked_observed(
     linked: &Linked,
@@ -333,29 +350,26 @@ pub fn linked_observed(
     let stretch = |start: Instant, standing: &Standing| -> Option<Schedule<Seen>> {
         match standing {
             Standing::Term(closed) => {
-                Some(observed(closed, start.max(from), env, observation)?.map(Seen::Value))
+                Some(observed(closed, start, env, observation)?.map(Seen::Value))
             }
             Standing::OnLoop => Some(Schedule::constant(Seen::Value(None))),
             Standing::Unknown(nodes) => Some(Schedule::constant(Seen::Unknown(nodes.clone()))),
         }
     };
-    let schedule = linked.schedule();
-    let (since, standing) = schedule.since(from);
-    let head = stretch(since.unwrap_or(from), standing)?;
-    let knots = schedule
-        .knots()
-        .iter()
-        .filter(|(at, _)| *at > from)
-        .map(|(at, standing)| Some((*at, stretch(*at, standing)?)))
-        .collect::<Option<BTreeMap<Instant, Schedule<Seen>>>>()?;
-    Some(Schedule::of(head, knots).join().normal())
+    let stretches = linked
+        .schedule()
+        .onward(from)
+        .traverse(|(start, standing)| stretch(*start, standing).ok_or(()))
+        .ok()?;
+    Some(stretches.join().normal())
 }
 
 /// How far ahead, in powers of two of a microsecond, the conservative search
 /// looks: 2⁵⁵ µs is about 1142 years.
 const HORIZON: u32 = 55;
 
-/// The conservative answer: the first microsecond `t` at which the enclosure
+/// The conservative answer, for a term that [`onward`] cut at `now`: the
+/// first microsecond `t` at which the enclosure
 /// over `[now, t]` is not one observed value, found by doubling and then
 /// bisection. Sound whatever the enclosure's tightness: the answer `t` is
 /// returned only where `[now, t − 1µs]` was proved one value, or `t` is the

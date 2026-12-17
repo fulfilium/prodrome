@@ -159,6 +159,22 @@ impl<A> Schedule<A> {
         }
     }
 
+    /// The schedule from `t` on, each value paired with the first instant at
+    /// which the result reads it: the value in force at `t` as the head,
+    /// paired with `t`, then each knot after `t`, paired with its own
+    /// instant. At each instant at or after `t`, the result reads the value
+    /// that this schedule reads. The knots at or before `t` are not read.
+    pub fn onward(&self, t: Instant) -> Schedule<(Instant, &A)> {
+        let after = self.knots.partition_point(|(at, _)| *at <= t);
+        Schedule {
+            head: (t, self.at(t)),
+            knots: self.knots[after..]
+                .iter()
+                .map(|(at, value)| (*at, (*at, value)))
+                .collect(),
+        }
+    }
+
     /// The value from the last knot on, for ever after.
     pub fn last(&self) -> &A {
         self.knots.last().map_or(&self.head, |(_, value)| value)
