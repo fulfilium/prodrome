@@ -10,6 +10,11 @@ must name a law that the SPEC holds. The script checks these facts:
 - Each law item has the number that a Markdown renderer shows for it. A
   renderer numbers a list from its first item, so an item written out of
   order shows another number than the one that the text cites.
+- Each live law of section 9 names a Rust or Python file, so that a reader
+  can find its test or vector. A law whose text starts with `**Retired.**`
+  needs none.
+- Each reference `file.rs::name` in a live law names a function `name`
+  that a tracked file called `file.rs` defines.
 - Each "law N" in a tracked text file of the repository (also "laws N, M",
   "laws N to M", "law_N" in a test name) names a number that section 9
   holds, or a number in `RESERVED`.
@@ -139,6 +144,51 @@ def cited_numbers(span):
     return numbers
 
 
+# A file that holds a test or a vector: `fold_laws.rs`, `conformance/fpl.py`.
+FILE = re.compile(r"[\w/.-]+\.(?:rs|py)\b")
+# A test reference: `fold_laws.rs::name`, `dag.rs::tests::name`.
+TEST = re.compile(r"([\w/.-]+\.rs)((?:::\w+)+)")
+
+
+def law_texts(spec):
+    """Each live law of section 9 as (number, text). A retired law has none."""
+    lines = spec.split("\n")
+    items = law_items(spec)
+    ends = [line for line, _, _ in items[1:]] + [section_nine(spec)[-1][0] + 1]
+    texts = []
+    for (line, number, _), end in zip(items, ends):
+        text = "\n".join(lines[line - 1 : end - 1])
+        if not text.startswith(f"{number}. **Retired.**"):
+            texts.append((number, text))
+    return texts
+
+
+def test_problems(spec, defined):
+    """Each live law that names no file, and each named test that no file
+    defines. `defined` maps a file path to the text of that file."""
+    problems = []
+    for number, text in law_texts(spec):
+        if not FILE.search(text):
+            problems.append(f"SPEC.md: law {number} names no test or vector")
+        for path, names in TEST.findall(text):
+            name = names.split("::")[-1]
+            found = re.compile(rf"\bfn {name}\b")
+            # `a.rs` holds the module `a`, so its submodules in `a/` count.
+            module = path[: -len(".rs")] + "/"
+            if not any(
+                found.search(body)
+                for file, body in defined.items()
+                if file.endswith("/" + path)
+                or file == path
+                or ("/" + file).find("/" + module) >= 0
+            ):
+                problems.append(
+                    f"SPEC.md: law {number} names {path}::{name},"
+                    f" which no file defines"
+                )
+    return problems
+
+
 def tracked_files():
     names = subprocess.run(
         ["git", "ls-files"], capture_output=True, text=True, check=True
@@ -170,7 +220,13 @@ def citation_problems(spec, files):
 
 def main():
     spec = Path("SPEC.md").read_text()
-    problems = spec_problems(spec) + citation_problems(spec, tracked_files())
+    files = tracked_files()
+    rust = {n: Path(n).read_text() for n in files if n.endswith(".rs")}
+    problems = (
+        spec_problems(spec)
+        + citation_problems(spec, files)
+        + test_problems(spec, rust)
+    )
     for problem in problems:
         print(problem)
     return 1 if problems else 0

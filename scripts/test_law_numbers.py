@@ -102,5 +102,38 @@ class Unheld(unittest.TestCase):
         )
 
 
+class Tests(unittest.TestCase):
+    """Each live law names a test that a file defines."""
+
+    DEFINED = {"core/tests/all/dag.rs": "fn a_kept_fact_is_the_fresh_one() {}"}
+
+    def problems(self, *sections):
+        return law_numbers.test_problems(spec(*sections), self.DEFINED)
+
+    def test_a_law_that_names_nothing_and_a_test_that_no_file_defines(self):
+        found = self.problems(
+            law(1),
+            "2. **Law.** Text.\n   `dag.rs::tests::a_kept_fact_is_the_fresh_one`.\n",
+            "3. **Law.** Text.\n   `dag.rs::tests::no_such_test`.\n",
+            "4. **Retired.** Law 2 holds it.\n",
+        )
+        self.assertEqual(
+            found,
+            [
+                "SPEC.md: law 1 names no test or vector",
+                "SPEC.md: law 3 names dag.rs::no_such_test, which no file defines",
+            ],
+        )
+
+    def test_the_repository_names_a_test_for_each_live_law(self):
+        text = Path("SPEC.md").read_text()
+        rust = {
+            n: Path(n).read_text()
+            for n in law_numbers.tracked_files()
+            if n.endswith(".rs")
+        }
+        self.assertEqual(law_numbers.test_problems(text, rust), [])
+
+
 if __name__ == "__main__":
     unittest.main()

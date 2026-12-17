@@ -44,7 +44,9 @@ lint() {
   python3 scripts/doc_paths.py
   # SPEC section 9 holds each law number once, in order, and each "law N"
   # in a tracked file names a number that it holds. The check cannot tell
-  # whether law N says what the citing sentence needs.
+  # whether law N says what the citing sentence needs. The same script
+  # checks that each live law names a Rust or Python file, and that each
+  # `file.rs::name` in a law names a function that a tracked file defines.
   python3 scripts/law_numbers.py
   # With no module named, edges.py prints each path in a crate of the
   # library that names the facade (`prodrome::`), which also breaks the
