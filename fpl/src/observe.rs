@@ -9,9 +9,10 @@ use chrono::{Duration, Timelike};
 
 use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{
-    advance, delta_of_us, div_delta, eval, mean, offset, onward, phase, power_mean, retreat, us_of,
-    Closed, Delta, Env, Instant, Linked, Outcome, Standing, Unknown, LAST, WITHIN_SAMPLES,
+    advance, eval, mean, offset, onward, phase, power_mean, retreat, Closed, Delta, Env, Instant,
+    Linked, Outcome, Standing, Unknown, LAST,
 };
+use crate::reach::{reading, Reach};
 use prodrome_term::schedule::Schedule;
 use prodrome_term::term::KernelF;
 
@@ -474,6 +475,24 @@ impl Span {
         self.from <= at && self.to.is_none_or(|to| at <= to)
     }
 
+    /// The stretches of the child that a layer reads over `self`: every
+    /// instant that the layer reads at, in `self`, lies in them. A window
+    /// reads past the end of `self`, by the last of its samples. `Periodic`
+    /// folds `self` onto its cycle.
+    fn through(self, reach: Reach) -> Vec<Span> {
+        match reach {
+            Reach::Same | Reach::Slid { .. } => vec![self],
+            Reach::Moved(delta) => vec![self.shifted(delta)],
+            Reach::Window(_) => vec![Span {
+                to: self
+                    .to
+                    .map(|to| reach.instants(to).fold(to, |_, last| last)),
+                ..self
+            }],
+            Reach::Folded { period, anchor } => cycle(period, anchor, self),
+        }
+    }
+
     fn shifted(self, by: Delta) -> Span {
         Span {
             from: advance(self.from, by),
@@ -596,91 +615,84 @@ fn range(term: &Closed, span: Span, env: &Env) -> Range {
     if breaks.exact {
         return exact_range(term, span, env, &breaks);
     }
-    match term.out() {
-        KernelF::Conj { terms, p } => conj_range(terms.iter().map(|t| range(t, span, env)), *p),
-        KernelF::Least { terms } => least_range(terms.iter().map(|t| range(t, span, env))),
+    let of = |span: Span, read: (&Closed, Reach)| range_read(span, read, env);
+    match reading(term.out()) {
+        KernelF::Conj { terms, p } => conj_range(terms.into_iter().map(|child| of(span, child)), p),
+        KernelF::Least { terms } => least_range(terms.into_iter().map(|child| of(span, child))),
         KernelF::Mean { members, p } => mean_range(
             &members
-                .iter()
-                .map(|member| (member.weight, range(&member.term, span, env)))
+                .into_iter()
+                .map(|member| (member.weight, of(span, member.term)))
                 .collect::<Vec<_>>(),
-            *p,
+            p,
         ),
-        KernelF::Offset { delta, term } => range(term, span, env).map(|x| offset(x, *delta)),
-        KernelF::Importance { w, term } => range(term, span, env).map(|x| x.powf(*w)),
-        KernelF::Shift { delta, term } => range(term, span.shifted(*delta), env),
+        KernelF::Offset { delta, term } => of(span, term).map(|x| offset(x, delta)),
+        KernelF::Importance { w, term } => of(span, term).map(|x| x.powf(w)),
+        KernelF::Shift { term, .. } | KernelF::Periodic { term, .. } => of(span, term),
         // An absent gate is no gate; otherwise `max(1 − gate, body)`,
         // antitone in the gate and monotone in the body.
         KernelF::Gate { gate, body } => modulated(
-            range(gate, span, env),
-            range(body, span, env),
+            of(span, gate),
+            of(span, body),
             |(g_low, g_high), (b_low, b_high)| {
                 ((1.0 - g_high).max(b_low), (1.0 - g_low).max(b_high))
             },
         ),
         // An absent delta is no offset; `offset` is monotone in both.
         KernelF::OffsetBy { delta, term } => modulated(
-            range(delta, span, env),
-            range(term, span, env),
+            of(span, delta),
+            of(span, term),
             |(d_low, d_high), (x_low, x_high)| (offset(x_low, d_low), offset(x_high, d_high)),
         ),
         // Every sample of every instant of the span lies in the span widened
         // by the window, and a power mean lies between its least and greatest
         // member, each clamped up to 0.001.
-        KernelF::Within { window, term, .. } => {
-            let reach =
-                delta_of_us(us_of(div_delta(*window, WITHIN_SAMPLES)) * i128::from(WITHIN_SAMPLES));
-            let widened = Span {
-                to: span.to.map(|to| advance(to, reach)),
-                ..span
-            };
-            range(term, widened, env).map_high(|high| high.max(0.001))
-        }
+        KernelF::Within { term, .. } => of(span, term).map_high(|high| high.max(0.001)),
         KernelF::After {
             event,
-            anchor,
             term,
             pending,
             ..
-        } => after_range(event, *anchor, term, pending, span, env),
+        } => after_range(&event, term, pending, span, env),
+        KernelF::Piecewise(schedule) => hull_of(
+            span.parts(&schedule)
+                .into_iter()
+                .map(|(piece, part)| of(part, *piece)),
+        ),
         // `pending` until the first tending, and after each the term re-anchored to it.
         KernelF::Recur {
             todo,
-            anchor,
             term,
             pending,
+            ..
         } => {
             // The last tending, a step function: none, then each from its instant.
-            let tendings = env.tended.get(todo).into_iter().flatten();
+            let tendings = env.tended.get(&todo).into_iter().flatten();
             let last = Schedule::of(None, tendings.map(|at| (*at, Some(*at))).collect());
             hull_of(
                 span.parts(&last)
                     .into_iter()
                     .map(|(tended, part)| match tended {
-                        None => range(pending, part, env),
-                        Some(tended) => range(term, part.shifted(*anchor - *tended), env),
+                        None => of(part, pending),
+                        Some(tended) => of(part, (term.0, term.1.slid(*tended))),
                     }),
             )
         }
-        KernelF::Periodic {
-            period,
-            anchor,
-            term,
-        } => hull_of(
-            cycle(*period, *anchor, span)
-                .into_iter()
-                .map(|part| range(term, part, env)),
-        ),
-        KernelF::Piecewise(schedule) => hull_of(
-            span.parts(schedule)
-                .into_iter()
-                .map(|(piece, part)| range(piece, part, env)),
-        ),
         // Exact, and taken above.
         KernelF::Flat { .. } | KernelF::Decay { .. } | KernelF::Curve { .. } | KernelF::Absent => {
             exact_range(term, span, env, &breaks)
         }
     }
+}
+
+/// The range of a child over the stretches of `span` that its layer reads it
+/// in.
+fn range_read(span: Span, (child, reach): (&Closed, Reach), env: &Env) -> Range {
+    hull_of(
+        span.through(reach)
+            .into_iter()
+            .map(|part| range(child, part, env)),
+    )
 }
 
 /// A term `of` modulated by `by`, which is no modulation where `by` is `∅`:
@@ -702,18 +714,17 @@ fn modulated(by: Range, of: Range, f: impl Fn((f64, f64), (f64, f64)) -> (f64, f
 /// comes into force and its reading from then.
 fn after_range(
     event: &str,
-    anchor: Instant,
-    term: &Closed,
-    pending: &Closed,
+    term: (&Closed, Reach),
+    pending: (&Closed, Reach),
     span: Span,
     env: &Env,
 ) -> Range {
     let Some(candidates) = env.outcomes.get(event) else {
-        return range(pending, span, env);
+        return range_read(span, pending, env);
     };
     least_range(candidates.iter().map(|candidate| {
         let Some(outcome) = candidate else {
-            return range(pending, span, env);
+            return range_read(span, pending, env);
         };
         hull_of(
             span.parts(&Schedule::of(
@@ -722,8 +733,10 @@ fn after_range(
             ))
             .into_iter()
             .map(|(binding, part)| match binding {
-                None => range(pending, part, env),
-                Some(Outcome::Completed(done)) => range(term, part.shifted(anchor - *done), env),
+                None => range_read(part, pending, env),
+                Some(Outcome::Completed(done)) => {
+                    range_read(part, (term.0, term.1.slid(*done)), env)
+                }
                 Some(Outcome::Cancelled(_)) => Range::point(Some(1.0)),
             }),
         )
