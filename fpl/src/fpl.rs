@@ -13,6 +13,7 @@ pub use crate::lack::Lack;
 pub use crate::link::{link, link_term, Linked, Links, Standing};
 pub use crate::mean::weighted_power_mean;
 pub use crate::node::{Node, Prodrome};
+pub use crate::onward::onward;
 pub use crate::snapshot::{nesting, snapshot, Stretch, Taken, Unsnapped, TERM_NESTING};
 pub use crate::stores::{Library, Member, Stores};
 pub use crate::unknown::{Nesting, Unknown};
@@ -23,7 +24,8 @@ use prodrome_term::term::schema::{self, Fields, Slot};
 pub use prodrome_term::term::Closed;
 use prodrome_term::term::{self as kernel, CurvePoint, KernelF};
 
-use span::{ratio, rem_euclid, within_instants};
+pub(crate) use span::within_instants;
+use span::{ratio, rem_euclid};
 
 mod span;
 

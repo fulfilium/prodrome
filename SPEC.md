@@ -2051,6 +2051,25 @@ lowers anything it is composed with.
   `NextChange::sooner` is the earlier of two answers, where none is later
   than every instant, and where the two name one instant the result is exact
   if either is (law 200).
+- **From an instant on** (`fpl::onward(term, from)`): the term cut to the
+  instants from `from` on. It reads as the term at every instant at or after
+  `from`, against every environment (law 229). A layer reads each child at
+  the instants that its semantics above name, so the first instant at which
+  a child can be read follows from the first instant of its layer: the same
+  instant for a pointwise layer and for the `pending` branch of `After` and
+  `Recur`; the instant moved by `δ` for `Shift`; the first sample of the
+  window for `Within`; and the anchor for `Periodic` and for the `term`
+  branch of `After` and `Recur`, because a completion or a tending counts
+  only at or before the instant that reads it. A `Piecewise` keeps the piece
+  in force at its first instant and each later piece, and reads each piece
+  from the start of its stretch. A `Piecewise` left with one piece is that
+  piece. The cut of a cut is the cut at the later instant. `observe` cuts
+  the term at the instant that it reads from before it answers, so
+  `next_change`, `next_change_before`, `observed` and their `linked_` forms
+  read no piece that ends before that instant: such a piece adds no cost,
+  and a piece off the exact fragment there does not make the answer a bound.
+  The cut is a value that a reader computes. No store holds it, and it does
+  not change the hash of a term.
 - **The time axis.** A term is read at the instants of the time axis: the
   whole microseconds from `-262143-01-01T00:00:00` to
   `+262142-12-31T23:59:59.999999`, the range of the reference's calendar
@@ -6082,6 +6101,19 @@ rounding of each equality.
     name of each such husk is the print of a husk, and it does not hash to
     its name. The store holds no other file that does not hash to its name.
     `rewrite.rs::a_husk_written_again_is_a_husk`.
+
+Law 229 is §7's cut of a term to the instants from one on, over generated
+terms of every constructor, terms with a `Piecewise` of several pieces under
+the layers that read a child at other instants, environments, observations,
+horizons, and instants before, at and after each knot and anchor.
+
+229. **A term from an instant on reads as the term.** For every closed term
+    `x`, instant `now`, environment and instant `t >= now`,
+    `onward(x, now)` reads at `t` what `x` reads at `t`, and
+    `onward(onward(x, now), t) = onward(x, t)`. So `observed`, `next_change`
+    and `next_change_before` from `t` answer for `onward(x, now)` what they
+    answer for `x`.
+    `observe.rs::a_term_cut_from_now_reads_as_the_term_from_now`.
 
 ## 10. Non-goals
 

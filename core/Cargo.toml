@@ -45,6 +45,13 @@ name = "plan_read"
 path = "benches/plan_read.rs"
 harness = false
 
+# The time of `observe` over terms that carry a history, printed by a plain
+# `main`: run it with `cargo bench -p prodrome-core --bench observe_history`.
+[[bench]]
+name = "observe_history"
+path = "benches/observe_history.rs"
+harness = false
+
 [dependencies]
 # The law kit's strategies, with the `laws` feature only.
 proptest = { version = "1", optional = true }
