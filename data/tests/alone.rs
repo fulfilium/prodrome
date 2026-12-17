@@ -107,5 +107,5 @@ fn a_program_with_the_data_crate_alone_derives_literal() {
     let print = print_literal(&seen.to_value());
     assert_eq!(print, "Seen(by='ada', note='n1', twice=False)");
     let value = parse_literal(&print, &Table(Seen::CONSTRUCTORS)).expect("the print parses");
-    assert_eq!(Seen::from_value(&value).expect("the value reads"), seen);
+    assert_eq!(Seen::from_value(value).expect("the value reads"), seen);
 }

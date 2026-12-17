@@ -2,6 +2,8 @@
 //! (SPEC §3, "A husk"). Where no key that a holder keeps opens a sealed part, a husk reads as
 //! its whole for good, because keys are only destroyed.
 
+use std::sync::Arc;
+
 use crate::change::{mk_change, Change};
 use crate::event::{canonical_envelope, Envelope, Hash};
 use crate::literal::codec::{Constructor, Fields};
@@ -25,7 +27,7 @@ pub trait Husking: Schema {
     fn drop_sealed(&self) -> Option<Self>;
 
     /// The event that a husk's `value` prints; an error where a part is sealed or it holds none.
-    fn read_dropped(value: &Value) -> Result<Self, ProdromeError>;
+    fn read_dropped(value: Value) -> Result<Self, ProdromeError>;
 
     /// The key each part was sealed under, in order.
     fn sealed_under(&self) -> impl Iterator<Item = &Self::Seal>;
@@ -63,7 +65,7 @@ impl<E: Husking> Husk<E> {
     /// Refuses a print that is not the canonical print of an event with every part dropped.
     pub fn read(text: &str) -> Result<Self, NotAHusk> {
         let value = parse_literal(text, &E::Husks::default()).map_err(refused)?;
-        let husk = Self::dropped(E::read_dropped(&value).map_err(refused)?)?;
+        let husk = Self::dropped(E::read_dropped(value).map_err(refused)?)?;
         exact(&husk.print(), text.as_bytes())?;
         Ok(husk)
     }
@@ -111,7 +113,7 @@ impl<E: Husking> HuskObject<E> {
     /// writes carries an event; a `Woven` that `merge` writes is not husked.
     #[must_use]
     pub fn of(change: &Change<E>) -> Option<Self> {
-        let husk = Husk::of(&change.event)?;
+        let husk = Husk::of(change.event.as_ref())?;
         Some(Self::over(change.genesis, change.deps.clone(), husk))
     }
 
@@ -128,7 +130,7 @@ impl<E: Husking> HuskObject<E> {
     pub fn of_other(other: &Other<'_>) -> Result<Self, NotAHusk> {
         let text = std::str::from_utf8(other.bytes).map_err(refused)?;
         let value = parse_literal(text, &ObjectVocabulary(E::Husks::default())).map_err(refused)?;
-        let fields = Fields::of(&value, CHANGE).map_err(refused)?;
+        let mut fields = Fields::of(value, CHANGE).map_err(refused)?;
         let deps = fields
             .get::<Vec<String>>("deps")
             .map_err(refused)?
@@ -151,7 +153,7 @@ impl<E: Husking> HuskObject<E> {
             object: Envelope::Change(Change {
                 genesis,
                 deps,
-                event: husk.0,
+                event: Arc::new(husk.0),
             }),
         }
     }

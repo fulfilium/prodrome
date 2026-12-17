@@ -351,7 +351,10 @@ fn an_event_id_ignores_where_the_event_was_written() {
     let event = common::events().remove(2);
     let here = mk_change(name('0'), vec![], event.clone()).expect("a change");
     let there = mk_change(name('0'), vec![name('a')], event.clone()).expect("a change");
-    assert_eq!(event_id(&here.event), event_id(&there.event));
+    assert_eq!(
+        event_id(here.event.as_ref()),
+        event_id(there.event.as_ref())
+    );
     assert_ne!(
         seal_hash(&Envelope::Change(here)),
         seal_hash(&Envelope::Change(there))

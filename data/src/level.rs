@@ -9,7 +9,7 @@ use crate::literal::codec::Literal;
 use crate::literal::{Finite, ProdromeError, Value};
 
 /// The float in `value`, as a stored value.
-fn float_of(value: &Value, what: &str) -> Result<f64, ProdromeError> {
+fn float_of(value: Value, what: &str) -> Result<f64, ProdromeError> {
     match value {
         Value::Float(number) => Ok(number.get()),
         other => Err(ProdromeError::invalid(format!(
@@ -58,7 +58,7 @@ impl Literal for Level {
         Value::Float(self.0)
     }
 
-    fn from_value(value: &Value) -> Result<Level, ProdromeError> {
+    fn from_value(value: Value) -> Result<Level, ProdromeError> {
         Ok(Level::new(float_of(value, "a level")?)?)
     }
 }
@@ -100,7 +100,7 @@ impl Literal for Likelihood {
         Value::Float(self.0)
     }
 
-    fn from_value(value: &Value) -> Result<Likelihood, ProdromeError> {
+    fn from_value(value: Value) -> Result<Likelihood, ProdromeError> {
         Ok(Likelihood::new(float_of(value, "a likelihood")?)?)
     }
 }

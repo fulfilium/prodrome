@@ -39,7 +39,7 @@ impl Literal for Word {
         Value::str(self.as_str())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         Word::new("name", String::from_value(value)?)
     }
 }

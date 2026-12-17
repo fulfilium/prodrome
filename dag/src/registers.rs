@@ -92,17 +92,17 @@ pub type Prodrome<E> = BTreeMap<<E as Schema>::Key, Vec<Stamp<E>>>;
 pub struct Node<E> {
     name: Hash,
     parents: Vec<Hash>,
-    event: Option<E>,
+    event: Option<Arc<E>>,
     genesis: Genesis,
 }
 
-impl<E: Clone> Node<E> {
+impl<E> Node<E> {
     /// `envelope` under `name`, in the prodrome `genesis`, which the DAG
     /// holding it decides.
     pub(crate) fn placed(name: Hash, envelope: &Envelope<E>, genesis: Genesis) -> Node<E> {
         Node {
             parents: prodrome_data::event::parents_of(envelope),
-            event: envelope.event().cloned(),
+            event: envelope.shared_event().cloned(),
             name,
             genesis,
         }
@@ -122,7 +122,7 @@ impl<E> Node<E> {
 
     #[must_use]
     pub fn event(&self) -> Option<&E> {
-        self.event.as_ref()
+        self.event.as_deref()
     }
 
     /// The prodrome the object is in: `None` for the legacy one.
@@ -131,8 +131,9 @@ impl<E> Node<E> {
         &self.genesis
     }
 
+    /// The event, shared with the DAG that gave the node.
     #[must_use]
-    pub fn into_event(self) -> Option<E> {
+    pub fn into_event(self) -> Option<Arc<E>> {
         self.event
     }
 }
@@ -175,7 +176,9 @@ where
         let mut side = Vec::with_capacity(nodes.len());
         for node in nodes {
             // `Some(None)`: the node holds an event of the other side.
-            let event = node.event.map(|event| pick(event.into_side()));
+            let event = node
+                .event
+                .map(|event| pick(Arc::unwrap_or_clone(event).into_side()).map(Arc::new));
             let keeps = match (&event, &node.genesis) {
                 // An event of the other side in a prodrome that a `Genesis` begins.
                 (Some(None), Some(_)) => false,
@@ -456,7 +459,7 @@ impl<E: Schema> Folded<E> {
             scope,
         };
         if place.scope.is_none() {
-            let key = node.event.as_ref().map(|event| event.key().clone());
+            let key = node.event.as_deref().map(|event| event.key().clone());
             self.legacy.insert(slot, (node.name, key));
         }
         self.index.insert(node.name, place.clone());
@@ -468,7 +471,7 @@ impl<E: Schema> Folded<E> {
                 .entry(event.key().clone())
                 .or_default();
             let at = stream.partition_point(|stamp| stamp.position() < slot);
-            stream.insert(at, Stamp::placed(node.name, Arc::new(event.clone()), place));
+            stream.insert(at, Stamp::placed(node.name, Arc::clone(event), place));
             self.bases
                 .entry(node.genesis)
                 .or_default()

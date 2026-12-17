@@ -58,7 +58,7 @@ impl<I> Heads<I> {
     /// # Errors
     ///
     /// Not a tuple of names, or one named twice.
-    pub fn from_call(call: &Call, name: &str) -> Result<Heads<I>, ProdromeError> {
+    pub fn from_call(call: &mut Call, name: &str) -> Result<Heads<I>, ProdromeError> {
         let names = sorted_distinct(
             &format!("{}.{name}", call.name),
             "head",

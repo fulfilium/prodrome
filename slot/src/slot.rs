@@ -105,8 +105,9 @@ impl Slot {
     ///
     /// A value that is no slot: another constructor, a key that is no name, a nonce that is not
     /// 48 lowercase hex, or a box that is not lowercase hex at least as long as its tag.
-    pub fn from_value(value: &Value) -> Result<Slot, ProdromeError> {
-        let call = codec::call(value)?;
+    pub fn from_value(value: Value) -> Result<Slot, ProdromeError> {
+        let mut call = codec::call(value)?;
+        let call = &mut call;
         let key = Hash::new(string_field(call, "key")?)?;
         match call.name.as_str() {
             "SealedSlot" => {

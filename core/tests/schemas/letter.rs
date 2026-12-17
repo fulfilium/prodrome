@@ -71,8 +71,9 @@ impl Part {
     }
 
     /// Every form of a part; each vocabulary admits only its own.
-    fn from_value(value: &Value) -> Result<Part, ProdromeError> {
-        let call: &Call = prodrome::literal::codec::call(value)?;
+    fn from_value(value: Value) -> Result<Part, ProdromeError> {
+        let mut call: Call = prodrome::literal::codec::call(value)?;
+        let call = &mut call;
         match call.name.as_str() {
             "Clear" => Ok(Part::Clear(string_field(call, "text")?)),
             "Boxed" => Ok(Part::Boxed {
@@ -256,14 +257,15 @@ fn field(name: &str, value: Value) -> (String, Value) {
 
 /// The letter `value` prints, each part read by `part`.
 fn letter(
-    value: &Value,
-    part: impl Fn(&Value) -> Result<Part, ProdromeError>,
+    value: Value,
+    part: impl Fn(Value) -> Result<Part, ProdromeError>,
 ) -> Result<Letter, ProdromeError> {
-    let call: &Call = prodrome::literal::codec::call(value)?;
+    let mut call: Call = prodrome::literal::codec::call(value)?;
+    let call = &mut call;
     let says = match call.name.as_str() {
         "Wrote" => Says::Wrote(
             tuple_field(call, "body")?
-                .iter()
+                .into_iter()
                 .map(part)
                 .collect::<Result<_, _>>()?,
         ),
@@ -312,7 +314,7 @@ impl Schema for Letter {
 
     /// A whole: its vocabulary has no `Dropped`, so a husk's print never
     /// parses as a whole.
-    fn from_value(_: &LetterVocabulary, value: &Value) -> Result<Letter, ProdromeError> {
+    fn from_value(_: &LetterVocabulary, value: Value) -> Result<Letter, ProdromeError> {
         letter(value, Part::from_value)
     }
 
@@ -358,7 +360,7 @@ impl Husking for Letter {
         self.boxed().then(|| self.read_by(&[]))
     }
 
-    fn read_dropped(value: &Value) -> Result<Letter, ProdromeError> {
+    fn read_dropped(value: Value) -> Result<Letter, ProdromeError> {
         letter(value, |part| match Part::from_value(part)? {
             Part::Boxed { key, .. } => Err(ProdromeError::invalid(format!(
                 "a husk holds no sealed part, and this one is sealed under {key}"

@@ -8,6 +8,34 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: a read takes a literal by move, and a DAG's nodes share their events
+
+- **A read of a literal takes the value by move.** `Literal::from_value`,
+  `Literal::from_field`, `Schema::from_value`, `Husking::read_dropped`,
+  `Slot::from_value` and `codec::text` take a `Value`, where they took a
+  `&Value`. A string of the value becomes the string of the result, and no
+  read copies it. A caller that needs the value afterwards clones it first.
+  `Record::from_call` and `Sum::from_arm` take a `&mut Call` and remove each
+  field that they read, so a second read of one field finds it missing.
+  `Fields` holds its call, `Fields::get` takes `&mut self`, and the `parse`
+  of a `Body` takes `&mut Fields`. The helpers of `payload` (`required`,
+  `string_field`, `tuple_field` and the others) take a `&mut Call` and answer
+  an owned value. `Term::from_value` and `Body::from_value` still read a
+  `&Value`: a term read builds new terms, so it copies no string of a body.
+- **An envelope holds its event in an `Arc`.** The fields `event` of
+  `Envelope::Sealed`, `Envelope::Woven` and `Change` hold an `Arc<E>`.
+  `Envelope::shared_event` gives the `Arc`, `Envelope::event` still gives
+  `&E`, and `mk_sealed`, `mk_woven` and `mk_change` still take the event by
+  value. A `Node` holds the same `Arc` as the DAG, so `Dag::nodes` clones no
+  event, and the fold gives each `Stamp` that `Arc`. `Node::into_event` and
+  `Envelope::into_event` give an `Arc<E>`. A composed schema's
+  `Node::left` and `Node::right` still copy the event of their side.
+- On a generated store of 23,901 objects with bodies of 8.6 kB, `Dag::nodes`
+  takes 12 to 16 ms where it took 80 to 90 ms. The `sync` bench does not
+  change, because its events are small and its first read is the parse of
+  the prints. No stored byte and no law changes. `docs/UPGRADING.md`, entry
+  9, lists the calls.
+
 ### Changed: `observe` reads a term from the instant that it asks about
 
 - **`fpl::onward(term, from)` cuts a closed term to the instants from

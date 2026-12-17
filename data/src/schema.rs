@@ -41,13 +41,14 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The event as a literal, with every field in declared order.
     fn to_value(&self) -> Value;
 
-    /// Parses a literal into an event through every smart constructor.
+    /// Parses a literal into an event through every smart constructor. The
+    /// event takes the strings of the literal without a copy.
     ///
     /// # Errors
     ///
     /// The vocabulary does not name the constructor, or a smart constructor
     /// refuses a field.
-    fn from_value(vocabulary: &Self::Vocabulary, value: &Value) -> Result<Self, ProdromeError>;
+    fn from_value(vocabulary: &Self::Vocabulary, value: Value) -> Result<Self, ProdromeError>;
 
     fn key(&self) -> &Self::Key;
 

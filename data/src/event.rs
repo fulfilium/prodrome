@@ -8,6 +8,8 @@
 //! absent; `Sealed.prev` and `Woven.event` are `Option`s, printed `''` and
 //! `None` for `None`.
 
+use std::sync::Arc;
+
 use sha2::{Digest, Sha256};
 
 use crate::change::Change;
@@ -231,7 +233,7 @@ impl Literal for Hash {
         Value::str(self.to_hex())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         Hash::new(String::from_value(value)?)
     }
 }
@@ -243,7 +245,7 @@ impl Literal for Name {
         Value::str(self.as_str())
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
         Name::new("name", String::from_value(value)?)
     }
 }
@@ -279,11 +281,11 @@ impl Name {
 pub enum Envelope<E> {
     Sealed {
         prev: Option<Hash>,
-        event: E,
+        event: Arc<E>,
     },
     Woven {
         parents: Vec<Hash>,
-        event: Option<E>,
+        event: Option<Arc<E>>,
     },
     Genesis(Genesis),
     Change(Change<E>),
@@ -295,6 +297,12 @@ pub enum Envelope<E> {
 
 impl<E> Envelope<E> {
     pub fn event(&self) -> Option<&E> {
+        self.shared_event().map(Arc::as_ref)
+    }
+
+    /// The event, as the envelope holds it. A clone of the answer shares the
+    /// event, and copies none of its bytes.
+    pub fn shared_event(&self) -> Option<&Arc<E>> {
         match self {
             Envelope::Sealed { event, .. } => Some(event),
             Envelope::Woven { event, .. } => event.as_ref(),
@@ -307,7 +315,7 @@ impl<E> Envelope<E> {
         }
     }
 
-    pub fn into_event(self) -> Option<E> {
+    pub fn into_event(self) -> Option<Arc<E>> {
         match self {
             Envelope::Sealed { event, .. } => Some(event),
             Envelope::Woven { event, .. } => event,
@@ -376,7 +384,10 @@ pub fn rests_on<E>(envelope: &Envelope<E>) -> Vec<&Hash> {
 // --- smart constructors ------------------------------------------------------
 
 pub fn mk_sealed<E: Schema>(prev: Option<Hash>, event: E) -> Envelope<E> {
-    Envelope::Sealed { prev, event }
+    Envelope::Sealed {
+        prev,
+        event: Arc::new(event),
+    }
 }
 
 /// For this library's own code; no promise. Sorts `names` and refuses a duplicate, so a set has one print.
@@ -410,7 +421,7 @@ pub fn mk_woven<E: Schema>(
     }
     Ok(Envelope::Woven {
         parents: sorted_distinct("Woven.parents", "parent", parents)?,
-        event,
+        event: event.map(Arc::new),
     })
 }
 
@@ -464,16 +475,16 @@ pub fn hashes_value(names: &[Hash]) -> Value {
 
 /// For this library's own code; no promise. Reads the tuple of names in the field `name`.
 #[doc(hidden)]
-pub fn hashes(call: &Call, name: &str) -> Result<Vec<Hash>, ProdromeError> {
+pub fn hashes(call: &mut Call, name: &str) -> Result<Vec<Hash>, ProdromeError> {
     let context = format!("{}.{name}", call.name);
     tuple_field(call, name)?
-        .iter()
+        .into_iter()
         .map(|item| Hash::new(as_string(item, &context)?))
         .collect()
 }
 
 /// A name where `''` is absent.
-pub(crate) fn optional_hash(call: &Call, name: &str) -> Result<Option<Hash>, ProdromeError> {
+pub(crate) fn optional_hash(call: &mut Call, name: &str) -> Result<Option<Hash>, ProdromeError> {
     let text = string_field(call, name)?;
     (!text.is_empty()).then(|| Hash::new(text)).transpose()
 }
@@ -488,7 +499,7 @@ impl<E: Schema> Envelope<E> {
                         "prev",
                         Value::str(prev.map_or_else(String::new, Hash::to_hex)),
                     ),
-                    field("event", Schema::to_value(event)),
+                    field("event", event.to_value()),
                 ],
             ),
             Envelope::Woven { parents, event } => Value::call(
@@ -497,7 +508,7 @@ impl<E: Schema> Envelope<E> {
                     field("parents", hashes_value(parents)),
                     field(
                         "event",
-                        event.as_ref().map_or(Value::None, Schema::to_value),
+                        event.as_deref().map_or(Value::None, Schema::to_value),
                     ),
                 ],
             ),
@@ -511,17 +522,20 @@ impl<E: Schema> Envelope<E> {
     }
 
     /// Parses a literal through every `mk_*` rule, its event at `schema`.
-    pub fn from_value(schema: &E::Vocabulary, value: &Value) -> Result<Envelope<E>, ProdromeError> {
-        let call = value
-            .as_call()
-            .ok_or_else(|| ProdromeError::invalid("an object must be a Sealed or a Woven"))?;
+    pub fn from_value(schema: &E::Vocabulary, value: Value) -> Result<Envelope<E>, ProdromeError> {
+        let Value::Call(mut call) = value else {
+            return Err(ProdromeError::invalid(
+                "an object must be a Sealed or a Woven",
+            ));
+        };
+        let call = &mut call;
         match call.name.as_str() {
             "Sealed" => Ok(mk_sealed(
                 optional_hash(call, "prev")?,
                 E::from_value(schema, required(call, "event")?)?,
             )),
             "Woven" => {
-                let event = match call.field("event") {
+                let event = match call.take("event") {
                     None | Some(Value::None) => None,
                     Some(other) => Some(E::from_value(schema, other)?),
                 };
@@ -571,11 +585,11 @@ pub fn parse_envelope<E: Schema>(
     text: &str,
 ) -> Result<Envelope<E>, ProdromeError> {
     let vocabulary = EventVocabulary::<E>::new(schema);
-    Envelope::from_value(schema, &parse_literal(text, &vocabulary)?)
+    Envelope::from_value(schema, parse_literal(text, &vocabulary)?)
 }
 
 /// The inverse of [`canonical`], through the vocabulary of [`parse_envelope`].
 pub fn parse_event<E: Schema>(schema: &E::Vocabulary, text: &str) -> Result<E, ProdromeError> {
     let vocabulary = EventVocabulary::<E>::new(schema);
-    E::from_value(schema, &parse_literal(text, &vocabulary)?)
+    E::from_value(schema, parse_literal(text, &vocabulary)?)
 }

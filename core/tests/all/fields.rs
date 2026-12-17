@@ -73,7 +73,7 @@ mod before {
             let value = self.call.field(name).ok_or_else(|| {
                 ProdromeError::invalid(format!("{}(...) has no field {name}", self.call.name))
             })?;
-            T::from_value(value).map_err(|failed| {
+            T::from_value(value.clone()).map_err(|failed| {
                 ProdromeError::invalid(format!("{}.{name}: {failed}", self.call.name))
             })
         }
@@ -200,9 +200,10 @@ struct Opening {
 fn every_get_agrees(call: &Value) -> Result<(), TestCaseError> {
     let fail = |error: ProdromeError| TestCaseError::fail(error.to_string());
     let before = before::Fields::of(call, ("C", &["f"])).map_err(fail)?;
-    let after = Fields::of(call, ("C", &["f"])).map_err(fail)?;
     macro_rules! each {
         ($($ty:ty),+ $(,)?) => {$(
+            // A read removes the field, so each type reads a new `Fields`.
+            let mut after = Fields::of(call.clone(), ("C", &["f"])).map_err(fail)?;
             let read = after.get::<$ty>("f");
             names_the_field(&read)?;
             agree(before.get::<$ty>("f"), read)?;
@@ -357,11 +358,11 @@ proptest! {
     fn fields_accepts_what_it_accepted(value in a_value(), field in prop::option::of(a_value())) {
         prop_assert_eq!(
             before::Fields::of(&value, TABLE[1]).is_ok(),
-            Fields::of(&value, TABLE[1]).is_ok()
+            Fields::of(value.clone(), TABLE[1]).is_ok()
         );
         prop_assert_eq!(
             before::Fields::among(&value, TABLE).is_ok(),
-            Fields::among(&value, "Table", TABLE).is_ok()
+            Fields::among(value.clone(), "Table", TABLE).is_ok()
         );
         let call = Value::call(
             "C",
@@ -384,19 +385,19 @@ proptest! {
         let value = changed(heads, &changes);
         agree(
             readers::heads(&value),
-            Heads::from_value(&value).map(|heads| (heads.tips().clone(), heads.count())),
+            Heads::from_value(value).map(|heads| (heads.tips().clone(), heads.count())),
         )?;
         let value = changed(note.to_value(), &changes);
-        agree(readers::note(&value), Note::from_value(&Constructors::default(), &value))?;
+        agree(readers::note(&value), Note::from_value(&Constructors::default(), value))?;
         let value = changed(membership.to_value(), &changes);
         agree(
             readers::membership(&value),
-            MembershipEvent::<Labels>::from_value(&Constructors::default(), &value),
+            MembershipEvent::<Labels>::from_value(&Constructors::default(), value),
         )?;
         let value = changed(alias.to_value(), &changes);
         agree(
             readers::alias(&value),
-            AliasEvent::<Labels>::from_value(&Constructors::default(), &value),
+            AliasEvent::<Labels>::from_value(&Constructors::default(), value),
         )?;
     }
 }
@@ -409,47 +410,48 @@ fn fields_refuses_in_the_words_of_a_derived_read() {
         Err(error) => error.to_string(),
     };
     let call = Value::call("C", vec![("f".to_owned(), Value::int(1))]);
-    let fields = Fields::of(&call, ("C", &["f", "g"])).expect("a call of C");
-    assert_eq!(refusal(fields.get("g")), "C(...) is missing g");
+    // A read removes the field, so each read below starts from a new `Fields`.
+    let fields = || Fields::of(call.clone(), ("C", &["f", "g"])).expect("a call of C");
+    assert_eq!(refusal(fields().get("g")), "C(...) is missing g");
     assert_eq!(
-        refusal(fields.get("f")),
+        refusal(fields().get("f")),
         "C.f must be a string, got Int(Int { negative: false, digits: \"1\" })"
     );
     assert_eq!(
-        fields
+        fields()
             .get::<u32>("f")
             .map_err(|refused| refused.to_string()),
         Ok(1)
     );
     let text = Value::call("C", vec![("f".to_owned(), Value::str("one"))]);
-    let fields = Fields::of(&text, ("C", &["f"])).expect("a call of C");
+    let fields = || Fields::of(text.clone(), ("C", &["f"])).expect("a call of C");
     assert_eq!(
-        fields
+        fields()
             .get::<u32>("f")
             .map_err(|refused| refused.to_string()),
         Err("C.f: expected a natural number of at most 4294967295, got Str(\"one\")".to_owned())
     );
     assert_eq!(
-        fields
+        fields()
             .get::<Actor>("f")
             .map_err(|refused| refused.to_string()),
         Ok(Actor::new("one").expect("an actor"))
     );
     assert_eq!(
-        refusal(Fields::of(&call, ("D", &[])).map(|_| String::new())),
+        refusal(Fields::of(call.clone(), ("D", &[])).map(|_| String::new())),
         "expected a D(...), got Some(Call { name: \"C\", fields: [(\"f\", Int(Int { \
          negative: false, digits: \"1\" }))] })"
     );
     assert_eq!(
-        refusal(Fields::of(&Value::None, ("D", &[])).map(|_| String::new())),
+        refusal(Fields::of(Value::None, ("D", &[])).map(|_| String::new())),
         "expected a D(...), got None"
     );
     assert_eq!(
-        refusal(Fields::among(&call, "Verdict", &[("Accept", &[])]).map(|_| String::new())),
+        refusal(Fields::among(call, "Verdict", &[("Accept", &[])]).map(|_| String::new())),
         "C is not one of Verdict's constructors"
     );
     assert_eq!(
-        refusal(Fields::among(&Value::None, "Verdict", &[]).map(|_| String::new())),
+        refusal(Fields::among(Value::None, "Verdict", &[]).map(|_| String::new())),
         "expected a constructor call, got None"
     );
 }
@@ -460,13 +462,13 @@ fn fields_refuses_in_the_words_of_a_derived_read() {
 fn an_unknown_event_names_the_body() {
     let other = Value::call("Other", vec![]);
     assert_eq!(
-        Note::from_value(&Constructors::default(), &other).map(|_| ()),
+        Note::from_value(&Constructors::default(), other.clone()).map(|_| ()),
         Err(ProdromeError::invalid(
             "Other is not one of Entry's constructors"
         ))
     );
     assert_eq!(
-        MembershipEvent::<Labels>::from_value(&Constructors::default(), &other).map(|_| ()),
+        MembershipEvent::<Labels>::from_value(&Constructors::default(), other).map(|_| ()),
         Err(ProdromeError::invalid(
             "Other is not one of Membership's constructors"
         ))

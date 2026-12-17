@@ -62,7 +62,7 @@ pub(crate) fn objects(draw: &Draw<Proposal>) -> Vec<(Hash, Envelope<Declared>)> 
         .events
         .iter()
         .map(|(event, bits)| {
-            let event = Declared::from_value(written(), &event.to_value())
+            let event = Declared::from_value(written(), event.to_value())
                 .expect("a proposal is a declared one");
             (event, *bits)
         })
@@ -274,7 +274,7 @@ fn an_append_keeps_what_was_left_out() {
     assert_eq!(before.as_array().map(Vec::len), Some(1));
     assert_eq!(before[0]["name"], json!(objects[2].0.to_hex()));
     assert_eq!(before[0]["resting"], json!([objects[3].0.to_hex()]));
-    let event = Declared::from_value(migrated(), &proposal(Says::Attempted(2), 4).to_value())
+    let event = Declared::from_value(migrated(), proposal(Says::Attempted(2), 4).to_value())
         .expect("an attempt is an event of the migrated schema too");
     let appended = answer(crate::append(
         &mut replica,

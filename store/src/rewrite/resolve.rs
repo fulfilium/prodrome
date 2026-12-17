@@ -2,6 +2,7 @@
 //! nowhere.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::images::Images;
 use super::moved::{Moved, Outcome};
@@ -148,7 +149,7 @@ fn again<E: Schema>(
 ) -> Result<Envelope<E>, Refusal> {
     match object {
         Envelope::Change(change) => Ok(Envelope::Change(Change {
-            event: map(&change.event),
+            event: Arc::new(map(&change.event)),
             ..change
         })),
         Envelope::Sealed { .. } | Envelope::Woven { .. } => Err(Refusal::Legacy(*name)),
@@ -183,7 +184,7 @@ fn printed<E: Schema>(name: &Hash, object: Envelope<E>, husk: bool) -> Result<Pr
 fn filled<E: Schema>(object: &Envelope<E>) -> Envelope<E> {
     match object {
         Envelope::Change(change) => Envelope::Change(Change {
-            event: change.event.filled(),
+            event: Arc::new(change.event.filled()),
             ..change.clone()
         }),
         Envelope::Sealed { .. }

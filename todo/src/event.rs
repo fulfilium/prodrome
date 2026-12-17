@@ -15,7 +15,7 @@ pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 
 use crate::payload::{datetime_field, required, string_field, string_or_empty, Payload};
 use prodrome_data::literal::codec::{headed, Literal};
-use prodrome_data::literal::{Datetime, ProdromeError, Value};
+use prodrome_data::literal::{Call, Datetime, ProdromeError, Value};
 use prodrome_term::term::Term;
 
 // --- the spec a repricing carries -------------------------------------------
@@ -337,46 +337,76 @@ impl<P: Payload> Authored<P> {
     }
 }
 
-pub(crate) fn event_from_value<P: Payload>(value: &Value) -> Result<TodoEvent<P>, ProdromeError> {
-    let call = value.as_call().ok_or_else(|| {
-        ProdromeError::invalid(format!(
+/// The fields that every event of SPEC §4 starts with: its todo, its time
+/// and its actor, read in that order.
+fn core_fields(call: &mut Call) -> Result<(String, Datetime, String), ProdromeError> {
+    Ok((
+        string_field(call, "todo")?,
+        datetime_field(call, "at")?,
+        string_field(call, "actor")?,
+    ))
+}
+
+pub(crate) fn event_from_value<P: Payload>(value: Value) -> Result<TodoEvent<P>, ProdromeError> {
+    let Value::Call(mut call) = value else {
+        return Err(ProdromeError::invalid(format!(
             "an event must be a constructor call, got {value:?}"
-        ))
-    })?;
-    let todo = || string_field(call, "todo");
-    let at = || datetime_field(call, "at");
-    let actor = || string_field(call, "actor");
+        )));
+    };
+    let call = &mut call;
     match call.name.as_str() {
-        "Created" => mk_created(
-            &todo()?,
-            at()?,
-            &actor()?,
-            &string_or_empty(call, "text")?,
-            &string_or_empty(call, "note")?,
-        ),
-        "Completed" => mk_completed(&todo()?, at()?, &actor()?, &string_or_empty(call, "note")?),
-        "Cancelled" => mk_cancelled(&todo()?, at()?, &actor()?, &string_or_empty(call, "note")?),
-        "Reopened" => mk_reopened(&todo()?, at()?, &actor()?, &string_or_empty(call, "note")?),
-        "Tended" => mk_tended(&todo()?, at()?, &actor()?, &string_or_empty(call, "note")?),
-        "SpecRevised" => mk_spec_revised(
-            &todo()?,
-            at()?,
-            &actor()?,
-            Term::from_value(required(call, "spec")?)?,
-            &string_or_empty(call, "note")?,
-        ),
-        "EffectsRevised" => mk_effects_revised(
-            &todo()?,
-            at()?,
-            &actor()?,
-            Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?,
-            &string_or_empty(call, "note")?,
-        ),
+        "Created" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_created(
+                &todo,
+                at,
+                &actor,
+                &string_or_empty(call, "text")?,
+                &string_or_empty(call, "note")?,
+            )
+        }
+        "Completed" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_completed(&todo, at, &actor, &string_or_empty(call, "note")?)
+        }
+        "Cancelled" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_cancelled(&todo, at, &actor, &string_or_empty(call, "note")?)
+        }
+        "Reopened" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_reopened(&todo, at, &actor, &string_or_empty(call, "note")?)
+        }
+        "Tended" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_tended(&todo, at, &actor, &string_or_empty(call, "note")?)
+        }
+        "SpecRevised" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_spec_revised(
+                &todo,
+                at,
+                &actor,
+                Term::from_value(&required(call, "spec")?)?,
+                &string_or_empty(call, "note")?,
+            )
+        }
+        "EffectsRevised" => {
+            let (todo, at, actor) = core_fields(call)?;
+            mk_effects_revised(
+                &todo,
+                at,
+                &actor,
+                Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?,
+                &string_or_empty(call, "note")?,
+            )
+        }
         "EntryRevised" => EntryRevised::from_call(call).map(TodoEvent::EntryRevised),
         // THE PAYLOAD'S KIND IS TRIED LAST, so a payload cannot name its record
         // after one of §4's own and take its place.
         name if name == P::CONSTRUCTOR.0 => {
-            mk_record(&todo()?, at()?, &actor()?, P::from_call(call)?)
+            let (todo, at, actor) = core_fields(call)?;
+            mk_record(&todo, at, &actor, P::from_call(call)?)
         }
         other => Err(ProdromeError::invalid(format!(
             "{other} is not one of SPEC §4's kinds"

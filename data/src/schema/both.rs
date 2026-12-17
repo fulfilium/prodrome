@@ -94,13 +94,13 @@ where
     }
 
     /// The schema whose event constructor names the value parses it.
-    fn from_value(vocabulary: &Self::Vocabulary, value: &Value) -> Result<Self, ProdromeError> {
-        let name = value.as_call().map_or("", |call| call.name.as_str());
-        match vocabulary.side(name) {
+    fn from_value(vocabulary: &Self::Vocabulary, value: Value) -> Result<Self, ProdromeError> {
+        match vocabulary.side(constructor_name(&value)) {
             Some(Side::Left(())) => A::from_value(vocabulary.left(), value).map(Side::Left),
             Some(Side::Right(())) => B::from_value(vocabulary.right(), value).map(Side::Right),
             None => Err(ProdromeError::invalid(format!(
-                "neither schema of a composed schema names the event {name:?}"
+                "neither schema of a composed schema names the event {:?}",
+                constructor_name(&value)
             ))),
         }
         .map(Both::of)
@@ -150,4 +150,9 @@ where
             Side::Right(event) => event.asks(),
         }
     }
+}
+
+/// The constructor name of `value`, or `""` where `value` is no call.
+fn constructor_name(value: &Value) -> &str {
+    value.as_call().map_or("", |call| call.name.as_str())
 }

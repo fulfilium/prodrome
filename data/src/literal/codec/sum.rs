@@ -20,13 +20,13 @@ pub trait Sum: Literal {
     fn position(&self) -> usize;
 
     /// Reads the variant named by `call`, and ignores a field that the
-    /// variant does not name.
+    /// variant does not name. Each read removes its field from `call`.
     ///
     /// # Errors
     ///
     /// No variant has the name of `call`, or a field is missing or does not
     /// read.
-    fn from_arm(call: &Call) -> Result<Self, ProdromeError>;
+    fn from_arm(call: &mut Call) -> Result<Self, ProdromeError>;
 }
 
 /// Every record is a sum of one constructor, so a variant of a derived sum
@@ -40,7 +40,7 @@ impl<R: Record> Sum for R {
         0
     }
 
-    fn from_arm(call: &Call) -> Result<Self, ProdromeError> {
+    fn from_arm(call: &mut Call) -> Result<Self, ProdromeError> {
         R::from_call(call)
     }
 }

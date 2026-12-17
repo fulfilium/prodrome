@@ -114,12 +114,12 @@ fn object(value: u8, day: u32, mut parents: Vec<Hash>) -> (Hash, Envelope<TodoEv
     let object = if parents.len() < 2 {
         Envelope::Sealed {
             prev: parents.pop(),
-            event,
+            event: event.into(),
         }
     } else {
         Envelope::Woven {
             parents,
-            event: Some(event),
+            event: Some(event.into()),
         }
     };
     (seal_hash(&object), object)

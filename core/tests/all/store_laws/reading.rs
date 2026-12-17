@@ -296,7 +296,7 @@ fn prints(draw: &Draw<Proposal>) -> BTreeMap<Hash, Vec<u8>> {
         .events
         .iter()
         .map(|(event, bits)| {
-            let event = Declared::from_value(proposals(), &event.to_value())
+            let event = Declared::from_value(proposals(), event.to_value())
                 .expect("a proposal is a declared one");
             (event, *bits)
         })
@@ -326,7 +326,11 @@ fn reads_as_its_replica(
     .interior();
     let nodes = replica.nodes().expect("a history reads");
     let folded = fold(&nodes);
-    let events: Vec<Declared> = nodes.into_iter().filter_map(Node::into_event).collect();
+    let events: Vec<Declared> = nodes
+        .into_iter()
+        .filter_map(Node::into_event)
+        .map(std::sync::Arc::unwrap_or_clone)
+        .collect();
     let fresh = warm.open();
     for store in [warm.store(), &*fresh] {
         let held = store.held().expect("a read is total");
@@ -360,7 +364,7 @@ fn reads_as_its_replica(
         actor: Actor::new("ana").expect("an actor"),
         says: Says::Proposed("written".to_owned()),
     };
-    let event = Declared::from_value(schema, &proposal.to_value()).expect("a proposal");
+    let event = Declared::from_value(schema, proposal.to_value()).expect("a proposal");
     let written = fresh.append(event);
     if let Some(first) = replica.unread().keys().next() {
         let refusal = written.expect_err("a write does not guess");

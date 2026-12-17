@@ -307,8 +307,9 @@ impl Schema for Proposal {
         )
     }
 
-    fn from_value(_: &ProposalVocabulary, value: &Value) -> Result<Proposal, ProdromeError> {
-        let call: &Call = prodrome::literal::codec::call(value)?;
+    fn from_value(_: &ProposalVocabulary, value: Value) -> Result<Proposal, ProdromeError> {
+        let mut call: Call = prodrome::literal::codec::call(value)?;
+        let call = &mut call;
         let says = match call.name.as_str() {
             "Proposed" => Says::Proposed(string_field(call, "text")?),
             "Moved" => Says::Moved(State::parse(&string_field(call, "state")?)?),

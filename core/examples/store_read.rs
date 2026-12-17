@@ -152,11 +152,18 @@ fn median(mut samples: Vec<Duration>) -> Duration {
 /// The median time of `work`, without the time to drop what it answers: a
 /// program that reads a store keeps what it read.
 fn timed<T>(mut work: impl FnMut() -> T) -> Duration {
+    timed_from(|| (), |()| work())
+}
+
+/// The median time of `work`, with a new input from `prepare` for each round.
+/// The time of `prepare` and of dropping the answer is not counted.
+fn timed_from<I, T>(mut prepare: impl FnMut() -> I, mut work: impl FnMut(I) -> T) -> Duration {
     median(
         (0..ROUNDS)
             .map(|_| {
+                let input = prepare();
                 let start = Instant::now();
-                let answer = work();
+                let answer = work(input);
                 let took = start.elapsed();
                 drop(answer);
                 took
@@ -229,13 +236,16 @@ fn main() {
         ),
         (
             "decode",
-            timed(|| {
-                for value in &values {
-                    std::hint::black_box(
-                        Envelope::<Event>::from_value(&schema, value).expect("decodes"),
-                    );
-                }
-            }),
+            timed_from(
+                || values.clone(),
+                |values| {
+                    for value in values {
+                        std::hint::black_box(
+                            Envelope::<Event>::from_value(&schema, value).expect("decodes"),
+                        );
+                    }
+                },
+            ),
         ),
         (
             "dag",

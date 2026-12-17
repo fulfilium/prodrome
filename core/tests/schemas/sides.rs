@@ -52,7 +52,7 @@ impl Body for Marking {
         }
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Mark, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Mark, ProdromeError> {
         let marking = match fields.name() {
             "Marked" => Marking::Marked(fields.get("mark")?),
             "Glanced" => Marking::Glanced,
@@ -119,7 +119,7 @@ impl Body for Height {
         (RAISED, vec![self.0.to_value()])
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<Peak, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<Peak, ProdromeError> {
         Ok(HeadedEvent::of(
             fields.get("peak")?,
             fields.get("at")?,

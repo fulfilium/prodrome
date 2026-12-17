@@ -365,6 +365,13 @@ impl Call {
             .find(|(key, _)| key == name)
             .map(|(_, value)| value)
     }
+
+    /// Removes the first field `name` from the call and answers its value,
+    /// so that a reader owns the value without a copy.
+    pub fn take(&mut self, name: &str) -> Option<Value> {
+        let place = self.fields.iter().position(|(key, _)| key == name)?;
+        Some(self.fields.remove(place).1)
+    }
 }
 
 /// One expression of the grammar (SPEC §2).

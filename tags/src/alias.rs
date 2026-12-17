@@ -108,7 +108,7 @@ impl<S: Tagging> Body for Alias<S> {
         }
     }
 
-    fn parse(fields: &Fields<'_>) -> Result<AliasEvent<S>, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<AliasEvent<S>, ProdromeError> {
         let alias = match fields.name() {
             "Aliased" => Alias::As(fields.get("to")?),
             "Unaliased" => Alias::Itself,

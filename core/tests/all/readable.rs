@@ -52,7 +52,7 @@ fn writes_only_what_it_reads(store: &impl Replica<Event>) {
         .expect("the deepest spec is written");
     let print = String::from_utf8(store.print(&name).expect("held")).expect("text");
     match parse_envelope::<Event>(&TodoVocabulary::default(), &print) {
-        Ok(Envelope::Change(change)) => assert_eq!(change.event, deepest),
+        Ok(Envelope::Change(change)) => assert_eq!(*change.event, deepest),
         other => panic!("the object parses back to the change, got {other:?}"),
     }
     let tips = store.tips().expect("tips");

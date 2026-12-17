@@ -75,7 +75,7 @@ fn a_generic_sum_prints_as_its_parameter_prints() {
         print_literal(&patch.to_value()),
         "Patch(on='block', to=datetime(2026, 10, 1, 12, 0, 0))"
     );
-    assert_eq!(Patch::from_value(&patch.to_value()), Ok(patch));
+    assert_eq!(Patch::from_value(patch.to_value()), Ok(patch));
     every_constructor_reads_back(
         Reply::<String>::CONSTRUCTORS,
         &[
@@ -104,10 +104,10 @@ fn a_box_prints_as_its_content() {
     assert_eq!(Boxed::CONSTRUCTORS, Unboxed::CONSTRUCTORS);
     let value = Unboxed::Asked(asked()).to_value();
     assert_eq!(
-        Boxed::from_value(&value),
+        Boxed::from_value(value.clone()),
         Ok(Boxed::Asked(Box::new(asked())))
     );
-    assert_eq!(Box::<Ask>::from_value(&value), Ok(Box::new(asked())));
+    assert_eq!(Box::<Ask>::from_value(value), Ok(Box::new(asked())));
     assert_eq!(
         Boxed::Asked(Box::new(asked())).position(),
         Unboxed::Asked(asked()).position()
@@ -249,5 +249,5 @@ fn a_json_field_is_stored_as_its_json_text() {
         print_literal(&part.to_value()),
         r#"Part(id='p1', slot='{"name":"tea","weights":[0.5,0.1]}')"#
     );
-    assert_eq!(Part::from_value(&part.to_value()), Ok(part));
+    assert_eq!(Part::from_value(part.to_value()), Ok(part));
 }

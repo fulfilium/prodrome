@@ -696,5 +696,5 @@ impl<V> Drop for File<V> {
 /// a `V`.
 fn decode<V: Literal>(print: &[u8]) -> Option<V> {
     let text = std::str::from_utf8(print).ok()?;
-    V::from_value(&parse_literal(text, &Open).ok()?).ok()
+    V::from_value(parse_literal(text, &Open).ok()?).ok()
 }

@@ -957,6 +957,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             .nodes()?
             .into_iter()
             .filter_map(Node::into_event)
+            .map(Arc::unwrap_or_clone)
             .collect())
     }
 

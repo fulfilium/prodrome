@@ -138,7 +138,7 @@ impl<P: Payload> Schema for TodoEvent<P> {
         TodoEvent::to_value(self)
     }
 
-    fn from_value(_: &TodoVocabulary<P>, value: &Value) -> Result<Self, ProdromeError> {
+    fn from_value(_: &TodoVocabulary<P>, value: Value) -> Result<Self, ProdromeError> {
         event_from_value(value)
     }
 
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(
             <TodoEvent<Todo> as Schema>::from_value(
                 &TodoVocabulary::default(),
-                &Schema::to_value(&record)
+                Schema::to_value(&record)
             ),
             Ok(record)
         );

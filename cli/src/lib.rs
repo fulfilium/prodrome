@@ -816,7 +816,7 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
     let at = price::instant(stamp.at.as_deref())?;
     require_known(store, &todo, at)?;
     let effects = parse_literal(text, &TodoVocabulary::<Todo>::default())
-        .and_then(|value| Effects::from_value(&value))
+        .and_then(Effects::from_value)
         .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
     let actor = actor_of(stamp)?;
     let revised = mk_effects_revised(id, at, &actor, effects, &stamp.note)?;

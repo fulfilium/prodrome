@@ -439,7 +439,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///         self.headed_arm()
 ///     }
 ///
-///     fn parse(fields: &Fields<'_>) -> Result<Event<Self>, ProdromeError> {
+///     fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
 ///         <Self as Stored>::parse_event(fields)
 ///     }
 /// }

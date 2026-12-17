@@ -73,13 +73,17 @@ impl Literal for Span {
         Value::Tuple(vec![self.objects.to_value(), self.bytes.to_value()])
     }
 
-    fn from_value(value: &Value) -> Result<Self, ProdromeError> {
-        match value.as_tuple() {
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        let pair = match value {
+            Value::Tuple(items) => <[Value; 2]>::try_from(items).ok(),
+            _ => None,
+        };
+        match pair {
             Some([objects, bytes]) => Ok(Span {
                 objects: u64::from_value(objects)?,
                 bytes: u64::from_value(bytes)?,
             }),
-            _ => Err(ProdromeError::invalid("a span is a pair")),
+            None => Err(ProdromeError::invalid("a span is a pair")),
         }
     }
 }
