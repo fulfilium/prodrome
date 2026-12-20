@@ -693,6 +693,7 @@ dependencies = [
  "prodrome-fpl",
  "prodrome-term",
  "prodrome-todo",
+ "thiserror",
 ]
 
 [[package]]

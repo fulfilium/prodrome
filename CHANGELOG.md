@@ -23,6 +23,11 @@ constructor's fields never change, in any release.
   link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes
   the steps. A store with a cost move (`AtMost`) is refused.
 - `Action::raising` builds the action that raises one todo to done.
+- **The writer of links is a library call.** `prodrome::link::write` (in the
+  crate `prodrome-reading`) gives the events that write the effects of a
+  todo: a link and a course where the rows hold no effects in force, and an
+  `EffectsRevised` where they hold some. The verb `prodrome effects` calls it
+  (law 236). `docs/UPGRADING.md` entry 10 names the path.
 
 ### Changed: a read takes a literal by move, and a DAG's nodes share their events
 

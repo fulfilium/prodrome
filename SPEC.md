@@ -6178,6 +6178,11 @@ the value as it is. A todo moves only itself, with likelihood 1.
     level above a leaf is a typed "at least".
     `links.rs::law_235_migrate_links_writes_one_link_for_each_move`.
 
+236. **The writer of effects leaves no effects in force.** In a store with no
+    effects in force, the events that `prodrome::link::write` gives for any
+    effects of a todo leave the store with no effects in force.
+    `links.rs::law_236_the_writer_leaves_no_effects_in_force`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

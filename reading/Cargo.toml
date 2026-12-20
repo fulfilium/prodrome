@@ -30,6 +30,8 @@ prodrome-todo.workspace = true
 # The declared schemas, for the impls of this crate's traits that price an
 # entity by the terms of its registers.
 prodrome-declared.workspace = true
+# The refusals of the link writer are values with a `Display`.
+thiserror = "2"
 
 [dev-dependencies]
 # The unit tests write todos with the reference payload.

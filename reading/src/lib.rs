@@ -14,6 +14,8 @@
 //!   of each open todo under an objective, a group of any store.
 //!   [`groups::Groups`] reads the groups, the groups above each todo and the
 //!   root of each store from the terms in force alone.
+//! - Write: [`link::write`] gives the events that write the effects of a todo as a
+//!   link and a course, and [`link::movers`] reads the effects in force.
 //! - Context: [`context::context`] reads the entries on the groups above a todo
 //!   of one store, nearest first, and [`context::cut`] drops the farthest of them.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
@@ -35,6 +37,7 @@ mod declared;
 pub mod fold;
 pub mod groups;
 pub mod join;
+pub mod link;
 pub mod names;
 pub mod schema;
 pub mod sides;
