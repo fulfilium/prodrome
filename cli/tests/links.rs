@@ -10,7 +10,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use clap::Parser;
-use prodrome::event::{mk_effects_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId};
+use prodrome::event::{
+    mk_effects_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId,
+};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
@@ -78,7 +80,10 @@ fn old_store(percents: &[u8], moves: &[Vec<usize>]) -> PathBuf {
                 let likelihood = Likelihood::new(1.0).expect("a likelihood");
                 (
                     TodoId::new(format!("t{goal}")).expect("an id"),
-                    Move { bound: Bound::AtLeast { level }, likelihood },
+                    Move {
+                        bound: Bound::AtLeast { level },
+                        likelihood,
+                    },
                 )
             })
             .collect();

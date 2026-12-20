@@ -11,15 +11,15 @@ use std::collections::BTreeMap;
 
 use prodrome::event::{mk_effects_revised, mk_spec_revised, Bound, Effects, TodoEvent, TodoId};
 use prodrome::fpl::{delta_from_hours, instant_of, mk_decay, mk_flat, Closed, Instant};
-use prodrome::plan::translate;
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::groups::in_force;
 use prodrome::literal::Datetime;
+use prodrome::plan::translate;
 use prodrome::reference::Todo;
 use prodrome::term::{KernelF, Term, TermF};
 
-use crate::others::Others;
 use crate::command::Stamp;
+use crate::others::Others;
 use crate::{actor_of, of_todos, price, read, Error, Outcome, Reading, Row, Store};
 
 /// The percent that a todo with no typed percent gets.
@@ -106,7 +106,13 @@ pub fn link(
     movers: &[Mover],
 ) -> Result<Links, Error> {
     let now = instant_of(at);
-    let find = |todo: &TodoId| reading.rows.entries().iter().find(|entry| &entry.key == todo);
+    let find = |todo: &TodoId| {
+        reading
+            .rows
+            .entries()
+            .iter()
+            .find(|entry| &entry.key == todo)
+    };
     let mut members: BTreeMap<&TodoId, Vec<Edge>> = BTreeMap::new();
     for mover in movers {
         for (goal, _) in bounds(&mover.effects) {
@@ -288,12 +294,21 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
         .iter()
         .flat_map(|(_, group)| group.edges().iter().map(|edge| edge.member.todo()))
         .collect();
-    let judged = goals_after.iter().filter(|(_, group)| group.judged().is_some()).count();
+    let judged = goals_after
+        .iter()
+        .filter(|(_, group)| group.judged().is_some())
+        .count();
     let effects_after = after
         .rows
         .entries()
         .iter()
-        .filter(|entry| entry.reading.effects.iter().any(|e| !e.situations().is_empty()))
+        .filter(|entry| {
+            entry
+                .reading
+                .effects
+                .iter()
+                .any(|e| !e.situations().is_empty())
+        })
         .count();
     Ok(Outcome::said(format!(
         "moves in force {moves}\nlinks written {}\ntodos with effects before {}\ntodos linked after {}\neffects in force after {effects_after}\ngoals before {}\ngoals after {}\ntodos given the default {DEFAULT} {}\ngoals with a judged row {judged}",

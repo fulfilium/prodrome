@@ -25,7 +25,10 @@ fn every_command_of_entry_10_prints_what_the_page_shows_on_the_effects_store() {
     assert!(copied.success(), "the fixture is copied");
     std::env::set_current_dir(&dir).expect("the copy");
     let entry = PAGE.split("\n## 10. ").nth(1).expect("entry 10 exists");
-    let entry = entry.split("\n## What did not break").next().expect("a start");
+    let entry = entry
+        .split("\n## What did not break")
+        .next()
+        .expect("a start");
     let steps = console::steps(entry);
     assert!(steps.len() >= 3, "the commands of the entry are read");
     console::check(&dir, &steps);

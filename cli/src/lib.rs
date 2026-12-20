@@ -837,7 +837,9 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
     for event in link::link(&reading, at, &actor, &stamp.note, &movers)?.events {
         last = Some(store.append(of_todos(event))?);
     }
-    Ok(Outcome::said(last.map_or_else(String::new, |digest| digest.to_hex())))
+    Ok(Outcome::said(
+        last.map_or_else(String::new, |digest| digest.to_hex()),
+    ))
 }
 
 /// Run one verb.

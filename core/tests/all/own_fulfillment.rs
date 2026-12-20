@@ -46,7 +46,13 @@ fn plain(p: f64) -> Course {
 /// The own course of a todo with percent `p` and a deadline `due` hours from
 /// the origin, with the lead-up `lead` hours.
 fn due(p: f64, due: i64, lead: i64) -> Course {
-    let decay = ok(fpl::mk_decay(0.98, p, moment(due), Duration::hours(lead), None));
+    let decay = ok(fpl::mk_decay(
+        0.98,
+        p,
+        moment(due),
+        Duration::hours(lead),
+        None,
+    ));
     let decay = Closed::of(&decay).expect("a closed decay");
     Course::Missable {
         term: plan::translate(&decay).expect("a decay translates"),
