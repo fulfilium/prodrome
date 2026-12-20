@@ -29,6 +29,16 @@ constructor's fields never change, in any release.
   `EffectsRevised` where they hold some. The verb `prodrome effects` calls it
   (law 236). `docs/UPGRADING.md` entry 10 names the path.
 
+### Fixed: `migrate-links` keeps the group of a todo that moves a goal
+
+- A todo whose price in force is a group, and which also had effects, got its
+  own course written over the group, so each member of the group became a
+  root. `migrate-links` and `link::write` now write only the links of such a
+  todo (law 235). `docs/UPGRADING.md` entry 10 names how to repair a store
+  that an earlier commit migrated.
+- **New call `prodrome::link::goals_of`.** It gives the goals whose group in
+  force holds a todo as a member, sorted (law 236).
+
 ### Changed: a read takes a literal by move, and a DAG's nodes share their events
 
 - **A read of a literal takes the value by move.** `Literal::from_value`,

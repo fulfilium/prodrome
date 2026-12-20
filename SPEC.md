@@ -6175,12 +6175,17 @@ the value as it is. A todo moves only itself, with likelihood 1.
 235. **`migrate-links` replaces effects by links.** It writes one link for
     each move in force, links each todo that had effects, leaves no effects
     in force, keeps the goals, and keeps one judged row in each goal. No
-    level above a leaf is a typed "at least".
-    `links.rs::law_235_migrate_links_writes_one_link_for_each_move`.
+    level above a leaf is a typed "at least". A todo that is a group and also
+    moves goals stays that group with all its members, and it gets only links
+    into the goals that it moved.
+    `links.rs::law_235_migrate_links_writes_one_link_for_each_move`,
+    `links.rs::law_235_migrate_links_keeps_the_group_of_a_todo_that_moves`.
 
 236. **The writer of effects leaves no effects in force.** In a store with no
     effects in force, the events that `prodrome::link::write` gives for any
-    effects of a todo leave the store with no effects in force.
+    effects of a todo leave the store with no effects in force, and
+    `prodrome::link::goals_of` a todo holds each goal that a write moved it
+    onto.
     `links.rs::law_236_the_writer_leaves_no_effects_in_force`.
 
 ## 10. Non-goals

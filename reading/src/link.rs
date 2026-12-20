@@ -7,7 +7,7 @@
 //! todo is `Offset(p, Flat(0))`, where `p` is the percent of the todo. With a
 //! deadline, the course is the translation of `Decay(0.98, p, deadline, lead)`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::{instant_of, FplError, Instant};
 use prodrome_data::literal::{Datetime, ProdromeError};
@@ -223,6 +223,28 @@ pub fn link<P: Payload>(
     })
 }
 
+/// The goals whose group in force at `at` holds `todo` as a member, sorted.
+/// It is the inverse of [`write()`]: after `write` links a todo into a goal, the
+/// goal is in the result, and after the link is removed, it is not.
+#[must_use]
+pub fn goals_of<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    todo: &TodoId,
+    at: Datetime,
+) -> Vec<TodoId> {
+    let now = instant_of(at);
+    let member = Referent::Here(todo.clone());
+    rows.iter()
+        .filter(|entry| {
+            Group::of_term(in_force(entry.spec(), now))
+                .is_some_and(|group| group.edges().iter().any(|edge| edge.member == member))
+        })
+        .map(|entry| entry.key.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 /// The `EffectsRevised` that leaves each mover with no move.
 ///
 /// # Errors
@@ -242,7 +264,8 @@ pub fn cleared<P: Payload>(
 
 /// The percent that the spec of the todo states (`None` where it states
 /// none), and the lead-up from the filing of the todo to its deadline, for a
-/// todo that needs a course. A spec that is a course already needs none.
+/// todo that needs a course. A spec that is a course already needs none, and a
+/// spec that is a group keeps its price: the todo gets only its links.
 fn course_of<P: Payload>(
     entry: &Entry<TodoEvent<P>>,
     effects: &Effects,
@@ -255,7 +278,11 @@ fn course_of<P: Payload>(
             (span.num_seconds() as f64 / 3600.0).max(SHORTEST_LEAD_HOURS)
         }
     };
-    match in_force(entry.spec(), now).out() {
+    let spec = in_force(entry.spec(), now);
+    if Group::of_term(spec).is_some() {
+        return None;
+    }
+    match spec.out() {
         TermF::Kernel(KernelF::Flat { value }) => Some((Some(*value), lead)),
         TermF::Kernel(KernelF::Decay { end, .. }) => Some((Some(*end), lead)),
         TermF::Kernel(KernelF::Offset { .. }) => None,
