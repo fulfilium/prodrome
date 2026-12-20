@@ -39,12 +39,13 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Absent, Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
-    Actor, Effects, Hash, TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Effects, Hash,
+    TodoEvent, TodoId,
 };
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
 use prodrome::groups::{in_force, Groups, Moves, Plan, Root};
+use prodrome::link::write;
 use prodrome::literal::codec::Literal;
 use prodrome::literal::{parse_literal, Datetime, ProdromeError};
 use prodrome::names::Names;
@@ -821,20 +822,15 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
         .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
     let actor = actor_of(stamp)?;
     let reading = read(store, at, Others::none())?;
-    if !link::movers(&reading).is_empty() {
-        let revised = mk_effects_revised(id, at, &actor, effects, &stamp.note)?;
-        let digest = store.append(of_todos(revised))?;
-        return Ok(Outcome::said(digest.to_hex()));
-    }
-    let movers = [link::Mover { todo, effects }];
-    let costs = link::costs(&movers);
-    if costs > 0 {
-        return Err(Error::usage(format!(
-            "the effects hold {costs} cost moves (AtMost), and a cost has no link"
-        )));
-    }
     let mut last = None;
-    for event in link::link(&reading, at, &actor, &stamp.note, &movers)?.events {
+    for event in write(
+        reading.rows.entries(),
+        at,
+        &actor,
+        &stamp.note,
+        todo,
+        effects,
+    )? {
         last = Some(store.append(of_todos(event))?);
     }
     Ok(Outcome::said(

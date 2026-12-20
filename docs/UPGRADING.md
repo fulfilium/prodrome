@@ -323,6 +323,19 @@ holds no effects in force. When the store holds effects in force, the verb
 writes effects as before, and stage 4 of this change removes that form.
 `prodrome migrate-links` moves a store that holds effects.
 
+An application that writes moves with the library calls instead of the
+command line calls `prodrome::link::write` (the crate `prodrome-reading`,
+module `link`). It takes the rows of the reading (`Rows::entries()`), the
+instant, the actor, the note, the todo and its `Effects`, and it gives the
+events to append. The function gives the same events as the verb `effects`:
+a link and a course where the rows hold no effects in force, and one
+`EffectsRevised` where they hold some. An application that appends an
+`EffectsRevised` itself puts effects back in force in a store that was
+moved, and the whole store reads in the old form again. Call `write` in
+place of the constructor `mk_effects_revised`. The functions `movers`,
+`costs`, `link` and `cleared` of the same module are what `migrate-links`
+calls.
+
 **What an old store reads as.** A todo that states no effects moves only
 itself, so it prices by its own course. A todo that an old `EffectsRevised`
 moves keeps reading as before until you run `prodrome migrate-links`. The

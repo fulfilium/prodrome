@@ -148,6 +148,105 @@ proptest! {
     }
 }
 
+/// A store of the goals `g0`, `g1`, … and the todos `t0`, `t1`, …, with no
+/// effects in force.
+fn plain_store(goals: usize, todos: usize) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "prodrome-writer-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    said(&root, &["init", &root.display().to_string()]);
+    let ids = (0..goals)
+        .map(|i| format!("g{i}"))
+        .chain((0..todos).map(|i| format!("t{i}")));
+    for id in ids {
+        said(
+            &root,
+            &[
+                "add",
+                &id,
+                "--body",
+                "a todo",
+                "--actor",
+                "ada",
+                "--at",
+                "2026-12-01T09:00:00",
+            ],
+        );
+    }
+    root
+}
+
+type Writes = Vec<(usize, std::collections::BTreeSet<usize>)>;
+
+fn a_script_of_writes() -> impl Strategy<Value = Writes> {
+    prop::collection::vec(
+        (0usize..3, prop::collection::btree_set(0usize..3, 0..3)),
+        0..6,
+    )
+}
+
+/// Law 236 for one script of writes of the verb `effects`, which calls
+/// `prodrome::link::write`. `migrate-links` counts the moves in force after
+/// the writes.
+fn writes(script: &Writes) -> Result<(), TestCaseError> {
+    let root = plain_store(3, 3);
+    for (todo, goals) in script {
+        let moves: String = goals
+            .iter()
+            .map(|goal| format!("('g{goal}', Move(bound=AtLeast(level=1.0), likelihood=1.0)),"))
+            .collect();
+        said(
+            &root,
+            &[
+                "effects",
+                &format!("t{todo}"),
+                &format!("Open(moves=({moves}))"),
+                "--actor",
+                "ada",
+                "--at",
+                "2026-12-02T09:00:00",
+            ],
+        );
+    }
+    let after = said(
+        &root,
+        &[
+            "migrate-links",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-12-03T09:00:00",
+        ],
+    );
+    prop_assert_eq!(count(&after, "moves in force"), 0);
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(cases::cases(64))]
+
+    /// Law 236: in a store with no effects in force, each write of the verb
+    /// `effects` leaves no effects in force.
+    #[test]
+    fn law_236_the_writer_leaves_no_effects_in_force(script in a_script_of_writes()) {
+        writes(&script)?;
+    }
+}
+
+/// Law 236 over 20,000 scripts, run once before a change to the writer is
+/// ready: `cargo test -p prodrome-cli --test links -- --ignored`.
+#[test]
+#[ignore = "run once before a change to the writer is ready"]
+fn a_long_run_of_writes() {
+    let mut runner = proptest::test_runner::TestRunner::new(cases::cases(20_000));
+    if let Err(failure) = runner.run(&a_script_of_writes(), |script| writes(&script)) {
+        panic!("{failure}");
+    }
+}
+
 /// Law 235 over 20,000 scripts, run once before a change to the verb is
 /// ready: `cargo test -p prodrome-cli --test links -- --ignored`.
 #[test]
