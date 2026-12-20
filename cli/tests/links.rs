@@ -20,6 +20,7 @@ use prodrome::store::EventStore;
 use prodrome_cli::command::Cli;
 use prodrome_cli::run;
 use proptest::prelude::*;
+use proptest::test_runner::TestCaseError;
 
 #[path = "../../core/tests/common/cases.rs"]
 mod cases;
@@ -108,6 +109,33 @@ fn a_script() -> impl Strategy<Value = (Vec<u8>, Vec<Vec<usize>>)> {
     })
 }
 
+/// Law 235 for one script of moves.
+fn migrates(percents: &[u8], moves: &[Vec<usize>]) -> Result<(), TestCaseError> {
+    let root = old_store(percents, moves);
+    let said = said(
+        &root,
+        &[
+            "migrate-links",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-12-03T09:00:00",
+        ],
+    );
+    let in_force: usize = moves.iter().map(Vec::len).sum();
+    let with_effects = moves.iter().filter(|goals| !goals.is_empty()).count();
+    let goals: std::collections::BTreeSet<&usize> = moves.iter().flatten().collect();
+    prop_assert_eq!(count(&said, "moves in force"), in_force);
+    prop_assert_eq!(count(&said, "links written"), in_force);
+    prop_assert_eq!(count(&said, "todos with effects before"), with_effects);
+    prop_assert_eq!(count(&said, "todos linked after"), with_effects);
+    prop_assert_eq!(count(&said, "effects in force after"), 0);
+    prop_assert_eq!(count(&said, "goals before"), goals.len());
+    prop_assert_eq!(count(&said, "goals after"), goals.len());
+    prop_assert_eq!(count(&said, "goals with a judged row"), goals.len());
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(cases::cases(64))]
 
@@ -116,18 +144,17 @@ proptest! {
     /// goals. Each goal that was a leaf keeps one judged row.
     #[test]
     fn law_235_migrate_links_writes_one_link_for_each_move((percents, moves) in a_script()) {
-        let root = old_store(&percents, &moves);
-        let said = said(&root, &["migrate-links", "--actor", "ada", "--at", "2026-12-03T09:00:00"]);
-        let in_force: usize = moves.iter().map(Vec::len).sum();
-        let with_effects = moves.iter().filter(|goals| !goals.is_empty()).count();
-        let goals: std::collections::BTreeSet<&usize> = moves.iter().flatten().collect();
-        prop_assert_eq!(count(&said, "moves in force"), in_force);
-        prop_assert_eq!(count(&said, "links written"), in_force);
-        prop_assert_eq!(count(&said, "todos with effects before"), with_effects);
-        prop_assert_eq!(count(&said, "todos linked after"), with_effects);
-        prop_assert_eq!(count(&said, "effects in force after"), 0);
-        prop_assert_eq!(count(&said, "goals before"), goals.len());
-        prop_assert_eq!(count(&said, "goals after"), goals.len());
-        prop_assert_eq!(count(&said, "goals with a judged row"), goals.len());
+        migrates(&percents, &moves)?;
+    }
+}
+
+/// Law 235 over 20,000 scripts, run once before a change to the verb is
+/// ready: `cargo test -p prodrome-cli --test links -- --ignored`.
+#[test]
+#[ignore = "run once before a change to the verb is ready"]
+fn a_long_run_of_migrations() {
+    let mut runner = proptest::test_runner::TestRunner::new(cases::cases(20_000));
+    if let Err(failure) = runner.run(&a_script(), |(percents, moves)| migrates(&percents, &moves)) {
+        panic!("{failure}");
     }
 }
