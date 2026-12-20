@@ -372,6 +372,14 @@ $ prodrome verify
 ok: 14 objects, 3 heads
 ```
 
+**A store that an earlier commit of `main` migrated.** An earlier commit of
+`main` wrote a course over a todo whose price was a group and which also had
+effects. The members of that group then had no group, so each one was a root,
+and `list` refused to price against a root. The old members are in the history
+of the store, and only the owner knows which of them to keep. To put the group
+back, run `prodrome revise TODO --all-of MEMBER,MEMBER` for each todo that
+lost its group. The verb adds the members to the todo as a group.
+
 **A decision of the owner.** A link has no cost. If the store holds a move
 with the bound `AtMost`, the verb refuses, and it writes nothing:
 `the store holds N cost moves (AtMost), and a cost has no link: nothing was
