@@ -18,13 +18,10 @@ use prodrome_todo::event::{
     mk_effects_revised, mk_spec_revised, Bound, Effects, TodoEvent, TodoId,
 };
 use prodrome_todo::group::{Edge, Group, Referent, ALL_OF};
-use prodrome_todo::reference::Todo;
+use prodrome_todo::payload::Payload;
 
 use crate::groups::in_force;
 use crate::view::Entry;
-
-/// A row of the todo schema.
-type Row = Entry<TodoEvent<Todo>>;
 
 /// The percent that a todo with no typed percent gets.
 pub const DEFAULT_PERCENT: f64 = 0.5;
@@ -60,9 +57,9 @@ pub struct Mover {
 }
 
 /// The writes that replace the effects of some todos by links.
-pub struct Links {
+pub struct Links<P> {
     /// The events to append, in order.
-    pub events: Vec<TodoEvent<Todo>>,
+    pub events: Vec<TodoEvent<P>>,
     /// The number of goal memberships written.
     pub written: usize,
     /// The number of percents and judged levels that the writer chose, because
@@ -73,7 +70,7 @@ pub struct Links {
 /// The todos with effects in force, with their effects. A todo whose effects
 /// conflict has the first candidate that moves a goal.
 #[must_use]
-pub fn movers(rows: &[Row]) -> Vec<Mover> {
+pub fn movers<P: Payload>(rows: &[Entry<TodoEvent<P>>]) -> Vec<Mover> {
     rows.iter()
         .filter_map(|entry| {
             let effects = entry
@@ -122,14 +119,14 @@ fn bounds(effects: &Effects) -> Vec<(&TodoId, Bound)> {
 ///
 /// Effects that hold a cost, where the rows hold no effects in force; a goal
 /// that the rows do not hold; a term or an event that its constructor refuses.
-pub fn write(
-    rows: &[Row],
+pub fn write<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
     at: Datetime,
     actor: &str,
     note: &str,
     todo: TodoId,
     effects: Effects,
-) -> Result<Vec<TodoEvent<Todo>>, Refused> {
+) -> Result<Vec<TodoEvent<P>>, Refused> {
     if !movers(rows).is_empty() {
         return Ok(vec![mk_effects_revised(
             todo.as_str(),
@@ -152,13 +149,13 @@ pub fn write(
 /// # Errors
 ///
 /// A goal that the store does not hold, or a term that its constructor refuses.
-pub fn link(
-    rows: &[Row],
+pub fn link<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
     at: Datetime,
     actor: &str,
     note: &str,
     movers: &[Mover],
-) -> Result<Links, Refused> {
+) -> Result<Links<P>, Refused> {
     let now = instant_of(at);
     let find = |todo: &TodoId| rows.iter().find(|entry| &entry.key == todo);
     let mut members: BTreeMap<&TodoId, Vec<Edge>> = BTreeMap::new();
@@ -231,12 +228,12 @@ pub fn link(
 /// # Errors
 ///
 /// A todo id that the store refuses.
-pub fn cleared(
+pub fn cleared<P: Payload>(
     movers: &[Mover],
     at: Datetime,
     actor: &str,
     note: &str,
-) -> Result<Vec<TodoEvent<Todo>>, ProdromeError> {
+) -> Result<Vec<TodoEvent<P>>, ProdromeError> {
     movers
         .iter()
         .map(|mover| mk_effects_revised(mover.todo.as_str(), at, actor, Effects::default(), note))
@@ -246,7 +243,11 @@ pub fn cleared(
 /// The percent that the spec of the todo states (`None` where it states
 /// none), and the lead-up from the filing of the todo to its deadline, for a
 /// todo that needs a course. A spec that is a course already needs none.
-fn course_of(entry: &Row, effects: &Effects, now: Instant) -> Option<(Option<f64>, f64)> {
+fn course_of<P: Payload>(
+    entry: &Entry<TodoEvent<P>>,
+    effects: &Effects,
+    now: Instant,
+) -> Option<(Option<f64>, f64)> {
     let lead = match effects {
         Effects::Open { .. } => 0.0,
         Effects::Due { deadline, .. } => {
