@@ -661,7 +661,17 @@ fn a_local(named: usize) -> impl Strategy<Value = Local> {
         prop::array::uniform3(prop::sample::select(vec![0.0, 0.2, 0.5, 0.8, 1.0])),
         prop::array::uniform3(prop::sample::select(vec![false, false, false, true])),
         prop::collection::vec(a_grouped(named), 1..=GROUPS.len()),
-        prop::collection::vec(some_effects(), 1..=2),
+        // A store whose actions move nothing is a tree of todos, which a
+        // plan reads by the course of each todo (laws 230 to 234), so a
+        // store here has an action that moves a situation.
+        prop::collection::vec(some_effects(), 1..=2).prop_filter(
+            "an action moves a situation",
+            |actions| {
+                actions
+                    .iter()
+                    .any(|effects| effects.situations().into_iter().next().is_some())
+            },
+        ),
     )
         .prop_map(|(levels, done, groups, actions)| Local {
             levels,
