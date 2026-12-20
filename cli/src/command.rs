@@ -316,6 +316,27 @@ pub enum Command {
         stamp: Stamp,
     },
 
+    /// Replace the effects of every todo by links: each todo that moved a goal
+    /// becomes a member of the goal, and gets its own course.
+    ///
+    /// For each todo with effects in force, the verb adds the todo as a member
+    /// of each goal that it moved, writes the course of the todo from its
+    /// percent (0.5 where the store holds none), and writes an
+    /// `EffectsRevised` with no move. A goal that is no group keeps its level as
+    /// the judged row of its group. The verb drops the levels of done todos
+    /// below 1, the likelihoods and the missed levels. It refuses a store with
+    /// a cost move (`AtMost`). It prints counts, and no titles.
+    ///
+    /// Exit status:
+    ///   0  the counts are on the standard output
+    ///   2  the command refused: a cost move, or a store that cannot be read
+    ///      or written
+    #[command(verbatim_doc_comment)]
+    MigrateLinks {
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
     /// The open todos at an instant, most urgent first.
     ///
     /// Where the store has one group that no group names, the root, each todo

@@ -29,7 +29,7 @@ todo.
 |---|---|
 | v0.12.0, with no group | 2, 3 and 4. Its `list`, `show` and `--json` print the same text under `main`. |
 | A commit of `main` from #200 to #212, with a group | 1 to 4 |
-| A commit of `main` from #213 on | 2, 3 and 4 |
+| A commit of `main` from #213 on | 2, 3 and 4. Entry 10 too, if the store holds effects. |
 
 A program that links the library also reads entries 5 to 9.
 
@@ -60,9 +60,9 @@ form holds none.
 
 - `prodrome verify` prints `ok`. No object is refused, and no message
   appears.
-- A todo that states no effects moves nothing, so it has the price 1.
-  `list` prints 1.000 for each todo that is not a group, and `show` prints
-  `plan price 1.000 against the root <id>`. Nothing says why.
+- A todo that states no effects moves only itself, so its price comes from
+  its own course (entry 10). The earlier `main` printed 1.000 for each todo
+  that is not a group.
 - A group keeps its reading, and `list` prints it after the todos that are
   not groups. The `waits on` lines of `show` and `list --groups` do not
   change.
@@ -103,15 +103,15 @@ a group of `docs` and `tests`, and a commit of 2026-12-11 wrote it.
 `cli/tests/upgrading.rs` runs the commands of this page on them, so each
 printed line is the output of the build that holds this page.
 
-Under `main`, both todos price at 1:
+Under `main`, each todo prices by its own course:
 
 ```console
 $ prodrome verify
 ok: 7 objects, 3 heads
 $ prodrome list --at 2026-12-12T12:00:00
 3 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
-1.000  docs     the docs are written
-1.000  tests    the tests pass
+0.657  docs     the docs are written
+0.962  tests    the tests pass
 0.455  release  release 1.0
 ```
 
@@ -124,22 +124,22 @@ $ prodrome add fix-tests --body "make the tests pass" --priority 50 --actor ada 
 $ prodrome effects write-docs "Open(moves=(('docs', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
 $ prodrome effects fix-tests "Open(moves=(('tests', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
 $ prodrome verify
-ok: 13 objects, 5 heads
+ok: 15 objects, 5 heads
 $ prodrome list --at 2026-12-12T12:00:00
 5 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
-0.657  write-docs  write the docs
-0.962  fix-tests   make the tests pass
-0.400  docs        the docs are written
-0.455  release     release 1.0
-0.600  tests       the tests pass
+0.949  fix-tests   make the tests pass
+0.949  write-docs  write the docs
+0.437  docs        the docs are written
+0.475  release     release 1.0
+0.539  tests       the tests pass
 ```
 
-The two actions now have different prices, and no price is 1. `docs` and
-`tests` are situations, so they have no price of their own: `list` prints
-the number that their own price gives (0.400 and 0.600) and puts them after
-the actions. The old store printed 0.473 for `docs` and 0.692 for `tests`.
-The new numbers are not the old numbers, because the price has a new
-definition (law 173).
+The store has no effects in force, so `prodrome effects` writes a link for
+each move (entry 10). The goals `docs` and `tests` read the mean of their
+linked tasks and of one judged row, and each task prices by its own course.
+The old store printed 0.473 for `docs` and 0.692 for `tests`. The new
+numbers are not the old numbers, because the price has a new definition
+(law 173).
 
 ## 2. `verify` checks `index.json` (#189)
 
@@ -303,6 +303,69 @@ fn from_call(call: &mut Call) -> Result<Mark, ProdromeError> {
     Mark::new(string_field(call, "item")?, datetime_field(call, "at")?)
 }
 ```
+
+## 10. Each todo has its own course, and a goal reads its links
+
+**What changed.** A todo now has a *course*: how bad it is, now, that the
+todo stays open. A todo with the percent p has the course "p". A todo with a
+deadline has a course that reads about 1 until its lead, falls to p at the
+deadline, and reads p after the deadline. A done todo reads 1. The price of
+a todo is the value of the plan with the todo's course set to done, divided
+by the value as it is.
+
+A *link* is a member of a goal's group. The goal reads the mean of its links
+and of one *judged row*, the level that a person states for the goal
+directly. The link is a reference to the todo, never a weight. A level above
+a leaf is derived from its links, and no typed "at least" is needed (law 235).
+
+`prodrome effects TODO EFFECTS` writes a link and a percent when the store
+holds no effects in force. When the store holds effects in force, the verb
+writes effects as before, and stage 4 of this change removes that form.
+`prodrome migrate-links` moves a store that holds effects.
+
+**What an old store reads as.** A todo that states no effects moves only
+itself, so it prices by its own course. A todo that an old `EffectsRevised`
+moves keeps reading as before until you run `prodrome migrate-links`. The
+reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`:
+
+- Before the verb, `list` prints 0.200 `docs`, 0.400 `release` and 0.980
+  `tests`.
+- After the verb, `list` prints 0.629 `tests`, 0.723 `docs` and 0.256
+  `release`. The numbers differ, because the goal now reads its links.
+
+**The steps.** Copy the store. Run the verb. The verb writes, for each todo
+with effects in force, a link in the goal and the todo's own course, and then
+it clears the effects of each todo. A todo without a typed percent gets the
+percent 0.5, and the verb prints how many. A goal that was a leaf keeps its
+level as its judged row. The verb prints counts and no titles.
+
+```console
+$ prodrome migrate-links --actor ada --at 2026-12-06T09:00:00
+moves in force 2
+links written 2
+todos with effects before 2
+todos linked after 2
+effects in force after 0
+goals before 1
+goals after 1
+todos given the default 0.5 0
+goals with a judged row 1
+$ prodrome list --at 2026-12-06T12:00:00
+3 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root release
+0.629  tests    write the tests
+0.723  docs     write the docs
+0.256  release  an application release
+$ prodrome verify
+ok: 14 objects, 3 heads
+```
+
+**A decision of the owner.** A link has no cost. If the store holds a move
+with the bound `AtMost`, the verb refuses, and it writes nothing:
+`the store holds N cost moves (AtMost), and a cost has no link: nothing was
+written`. Remove the cost from its effects, or state the goal directly, and
+run the verb again. The verb drops the "done" level below 1, the likelihood
+and the "missed" level of an old move. The link replaces them: a todo moves
+only itself, with the likelihood 1.
 
 ## What did not break
 

@@ -8,6 +8,22 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: each todo has its own course, and a goal reads its links
+
+- **A todo prices by its own course.** A plain todo with the percent p reads
+  p until it is done, a todo with a deadline reads about 1 until its lead,
+  falls to p at the deadline and reads p after it, and a done todo reads 1.
+  A store with no effects in force now prices each todo by its course, where
+  it priced each todo at 1 (law 230 to 233).
+- **A goal reads the mean of its links and one judged row.** `Group` holds
+  a `judged` level (law 234). `prodrome effects` writes a link and a percent
+  in a store with no effects in force, and `prodrome revise --priority` on a
+  goal with members revises the judged row.
+- **New verb `prodrome migrate-links`.** It moves each effect in force to a
+  link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes
+  the steps. A store with a cost move (`AtMost`) is refused.
+- `Action::raising` builds the action that raises one todo to done.
+
 ### Changed: a read takes a literal by move, and a DAG's nodes share their events
 
 - **A read of a literal takes the value by move.** `Literal::from_value`,

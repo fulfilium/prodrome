@@ -9,13 +9,14 @@
 
 use std::collections::BTreeMap;
 
+use crate::course::Course;
 use crate::extreme::lesser;
-use crate::fpl::{fulfillment, Env, Instant};
+use crate::fpl::{fulfillment, Env, FplError, Instant};
 use crate::plan::{after, Key};
 use crate::pull::Pulls;
 use crate::world::Holds;
-use prodrome_data::level::Likelihood;
-use prodrome_data::moves::{Bound, Move, Outcome};
+use prodrome_data::level::{Level, Likelihood};
+use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 use prodrome_term::term::Closed;
 
 /// What an action does: the situations that it moves, and how.
@@ -31,6 +32,29 @@ pub enum Action {
 }
 
 impl Action {
+    /// The action that raises the situation `key` to the level 1 with the
+    /// likelihood 1: the action of a todo that is its own situation. Where
+    /// the course is `Missable`, the action has the deadline of the course
+    /// and the missed level 1, so the course alone holds the missed reading.
+    ///
+    /// # Errors
+    ///
+    /// A missed level that `mk_outcome` refuses. It is the level 1, so no
+    /// course gives one.
+    pub fn raising(key: &Key, course: &Course) -> Result<Action, FplError> {
+        let raise = Move {
+            bound: Bound::AtLeast { level: Level::ONE },
+            likelihood: Likelihood::CERTAIN,
+        };
+        match course {
+            Course::Open(_) => Ok(Action::Open(BTreeMap::from([(key.clone(), raise)]))),
+            Course::Missable { deadline, .. } => Ok(Action::Due {
+                deadline: *deadline,
+                moves: BTreeMap::from([(key.clone(), mk_outcome(raise, Level::ONE)?)]),
+            }),
+        }
+    }
+
     /// The situations that the action moves.
     fn situations(&self) -> Vec<&Key> {
         match self {

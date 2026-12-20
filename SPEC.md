@@ -6143,6 +6143,41 @@ horizons, and instants before, at and after each knot and anchor.
     answer for `x`.
     `observe.rs::a_term_cut_from_now_reads_as_the_term_from_now`.
 
+Laws 230 to 235 are the own fulfillment of a todo. A todo's *course* reads
+how bad it is that the todo stays open: the percent p for a plain todo,
+`translate` of a `Decay` for a todo with a deadline, and 1 for a done todo.
+A *link* is a reference to a todo in the `Mean` of a goal. The price of a
+todo is the value of the plan with the todo's course set to done, divided by
+the value as it is. A todo moves only itself, with likelihood 1.
+
+230. **Two todos on one goal with the same links rank by their own
+    fulfillment.** The todo with the lower percent has the lower price.
+    `own_fulfillment.rs::law_230_two_todos_on_one_goal_rank_by_their_own_fulfillment`.
+
+231. **A price depends only on the course, the links and the tree.** Swapping
+    the courses of two todos swaps their prices, and a todo that no link
+    reaches changes no price.
+    `own_fulfillment.rs::law_231_a_price_depends_only_on_the_course_the_links_and_the_tree`.
+
+232. **The gain of a deadline todo does not fall as the deadline nears.** It
+    rises strictly from the instant `deadline - lead` on.
+    `own_fulfillment.rs::law_232_a_deadline_todo_gains_more_as_the_deadline_nears`.
+
+233. **A done todo reads 1, and a missed todo reads p in every plan.** So the
+    gain of a missed todo is 0 and its price is 1.
+    `own_fulfillment.rs::law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent`.
+
+234. **A group of one judged row reads the row.** The group whose only member
+    is `Flat(l)` reads `l`, and its value does not fall as the todos linked
+    to it are done.
+    `own_fulfillment.rs::law_234_a_goal_moves_toward_its_judged_row_as_todos_are_done`.
+
+235. **`migrate-links` replaces effects by links.** It writes one link for
+    each move in force, links each todo that had effects, leaves no effects
+    in force, keeps the goals, and keeps one judged row in each goal. No
+    level above a leaf is a typed "at least".
+    `links.rs::law_235_migrate_links_writes_one_link_for_each_move`.
+
 ## 10. Non-goals
 
 A clock in the merge; a second evaluator; a rendering as a source of truth;

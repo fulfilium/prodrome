@@ -41,6 +41,12 @@ impl Moves {
         )
     }
 
+    /// Whether no open todo has a move in force.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Whether `at` is a situation.
     #[must_use]
     pub fn contains(&self, at: &Located) -> bool {
@@ -77,6 +83,10 @@ pub(super) struct State {
 /// The actions are the open todos outside the set, each with the effects in
 /// force of its effects register.
 ///
+/// Where `moves` is empty, the set is a tree of todos: every todo that is
+/// not a group is a situation with its own course, and each open one is an
+/// action that raises itself ([`Action::raising`]).
+///
 /// # Errors
 ///
 /// A level that a constructor refuses. It is built from the level 1, so no
@@ -98,13 +108,18 @@ pub(super) fn state<P: Payload>(
     for entry in todos {
         let at = located(entry);
         let key = key_of(&at);
-        if moves.contains(&at) {
+        if moves.is_empty() || moves.contains(&at) {
             if !entry.is_open() {
                 situated.insert(key.clone(), at);
                 courses.insert(key, kernel::progress(1.0)?);
             } else if let Standing::Term(closed) = entry.linked().at(now) {
+                let course = course(closed);
+                if moves.is_empty() {
+                    actions.push((key.clone(), Action::raising(&key, &course)?));
+                    priced.insert(at.clone());
+                }
                 situated.insert(key.clone(), at);
-                courses.insert(key, course(closed));
+                courses.insert(key, course);
             }
         } else if entry.is_open() {
             let mut candidates = entry

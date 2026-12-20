@@ -19,6 +19,7 @@ pub mod define;
 pub mod exit;
 pub mod findings;
 pub mod json;
+pub mod link;
 pub mod others;
 pub mod price;
 pub mod render;
@@ -542,7 +543,7 @@ fn stated(
         }
     };
     let take = |text: &str, target| taken(store, writable, &others.borrow(), text, target, at);
-    let base = if price.all_of.is_empty() && removed.is_empty() {
+    let base = if price.all_of.is_empty() && removed.is_empty() && price.priority.is_none() {
         None
     } else {
         group_of(store, todo, at)?
@@ -819,9 +820,26 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
         .and_then(Effects::from_value)
         .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
     let actor = actor_of(stamp)?;
-    let revised = mk_effects_revised(id, at, &actor, effects, &stamp.note)?;
-    let digest = store.append(of_todos(revised))?;
-    Ok(Outcome::said(digest.to_hex()))
+    let reading = read(store, at, Others::none())?;
+    if !link::movers(&reading).is_empty() {
+        let revised = mk_effects_revised(id, at, &actor, effects, &stamp.note)?;
+        let digest = store.append(of_todos(revised))?;
+        return Ok(Outcome::said(digest.to_hex()));
+    }
+    let movers = [link::Mover { todo, effects }];
+    let costs = link::costs(&movers);
+    if costs > 0 {
+        return Err(Error::usage(format!(
+            "the effects hold {costs} cost moves (AtMost), and a cost has no link"
+        )));
+    }
+    let mut last = None;
+    for event in link::link(&reading, at, &actor, &stamp.note, &movers)?.events {
+        last = Some(store.append(of_todos(event))?);
+    }
+    Ok(Outcome::said(
+        last.map_or_else(String::new, |digest| digest.to_hex()),
+    ))
 }
 
 /// Run one verb.
@@ -868,6 +886,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             effects: text,
             stamp,
         } => effects(&store, id, text, stamp),
+
+        Command::MigrateLinks { stamp } => link::migrate(&store, stamp),
 
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),

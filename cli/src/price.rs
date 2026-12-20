@@ -319,6 +319,18 @@ impl Stated {
         Ok(Stated::Priority(Percent::new("--priority", n)?))
     }
 
+    /// `--priority n` on a todo that is a group: the group with its judged
+    /// row at `n` percent, in place of the row that it holds, and with the
+    /// same members.
+    ///
+    /// # Errors
+    ///
+    /// A percentage above 100.
+    pub fn judge(group: &Group, n: u8) -> Result<Stated, Error> {
+        let percent = Percent::new("--priority", n)?;
+        Ok(Stated::Group(group.judging(percent.fulfillment())?))
+    }
+
     /// `--deadline day --start start --end end --lead-up-days lead_up_days`.
     ///
     /// # Errors
@@ -390,7 +402,10 @@ impl Stated {
             &price.priced_as[..],
             price.call.as_deref(),
         ) {
-            (Some(n), _, _, _) => Stated::priority(n).map(Some),
+            (Some(n), _, _, _) => match base {
+                Some(group) => Stated::judge(group, n).map(Some),
+                None => Stated::priority(n).map(Some),
+            },
             (None, Some(day), _, _) => {
                 Stated::deadline(day, price.start, price.end, price.lead_up_days).map(Some)
             }
@@ -447,7 +462,7 @@ impl Stated {
             (Some(base), None) => base.with(edges),
             (Some(base), Some(exponent)) => base
                 .with(edges)
-                .and_then(|group| Group::new(exponent, group.edges().to_vec())),
+                .and_then(|group| group.with_exponent(exponent)),
             (None, exponent) => Group::new(exponent.unwrap_or(ALL_OF), edges),
         };
         group.map(Stated::Group).map_err(|why| {

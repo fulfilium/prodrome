@@ -31,8 +31,13 @@ fn every_command_of_the_page_prints_what_the_page_shows_on_the_tree_store() {
     assert!(copied.success(), "the fixture is copied");
     std::env::set_current_dir(&dir).expect("the copy");
 
-    let steps = console::steps(PAGE);
+    let steps = console::steps(before_entry_10());
     assert!(steps.len() >= 8, "the commands of the page are read");
     console::check(&dir, &steps);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The text of the page before entry 10 starts.
+fn before_entry_10() -> &'static str {
+    PAGE.split("\n## 10. ").next().expect("a page has a start")
 }

@@ -7,8 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use prodrome::event::TodoEvent;
 use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised, seal_hash};
+use prodrome::event::{
+    mk_effects_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId,
+};
 use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
@@ -3703,10 +3705,11 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
         .skip(1)
         .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
-    // No todo states what it does, so each todo that is not a group is an
-    // action that moves nothing, with the price 1. A group has no price, so
-    // the groups come after the todos.
-    assert_eq!(order[..3], ["hotel", "plants", "report"], "{list}");
+    // No todo states what it does, so each todo that is not a group moves
+    // only itself, and its own course gives its price: the report is due
+    // soon, so it comes first. A group has no price, so the groups come
+    // after the todos.
+    assert_eq!(order[..3], ["report", "hotel", "plants"], "{list}");
     assert_eq!(order[3..], ["home", "week", "work"], "{list}");
 
     let tree = said(&root, &["list", "--groups", "--at", "2026-09-14"]);
@@ -3830,9 +3833,33 @@ fn show_names_the_effects_in_force_as_the_literals_that_effects_takes() {
     const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
     let with = |args: &[&'static str]| [args, &AT[..]].concat();
     let open = "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))";
+    // A store with no effects in force takes a link from `effects`, so the
+    // first effects are written as the last release wrote them.
+    let store = Store::new(&root, Untrusted::none());
+    let moves = std::iter::once((
+        TodoId::new("report").expect("an id"),
+        Move {
+            bound: Bound::AtLeast {
+                level: Level::new(1.0).expect("a level"),
+            },
+            likelihood: Likelihood::new(1.0).expect("a likelihood"),
+        },
+    ))
+    .collect();
+    let seeded = mk_effects_revised(
+        "hotel",
+        Datetime::new(2026, 9, 8, 10, 0, 0, 0).expect("an instant"),
+        "ada",
+        Effects::Open { moves },
+        "",
+    )
+    .expect("an event");
+    store.append(seeded).expect("writes");
     let due = "Due(deadline=datetime(2026, 9, 20, 0, 0, 0), moves=(('plants', Outcome(done=Move(bound=AtMost(level=0.25), likelihood=0.5), missed=0.75)),))";
     for (todo, literal) in [("hotel", open), ("plants", due)] {
-        said(&root, &with(&["effects", todo, literal]));
+        if todo != "hotel" {
+            said(&root, &with(&["effects", todo, literal]));
+        }
         let text = said(&root, &["show", todo, "--at", at]);
         assert_eq!(field(&text, "effects"), literal, "{text}");
         assert_eq!(
