@@ -5,9 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use prodrome::plan::{
-    self, mk_outcome, Action, Actions, Bound, Course, Key, Level, Likelihood, Move, Situations,
-};
+use prodrome::plan::{self, Action, Actions, Course, Key, Situations};
 
 /// A todo that a tree names: done, or live with its own course.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,10 +27,6 @@ pub struct Leaves {
 
 impl Leaves {
     pub fn of(todos: &BTreeMap<Key, TodoState>) -> Leaves {
-        let raise = Move {
-            bound: Bound::AtLeast { level: Level::ONE },
-            likelihood: Likelihood::CERTAIN,
-        };
         let mut situations = Situations::new();
         let mut actions = Vec::new();
         for (key, todo) in todos {
@@ -41,16 +35,7 @@ impl Leaves {
                     situations.insert(key.clone(), plan::progress(1.0).expect("a progress"));
                 }
                 TodoState::Live(course) => {
-                    let action = match course {
-                        Course::Open(_) => Action::Open(BTreeMap::from([(key.clone(), raise)])),
-                        Course::Missable { deadline, .. } => Action::Due {
-                            deadline: *deadline,
-                            moves: BTreeMap::from([(
-                                key.clone(),
-                                mk_outcome(raise, Level::ONE).expect("a missed level of 1"),
-                            )]),
-                        },
-                    };
+                    let action = Action::raising(key, course).expect("a missed level of 1");
                     actions.push((key.clone(), action));
                     situations.insert(key.clone(), course.clone());
                 }
