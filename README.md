@@ -49,19 +49,20 @@ library or the law kit:
 | reads the registers of an entity from its events under a policy | `prodrome-data`, `prodrome-memo` (the caches), `prodrome-dag` (the DAG of a store's objects, its fold, the policies, the proof of signatures) |
 | opens a store, appends to it and reads it under a policy | the three crates above, and `prodrome-store` (the store on disk and in memory, replicas, doors, frontiers) |
 | adds a second backend for a replica | the same four crates; the backend implements `store::Replica` |
-| admits schemas declared as text | `prodrome-data` and `prodrome-declared` |
+| admits schemas declared as text | `prodrome-data`, `prodrome-term` and `prodrome-declared` |
 | seals content under a key of its own, and erases it by destroying the key | the four crates of a store, and `prodrome-slot` |
-| keeps tag sets or histories held in registers | `prodrome-tags` or `prodrome-nest`, each with `prodrome-data`, `prodrome-memo` and `prodrome-dag` |
+| keeps tag sets held in registers | `prodrome-tags`, with `prodrome-data` and `prodrome-dag` |
+| keeps histories held in registers | `prodrome-nest`, with `prodrome-data`, `prodrome-memo` and `prodrome-dag` |
 | keeps a summary tree over a log | `prodrome-digest`, with `prodrome-data` and `prodrome-memo` |
-| builds, prints and parses FPL terms | `prodrome-data` and `prodrome-term` |
-| also writes the todo schema's events | the same two, and `prodrome-todo` |
+| builds, prints and parses FPL terms | `prodrome-data`, `prodrome-memo` and `prodrome-term` |
+| also writes the todo schema's events | `prodrome-data`, `prodrome-term` and `prodrome-todo` |
 | evaluates a term | `prodrome-data`, `prodrome-term` and `prodrome-fpl` |
-| reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo` and `prodrome-reading`; it reads no store |
+| reads a todo's price and its row in a list | `prodrome-data`, `prodrome-memo`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-todo`, `prodrome-declared` and `prodrome-reading`; it reads no store |
 | builds a group of todos, reads it back, and writes its rule in words | `prodrome-data`, `prodrome-term` and `prodrome-todo` |
 | reads the groups of a fold, its root, and the price of each open todo against the root | the crates of the row that reads a todo's price; it reads no store |
-| prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, which depends on `prodrome-data`, `prodrome-dag`, `prodrome-fpl`, `prodrome-reading` and `prodrome-todo`; it reads no store |
+| prints a todo's row, and the list of rows, as JSON, as the command line and the WebAssembly module do | `prodrome-wire`, which depends on `prodrome-data`, `prodrome-dag`, `prodrome-term`, `prodrome-fpl`, `prodrome-reading` and `prodrome-todo`; it reads no store |
 | reads JSON into typed values, in a WebAssembly module of a small size | `prodrome-json`, with `#[derive(FromJson)]` from the declaration and the `#[serde]` options of each type; of the library, it depends only on `prodrome-derive` |
-| runs the law kit, or uses most of the library | `prodrome-core`, which re-exports every module of the other crates |
+| runs the law kit, or uses most of the library | `prodrome-core`, which re-exports the modules of thirteen of the other crates (not `prodrome-wire`, `prodrome-json`, `prodrome-derive` or `prodrome-github`) |
 
 The root documentation of `prodrome-core` gives the size of each crate's
 public API in tokens, so that a reader knows what a dependency costs to
@@ -96,10 +97,10 @@ prodrome-data = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>
 prodrome-wire = { git = "https://github.com/fulfilium/prodrome", rev = "<commit>" }
 ```
 
-crates.io holds some releases (0.12.0 now), and a new release can be on
-crates.io later than its tag, or not at all. A program that takes the
-crates from crates.io names the exact version, such as `"=0.12.0"`, for
-each crate.
+The workflow `.github/workflows/publish.yml` uploads the crates of a tag to
+crates.io. A release can be on crates.io later than its tag, or not at all.
+A program that takes the crates from crates.io names the exact version of one
+release, with `=`, for each crate.
 
 The path of an item depends on the dependency: a
 program that depends on `prodrome-data` names `prodrome_data::event::Hash`,
@@ -204,7 +205,9 @@ price against the root. The price is the value of the root if every other
 todo were done, divided by the value of the root if every todo were done. The
 value looks at the next 32 days, and it gives less weight to the days that are
 further away. A low price means that the todo is urgent. A todo that no group
-names has the price 1, because it does not change the root.
+names has the price 1, because it does not change the root. A todo that is a
+group has no price against the root. Its line shows the value of its own spec,
+and `list` puts it after the todos that have a price.
 
 This example uses three todos, and one of them has a deadline. It makes two
 groups, `work` and `week`. The option `--all-of` names the members of a
@@ -230,32 +233,34 @@ $ prodrome revise week --all-of water-the-plants --offset 0.5 \
     --at 2026-09-08T09:00:00
 $ prodrome list --at 2026-09-14
 5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week
-0.162  week              the week
-0.162  work              work
-0.163  write-the-report  write the report
-0.782  book-the-hotel    book the hotel
-0.943  water-the-plants  water the plants
+0.212  write-the-report  write the report
+0.992  book-the-hotel    book the hotel
+0.999  water-the-plants  water the plants
+0.459  week              the week
+0.389  work              work
 ```
 
 The header of the list names the root. The report is urgent because its
 deadline is near, and it is a member of `work`, which is a member of the
 root. The plants have the highest price, because the group `week` reads the
-plants at 0.5 or more.
+plants at 0.5 or more. The lines of `week` and `work` are groups, so they
+come last and show the value of their own specs.
 
 `prodrome list --groups` follows the tree. Each group has one line with its
 rule, and with its reading in brackets. The reading is the value of the
-tree below the group. Under each group, its members come in the order of
-their prices. `prodrome show work` prints the line `rule` and the line `plan
-price`.
+tree below the group. Under each group, its members that are not groups come
+first, in the order of their prices, and its member groups come after them.
+`prodrome show write-the-report` prints the line `plan price`, and
+`prodrome show work` prints the line `rule`.
 
 ```console
 $ prodrome list --groups --at 2026-09-14
 5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week — each group by its rule
-0.162  week  all of work, water-the-plants (offset 0.5)  [reads 0.162]
-0.162    work  all of write-the-report, book-the-hotel  [reads 0.137]
-0.163      write-the-report  write the report
-0.782      book-the-hotel  book the hotel
-0.943    water-the-plants  water the plants
+0.459  week  all of work, water-the-plants (offset 0.5)  [reads 0.162]
+0.999    water-the-plants  water the plants
+0.389    work  all of write-the-report, book-the-hotel  [reads 0.137]
+0.212      write-the-report  write the report
+0.992      book-the-hotel  book the hotel
 ```
 
 When a todo is done, it reads 1, and the prices of the other todos change.
@@ -266,9 +271,9 @@ $ prodrome done write-the-report --at 2026-09-14T10:00:00
 $ prodrome list --groups --at 2026-09-14T12:00:00
 4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
 0.764  week  all of work, water-the-plants (offset 0.5)  [reads 0.764]
-0.782    work  all of write-the-report, book-the-hotel  [reads 0.692]
-0.782      book-the-hotel  book the hotel
-0.943    water-the-plants  water the plants
+0.977    water-the-plants  water the plants
+0.692    work  all of write-the-report, book-the-hotel  [reads 0.692]
+0.809      book-the-hotel  book the hotel
 ```
 
 A group has the rule "all of" by default: the weakest member counts most.
@@ -287,9 +292,9 @@ $ prodrome revise work --without write-the-report --at 2026-09-14T11:30:00
 $ prodrome list --groups --at 2026-09-14T12:00:00
 4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
 0.682  week  all of work, water-the-plants (offset 0.5)  [reads 0.682]
-0.692    work  most of book-the-hotel  [reads 0.600]
-0.692      book-the-hotel  book the hotel
-0.943    water-the-plants  water the plants
+0.986    water-the-plants  water the plants
+0.600    work  most of book-the-hotel  [reads 0.600]
+0.723      book-the-hotel  book the hotel
 ```
 
 The command `prodrome list` without a root prints the list of the first
@@ -306,7 +311,7 @@ one JSON object on one line. The text output does not change. The names in
 
 ```console
 $ prodrome show write-the-report --at 2026-09-14 --json
-{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"definitions":[],"entries":[{"at":"","begun":"2026-09-08T09:00:00","calls":[],"claimed":"","conflicts":{},"content":null,"loop":null,"shown":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["ed8f1a36f770e96a0670590df82deed51e43528241106a3f8e7a4e5abd525e28","fcd8c624e8f381c5315d7707272e25fcbd1d764fbc780bbbeb5166c45aea3507"],"todo":"write-the-report","unconfirmed":false,"unexpanded":null,"unlinked":null,"value":0.3347222222222222,"waits":[]}],"order":["write-the-report"],"priced_by":[{"actor":"ada","at":"2026-09-08T09:00:00","note":""}],"records":{}}
+{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"definitions":[],"effects":["Open(moves=())"],"entries":[{"at":"","begun":"2026-09-08T09:00:00","calls":[],"claimed":"","conflicts":{},"content":null,"loop":null,"shown":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["f4c025c502c8a65c2e4a8f411a63ec5838dca9123e8bacf1d100fac343eacb50","dad75f034c11058065d2d85191589f8a4f4aa7848cb265af527c42e68cfa93ba"],"todo":"write-the-report","unconfirmed":false,"unexpanded":null,"unlinked":null,"value":0.3347222222222222,"waits":[]}],"order":["write-the-report"],"priced_by":[{"actor":"ada","at":"2026-09-08T09:00:00","note":""}],"records":{}}
 ```
 
 The object has the shape that the WebAssembly module's `entries` prints, and
@@ -323,8 +328,11 @@ its word, `calls` lists the bodies that its spec calls, `unexpanded` holds
 the finding of a call that stops the row from linking (or `null`), and
 `waits` lists the todos that the price reads at the instant. The key
 `definitions` holds the words of each store that defines words, and
-`priced_by` (in `show --json`) holds the writes that name the price. `list
---json` holds the open todos, and `show --json` holds the one todo. The flags `--at` and `--untrusted` give
+`priced_by` and `effects` (in `show --json`) hold the writes that name the
+price and the effects in force, each as the literal that `prodrome effects`
+takes. Where the store has one root, each row of `list --json` has the key
+`price`: the number of the price column of the text, or `null`. `list --json`
+holds the open todos, and `show --json` holds the one todo. The flags `--at` and `--untrusted` give
 the same shape.
 
 A program can rely on these exit statuses, and on no other:
