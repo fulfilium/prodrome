@@ -313,10 +313,22 @@ deadline, and reads p after the deadline. A done todo reads 1. The price of
 a todo is the value of the plan with the todo's course set to done, divided
 by the value as it is.
 
-A *link* is a member of a goal's group. The goal reads the mean of its links
-and of one *judged row*, the level that a person states for the goal
-directly. The link is a reference to the todo, never a weight. A level above
-a leaf is derived from its links, and no typed "at least" is needed (law 235).
+A *link* is a member of a goal's group. A goal with a *judged row*, the
+level J that a person states for the goal directly, reads the mean of two
+rows: the judged row, and one inner mean of its links. Both means have the
+exponent of the group, and each row has the weight 1. The judged row keeps
+half of the weight, and the links share the other half, so the number of
+links does not wash out the judged row (laws 237 and 238). A goal with no
+judged row reads the mean of its links. The link is a reference to the todo,
+never a weight. A level above a leaf is derived from its links, and no typed
+"at least" is needed (law 235).
+
+Each link has an *offset* d, which the link writer computes from the move
+that the link replaces. A move raises the goal to the level x with the
+likelihood q. With the goal judged at J, the lift is `q·max(0, x − J)/(1 − J)`,
+and 0 where J is 1. The offset is d = 1 − lift (law 241). A todo that reads v
+reads `1 − lift·(1 − v)` to its goal. A move to a level at or below J gives
+d = 1, and its todo has no gain.
 
 `prodrome effects TODO EFFECTS` writes a link and a percent when the store
 holds no effects in force. When the store holds effects in force, the verb
@@ -338,17 +350,30 @@ calls.
 
 **What an old store reads as.** A todo that states no effects moves only
 itself, so it prices by its own course. A todo that an old `EffectsRevised`
-moves keeps reading as before until you run `prodrome migrate-links`. The
-reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`:
+moves keeps reading as before until you run `prodrome migrate-links`. A goal
+that an earlier commit of `main` wrote as one flat mean (the judged row and
+the links as rows of one `Mean`, each link with offset 0) is not a group of
+this form, and it is not migrated by a verb: no release wrote it. The
+reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`
+with a second goal `launch`, a root `program` and a second move of `docs`,
+which the first commands add:
 
-- Before the verb, `list` prints 0.200 `docs`, 0.400 `release` and 0.980
-  `tests`.
-- After the verb, `list` prints 0.696 `tests`, 0.603 `docs` and 0.259
-  `release`. The numbers differ, because the goal now reads its links.
+- Before the verb, `list` prints 0.529 `docs`, 0.689 `tests`, 0.500 `launch`,
+  0.437 `program` and 0.400 `release`.
+- After the verb, `list` prints 0.693 `docs`, 0.957 `tests`, 0.563 `launch`,
+  0.322 `program` and 0.275 `release`. The numbers differ, because each goal
+  now reads its judged row and its links, and each link has the offset of its
+  move.
 
 **The steps.** Copy the store. Run the verb. The verb writes, for each todo
 with effects in force, a link in the goal and the todo's own course, and then
-it clears the effects of each todo. A todo that has a course keeps it, also
+it clears the effects of each todo. The offset of each link is the d of its
+move (see above). In the example, `docs` moves `release` to 1.0 with the
+likelihood 1.0, and `release` is judged at 0.4, so the lift is 1 and the
+offset is 0. `tests` moves `release` to 0.9 with the likelihood 1.0, so the
+lift is 0.833 and the offset is 0.167. `docs` moves `launch` to 0.8 with the
+likelihood 0.6, and `launch` is judged at 0.5, so the lift is 0.36 and the
+offset is 0.64. A todo that has a course keeps it, also
 when the course is a `Recur`, a `Curve` or a computed form, and the verb prints
 how many todos kept a course. The verb does not copy the deadline of the old
 effects to a course that has none, so give the deadline again with
@@ -357,24 +382,44 @@ and the verb prints how many. A goal that was a leaf keeps its
 level as its judged row. The verb prints counts and no titles.
 
 ```console
+$ prodrome add launch --body "an application launch" --priority 50 --actor ada --at 2026-12-06T08:00:00
+$ prodrome add program --body "an application program" --all-of release,launch --actor ada --at 2026-12-06T08:10:00
+$ prodrome effects docs "Open(moves=(('launch', Move(bound=AtLeast(level=0.8), likelihood=0.6)), ('release', Move(bound=AtLeast(level=1.0), likelihood=1.0))))" --actor ada --at 2026-12-06T08:30:00
+$ prodrome list --at 2026-12-06T12:00:00
+5 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
+0.529  docs     write the docs
+0.689  tests    write the tests
+0.500  launch   an application launch
+0.437  program  an application program
+0.400  release  an application release
 $ prodrome migrate-links --actor ada --at 2026-12-06T09:00:00
-moves in force 2
-links written 2
+moves in force 3
+links written 3
 todos with effects before 2
-todos linked after 2
+todos linked after 4
 effects in force after 0
-goals before 1
-goals after 1
+goals before 3
+goals after 3
 own courses kept 2
 todos given the default 0.5 0
-goals with a judged row 1
+goals with a judged row 2
 $ prodrome list --at 2026-12-06T12:00:00
-3 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root release
-0.603  docs     write the docs
-0.696  tests    write the tests
-0.259  release  an application release
+5 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
+0.693  docs     write the docs
+0.957  tests    write the tests
+0.563  launch   an application launch
+0.322  program  an application program
+0.275  release  an application release
+$ prodrome list --groups --at 2026-12-06T12:00:00
+5 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program — each group by its rule
+0.322  program  all of release, launch  [reads 0.308]
+0.563    launch  all of judged 0.5, docs (offset 0.6399999999999999)  [reads 0.563]
+0.693      docs  write the docs
+0.275    release  all of judged 0.4, docs, tests (offset 0.16666666666666663)  [reads 0.262]
+0.693      docs  write the docs
+0.957      tests  write the tests
 $ prodrome verify
-ok: 12 objects, 3 heads
+ok: 18 objects, 5 heads
 ```
 
 **A store that an earlier commit of `main` migrated.** An earlier commit of
@@ -397,9 +442,9 @@ that lost its course.
 with the bound `AtMost`, the verb refuses, and it writes nothing:
 `the store holds N cost moves (AtMost), and a cost has no link: nothing was
 written`. Remove the cost from its effects, or state the goal directly, and
-run the verb again. The verb drops the "done" level below 1, the likelihood
-and the "missed" level of an old move. The link replaces them: a todo moves
-only itself, with the likelihood 1.
+run the verb again. The verb folds the "done" level and the likelihood
+of an old move into the offset of the link. It drops the "missed" level of an
+old move.
 
 ## What did not break
 

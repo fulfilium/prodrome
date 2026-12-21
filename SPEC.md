@@ -3119,7 +3119,10 @@ holds. It does not change `B`, `φ` or the level at the present.
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 todos, its members. A member is a `Ref` to a todo of the store of the group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
-under an `Offset` with `δ` in `[0, 1]`. The weight of the member is the
+under an `Offset` with `δ` in `[0, 1]`. A group with a judged row has two
+members: `Flat(J)`, and one nested `Mean` with the same exponent that holds the
+references (laws 237 to 240). A group with no judged row holds the references
+as its members. The weight of the member is the
 weight of its row, and its offset is `δ`. The reference of a member that is
 a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
@@ -6143,11 +6146,17 @@ horizons, and instants before, at and after each knot and anchor.
     answer for `x`.
     `observe.rs::a_term_cut_from_now_reads_as_the_term_from_now`.
 
-Laws 230 to 235 are the own fulfillment of a todo. A todo's *course* reads
+Laws 230 to 241 are the own fulfillment of a todo and the reading of a goal.
+A todo's *course* reads
 how bad it is that the todo stays open: the percent p for a plain todo,
 `translate` of a `Decay` for a todo with a deadline, and 1 for a done todo.
-A *link* is a reference to a todo in the `Mean` of a goal. The price of a
-todo is the value of the plan with the todo's course set to done, divided by
+A *link* is a reference to a todo, with an offset d, in the inner mean of a
+goal that has a judged row. Such a goal with the exponent p reads
+`M_p([Flat(J), M_p([Offset(d_1, Ref t_1), ..., Offset(d_n, Ref t_n)])])`,
+with every weight 1. The judged level J keeps half of the weight, and the
+linked todos share the other half. A link reads `m = d + (1 - d) x` where x is
+the value of the todo. A group with no judged row holds its links as plain
+members. The price of a todo is the value of the plan with the todo's course set to done, divided by
 the value as it is. A todo moves only itself, with likelihood 1.
 
 230. **Two todos on one goal with the same links rank by their own
@@ -6159,8 +6168,10 @@ the value as it is. A todo moves only itself, with likelihood 1.
     reaches changes no price.
     `own_fulfillment.rs::law_231_a_price_depends_only_on_the_course_the_links_and_the_tree`.
 
-232. **The gain of a deadline todo does not fall as the deadline nears.** It
-    rises strictly from the instant `deadline - lead` on.
+232. **The gain of a deadline todo does not fall as the deadline nears.**
+    When the offset d of its link is under 1, the gain rises strictly from the
+    instant `deadline - lead` on. A todo with d = 1 has the gain 0 at every
+    instant.
     `own_fulfillment.rs::law_232_a_deadline_todo_gains_more_as_the_deadline_nears`.
 
 233. **A done todo reads 1, and a missed todo reads p in every plan.** So the
@@ -6168,12 +6179,12 @@ the value as it is. A todo moves only itself, with likelihood 1.
     `own_fulfillment.rs::law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent`.
 
 234. **A group of one judged row reads the row.** The group whose only member
-    is `Flat(l)` reads `l`, and its value does not fall as the todos linked
-    to it are done.
+    is `Flat(l)` reads `l`. The judged row is a member of the outer mean, and
+    the value of a goal does not fall as the todos linked to it are done.
     `own_fulfillment.rs::law_234_a_goal_moves_toward_its_judged_row_as_todos_are_done`.
 
 235. **`migrate-links` replaces effects by links.** It writes one link for
-    each move in force, links each todo that had effects, leaves no effects
+    each move in force, each with the offset d of law 241, links each todo that had effects, leaves no effects
     in force, keeps the goals, and keeps one judged row in each goal. No
     level above a leaf is a typed "at least". A todo that is a group and also
     moves goals stays that group with all its members, and it gets only links
@@ -6197,6 +6208,33 @@ the value as it is. A todo moves only itself, with likelihood 1.
     computed form) stays as it is.
     `links.rs::law_236_the_writer_leaves_no_effects_in_force`,
     `links.rs::law_236_the_writer_sets_the_deadline_that_it_is_asked`.
+
+237. **The level of a goal lies in a band that does not depend on the number
+    of todos.** For a goal with the judged level J and any number n of linked
+    todos, with m the mapped values of the links, `M_p(J, min m) <= level <=
+    M_p(J, 1)`.
+    `own_fulfillment.rs::law_237_the_level_lies_in_a_band_that_does_not_depend_on_the_number_of_todos`.
+
+238. **A goal with a judged row and no linked todo reads the belief.** Its
+    level is J.
+    `own_fulfillment.rs::law_238_a_goal_with_a_judged_row_and_no_todo_reads_the_belief`.
+
+239. **The lower mapped value has the higher gain.** Of two todos on one goal
+    with the same percent and the same course shape, the todo with the lower
+    m has the higher gain.
+    `own_fulfillment.rs::law_239_the_lower_mapped_value_has_the_higher_gain`.
+
+240. **One added todo changes the level by a fixed amount.** Adding a todo
+    with the mapped value m to n todos with the mean T changes `level^p` by
+    exactly `(m^p - T^p) / (2 (n + 1))` for p not 0, and `ln level` by
+    `(ln m - ln T) / (2 (n + 1))` for p = 0.
+    `own_fulfillment.rs::law_240_one_added_todo_changes_the_level_by_a_fixed_amount`.
+
+241. **`migrate-links` writes the offset `d = 1 - lift` for each link.** For a
+    move `+g=x@q` onto a goal with the judged level J, `lift = q max(0, x -
+    J) / (1 - J)`, and `lift = 0` when J = 1. A move whose target is at or
+    below J gives d = 1.
+    `links.rs::law_241_migrate_links_writes_the_offset_of_each_move`.
 
 ## 10. Non-goals
 

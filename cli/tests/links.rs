@@ -626,6 +626,93 @@ fn a_long_run_of_kept_courses() {
     }
 }
 
+/// Law 241 for one move: the goal `g` has the priority `judged`, and the todo
+/// `m` moves it to `x` with the likelihood `q`, all in hundredths.
+fn offsets_a_move(judged: u8, x: u8, q: u8) -> Result<(), TestCaseError> {
+    let root = std::env::temp_dir().join(format!(
+        "prodrome-links-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    said(&root, &["init", &root.display().to_string()]);
+    for (todo, priority) in [("g", judged), ("m", 50)] {
+        said(
+            &root,
+            &[
+                "add",
+                todo,
+                "--body",
+                "a todo",
+                "--priority",
+                &priority.to_string(),
+                "--actor",
+                "ada",
+                "--at",
+                "2026-12-01T09:00:00",
+            ],
+        );
+    }
+    let store = EventStore::<TodoEvent<Todo>, Untrusted>::new(&root, Untrusted::none());
+    let at = Datetime::new(2026, 12, 2, 9, 0, 0, 0).expect("an instant");
+    let bound = Bound::AtLeast {
+        level: Level::new(f64::from(x) / 100.0).expect("a level"),
+    };
+    let likelihood = Likelihood::new(f64::from(q) / 100.0).expect("a likelihood");
+    let moves = BTreeMap::from([(TodoId::new("g").expect("an id"), Move { bound, likelihood })]);
+    store
+        .append(mk_effects_revised("m", at, "ada", Effects::Open { moves }, "").expect("an event"))
+        .expect("writes");
+    said(
+        &root,
+        &[
+            "migrate-links",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-12-03T09:00:00",
+        ],
+    );
+    let then = Datetime::new(2026, 12, 4, 9, 0, 0, 0).expect("an instant");
+    let group = Group::of_term(&specs_of(&root, then)[&TodoId::new("g").expect("an id")])
+        .expect("g is a group");
+    let (judged, x, q) = (
+        f64::from(judged) / 100.0,
+        f64::from(x) / 100.0,
+        f64::from(q) / 100.0,
+    );
+    let lift = if judged < 1.0 {
+        q * (x - judged).max(0.0) / (1.0 - judged)
+    } else {
+        0.0
+    };
+    let offsets: Vec<f64> = group.edges().iter().map(|edge| edge.offset).collect();
+    prop_assert_eq!(offsets.len(), 1);
+    prop_assert!(
+        (offsets[0] - (1.0 - lift)).abs() <= 1e-9,
+        "{offsets:?} {lift}"
+    );
+    if x <= judged {
+        prop_assert!((offsets[0] - 1.0).abs() <= 1e-12);
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(cases::cases(64))]
+
+    /// Law 241: the verb writes the offset `1 - lift` for each link, and the
+    /// offset 1 for a move whose target is at or below the judged level.
+    #[test]
+    fn law_241_migrate_links_writes_the_offset_of_each_move(
+        judged in 1u8..=100,
+        x in 1u8..=100,
+        q in 1u8..=100,
+    ) {
+        offsets_a_move(judged, x, q)?;
+    }
+}
+
 /// An ask of the writer: no deadline, or the deadline `day(d)`.
 fn an_ask() -> impl Strategy<Value = Option<u8>> {
     prop::option::of(1u8..4)

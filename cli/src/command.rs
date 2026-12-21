@@ -323,9 +323,11 @@ pub enum Command {
     /// of each goal that it moved, writes the course of the todo from its
     /// percent (0.5 where the store holds none), and writes an
     /// `EffectsRevised` with no move. A goal that is no group keeps its level as
-    /// the judged row of its group. The verb drops the levels of done todos
-    /// below 1, the likelihoods and the missed levels. It refuses a store with
-    /// a cost move (`AtMost`). It prints counts, and no titles.
+    /// the judged row of its group, and the todos are the members of one
+    /// nested mean. Each link has the offset `1 - lift`, where the lift comes
+    /// from the done level and the likelihood of the move. The verb drops the
+    /// missed levels. It refuses a store with a cost move (`AtMost`). It
+    /// prints counts, and no titles.
     ///
     /// Exit status:
     ///   0  the counts are on the standard output
