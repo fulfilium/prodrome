@@ -15,10 +15,15 @@ constructor's fields never change, in any release.
   falls to p at the deadline and reads p after it, and a done todo reads 1.
   A store with no effects in force now prices each todo by its course, where
   it priced each todo at 1 (law 230 to 233).
-- **A goal reads the mean of its links and one judged row.** `Group` holds
-  a `judged` level (law 234). `prodrome effects` writes a link and a percent
-  in a store with no effects in force, and `prodrome revise --priority` on a
-  goal with members revises the judged row.
+- **A goal reads its judged level beside one mean of its links.** `Group`
+  holds a `judged` level (law 234). A goal with a judged row is the mean of
+  `Flat(J)` and one inner mean of its links, each link under an offset
+  (laws 237 to 240). The judged level keeps half of the weight, so the level
+  of the goal stays in a band that does not depend on the number of links.
+  `prodrome effects` writes a link and a percent in a store with no effects
+  in force, and `prodrome revise --priority` on a goal with members revises
+  the judged row. Each link has the offset `1 - lift`, where the lift comes
+  from the move that the link replaces (law 241).
 - **New verb `prodrome migrate-links`.** It moves each effect in force to a
   link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes
   the steps. A store with a cost move (`AtMost`) is refused.

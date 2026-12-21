@@ -12,8 +12,11 @@
 //!
 //! A group can also hold one judged row: the level that a person judges for
 //! the part of the group that no member covers. The row is a `Flat(level)`
-//! in the `Mean`, with weight 1. It names no todo, no todo moves it, and it
-//! has no gain.
+//! with weight 1. It names no todo, no todo moves it, and it has no gain.
+//! A group with a judged row is the `Mean` of the judged row and one inner
+//! `Mean` of the members, both of the group's exponent and the inner one with
+//! weight 1. The judged row keeps half the weight, and the members share the
+//! other half. A group with no judged row is the `Mean` of the members.
 
 use std::fmt;
 
@@ -114,8 +117,8 @@ impl Edge {
 ///
 /// The members are distinct. The constructor [`Group::new`] checks every
 /// field once, so that [`Group::term`] cannot fail. The judged row, where
-/// there is one, comes first in the `Mean`, and the members follow in the
-/// order of their edges.
+/// there is one, is the first row of the outer `Mean`, and the members, in the
+/// order of their edges, are the rows of the inner `Mean`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     exponent: f64,
@@ -250,40 +253,31 @@ impl Group {
         let TermF::Kernel(KernelF::Mean { members, p }) = term.out() else {
             return None;
         };
-        let mut judged = None;
-        let mut edges = Vec::new();
-        for member in members {
-            if let TermF::Kernel(KernelF::Flat { value }) = member.term.out() {
-                if judged.is_some() || member.weight != 1.0 {
+        if let [first, rest @ ..] = members.as_slice() {
+            if let TermF::Kernel(KernelF::Flat { value }) = first.term.out() {
+                if first.weight != 1.0 {
                     return None;
                 }
-                judged = Some(Level::new(*value).ok()?);
-                continue;
-            }
-            let (offset, reference) = match member.term.out() {
-                TermF::Kernel(KernelF::Offset { delta, term }) => (*delta, term),
-                TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => (0.0, &member.term),
-            };
-            let target = match reference.out() {
-                TermF::Ref { store, entity } => {
-                    let todo = TodoId::new(entity.as_str()).ok()?;
-                    match store {
-                        None => Referent::Here(todo),
-                        Some(store) => Referent::In {
-                            store: TodoId::new(store.as_str()).ok()?,
-                            todo,
-                        },
+                let judged = Some(Level::new(*value).ok()?);
+                return match rest {
+                    [] => Group::build(*p, judged, Vec::new()).ok(),
+                    [one] => {
+                        let TermF::Kernel(KernelF::Mean { members, p: inner }) = one.term.out()
+                        else {
+                            return None;
+                        };
+                        if one.weight != 1.0 || inner != p {
+                            return None;
+                        }
+                        let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
+                        Group::build(*p, judged, edges).ok()
                     }
-                }
-                TermF::Kernel(_) | TermF::Call { .. } => return None,
-            };
-            edges.push(Edge {
-                member: target,
-                weight: member.weight,
-                offset,
-            });
+                    [_, _, ..] => None,
+                };
+            }
         }
-        Group::build(*p, judged, edges).ok()
+        let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
+        Group::build(*p, None, edges).ok()
     }
 
     /// The term that stores the group.
@@ -318,16 +312,10 @@ impl Group {
                 children.len()
             )));
         }
-        let judged = judged
-            .map(|level| {
-                Ok(Member {
-                    weight: 1.0,
-                    term: mk_flat(level.get())?,
-                })
-            })
-            .into_iter();
-        let members = judged
-            .chain(edges.iter().zip(children).map(|(edge, child)| {
+        let members = edges
+            .iter()
+            .zip(children)
+            .map(|(edge, child)| {
                 let term = if edge.offset == 0.0 {
                     child
                 } else {
@@ -337,9 +325,24 @@ impl Group {
                     weight: edge.weight,
                     term,
                 })
-            }))
+            })
             .collect::<Result<Vec<_>, FplError>>()?;
-        mk_mean(members, exponent)
+        match judged {
+            None => mk_mean(members, exponent),
+            Some(level) => {
+                let mut rows = vec![Member {
+                    weight: 1.0,
+                    term: mk_flat(level.get())?,
+                }];
+                if !members.is_empty() {
+                    rows.push(Member {
+                        weight: 1.0,
+                        term: mk_mean(members, exponent)?,
+                    });
+                }
+                mk_mean(rows, exponent)
+            }
+        }
     }
 
     /// The exponent of the `Mean`.
@@ -399,6 +402,33 @@ impl Group {
         }
         words
     }
+}
+
+/// The edge that a row of a `Mean` is: a reference to a todo, of this store
+/// or of another, bare or under an `Offset`.
+fn edge_of(member: &Member<Term>) -> Option<Edge> {
+    let (offset, reference) = match member.term.out() {
+        TermF::Kernel(KernelF::Offset { delta, term }) => (*delta, term),
+        TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => (0.0, &member.term),
+    };
+    let target = match reference.out() {
+        TermF::Ref { store, entity } => {
+            let todo = TodoId::new(entity.as_str()).ok()?;
+            match store {
+                None => Referent::Here(todo),
+                Some(store) => Referent::In {
+                    store: TodoId::new(store.as_str()).ok()?,
+                    todo,
+                },
+            }
+        }
+        TermF::Kernel(_) | TermF::Call { .. } => return None,
+    };
+    Some(Edge {
+        member: target,
+        weight: member.weight,
+        offset,
+    })
 }
 
 /// Refuses a member that `edges` names twice.

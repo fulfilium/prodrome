@@ -2,8 +2,9 @@
 //! and its own course says how urgent it is while it is undone.
 //!
 //! A goal is a todo whose spec is a group (SPEC §5, GROUP). A link adds the
-//! todo as a member of the group of the goal, with no offset. A goal that was a
-//! leaf keeps its level as the judged row of the new group. The course of a
+//! todo as a member of the group of the goal, with the offset that
+//! [`offset_of`] computes from the move. A goal that was a leaf keeps its level
+//! as the judged row of the new group. The course of a
 //! todo is `Offset(p, Flat(0))`, where `p` is the percent of the todo. With a
 //! deadline, the course is the translation of `Decay(0.98, p, deadline, lead)`.
 //!
@@ -15,12 +16,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::{instant_of, FplError, Instant};
+use prodrome_data::level::Level;
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_fpl::plan::translate;
 use prodrome_term::fpl::{delta_from_hours, mk_decay, mk_flat};
 use prodrome_term::term::{Closed, KernelF, Term, TermF};
 use prodrome_todo::event::{
-    mk_effects_revised, mk_spec_revised, Bound, Effects, TodoEvent, TodoId,
+    mk_effects_revised, mk_spec_revised, Bound, Effects, Move, TodoEvent, TodoId,
 };
 use prodrome_todo::group::{Edge, Group, Referent, ALL_OF};
 use prodrome_todo::payload::Payload;
@@ -99,20 +101,38 @@ pub fn movers<P: Payload>(rows: &[Entry<TodoEvent<P>>]) -> Vec<Mover> {
 pub fn costs(movers: &[Mover]) -> usize {
     movers
         .iter()
-        .flat_map(|mover| bounds(&mover.effects))
-        .filter(|(_, bound)| matches!(bound, Bound::AtMost { .. }))
+        .flat_map(|mover| moves(&mover.effects))
+        .filter(|(_, mv)| matches!(mv.bound, Bound::AtMost { .. }))
         .count()
 }
 
-/// The goal and the bound of each move of the effects.
-fn bounds(effects: &Effects) -> Vec<(&TodoId, Bound)> {
+/// The goal and the move of each move of the effects. For a todo with a
+/// deadline, the move is the one that holds once the todo is done.
+fn moves(effects: &Effects) -> Vec<(&TodoId, Move)> {
     match effects {
-        Effects::Open { moves } => moves.iter().map(|(goal, mv)| (goal, mv.bound)).collect(),
+        Effects::Open { moves } => moves.iter().map(|(goal, mv)| (goal, *mv)).collect(),
         Effects::Due { moves, .. } => moves
             .iter()
-            .map(|(goal, outcome)| (goal, outcome.done().bound))
+            .map(|(goal, outcome)| (goal, outcome.done()))
             .collect(),
     }
+}
+
+/// The offset of the link that replaces the move `mv` of a goal that a person
+/// judges at `judged`. The move raises the goal to `x` with likelihood `q`.
+/// The lift is `q·max(0, x − judged)/(1 − judged)`, and 0 where `judged` is 1.
+/// The offset is `1 − lift`. A todo of this offset reads `1 − lift·(1 − v)` to
+/// its goal where the todo reads `v`. A cost (`AtMost`) and a target at or
+/// below `judged` lift nothing, and give the offset 1.
+#[must_use]
+pub fn offset_of(judged: f64, mv: &Move) -> f64 {
+    let lift = match mv.bound {
+        Bound::AtLeast { level } if judged < 1.0 => {
+            mv.likelihood.get() * (level.get() - judged).max(0.0) / (1.0 - judged)
+        }
+        Bound::AtLeast { .. } | Bound::AtMost { .. } => 0.0,
+    };
+    1.0 - lift
 }
 
 /// The events that write the effects `effects` of the todo `todo`, read at
@@ -224,7 +244,7 @@ fn retimed<P: Payload>(
     let Some(entry) = rows.iter().find(|entry| entry.key == mover.todo) else {
         return Ok(None);
     };
-    if bounds(&mover.effects)
+    if moves(&mover.effects)
         .iter()
         .any(|(goal, _)| **goal == mover.todo)
     {
@@ -270,14 +290,10 @@ pub fn link<P: Payload>(
 ) -> Result<Links<P>, Refused> {
     let now = instant_of(at);
     let find = |todo: &TodoId| rows.iter().find(|entry| &entry.key == todo);
-    let mut members: BTreeMap<&TodoId, Vec<Edge>> = BTreeMap::new();
+    let mut members: BTreeMap<&TodoId, Vec<(&TodoId, Move)>> = BTreeMap::new();
     for mover in movers {
-        for (goal, _) in bounds(&mover.effects) {
-            members.entry(goal).or_default().push(Edge {
-                member: Referent::Here(mover.todo.clone()),
-                weight: 1.0,
-                offset: 0.0,
-            });
+        for (goal, mv) in moves(&mover.effects) {
+            members.entry(goal).or_default().push((&mover.todo, mv));
         }
     }
 
@@ -297,7 +313,17 @@ pub fn link<P: Payload>(
                 Group::of_judged(ALL_OF, judged)?
             }
         };
-        let group = base.with(edges.clone())?;
+        let judged = base.judged().map_or(0.0, Level::get);
+        let group = base.with(
+            edges
+                .iter()
+                .map(|(todo, mv)| Edge {
+                    member: Referent::Here((*todo).clone()),
+                    weight: 1.0,
+                    offset: offset_of(judged, mv),
+                })
+                .collect(),
+        )?;
         events.push(mk_spec_revised(
             goal.as_str(),
             at,
