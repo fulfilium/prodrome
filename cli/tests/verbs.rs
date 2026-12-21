@@ -299,6 +299,50 @@ fn an_item_made_by_content_records_alone_is_listed() {
     assert!(shown.contains("created    2026-11-04T09:00:00"), "{shown}");
 }
 
+/// A todo that content records alone make is known to the write verbs, as it
+/// is to `show`: `revise --priority` writes its new priority.
+#[test]
+fn a_write_verb_accepts_a_todo_made_by_content_records_alone() {
+    let root = a_store();
+    said(&root, &["init", &root.display().to_string()]);
+    let store = Store::new(&root, Untrusted::none());
+    let at = Datetime::new(2026, 11, 4, 9, 0, 0, 0).expect("an instant");
+    let record = mk_authored(
+        "parser",
+        at,
+        "ada",
+        "todo",
+        at,
+        "write the parser",
+        Some(mk_flat(0.55).expect("a fulfillment")),
+        vec![],
+        "",
+        "",
+        "",
+        None,
+        vec![],
+        vec![],
+        "",
+    )
+    .expect("an event");
+    store.append(record).expect("writes");
+    said(
+        &root,
+        &[
+            "revise",
+            "parser",
+            "--priority",
+            "80",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-11-05T09:00:00",
+        ],
+    );
+    let shown = said(&root, &["show", "parser", "--at", "2026-11-06T12:00:00"]);
+    assert!(shown.contains("0.800"), "{shown}");
+}
+
 /// A loop of two todos, written by a program, as `show` and `list` print it,
 /// and the revise that ends it. `core/tests/all/loop_vectors.rs` checks the
 /// text of the path on the seven cases of `docs/design-loops-heal.md`.

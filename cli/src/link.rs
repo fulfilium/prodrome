@@ -95,12 +95,13 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
         })
         .count();
     Ok(Outcome::said(format!(
-        "moves in force {moves}\nlinks written {}\ntodos with effects before {}\ntodos linked after {}\neffects in force after {effects_after}\ngoals before {}\ngoals after {}\ntodos given the default {DEFAULT_PERCENT} {}\ngoals with a judged row {judged}",
+        "moves in force {moves}\nlinks written {}\ntodos with effects before {}\ntodos linked after {}\neffects in force after {effects_after}\ngoals before {}\ngoals after {}\nown courses kept {}\ntodos given the default {DEFAULT_PERCENT} {}\ngoals with a judged row {judged}",
         links.written,
         movers.len(),
         linked.len(),
         goals_before.len(),
         goals_after.len(),
+        links.kept,
         links.defaulted,
     )))
 }

@@ -124,7 +124,7 @@ $ prodrome add fix-tests --body "make the tests pass" --priority 50 --actor ada 
 $ prodrome effects write-docs "Open(moves=(('docs', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
 $ prodrome effects fix-tests "Open(moves=(('tests', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
 $ prodrome verify
-ok: 15 objects, 5 heads
+ok: 13 objects, 5 heads
 $ prodrome list --at 2026-12-12T12:00:00
 5 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
 0.949  fix-tests   make the tests pass
@@ -343,13 +343,17 @@ reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`:
 
 - Before the verb, `list` prints 0.200 `docs`, 0.400 `release` and 0.980
   `tests`.
-- After the verb, `list` prints 0.629 `tests`, 0.723 `docs` and 0.256
+- After the verb, `list` prints 0.696 `tests`, 0.603 `docs` and 0.259
   `release`. The numbers differ, because the goal now reads its links.
 
 **The steps.** Copy the store. Run the verb. The verb writes, for each todo
 with effects in force, a link in the goal and the todo's own course, and then
-it clears the effects of each todo. A todo without a typed percent gets the
-percent 0.5, and the verb prints how many. A goal that was a leaf keeps its
+it clears the effects of each todo. A todo that has a course keeps it, also
+when the course is a `Recur`, a `Curve` or a computed form, and the verb prints
+how many todos kept a course. The verb does not copy the deadline of the old
+effects to a course that has none, so give the deadline again with
+`prodrome revise TODO --deadline DATETIME`. A todo that has no course gets the percent 0.5,
+and the verb prints how many. A goal that was a leaf keeps its
 level as its judged row. The verb prints counts and no titles.
 
 ```console
@@ -361,15 +365,16 @@ todos linked after 2
 effects in force after 0
 goals before 1
 goals after 1
+own courses kept 2
 todos given the default 0.5 0
 goals with a judged row 1
 $ prodrome list --at 2026-12-06T12:00:00
 3 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root release
-0.629  tests    write the tests
-0.723  docs     write the docs
-0.256  release  an application release
+0.603  docs     write the docs
+0.696  tests    write the tests
+0.259  release  an application release
 $ prodrome verify
-ok: 14 objects, 3 heads
+ok: 12 objects, 3 heads
 ```
 
 **A store that an earlier commit of `main` migrated.** An earlier commit of
@@ -379,6 +384,14 @@ and `list` refused to price against a root. The old members are in the history
 of the store, and only the owner knows which of them to keep. To put the group
 back, run `prodrome revise TODO --all-of MEMBER,MEMBER` for each todo that
 lost its group. The verb adds the members to the todo as a group.
+
+**A store that an earlier commit of `main` migrated, and a course.** An earlier
+commit of `main` wrote the percent 0.5 over a course that was a `Recur`, a
+`Curve` or a computed form. The old course is in the history of the store, and
+only the owner knows which one to restore. To restore it, run
+`prodrome revise TODO --term TERM` with the term of the old course (or
+`--call`, `--priority` or `--deadline` for a simpler course), for each todo
+that lost its course.
 
 **A decision of the owner.** A link has no cost. If the store holds a move
 with the bound `AtMost`, the verb refuses, and it writes nothing:

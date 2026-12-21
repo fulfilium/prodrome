@@ -12,16 +12,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use clap::Parser;
 use prodrome::event::{
-    mk_effects_revised, mk_spec_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId,
+    mk_effects_revised, mk_outcome, mk_spec_revised, Bound, Effects, Level, Likelihood, Move,
+    TodoEvent, TodoId,
 };
 use prodrome::fpl::instant_of;
 use prodrome::group::{Edge, Group, Referent};
 use prodrome::groups::in_force;
-use prodrome::link::goals_of;
+use prodrome::link::{deadline_of, goals_of, write};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::store::EventStore;
+use prodrome::term::{CurvePoint, Term};
 use prodrome_cli::command::Cli;
 use prodrome_cli::others::Others;
 use prodrome_cli::{open, read, run};
@@ -442,4 +444,284 @@ fn a_group_that_moves_a_goal_keeps_its_members() {
     let id = |todo: &str| TodoId::new(todo).expect("an id");
     assert_eq!(after[&id("t0")], BTreeSet::from([id("t1")]));
     assert_eq!(after[&id("t2")], BTreeSet::from([id("t0")]));
+}
+
+/// The spec in force of each todo at `at`.
+fn specs_of(root: &std::path::Path, at: Datetime) -> BTreeMap<TodoId, Term> {
+    let store = open(root, Untrusted::none()).expect("the store opens");
+    let reading = read(&store, at, Others::none()).expect("the store reads");
+    reading
+        .rows
+        .entries()
+        .iter()
+        .map(|entry| {
+            (
+                entry.key.clone(),
+                in_force(entry.spec(), instant_of(at)).clone(),
+            )
+        })
+        .collect()
+}
+
+/// A kind of own course that a generated todo holds before the verb runs.
+#[derive(Debug, Clone)]
+enum Course {
+    Unpriced,
+    Flat(u8),
+    Decay(u8, u8),
+    Offset(u8, u8),
+    Recur,
+    Curve,
+    Ref,
+}
+
+fn a_course() -> impl Strategy<Value = Course> {
+    prop_oneof![
+        Just(Course::Unpriced),
+        (1u8..98).prop_map(Course::Flat),
+        (1u8..98, 1u8..20).prop_map(|(p, d)| Course::Decay(p, d)),
+        (1u8..98, 1u8..20).prop_map(|(p, d)| Course::Offset(p, d)),
+        Just(Course::Recur),
+        Just(Course::Curve),
+        Just(Course::Ref),
+    ]
+}
+
+fn day(days: u8) -> Datetime {
+    Datetime::new(2026, 12, 10 + u32::from(days), 9, 0, 0, 0).expect("an instant")
+}
+
+/// The spec that the course states for the todo `t{i}`, and none for an
+/// unpriced todo.
+fn spec_of(i: usize, course: &Course) -> Option<Term> {
+    use prodrome::fpl::{
+        delta_from_hours, mk_curve, mk_decay, mk_flat, mk_offset, mk_recur, mk_ref,
+    };
+    let percent = |p: &u8| f64::from(*p) / 100.0;
+    let anchor = instant_of(day(0));
+    let curve = || {
+        mk_curve(vec![
+            CurvePoint {
+                at: anchor,
+                value: 1.0,
+                label: String::new(),
+            },
+            CurvePoint {
+                at: instant_of(day(9)),
+                value: 0.3,
+                label: String::new(),
+            },
+        ])
+    };
+    Some(
+        match course {
+            Course::Unpriced => return None,
+            Course::Flat(p) => mk_flat(percent(p)),
+            Course::Decay(p, d) => mk_decay(
+                percent(p),
+                0.0,
+                instant_of(day(*d)),
+                delta_from_hours(24.0),
+                None,
+            ),
+            Course::Offset(p, d) => {
+                mk_decay(0.98, 0.0, instant_of(day(*d)), delta_from_hours(24.0), None)
+                    .and_then(|term| mk_offset(percent(p), term))
+            }
+            Course::Recur => curve().and_then(|curve| {
+                mk_flat(0.8).and_then(|pending| mk_recur(format!("t{i}"), anchor, curve, pending))
+            }),
+            Course::Curve => curve(),
+            Course::Ref => mk_ref("g0".to_owned()),
+        }
+        .expect("a term"),
+    )
+}
+
+fn open_moves(goal: &str) -> Effects {
+    let level = Level::new(1.0).expect("a level");
+    let likelihood = Likelihood::new(1.0).expect("a likelihood");
+    let bound = Move {
+        bound: Bound::AtLeast { level },
+        likelihood,
+    };
+    Effects::Open {
+        moves: BTreeMap::from([(TodoId::new(goal).expect("an id"), bound)]),
+    }
+}
+
+/// Law 235 for one script of own courses: each todo `t{i}` holds the course
+/// `courses[i]` and moves the goal `g0`.
+fn keeps_courses(courses: &[Course]) -> Result<(), TestCaseError> {
+    let root = plain_store(1, courses.len());
+    let store = EventStore::<TodoEvent<Todo>, Untrusted>::new(&root, Untrusted::none());
+    let at = Datetime::new(2026, 12, 2, 9, 0, 0, 0).expect("an instant");
+    for (i, course) in courses.iter().enumerate() {
+        if let Some(spec) = spec_of(i, course) {
+            store
+                .append(mk_spec_revised(&format!("t{i}"), at, "ada", spec, "").expect("an event"))
+                .expect("writes");
+        }
+        store
+            .append(
+                mk_effects_revised(&format!("t{i}"), at, "ada", open_moves("g0"), "")
+                    .expect("an event"),
+            )
+            .expect("writes");
+    }
+    let then = Datetime::new(2026, 12, 3, 9, 0, 0, 0).expect("an instant");
+    let before = specs_of(&root, then);
+    let said = said(
+        &root,
+        &[
+            "migrate-links",
+            "--actor",
+            "ada",
+            "--at",
+            "2026-12-03T09:00:00",
+        ],
+    );
+    let after = specs_of(&root, then);
+    let unpriced = courses
+        .iter()
+        .filter(|c| matches!(c, Course::Unpriced))
+        .count();
+    for (i, course) in courses.iter().enumerate() {
+        let id = TodoId::new(format!("t{i}")).expect("an id");
+        if !matches!(course, Course::Unpriced) {
+            prop_assert_eq!(&before[&id], &after[&id], "the course of {} changed", id);
+        }
+    }
+    // The count holds the judged level of the goal `g0`, which has no spec.
+    prop_assert_eq!(count(&said, "todos given the default 0.5"), unpriced + 1);
+    prop_assert_eq!(count(&said, "own courses kept"), courses.len() - unpriced);
+    let members = &groups_of(&root, then)[&TodoId::new("g0").expect("an id")];
+    prop_assert_eq!(members.len(), courses.len());
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(cases::cases(64))]
+
+    /// Law 235: the verb keeps the spec of each todo that has one and is no
+    /// group, and writes the default percent only for a todo with no spec.
+    /// Each mover is a member of its goal.
+    #[test]
+    fn law_235_migrate_links_keeps_every_own_course(
+        courses in prop::collection::vec(a_course(), 1..5),
+    ) {
+        keeps_courses(&courses)?;
+    }
+}
+
+/// Law 235 over 20,000 scripts of own courses, run once before a change to the
+/// verb is ready: `cargo test -p prodrome-cli --test links -- --ignored`.
+#[test]
+#[ignore = "run once before a change to the verb is ready"]
+fn a_long_run_of_kept_courses() {
+    let mut runner = proptest::test_runner::TestRunner::new(cases::cases(20_000));
+    let courses = prop::collection::vec(a_course(), 1..5);
+    if let Err(failure) = runner.run(&courses, |courses| keeps_courses(&courses)) {
+        panic!("{failure}");
+    }
+}
+
+/// An ask of the writer: no deadline, or the deadline `day(d)`.
+fn an_ask() -> impl Strategy<Value = Option<u8>> {
+    prop::option::of(1u8..4)
+}
+
+fn effects_of(ask: Option<u8>) -> Effects {
+    match ask {
+        None => open_moves("g0"),
+        Some(d) => {
+            let level = Level::new(1.0).expect("a level");
+            let likelihood = Likelihood::new(1.0).expect("a likelihood");
+            let done = Move {
+                bound: Bound::AtLeast { level },
+                likelihood,
+            };
+            let missed = Level::new(0.0).expect("a level");
+            Effects::Due {
+                deadline: day(d),
+                moves: BTreeMap::from([(
+                    TodoId::new("g0").expect("an id"),
+                    mk_outcome(done, missed).expect("an outcome"),
+                )]),
+            }
+        }
+    }
+}
+
+/// Law 236 for one todo that holds `course`, and two writes that ask
+/// `first` and then `second`.
+fn retimes(course: &Course, first: Option<u8>, second: Option<u8>) -> Result<(), TestCaseError> {
+    let root = plain_store(1, 1);
+    let store = EventStore::<TodoEvent<Todo>, Untrusted>::new(&root, Untrusted::none());
+    let at = Datetime::new(2026, 12, 2, 9, 0, 0, 0).expect("an instant");
+    if let Some(spec) = spec_of(0, course) {
+        store
+            .append(mk_spec_revised("t0", at, "ada", spec, "").expect("an event"))
+            .expect("writes");
+    }
+    let todo = TodoId::new("t0").expect("an id");
+    let now = Datetime::new(2026, 12, 3, 9, 0, 0, 0).expect("an instant");
+    let mut written = Vec::new();
+    for ask in [first, second] {
+        let opened = open(&root, Untrusted::none()).expect("the store opens");
+        let reading = read(&opened, now, Others::none()).expect("the store reads");
+        written = write(
+            reading.rows.entries(),
+            now,
+            "ada",
+            "",
+            todo.clone(),
+            effects_of(ask),
+        )
+        .expect("the writer accepts");
+        for event in written.clone() {
+            store.append(event).expect("writes");
+        }
+    }
+    let opened = open(&root, Untrusted::none()).expect("the store opens");
+    let reading = read(&opened, now, Others::none()).expect("the store reads");
+    let entry = reading
+        .rows
+        .entries()
+        .iter()
+        .find(|e| e.key == todo)
+        .expect("a row");
+    match course {
+        Course::Recur | Course::Curve | Course::Ref => {
+            let before = spec_of(0, course).expect("a spec");
+            prop_assert_eq!(&before, in_force(entry.spec(), instant_of(now)));
+        }
+        Course::Unpriced | Course::Flat(_) | Course::Decay(..) | Course::Offset(..) => {
+            prop_assert_eq!(deadline_of(entry, now), second.map(|d| instant_of(day(d))));
+            if first == second {
+                let revised = written.iter().any(|event| {
+                    matches!(event, TodoEvent::SpecRevised(_)) && event.todo() == &todo
+                });
+                prop_assert!(!revised, "the second write revised the spec");
+            }
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(cases::cases(64))]
+
+    /// Law 236: a write that asks a deadline leaves that deadline in force,
+    /// a write that asks none leaves none, a write that asks the deadline in
+    /// force writes no course, and a course that is not a percent with a
+    /// deadline stays as it is.
+    #[test]
+    fn law_236_the_writer_sets_the_deadline_that_it_is_asked(
+        course in a_course(),
+        first in an_ask(),
+        second in an_ask(),
+    ) {
+        retimes(&course, first, second)?;
+    }
 }

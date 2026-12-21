@@ -6,6 +6,11 @@
 //! leaf keeps its level as the judged row of the new group. The course of a
 //! todo is `Offset(p, Flat(0))`, where `p` is the percent of the todo. With a
 //! deadline, the course is the translation of `Decay(0.98, p, deadline, lead)`.
+//!
+//! [`link`] writes a course only for a todo whose spec states none. It keeps
+//! every course that the spec holds. [`write()`] also changes the deadline of a
+//! course that has a percent and a deadline (a flat course, a decay and the
+//! offset of either), where the effects ask a different deadline.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,6 +70,9 @@ pub struct Links<P> {
     /// The number of percents and judged levels that the writer chose, because
     /// the store held none.
     pub defaulted: usize,
+    /// The number of movers that are no goal and whose spec is a course. The
+    /// writer keeps each of them as it is.
+    pub kept: usize,
 }
 
 /// The todos with effects in force, with their effects. A todo whose effects
@@ -138,9 +146,113 @@ pub fn write<P: Payload>(
     }
     let movers = [Mover { todo, effects }];
     match costs(&movers) {
-        0 => Ok(link(rows, at, actor, note, &movers)?.events),
+        0 => {
+            let mut events = link(rows, at, actor, note, &movers)?.events;
+            let [mover] = &movers;
+            events.extend(retimed(rows, at, actor, note, mover)?);
+            Ok(events)
+        }
         costs => Err(Refused::Costs(costs)),
     }
+}
+
+/// What the spec in force of a todo is: a group, no spec, a percent with no
+/// deadline, a percent with a deadline, or a term that is no such course
+/// (for example a `Recur`, a `Curve` or a computed form).
+enum Own {
+    /// The spec is a group: it keeps its price, and the todo gets only links.
+    Group,
+    /// The spec states no price.
+    Unpriced,
+    /// A flat price, or a course with no deadline: it reads `percent`.
+    Open { percent: f64 },
+    /// A decay, or a course with a deadline: it reads `percent` after
+    /// `deadline`.
+    Due { percent: f64, deadline: Instant },
+    /// Any other term: a recurring course, a curve, a computed course.
+    Other,
+}
+
+/// The own course that the spec `spec` states, read at `now`.
+fn own_of(spec: &Term, now: Instant) -> Own {
+    let spec = in_force(spec, now);
+    if Group::of_term(spec).is_some() {
+        return Own::Group;
+    }
+    match spec.out() {
+        TermF::Kernel(KernelF::Flat { value }) => Own::Open { percent: *value },
+        TermF::Kernel(KernelF::Decay { end, end_date, .. }) => Own::Due {
+            percent: *end,
+            deadline: *end_date,
+        },
+        TermF::Kernel(KernelF::Offset { delta, term }) => match term.out() {
+            TermF::Kernel(KernelF::Flat { value }) if *value == 0.0 => {
+                Own::Open { percent: *delta }
+            }
+            TermF::Kernel(KernelF::Decay { end, end_date, .. }) if *end == 0.0 => Own::Due {
+                percent: *delta,
+                deadline: *end_date,
+            },
+            TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => Own::Other,
+        },
+        TermF::Kernel(KernelF::Absent) => Own::Unpriced,
+        TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => Own::Other,
+    }
+}
+
+/// The deadline of the own course of a todo at `at`: `None` where the todo has
+/// no course with a deadline.
+#[must_use]
+pub fn deadline_of<P: Payload>(entry: &Entry<TodoEvent<P>>, at: Datetime) -> Option<Instant> {
+    match own_of(entry.spec(), instant_of(at)) {
+        Own::Due { deadline, .. } => Some(deadline),
+        Own::Group | Own::Unpriced | Own::Open { .. } | Own::Other => None,
+    }
+}
+
+/// The spec that gives the todo of `mover` the deadline of its effects, where
+/// its course has a percent and a different deadline, or no deadline and the
+/// effects ask one. The course keeps its percent.
+fn retimed<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    at: Datetime,
+    actor: &str,
+    note: &str,
+    mover: &Mover,
+) -> Result<Option<TodoEvent<P>>, Refused> {
+    let now = instant_of(at);
+    let Some(entry) = rows.iter().find(|entry| entry.key == mover.todo) else {
+        return Ok(None);
+    };
+    if bounds(&mover.effects)
+        .iter()
+        .any(|(goal, _)| **goal == mover.todo)
+    {
+        return Ok(None);
+    }
+    let percent = match (own_of(entry.spec(), now), &mover.effects) {
+        (Own::Open { percent }, Effects::Due { .. })
+        | (Own::Due { percent, .. }, Effects::Open { .. }) => percent,
+        (
+            Own::Due { percent, deadline },
+            Effects::Due {
+                deadline: asked, ..
+            },
+        ) if deadline != instant_of(*asked) => percent,
+        (Own::Due { .. }, Effects::Due { .. })
+        | (Own::Open { .. }, Effects::Open { .. })
+        | (Own::Group | Own::Unpriced | Own::Other, Effects::Open { .. } | Effects::Due { .. }) => {
+            return Ok(None)
+        }
+    };
+    let lead = lead_of(entry, &mover.effects);
+    Ok(Some(mk_spec_revised(
+        mover.todo.as_str(),
+        at,
+        actor,
+        course(percent, &mover.effects, lead)?,
+        note,
+    )?))
 }
 
 /// The links of `movers`, read at `at`: for each goal that they move, the
@@ -195,6 +307,7 @@ pub fn link<P: Payload>(
         )?);
     }
 
+    let mut kept = 0;
     for mover in movers {
         if members.contains_key(&mover.todo) {
             continue;
@@ -202,24 +315,27 @@ pub fn link<P: Payload>(
         let Some(entry) = find(&mover.todo) else {
             continue;
         };
-        if let Some((percent, lead)) = course_of(entry, &mover.effects, now) {
-            let percent = percent.unwrap_or_else(|| {
+        match own_of(entry.spec(), now) {
+            Own::Unpriced => {
                 defaulted += 1;
-                DEFAULT_PERCENT
-            });
-            events.push(mk_spec_revised(
-                mover.todo.as_str(),
-                at,
-                actor,
-                course(percent, &mover.effects, lead)?,
-                note,
-            )?);
+                let lead = lead_of(entry, &mover.effects);
+                events.push(mk_spec_revised(
+                    mover.todo.as_str(),
+                    at,
+                    actor,
+                    course(DEFAULT_PERCENT, &mover.effects, lead)?,
+                    note,
+                )?);
+            }
+            Own::Open { .. } | Own::Due { .. } | Own::Other => kept += 1,
+            Own::Group => {}
         }
     }
     Ok(Links {
         events,
         written,
         defaulted,
+        kept,
     })
 }
 
@@ -262,31 +378,15 @@ pub fn cleared<P: Payload>(
         .collect()
 }
 
-/// The percent that the spec of the todo states (`None` where it states
-/// none), and the lead-up from the filing of the todo to its deadline, for a
-/// todo that needs a course. A spec that is a course already needs none, and a
-/// spec that is a group keeps its price: the todo gets only its links.
-fn course_of<P: Payload>(
-    entry: &Entry<TodoEvent<P>>,
-    effects: &Effects,
-    now: Instant,
-) -> Option<(Option<f64>, f64)> {
-    let lead = match effects {
+/// The lead-up in hours from the filing of the todo to the deadline of the
+/// effects, and 0 for effects with no deadline.
+fn lead_of<P: Payload>(entry: &Entry<TodoEvent<P>>, effects: &Effects) -> f64 {
+    match effects {
         Effects::Open { .. } => 0.0,
         Effects::Due { deadline, .. } => {
             let span = instant_of(*deadline) - instant_of(entry.begun);
             (span.num_seconds() as f64 / 3600.0).max(SHORTEST_LEAD_HOURS)
         }
-    };
-    let spec = in_force(entry.spec(), now);
-    if Group::of_term(spec).is_some() {
-        return None;
-    }
-    match spec.out() {
-        TermF::Kernel(KernelF::Flat { value }) => Some((Some(*value), lead)),
-        TermF::Kernel(KernelF::Decay { end, .. }) => Some((Some(*end), lead)),
-        TermF::Kernel(KernelF::Offset { .. }) => None,
-        TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => Some((None, lead)),
     }
 }
 

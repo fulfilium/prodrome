@@ -6177,16 +6177,26 @@ the value as it is. A todo moves only itself, with likelihood 1.
     in force, keeps the goals, and keeps one judged row in each goal. No
     level above a leaf is a typed "at least". A todo that is a group and also
     moves goals stays that group with all its members, and it gets only links
-    into the goals that it moved.
+    into the goals that it moved. For each todo that is no group, the spec in
+    force after the verb is the spec in force before it, whatever the course
+    is (flat, decay, offset with a deadline, `Recur`, `Curve`, or a
+    computed form). The verb writes the default percent only for a todo that
+    has no spec.
     `links.rs::law_235_migrate_links_writes_one_link_for_each_move`,
-    `links.rs::law_235_migrate_links_keeps_the_group_of_a_todo_that_moves`.
+    `links.rs::law_235_migrate_links_keeps_the_group_of_a_todo_that_moves`,
+    `links.rs::law_235_migrate_links_keeps_every_own_course`.
 
 236. **The writer of effects leaves no effects in force.** In a store with no
     effects in force, the events that `prodrome::link::write` gives for any
     effects of a todo leave the store with no effects in force, and
     `prodrome::link::goals_of` a todo holds each goal that a write moved it
-    onto.
-    `links.rs::law_236_the_writer_leaves_no_effects_in_force`.
+    onto. For a todo whose course is a percent, with or without a deadline,
+    a write that asks the deadline d leaves d in force, a write that asks no
+    deadline leaves none, and a write that asks the deadline in force writes
+    no course. A course that is not such a percent (`Recur`, `Curve`, or a
+    computed form) stays as it is.
+    `links.rs::law_236_the_writer_leaves_no_effects_in_force`,
+    `links.rs::law_236_the_writer_sets_the_deadline_that_it_is_asked`.
 
 ## 10. Non-goals
 
