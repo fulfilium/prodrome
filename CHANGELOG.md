@@ -8,6 +8,15 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: answers kept by the heads they read
+
+- **`prodrome::answers`.** A table of answers of named pure functions. An
+  answer is keyed by a function name, the name of the arguments and the tips
+  of the history that the function read (law 242). The table is a
+  `memo::Cache`. `Answers::newest` gives the answers that no other answer's
+  history strictly contains, whatever the order of arrival (law 243).
+  Nothing that a store holds changes.
+
 ### Changed: each todo has its own course, and a goal reads its links
 
 - **A todo prices by its own course.** A plain todo with the percent p reads

@@ -11,6 +11,7 @@
 //! - Prove and check: [`sign::Proof`] reads which objects a registered key
 //!   signed, and [`dag::Dag::verify`] lists what is wrong with a history.
 
+pub mod answers;
 pub mod dag;
 pub mod fold;
 pub mod policy;
