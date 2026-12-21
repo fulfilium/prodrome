@@ -5,7 +5,7 @@
 # .github/workflows/ci.yml, and the workflow runs nothing else of cargo or
 # python. A contributor runs the same commands with the same flags:
 #
-#   scripts/check.sh lint    fmt, the scripts, clippy, the docs, the doctests
+#   scripts/check.sh lint    fmt, the scripts, the catalogue, clippy, the docs, the doctests
 #   scripts/check.sh test    every other test of the workspace
 #   scripts/check.sh         both, lint first
 #   scripts/check.sh long    the long run of the script law (SPEC law 68):
@@ -48,6 +48,10 @@ lint() {
   # checks that each live law names a Rust or Python file, and that each
   # `file.rs::name` in a law names a function that a tracked file defines.
   python3 scripts/law_numbers.py
+  # CATALOGUE.md is what scripts/catalogue.py writes from the sources of
+  # the libraries. The flake check `prodrome-catalogue` runs the same
+  # command.
+  python3 scripts/catalogue.py --check
   # With no module named, edges.py prints each path in a crate of the
   # library that names the facade (`prodrome::`), which also breaks the
   # build. It does not prove the layering of a cut: each stage of
