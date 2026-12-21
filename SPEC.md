@@ -1870,6 +1870,26 @@ gives the cache a value
 sealed under a key that it can destroy, with a deterministic encryption, so
 that two computations of one value store one value.
 
+**Answers kept by heads.** An ANSWER is the value of a named pure function
+at the heads of a history. The function's name covers its code and every
+input besides its arguments, such as the policy. The arguments have a name
+too. The heads are the tips of the history that the function read. The tips
+name exactly the objects read, because the name of an object is the hash of
+bytes that include its parents, so the objects read are the closure of the
+tips (law 242). A table of answers is a cache of §6 whose key is the name of
+the function and, as the name of the argument, the name of the arguments with
+the tips as children. It adds no second cache. The table also lists the keys
+of each question, a function with its arguments, and only an insert changes
+that list.
+
+A history H is below a history K when each tip of H is in the closure of the
+tips of K. The NEWEST answers to a question are the kept answers whose heads
+no other kept answer's history strictly contains. Answers at incomparable
+heads are all newest, and they stay until a later answer replaces them. A
+newest answer does not depend on the order in which answers arrive (law 243).
+A program that reads an answer asks the DAG that holds the history, and the
+table does not read a clock.
+
 **A cache file.** A cache file starts with a header of 16 bytes: the eight
 bytes `FF 70 72 6F 64 6D 63 31` (`FF` and `prodmc1`), and a generation, a
 64-bit big-endian count that a writer raises each time that it compacts the
@@ -6235,6 +6255,22 @@ the value as it is. A todo moves only itself, with likelihood 1.
     J) / (1 - J)`, and `lift = 0` when J = 1. A move whose target is at or
     below J gives d = 1.
     `links.rs::law_241_migrate_links_writes_the_offset_of_each_move`.
+
+242. **An answer at fixed heads is the function at those heads.** The tips
+    of the objects below some heads are those heads, and the objects below
+    the tips of a history that holds the parents of its objects are that
+    history. So a key by heads is a key by the objects read. The answer that
+    a table holds at fixed heads is the value of the function at those heads,
+    in any order of arrival and any number of arrivals of one answer. A key
+    with no answer is a miss.
+    `answers.rs::law_242_an_answer_at_heads_is_the_function_at_heads`.
+
+243. **The newest answers to a question do not depend on arrival.** The
+    newest answers are the kept answers whose heads no other kept answer's
+    history strictly contains, listed in the order of their heads. Two
+    tables that hold the same answers, however they arrived, give the same
+    newest answers.
+    `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
 ## 10. Non-goals
 
