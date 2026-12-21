@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('947dc51abe1e3f4890bebe84e152f55c4c81136e2a1563c56d22c9b666866e55',), event=EffectsRevised(todo='knownauthored', at=datetime(2026, 12, 21, 3, 59, 10, 652964), actor='assistant', effects=Open(moves=(('lawsgreen', Move(bound=AtLeast(level=0.93), likelihood=0.8)),)), note='moves +lawsgreen'))
