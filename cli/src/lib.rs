@@ -470,22 +470,10 @@ pub(crate) fn writable(store: &Store, at: Datetime) -> Result<Writable, Error> {
     // body before the store holds a todo.
     let stores = prodrome::view::stores_with(&nodes, &bodies, at, store.policy(), &Stores::new())?
         .defining(home.clone(), bodies.get(&home).cloned().unwrap_or_default());
+    // The todos that `show` reads: each key that an event of the todo side writes.
     let known = nodes
         .iter()
-        .filter_map(|node| match node.event() {
-            Some(TodoEvent::Created(e)) => Some(e.todo.clone()),
-            Some(
-                TodoEvent::Completed(_)
-                | TodoEvent::Cancelled(_)
-                | TodoEvent::Reopened(_)
-                | TodoEvent::Tended(_)
-                | TodoEvent::SpecRevised(_)
-                | TodoEvent::EffectsRevised(_)
-                | TodoEvent::EntryRevised(_)
-                | TodoEvent::Authored(_),
-            )
-            | None => None,
-        })
+        .filter_map(|node| node.event().map(|event| event.todo().clone()))
         .collect();
     Ok(Writable {
         known,

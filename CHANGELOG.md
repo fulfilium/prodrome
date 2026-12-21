@@ -38,6 +38,23 @@ constructor's fields never change, in any release.
   that an earlier commit migrated.
 - **New call `prodrome::link::goals_of`.** It gives the goals whose group in
   force holds a todo as a member, sorted (law 236).
+- **New call `prodrome::link::deadline_of`.** It gives the deadline that a
+  todo's own course holds (law 236).
+
+### Fixed: `migrate-links` keeps every own course, and the CLI writes authored todos
+
+- `migrate-links` wrote the default percent 0.5 over a spec that is a
+  `Recur`, a `Curve` or a computed form. It now writes only the link and keeps
+  the spec of each todo that has one, and it gives the default percent only to
+  a todo with no spec. The output has the new line `own courses kept N`
+  (law 235). A store that an earlier commit migrated already holds the
+  default; `docs/UPGRADING.md` entry 10 names how to repair it.
+- `prodrome::link::write` gives a todo with a percent the deadline that the
+  effects ask, or removes its deadline where they ask none. It never replaces
+  a `Recur`, a `Curve` or a computed course (law 236).
+- The verbs that write a todo (`revise`, `effects`, `done` and the others) now
+  accept a todo that content records alone make, as `show` reads it. They
+  refused it with exit status 3.
 
 ### Changed: a read takes a literal by move, and a DAG's nodes share their events
 
