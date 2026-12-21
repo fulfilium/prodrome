@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('0e717fdc3a78d23cca38dd0c52dfe7d891a55defa3ca3fd637f68ed62cbed2d4',), event=SpecRevised(todo='parallelreceive', at=datetime(2026, 12, 21, 9, 55, 54, 442283), actor='assistant', spec=Offset(delta=0.5, term=Flat(value=0.0)), note=''))

@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('54f169785c4bc140bf1440b4bcf5fcd54b5df816361639e8ebf0e3403488c452', '91e6f5bbf5642b63313b3b314a4ea629b089021c19f073c7f113b32b5a5f7ee4'), event=SpecRevised(todo='lawtests', at=datetime(2026, 12, 21, 9, 55, 54, 442283), actor='assistant', spec=Offset(delta=0.5, term=Flat(value=0.0)), note=''))
