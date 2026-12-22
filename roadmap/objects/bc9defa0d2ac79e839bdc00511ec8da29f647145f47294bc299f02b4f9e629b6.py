@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('d28b08459b7d8bf43ab710fce2479b47015f301adb2aa475063b8a438b583a23',), event=SpecRevised(todo='measuredgoals', at=datetime(2026, 12, 22, 4, 36, 48, 782250), actor='bmabsout', spec=Offset(delta=0.2, term=Flat(value=0.0)), note='Ten goals of one store can hold no work.'))
