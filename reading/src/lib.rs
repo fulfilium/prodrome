@@ -15,7 +15,8 @@
 //!   [`groups::Groups`] reads the groups, the groups above each todo and the
 //!   root of each store from the terms in force alone.
 //! - Write: [`work::link`] gives the events that write a link of a todo to a
-//!   goal in the effects of the todo.
+//!   goal in the effects of the todo. [`migrate::migrate`] gives the events
+//!   that move the links of an earlier form there.
 //! - Context: [`context::context`] reads the entries on the groups above a todo
 //!   of one store, nearest first, and [`context::cut`] drops the farthest of them.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
@@ -37,6 +38,7 @@ mod declared;
 pub mod fold;
 pub mod groups;
 pub mod join;
+pub mod migrate;
 pub mod names;
 pub mod schema;
 pub mod sides;

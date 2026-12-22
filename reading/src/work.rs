@@ -132,7 +132,7 @@ pub fn spent<P: Payload>(
 
 /// Whether `spec` reads the todo `todo`, by a reference or as an argument of
 /// a call. A reference to a todo of another store with the same key counts.
-fn names(spec: &Term, todo: &TodoId) -> bool {
+pub(crate) fn names(spec: &Term, todo: &TodoId) -> bool {
     spec.any(|layer| {
         let mut below = false;
         layer.each_child(|child| below |= *child);

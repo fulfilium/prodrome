@@ -6370,8 +6370,9 @@ laws compare the levels up to that bound and up to `1e-9`.
     `goal_work.rs::law_250_work_after_a_miss_gains`,
     `goal_work.rs::a_goal_is_repaired_from_its_missed_level`.
 
-Laws 251 and 252 are the two verbs of the command line that write the work of a
-todo (§7.6), over generated scripts of writes.
+Laws 251 and 252 are the two writers of the work of a todo (§7.6), over generated
+scripts of writes: the verb `link`, and the function `migrate::migrate`, whose
+events the verb `migrate-work` appends.
 
 251. **A link writes the effects of its todo.** After any writes of `link`, the
     effects of each todo hold the last link to each goal and the deadline of the
@@ -6380,18 +6381,22 @@ todo (§7.6), over generated scripts of writes.
     of its judgment stay as they are.
     `work.rs::law_251_a_link_writes_the_effects_of_its_todo`.
 
-252. **`migrate-work` keeps each link and each level.** Take a store whose goals
+252. **`migrate` keeps each link and each level.** Take a store whose goals
     are in the form of `migrate-links`: the mean of a judged level J and of one
-    mean of the links, each link under an offset d. After the verb, the effects
-    of each todo hold one link for each link of the latest group of each goal
+    mean of the links, each link under an offset d. Append the events that
+    `migrate::migrate` gives for it, in their order. The effects of each todo
+    then hold one link for each link of the latest group of each goal
     with d < 1, with the share `1 − d`. For d = 0 the share is the one of the
-    level that the owner of the store gives, and the verb refuses a link with no
-    level. A link with d = 1 closes nothing, so the effects hold it only where
+    level that the owner of the store gives, and the function refuses a link with
+    no level. A link with d = 1 closes nothing, so the effects hold it only where
     the owner gives it a level, with the share of that level. The missed level
     of a link and its deadline are those of the todo. The function of each goal
     is its own reading, at the level that the work finished since the judgment
-    gives. A second run writes nothing.
-    `work.rs::law_252_migrate_work_keeps_each_link_and_each_level`.
+    gives. A second call gives no event. The function reads no field of a payload
+    but the function of the todo. `prodrome migrate-work` gives the rows that a
+    host gets when it appends the events itself.
+    `migrate_work.rs::law_252_migrate_keeps_each_link_and_each_level`,
+    `work.rs::law_252_migrate_work_appends_the_events_of_migrate`.
 
 253. **A write of the effects of a todo is local.** The effects of a todo
     written again as they are, and a link of the todo to a second goal, change

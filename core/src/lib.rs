@@ -196,7 +196,7 @@ pub struct Readme;
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
 pub use prodrome_reading::{
-    context, fold, groups, join, names, schema, sides, todo, view, waits, words, work,
+    context, fold, groups, join, migrate, names, schema, sides, todo, view, waits, words, work,
 };
 
 // The terms of FPL, from `prodrome-term`, and the evaluator, from

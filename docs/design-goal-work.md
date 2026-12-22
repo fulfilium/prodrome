@@ -93,23 +93,25 @@ through two subtractions.
 
 ## The two modules of the second pull request
 
-`reading/src/work.rs` holds the writer of a link, and `cli/src/migrate.rs`
-holds the verb `migrate-work`.
+`reading/src/work.rs` holds the writer of a link, and `reading/src/migrate.rs`
+holds the migration. Both give events, and the host appends them. The verbs
+`link` and `migrate-work` are the host of the command line.
 
 1. **Meaning.** A link is a map from the effects of one todo to its effects
-   with one more goal. The migration is a function from the writes of a goal
-   to the level of the goal and the links of its todos.
+   with one more goal. The migration is a function from the writes of a store
+   and the levels that its owner states to the events that move the links.
 2. **Already there.** The effects hold the links and the deadline, and
    `Plan::level` gives the level that the migration writes. The migration asks
-   it with the old store read in the new form, so it has no second rule for a
-   level.
+   it with the rows of the store set to their new form, so it has no second
+   rule for a level and it needs no store.
 3. **Law.** A link writes the effects of its todo and nothing on the goal (law
    251). The migration keeps each link and each level (law 252).
 4. **By construction.** The two ends of a link are not groups, and a link with
    a deadline has a missed level: the function that writes a link refuses the
    rest. `prodrome effects` still writes any effects, as a literal.
 5. **What goes.** The writer of the judged row, its two readers of goals and
-   deadlines, and the verb `migrate-links`.
+   deadlines, and the verb `migrate-links`. When no store holds the old form,
+   the module `migrate` and the verb `migrate-work` go.
 
 ## The share of a link
 

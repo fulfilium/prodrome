@@ -380,6 +380,18 @@ If `migrate-links` replaced a function that measured the goal, the goal
 gets a fixed level. To measure it again, run `prodrome revise GOAL --term
 TERM`. The links stay.
 
+**A store that an application writes.** The verb reads the reference payload,
+and it signs no event. If your application signs its events, or if it has a
+payload of its own, do not run the verb on its store: `verify` reports each
+event with no signature. Call `prodrome::migrate::migrate` in the application.
+Give it the nodes of the store, the rows of the prodrome that the application
+appends to, the stores that these rows read, the policy, the instant, the
+actor, the note and the levels as a map from `GOAL<TODO` to a level. It writes
+nothing. It gives the events in `Migrated::events`, and the counts and the keys
+that the verb prints. Sign and append all the events, in their order. If the
+function refuses, it gives no event, and `Refused::Unstated` holds the links
+that need a level.
+
 The store of `cli/tests/fixtures/links-form/` shows each step. The build
 before this change wrote it. The goals `release` and `launch` are in the old
 form. The goal `latency` lost its link to `cache` when a person gave it the

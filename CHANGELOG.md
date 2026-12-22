@@ -78,6 +78,9 @@ constructor's fields never change, in any release.
   A link with the offset d becomes the share 1 − d. A link with the offset 1
   closes nothing, so the verb leaves it out and prints it. A link with the
   offset 0 needs a level from the owner of the store.
+  `prodrome::migrate::migrate` is the library call, generic over the payload. It
+  gives the events and writes nothing, so an application that signs its events,
+  or that has a payload of its own, appends them itself.
   `docs/UPGRADING.md` entry 10 gives the steps.
 - `prodrome effects` writes the effects that it is given, in each store.
 - `prodrome revise --priority` on a group replaces its function, as it did in
