@@ -8,6 +8,15 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-22
+
+This release holds the changes of the pull requests #223 to #254. A plan
+computes the level of a goal from the work of its todos, a link is stored in
+the effects of its todo, and each todo prices by its own course. A read takes
+a literal by move. `docs/UPGRADING.md` lists what a store that v0.13.0 or a
+commit of `main` wrote reads as now, and the steps to move it. Each entry
+below that says BREAKING names its entry on that page.
+
 ### Changed: BREAKING: the plan computes the level of a goal from the work of its todos
 
 - **A goal keeps its own reading, a todo keeps the work that it does, and
@@ -60,8 +69,10 @@ constructor's fields never change, in any release.
 
 - **A goal no longer holds its links.** An earlier commit of `main` stored a
   goal with links as the mean of a judged level and of one mean of its links.
-  `Group` loses the judged level (`judged`, `of_judged`, `judging`), and it
-  holds parts only. The module `prodrome::link` is deleted.
+  No release wrote that form, and no release holds the verb `migrate-links`.
+  Only commits of `main` after 0.13.0 wrote it. `Group` loses the judged level
+  (`judged`, `of_judged`, `judging`), and it holds parts only. The module
+  `prodrome::link` is deleted.
 - **New verb `prodrome link TODO GOAL --done LEVEL [--missed LEVEL]`.** It
   writes the effects of the todo and nothing on the goal (law 251). It refuses
   a link with no level or with a level that is not above the level that the goal
@@ -87,7 +98,7 @@ constructor's fields never change, in any release.
   0.13.0.
 - `Effects::situations` gives the goals that a todo works for.
 
-### Changed: each todo has its own course
+### Changed: BREAKING: each todo has its own course
 
 - **A todo prices by its own course.** A plain todo with the percent p reads
   p until it is done, a todo with a deadline reads about 1 until its lead,
@@ -95,6 +106,8 @@ constructor's fields never change, in any release.
   A store with no effects in force prices each todo by its course, where
   0.13.0 priced each todo at 1 (laws 230 to 233).
 - `Action::raising` builds the action that raises one todo to done.
+- `docs/UPGRADING.md` entry 11 says what a store of 0.13.0 reads as. No stored
+  byte changes.
 
 ### Fixed: the command line writes authored todos
 
@@ -102,7 +115,7 @@ constructor's fields never change, in any release.
   accept a todo that content records alone make, as `show` reads it. They
   refused it with exit status 3.
 
-### Changed: a read takes a literal by move, and a DAG's nodes share their events
+### Changed: BREAKING: a read takes a literal by move, and a DAG's nodes share their events
 
 - **A read of a literal takes the value by move.** `Literal::from_value`,
   `Literal::from_field`, `Schema::from_value`, `Husking::read_dropped`,
@@ -228,6 +241,23 @@ constructor's fields never change, in any release.
   needs only prices pays nothing for them. `groups::Gap` and `groups::Step`
   are the kernel types of the same names. No price, no reading and no stored
   byte changes.
+
+### Added: the other new public items
+
+- **The module `prodrome::work`** reads and writes the work of a todo: `link`,
+  `linked`, `ended`, `spent`, `Link`, `Function` and `Refused`.
+- **`fpl::plan`** adds `Anchors`, the history that a level reads,
+  `Fulfillment`, how much of an action is done, `Share`, and `Unshared`. It
+  adds the functions `factor`, `share` and `linked_level`,
+  `Action::and_raising` and `Actions::moves`.
+- **`reading::groups`** adds `Plan::share_with`, the share of a link, and
+  `Moved`, the answer of `Plan::moved_with`.
+- **Smaller items.** `Schedule::onward` cuts a schedule to the instants from
+  one instant on. `Group::with_exponent` gives a group a new exponent.
+  `Call::take` removes one field of a call and answers its value.
+- A new field can break a caller: `Objective` takes `anchors`, the row
+  `todo::Reading` takes `judged`, and `Bound` has the new variant `Closes`.
+  `docs/UPGRADING.md` entry 11 lists them. No stored byte changes here.
 
 ## [0.13.0] - 2026-12-15
 

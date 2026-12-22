@@ -1,11 +1,14 @@
 # Upgrading
 
-This page tells you how to move a store, and a program, from the last
-release before 0.13.0, v0.12.0 (2026-11-30), or from a commit of `main`
-after it, to release 0.13.0 (2026-12-15) and to the later `main`. It lists
-each breaking change, what a store written before the change reads as under
-0.13.0, and the steps to move it. The pull requests #170 to #219 are the
-changes that 0.13.0 holds, and #220 added this page.
+This page tells you how to move a store, and a program, to release 0.14.0
+(2026-12-22). It is for a reader who comes from v0.12.0 (2026-11-30), the
+last release before 0.13.0, for a reader who comes from v0.13.0
+(2026-12-15), and for a reader who comes from a commit of `main` after
+v0.12.0. It lists each breaking change, what a store written before the
+change reads as, and the steps to move it. Release 0.13.0 holds the pull
+requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
+are changes after 0.13.0. Where an entry says `main`, read 0.14.0 or a later
+commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
 what a program computes from a store at an instant, such as the price of a
@@ -18,24 +21,39 @@ todo.
    object that `index.json` does not list, run `prodrome manifest` (entry 2).
 3. If the store holds a group that `prodrome add --all-of` wrote, and a
    commit of `main` from #200 (2026-12-10) to #212 (2026-12-12) wrote it,
-   every todo of the group's tree now prices at 1. Follow entry 1.
-4. Run `prodrome list` and compare it with the list that you had.
+   each todo now prices by its own course. Follow entry 1.
+4. Run `prodrome list` and compare it with the list that you had. In a store
+   of 0.13.0 with a group, a todo that printed 1.000 can print its own price,
+   and a goal can count finished work (entry 11).
 5. After you write to the store with the new binary, do not read it with
-   v0.12.0 any more (entry 3).
+   v0.12.0 any more (entry 3). After the new binary writes a `Closes` move, as
+   `prodrome link` does, do not read it with v0.13.0 (entry 11).
 
 ## Which entries apply to you
 
 | Your store was written by | Entries that apply |
 |---|---|
-| v0.12.0, with no group | 2, 3 and 4. Its `list`, `show` and `--json` print the same text under `main`. |
-| A commit of `main` from #200 to #212, with a group | 1 to 4 |
-| A commit of `main` from #213 on | 2, 3 and 4. Entry 11 too, if the store holds effects. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
+| v0.12.0 | 2, 3 and 4. Its `list` and `show` print the same text under 0.14.0, and `show --json` adds the key `effects`. |
+| v0.13.0 | 11. No stored byte needs a move. |
+| A commit of `main` from #200 to #212, with a group | 1 to 4, and 11 |
+| A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
+| A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 
-A program that links the library also reads entries 5 to 9, and entry 11.
+A store that several of these versions wrote takes the entries of each.
 
-The check "the same text" is a run of both binaries on one generated store
-of two todos, a done todo and a todo with a deadline: `list`, `show` and
-`list --json` print the same bytes.
+A program that links the library also reads these entries:
+
+| Your program links | Entries that apply |
+|---|---|
+| v0.12.0 | 6, 8, 9 and 11 |
+| v0.13.0 | 9 and 11 |
+| A commit of `main` before 0.13.0 | 5 to 9, and 11 |
+| A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
+
+The claim "the same text" for v0.12.0 comes from a run of both binaries on one
+generated store of three open todos and a done todo, where one open todo has a
+deadline. `list`, `show` and `list --json` print the same bytes, and
+`show --json` differs only by the key `effects`.
 
 ## 1. The todo tree is deleted (#213)
 
@@ -226,18 +244,19 @@ v0.12.0 is affected. A program that called `value` on a commit of #195 to
 A program that links the crates of v0.12.0 changes these calls. No stored
 byte changes with any of them.
 
-To link the crates of 0.13.0, point the `Cargo.toml` of the program at the
-git tag `v0.13.0`. Give each Prodrome crate the same tag, and take none from
-crates.io (the crates.io registry holds 0.12.0, not 0.13.0):
+To link the crates of 0.14.0, point the `Cargo.toml` of the program at the
+git tag `v0.14.0`. Give each Prodrome crate the same tag, and take none from
+crates.io, because a release can be on crates.io later than its tag, or not
+at all:
 
 ```toml
 [dependencies]
-prodrome-data = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
-prodrome-store = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
+prodrome-data = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
+prodrome-store = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
 ```
 
 To link a commit of `main`, write `rev = "<commit>"` in place of
-`tag = "v0.13.0"`, in each crate.
+`tag = "v0.14.0"`, in each crate.
 
 | Item | Before | Now |
 |---|---|---|
@@ -253,6 +272,7 @@ To link a commit of `main`, write `rev = "<commit>"` in place of
 | `headed_len`, `headed_names`, `headed_table` (#207) | take no tail | take the tail as a new argument; the functions are hidden |
 | `NoteSite::parse` (#212) | `parse(text)` | `parse("Note.on", text)`; `as_str` is the method of the new trait `Word`, and `ALL` is a slice |
 | `prodrome_cli::render::{list, show}` (#200) | take the reading | take the reading and the `Plan` (`plan_of` gives it) |
+| `todo::Reading { … }` | holds `outcome` and `content` | takes the new field `effects` |
 
 ## 7. Library calls of the plan, from a commit of `main`
 
@@ -310,8 +330,9 @@ goal in the function of the goal: the mean of a judged level J and of one mean
 of its links. The verb `prodrome migrate-links` wrote this form, and
 `prodrome effects` wrote it in a store with no effects in force. Each
 link had an *offset* d, and it stated that the goal reads `J + (1 - d)(1 - J)`
-with the todo done. This form is deleted, because a new level of the goal
-removed the links, and because the work on a goal that stood low counted less
+with the todo done. No release wrote this form, and no release holds
+`prodrome migrate-links`: only commits of `main` after 0.13.0 did. This form
+is deleted, because a new level of the goal removed the links, and because the work on a goal that stood low counted less
 than the work on a goal that stood high.
 
 A link is now in the effects of its todo, and the function of a goal holds
@@ -552,19 +573,21 @@ $ prodrome list --at 2026-12-10T14:00:00
 | `Anchors::judged` | holds one instant for each situation |
 | a match on `Bound` | has the new variant `Bound::Closes { share }`, with the new type `Share` |
 | `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
-| `view::Reading { … }` | takes the new field `judged`, the instant of the write in force of the spec register |
+| `todo::Reading { … }` | takes the new field `judged`, the instant of the write in force of the spec register |
 
 ## What did not break
 
-- Each verb of v0.12.0 takes the same arguments, and it prints the same text
-  for a store that v0.12.0 wrote. The new verbs (`restate`, `manifest`,
-  `effects`) and the new options (`--all-of`, `--weight`, `--offset`,
-  `--exponent`, `--without`, `list --groups`) only add.
+- Each verb of v0.12.0 and of v0.13.0 takes the same arguments. For a store
+  that v0.12.0 wrote, `list` and `show` print the same text, and `show --json`
+  adds the key `effects`. The new verbs (`restate`, `manifest`, `effects`,
+  `link`, `migrate-work`) and the new options (`--all-of`, `--weight`,
+  `--offset`, `--exponent`, `--without`, `list --groups`) only add.
 - A declared schema that names an event `Mean` or `Member` is refused only
   where a field of the schema is a `Term()`. No schema of v0.12.0 has such a
   field, so no schema of v0.12.0 is refused.
 - The headings of `CHANGELOG.md` for 0.10.0 to 0.12.0 hold the entries of
-  each release. The section `[0.13.0]` holds the changes after v0.12.0.
+  each release. The section `[0.13.0]` holds the changes after v0.12.0, and
+  the section `[0.14.0]` holds the changes after v0.13.0.
 
 ## The rule for the next change
 
