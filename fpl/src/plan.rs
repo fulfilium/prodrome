@@ -20,17 +20,17 @@ use prodrome_data::event::Hash;
 use prodrome_term::term::{Expanded, ExpandedF, Term};
 
 pub use crate::action::{Action, Actions, Fulfillment};
+pub use crate::anchors::Anchors;
 use crate::batch::Base;
 pub use crate::course::{due, progress, Answer, Course};
 use crate::fpl::{
     advance, eval_layer, mk_ref, mk_ref_in, offset, weighted_power_mean, Delta, Env, FplError,
     Instant,
 };
-pub use crate::gain::Anchors;
 pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
-use crate::pull::Pulls;
 pub use crate::shortfall::{level as linked_level, Link};
+use crate::timeline::Timeline;
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};
@@ -243,14 +243,21 @@ impl Objective<'_> {
     /// The level of `situation` at `at` under `plan` in `world`, `∅` (`None`)
     /// where the situation is not one of `self.situations`.
     ///
-    /// The level starts from the reading `b` of the course. Each gain of an
-    /// action gives a factor of the shortfall `1 − b` ([`Link`]): 1 at the
-    /// fulfillment that the action had at the latest judgment of the
-    /// situation ([`Anchors`]), and less as the fulfillment rises. The level
-    /// is `1 − (1 − b) · ∏ factor`, at least 0. The ceiling caps it: the least
-    /// of the levels of the costs that are done after the judgment and by
-    /// `at`, and of the missed levels of the actions whose deadline is after
-    /// the judgment and before `at` and that are not done by the deadline.
+    /// The level starts from the reading of the course, and what happens after
+    /// the latest judgment of the situation ([`Anchors`]) changes it, in the
+    /// order of the instants:
+    ///
+    /// - A gain that is done multiplies the shortfall, `1 − level`, by the
+    ///   factor of its [`Link`].
+    /// - A cost that is done takes the level down to the level of the cost, and
+    ///   a deadline before `at` that passes with its action not done takes the
+    ///   level down to the missed level. A lower level stays.
+    ///
+    /// A link says what the situation reads once the action is done, if nothing
+    /// else changes after the link is stated. So its factor comes from the
+    /// level at the instant of the statement: the later of the write of the
+    /// move and the latest judgment. The factor of an action that recurs is a
+    /// state at `at` and no event, and it applies last.
     ///
     /// Where a move does not hold in `world`, the plan does not do its action
     /// for the situation. An action that has a deadline is done only if it is
@@ -263,28 +270,11 @@ impl Objective<'_> {
         at: Instant,
         world: &World,
     ) -> Option<f64> {
-        let course = self.situations.get(situation)?;
-        let reading = self.course_reading(course, situation, at);
-        self.actions
-            .moving(situation)
-            .map(|mover| {
-                let (key, _, done) = mover;
-                let holds = world.holds(key, done.likelihood);
-                let day = plan.get(key).copied().filter(|_| holds);
-                self.pulls(mover, situation, day, at, reading)
-            })
-            .fold(Pulls::default(), Pulls::and)
-            .level(reading)
-    }
-
-    /// The reading of `course`, the course of `situation`, at `at`.
-    pub(crate) fn course_reading(
-        &self,
-        course: &Course,
-        situation: &Key,
-        at: Instant,
-    ) -> Option<f64> {
-        course.answer(at, self.env_of(situation)).reading()
+        let timeline = Timeline::new(self, situation, at)?;
+        timeline.level(|mover| {
+            let holds = world.holds(mover.key, mover.done.likelihood);
+            timeline.gift(mover, plan.get(mover.key).copied().filter(|_| holds))
+        })
     }
 
     /// The environment that the course of the todo `key` reads against.

@@ -16,13 +16,13 @@
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
 mod action;
+mod anchors;
 mod batch;
 pub mod breaks;
 pub mod chain;
 mod course;
 mod extreme;
 pub mod fpl;
-mod gain;
 mod gap;
 mod lack;
 mod link;
@@ -31,11 +31,11 @@ mod node;
 pub mod observe;
 mod onward;
 pub mod plan;
-mod pull;
 mod reach;
 mod shortfall;
 mod snapshot;
 mod stores;
+mod timeline;
 mod translate;
 mod unknown;
 mod walk;

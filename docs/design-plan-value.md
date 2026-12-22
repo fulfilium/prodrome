@@ -623,28 +623,23 @@ of weight 0 is not read. In the code, `World` names, for some actions, which
 moves hold (`Holds`), and `World::mix` lists the worlds of some actions with
 their weights.
 
-The level of a situation `s` at the instant `t` under `P` in a world is:
+The level of a situation `s` at the instant `t` under `P` in a world starts
+from the course `L_s(t)`. Each event since the latest judgment of `s` changes
+it, in the order of the instants. A gain that is done multiplies the shortfall
+`1 − level` by the factor of its link. A cost that is done takes the level
+down to `done(a, s)`. A deadline that passes with the action not done takes it
+down to `missed(a, s)`. SPEC §7.6 defines the fold and the factor.
 
-```
-ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a is done in P by t, the move holds }
-                      ∪ { missed(a, s) : a moves s, D_a < t,
-                                         a is not done in P by D_a or the move fails } )
-links(s, t)   = 1 − (1 − L_s(t)) · ∏ { factor(a, s, t) : a raises s }
-level_P(s, t) = Least( links(s, t), ceiling(s, t) )
-```
-
-`Least` is the minimum of the kernel, and `∅` is its identity. A situation
-that no action moves reads its course. A reference to a situation reads
-`level_P(s, t)`. The value of a plan in a world does not change: it is the
+A situation that no action moves reads its course. A reference to a situation
+reads its level. The value of a plan in a world does not change: it is the
 mean over the days of the horizon, as in section 3, of the readings of the
 tree.
 
 The factor of a gain is the part of the shortfall of `s` that the action
-leaves open, compared with the latest judgment of `s`. SPEC §7.6 defines it.
-Two gains of one situation multiply what they leave, so each closes its part
-of the shortfall. The ceiling is what the costs that are done and the actions
-that were missed leave of the situation. A cost is one more member of the
-ceiling, as a miss is. The ceiling wins over every gain.
+leaves open, compared with the level at the instant at which its link was
+stated. Two gains of one situation multiply what they leave, so each closes
+its part of the shortfall. A cost and a miss hold the situation down until a
+later gain raises it.
 
 ### 12.2 A tree of todos is a case
 
@@ -653,8 +648,8 @@ todo that is done has the course `Open(Flat(1))`, and a todo that is not
 done has its own course. Each todo that is not done is also an action that
 moves itself, with the bound `AtLeast(1)` and the likelihood 1. A todo whose
 course is `Missable` has an action with the deadline `D_a` of its course,
-and it moves itself with the missed level 1. The ceiling of that situation
-is then 1, which does not change the reading of the course, and the course
+and it moves itself with the missed level 1. The miss of that action takes
+the level down to at most 1, which does not change the reading of the course, and the course
 already holds the missed reading.
 
 The reading of section 3 counts a day at which a todo is done only where
@@ -733,14 +728,14 @@ worlds and plans:
   retired, because this law holds the same bounds. If the plan holds the action with the likelihood
   below 1, the world where its moves fail can read below the plan, and the
   price can be above 1.
-- **Law 166, a miss is a ceiling.** An action that is not done by its
-  deadline, or whose move fails, holds each situation that it moves at or
-  below its missed level at every instant after the deadline.
+- **Law 166, a miss holds until a later gain.** An action that is not done by
+  its deadline, or whose move fails, holds each situation that it moves at or
+  below its missed level after the deadline, until a gain that is done later.
 - **Law 169, bounds of any action.** The price lies in
   `[value(P), 1 / E(x)]` where `E(x) > 0`.
-- **Law 170, a cost is a cap.** An action that is done by day `k` holds each
-  situation that it lowers, where the move holds, at or below its done level
-  from `now + k` on, whatever the other actions of the plan are.
+- **Law 170, a cost holds until a later gain.** An action that is done on day
+  `k` holds each situation that it lowers, where the move holds, at or below
+  its done level from `now + k` on, until a gain that is done later.
 - **Law 171, doing moves only what it moves.** Adding an action leaves
   unchanged the level of each situation that it does not move.
 - **Law 172, a likelihood never raises the price of a gain.** Raising the
@@ -802,8 +797,8 @@ with the likelihood 0.3.
 - The likelihoods of `c` are 1 and 0.3, so it has three worlds. The world 0
   has the weight `1 − 1 = 0` and is not read. The world 1, with the weight
   0.7, holds the gain alone: `filing` is at 1.0 until the deadline of `f`,
-  and at 0.1 after it, because `f` is not done and its missed level is a
-  ceiling. Its value is 0.64191. The world 2, with the weight 0.3, holds
+  and at 0.1 after it, because `f` is not done and no gain follows its
+  deadline. Its value is 0.64191. The world 2, with the weight 0.3, holds
   both moves: `gate` is at 0.5, so `system` falls. Its value is 0.57159.
 - `E(c) = 0.7 × 0.64191 + 0.3 × 0.57159 = 0.62081`, and the price is
   `0.62526 / 0.62081 = 1.00717`: doing `c` now would cost value, and `c`

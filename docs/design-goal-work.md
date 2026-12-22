@@ -25,38 +25,59 @@ The code corrects the brief in three places.
   event with its instant, but the row of a todo does not show it, and the
   knots of the row's function include writes of every other register. The row
   gets the instant of the spec in force.
-- **A missed level wins over a done level.** In the code before this change, a
-  done level is a floor that wins over every ceiling. In the link reading, the
-  ceilings cap the product of the links.
+- **A missed level is an event and not a ceiling.** The brief takes the missed
+  levels as a ceiling over the product of the links. Then no work that is
+  linked after a miss could repair the goal: a goal at the missed level 0.10
+  with a new link to 0.80 would read 0.10 with that work done. So a miss takes
+  the level down at its instant, and later work gains from there.
+
+A judgment says what the goal reads at its instant. A link says what the goal
+reads with the todo done, if nothing else changes after the link is written.
+The *statement* of a link is the later of its write and the latest judgment.
 
 ## The five questions
 
-1. **What does it mean?** Let `J` be the instant of the latest judgment. For
-   each link let `φ` be the fulfillment of the todo at `J`, and `f` its
-   fulfillment at `t`. The level at `t` is
-   `min(c, 1 − (1 − b(t)) · ∏ factor(f, φ))`. The factor is 1 where `f = φ`,
-   and it takes a lone link to its done level where `φ = 0` and `f = 1`. The
-   ceiling `c` is the least missed level whose deadline is after `J` and
-   before `t`, with the todo not done by it.
-2. **What is already there?** Both registers, `Fulfillment`, `Link`, the
-   product of the shortfalls, the ceilings, and `Action::raising`. The instant
-   of the judgment is in the spec register.
+1. **What does it mean?** The level at `t` is a fold over the events since the
+   judgment, in the order of their instants, that starts from `b(t)`. A todo
+   that is done multiplies the shortfall `1 − level` by `(1 − D) / (1 − L)`,
+   where `D` is the done level and `L` is the level at the statement of the
+   link. The factor is at most 1. A deadline that passed undone, and a cost
+   that is done, take the level down to a number. A todo that recurs has a
+   fulfillment that changes with the time and no instant at which it is done,
+   so its factor applies last.
+2. **What is already there?** Both registers with the instants of their
+   writes, `Fulfillment`, `Link` with its factor, and `Action::raising`.
 3. **Which law?** A judgment and a link write different entities, so they
-   commute (law F of the brief). The product does not depend on the order of
-   its factors (law D). At `J` every factor is 1 (law A). The rule for a todo
-   that no other todo moves is the same rule: its work raises itself to 1.
+   commute (law 246). With one todo done after its link was written, the goal
+   reads the done level of the link (law 244). At the judgment no event counts
+   (law 215). One more action in a plan never lowers a level (law 161). The
+   rule for a todo that no other todo moves is the same rule: its work raises
+   itself to 1.
 4. **What is impossible by construction?** A new judgment cannot drop a link,
    because it does not write the register that holds the link. A plan cannot
    be read without its anchors, because `Objective` holds them. The two
-   readings cannot disagree, because one of them goes.
+   readings cannot disagree, because one of them goes. No action can move a
+   goal that is completed or cancelled, because the reader of the store gives
+   the kernel no move to it (law 248).
 5. **What goes?** See the next section.
+
+`Timeline` in `fpl/src/timeline.rs` is the one new type of the kernel. It is
+the level of one situation at one instant, as a function of the days of a plan.
+It holds the level that the history gives, and one link for each action. The
+prices, the gaps and the readings all ask it, so it takes the place of
+the module `pull`. The steps of the fold are maps `s ↦ max(a, r·s)` of the
+shortfall, and a pair `(a, r)` can hold a composition of them. `Timeline`
+carries the level itself in place of the pair, for two reasons. A course can
+read `∅`, and a miss then gives a level where there was none. And the level
+after a miss is the missed level to the last bit, where the pair gives it
+through two subtractions.
 
 ## What each pull request deletes
 
 - **The plan reads links.** `Gains`, `Judgment`, the search for an anchor, the
   methods `value_with`, `expected_with`, `level_with` and `Plan::anchors_with`,
-  the floors of `fpl/src/{pull,batch,action,gap}.rs`, and the mode
-  `Moves::is_empty`.
+  the module `pull`, the floors of `fpl/src/{batch,action,gap}.rs`, and the
+  mode `Moves::is_empty`.
 - **The other form goes.** `reading/src/link.rs` (436 lines), the judged row
   of `todo/src/group.rs`, the verb `migrate-links`, and the laws 230 to 241
   that only the judged row has.

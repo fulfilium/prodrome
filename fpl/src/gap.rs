@@ -10,7 +10,7 @@
 use prodrome_data::instant::FplError;
 
 use crate::plan::{Key, Levels, Objective, Plan};
-use crate::pull::Pulls;
+use crate::timeline::Timeline;
 use crate::world::World;
 
 /// The rise of a level that a pull reads: a number in `(0, 1]`.
@@ -76,8 +76,8 @@ impl Objective<'_> {
     /// The cover of `s` is the expected lift of `s` above `L` under the
     /// gains of the actions that move `s`, each done now, capped at `step` and
     /// divided by `step`. Each gain holds with its likelihood, independently,
-    /// and the gains that hold compose as the level of the plan composes
-    /// them, under its ceiling. A cost is no cover.
+    /// and the gains that hold compose with the history and with the costs of
+    /// the plan as [`Objective::level_in`] composes them. A cost is no cover.
     ///
     /// Where the level of `s` now is not counted, the pull is 1 and the cover
     /// is 0. The reading reads the levels and the value of `plan` once, as
@@ -130,29 +130,13 @@ impl Objective<'_> {
     /// The gains hold independently, so the expected product of their factors
     /// is the product of the expected factors.
     fn cover(&self, plan: &Plan, situation: &Key, level: f64, step: Step) -> f64 {
-        let reading = self
-            .situations
-            .get(situation)
-            .and_then(|course| self.course_reading(course, situation, self.now));
-        let risen = self
-            .actions
-            .moving(situation)
-            .map(|mover| {
-                let (key, _, done) = mover;
-                let pulls = |day| self.pulls(mover, situation, day, self.now, reading);
-                let (idle, now) = (pulls(plan.get(key).copied()), pulls(Some(0)));
-                let factor = match (idle.factor, now.factor) {
-                    (None, None) => None,
-                    (from, to) => {
-                        let from = from.unwrap_or(1.0);
-                        let share = done.likelihood.get();
-                        Some(from + share * (to.unwrap_or(1.0) - from))
-                    }
-                };
-                Pulls { factor, ..idle }
+        let risen = Timeline::new(self, situation, self.now).and_then(|timeline| {
+            timeline.level(|mover| {
+                let idle = timeline.gift(mover, plan.get(mover.key).copied());
+                let done = timeline.gift(mover, Some(0));
+                idle.mixed(done, mover.done.likelihood.get())
             })
-            .fold(Pulls::default(), Pulls::and)
-            .level(reading);
+        });
         let lift = risen.map_or(0.0, |risen| risen - level);
         (lift / step.get()).clamp(0.0, 1.0)
     }

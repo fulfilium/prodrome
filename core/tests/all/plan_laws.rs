@@ -24,8 +24,8 @@ use common::terms::{
 use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
-    self, mk_outcome, Action, Actions, Anchors, Answer, Bound, Course, Holds, Key, Level,
-    Likelihood, Move, Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
+    self, mk_outcome, Action, Actions, Anchors, Answer, Bound, Course, Fulfillment, Holds, Key,
+    Level, Likelihood, Move, Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::schedule::Schedule;
 use prodrome::term::{expand, Bodies, Expanded, ExpandedF, KernelF, Term, LIMIT};
@@ -729,6 +729,25 @@ fn some_specs(deadlines: std::ops::Range<i64>, moves: Moves) -> impl Strategy<Va
     prop::collection::vec(a_spec(deadlines, moves), ACTIONS.len())
 }
 
+/// `plan` without the actions that raise a situation and that it does later
+/// than `hours` after now.
+fn without_gains_after(plan: Plan, specs: &[Spec], hours: i64) -> Plan {
+    let raises = |spec: &Spec| {
+        spec.moves
+            .iter()
+            .any(|(_, done, _)| matches!(done.bound, Bound::AtLeast { .. }))
+    };
+    plan.into_iter()
+        .filter(|(action, day)| {
+            i64::from(*day) * 24 <= hours
+                || !ACTIONS
+                    .iter()
+                    .zip(specs)
+                    .any(|(name, spec)| key(name) == *action && raises(spec))
+        })
+        .collect()
+}
+
 fn actions_of(specs: &[Spec], now: i64) -> Actions {
     ACTIONS
         .iter()
@@ -760,6 +779,57 @@ fn some_situations() -> impl Strategy<Value = Situations> {
         .prop_map(|courses| TODOS.iter().map(|todo| key(todo)).zip(courses).collect())
 }
 
+/// What happened before now, each in hours before now: the judgment of each
+/// situation, and for each action the write of its moves, its completion and a
+/// deadline that passed.
+#[derive(Debug, Clone)]
+struct History {
+    judged: Vec<Option<i64>>,
+    stated: Vec<Option<i64>>,
+    done: Vec<Option<i64>>,
+    missed: Vec<Option<i64>>,
+}
+
+fn a_history() -> impl Strategy<Value = History> {
+    let some = |count| prop::collection::vec(prop::option::of(1i64..200), count);
+    let actions = ACTIONS.len();
+    (
+        some(TODOS.len()),
+        some(actions),
+        some(actions),
+        some(actions),
+    )
+        .prop_map(|(judged, stated, done, missed)| History {
+            judged,
+            stated,
+            done,
+            missed,
+        })
+}
+
+impl History {
+    /// The anchors at `now`, where the action `open` is not done.
+    fn anchors(&self, now: i64, open: usize) -> Anchors {
+        let instants = |names: &[&str], hours: &[Option<i64>]| -> BTreeMap<Key, Instant> {
+            names
+                .iter()
+                .zip(hours)
+                .filter_map(|(name, hours)| Some((key(name), moment(now - (*hours)?))))
+                .collect()
+        };
+        let mut done = instants(&ACTIONS, &self.done);
+        done.remove(&key(ACTIONS[open]));
+        Anchors {
+            judged: instants(&TODOS, &self.judged),
+            stated: instants(&ACTIONS, &self.stated),
+            fulfillments: done
+                .into_iter()
+                .map(|(action, at)| (action, Fulfillment::Done { at }))
+                .collect(),
+        }
+    }
+}
+
 /// The state of a test: the situations, and the actions of `specs`.
 fn world_of(situations: Situations, specs: &[Spec], now: i64) -> Leaves {
     Leaves {
@@ -788,7 +858,8 @@ proptest! {
     /// Law 161: doing a gain never lowers a level. For an action whose
     /// moves all raise, on a day not past its deadline, in any world, at
     /// any likelihood, the level of a situation whose course reads a number
-    /// does not fall at any instant. So the value of a tree with no
+    /// does not fall at any instant, whatever was judged, linked, done or
+    /// missed before now. So the value of a tree with no
     /// situation under a `Gate` does not fall, and the expected value of
     /// the plan with the action is at least the value of the plan without it.
     #[test]
@@ -802,10 +873,18 @@ proptest! {
         index in 0..ACTIONS.len(),
         raw_day in 0u32..40,
         later in -100i64..1500,
+        past in a_history(),
         now in hours(),
         exponent in an_exponent(),
     ) {
-        let leaves = world_of(situations, &specs, now);
+        let mut specs = specs;
+        for (i, missed) in past.missed.iter().enumerate() {
+            if i != index {
+                specs[i].deadline = missed.map(|hours| -hours).or(specs[i].deadline);
+            }
+        }
+        let mut leaves = world_of(situations, &specs, now);
+        leaves.anchors = past.anchors(now, index);
         let at = objective(&tree, &leaves, &env, moment(now), exponent);
         let action = key(ACTIONS[index]);
         let (before, after) = (
@@ -1009,9 +1088,10 @@ proptest! {
 
     /// Law 166: an action with a deadline that is not done by its deadline,
     /// or whose move fails in the world, holds each situation that it moves
-    /// at or below its missed level at every instant after the deadline.
+    /// at or below its missed level at every instant after the deadline, until
+    /// a gain that is done after the deadline raises the situation.
     #[test]
-    fn law_166_a_miss_is_a_ceiling(
+    fn law_166_a_miss_holds_until_a_later_gain(
         situations in some_situations(),
         specs in some_specs(-48..1000, Moves::Any),
         env in common::terms::an_env(),
@@ -1033,6 +1113,7 @@ proptest! {
             None => without(&plan, &action),
             Some(day) => doing(&plan, &action, day),
         };
+        let plan = without_gains_after(plan, &specs, due);
         let hours = due + after;
         let on_time = day.is_some_and(|day| specs[index].done_by(day, due));
         for (situation, done, missed) in &specs[index].moves {
@@ -1045,12 +1126,12 @@ proptest! {
         }
     }
 
-    /// Law 170: a cost is a cap. An action that is done by day `k` holds
-    /// each situation that it lowers, where the move holds in the world, at
-    /// or below its done level at every instant from `now + k` on, whatever
-    /// the other actions of the plan are.
+    /// Law 170: a cost holds. An action that is done on day `k` holds each
+    /// situation that it lowers, where the move holds in the world, at or
+    /// below its done level at every instant from `now + k` on, until a gain
+    /// that is done after day `k` raises the situation.
     #[test]
-    fn a_cost_is_a_cap(
+    fn a_cost_holds_until_a_later_gain(
         situations in some_situations(),
         specs in some_specs(0..1000, Moves::Any),
         env in common::terms::an_env(),
@@ -1066,8 +1147,9 @@ proptest! {
         let at = objective(&tree, &leaves, &env, moment(now), PLAN_EXPONENT);
         let action = key(ACTIONS[index]);
         let day = specs[index].on_time(raw_day);
-        let plan = doing(&plan, &action, day);
-        let hours = i64::from(day) * 24 + after;
+        let done = i64::from(day) * 24;
+        let plan = without_gains_after(doing(&plan, &action, day), &specs, done);
+        let hours = done + after;
         for (situation, done, _) in &specs[index].moves {
             if let Bound::AtMost { level } = done.bound {
                 if world.holds(&action, done.likelihood) {

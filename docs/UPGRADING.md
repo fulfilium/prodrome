@@ -454,17 +454,19 @@ keeps the work that it does, which its effects state. The plan computes the
 level of the goal from both (SPEC §7.6). A *judgment* is a write of the spec
 of the goal.
 
-- A todo that is done gives the goal its done level, until the next judgment
-  of the goal. Before, a done todo gave the goal nothing, and a person wrote
+- A link says what the goal reads with the todo done, if nothing else changes
+  after the link is written. A todo that is done gives the goal that gain,
+  until the next judgment of the goal. Before, a done todo gave the goal nothing, and a person wrote
   the new level on the goal.
-- A deadline that passed with the todo not done holds the goal at or below
-  the missed level, until the next judgment of the goal. This holds also
-  after the todo is closed.
+- A deadline that passed with the todo not done takes the goal down to the
+  missed level. The goal stays there also after the todo is closed, until
+  later work raises it or somebody judges the goal.
 - A goal that is completed or cancelled reads 1. No finished work, no missed
   deadline and no cost moves it, so such a goal needs no judgment. A todo
   gains nothing through it, and keeps what it gains through its open goals.
-- A missed level and the level of a cost cap the goal in every case. Before,
-  the done level of another todo won over them.
+- A missed level and the level of a cost take the goal down at their instant,
+  and later work gains from there. Before, the done level of another todo won
+  over them.
 - Two todos that raise one goal add up. Before, the greatest done level alone
   counted.
 - An open todo that no effects name raises itself, also in a store that holds
@@ -530,9 +532,9 @@ $ prodrome list --at 2026-12-10T14:00:00
 | `plan::Gains`, `plan::Judgment` | deleted: there is one reading |
 | `Objective::level_with`, `value_with`, `expected_with` | `level_in`, `value_in`, `expected` |
 | `Objective { … }` | takes the new field `anchors`, an `&Anchors`; `Anchors::default()` counts no history |
-| `Anchors::judged` | holds one instant for each situation |
+| `Anchors::judged` | holds one instant for each situation, and the new field `Anchors::stated` holds the instant of the write of the moves of each action |
 | `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
-| `view::Reading { … }` | takes the new field `judged`, the instants of the writes in force of the spec register |
+| `view::Reading { … }` | takes the new fields `judged` and `stated`, the instants of the writes in force of the spec register and of the effects register |
 
 ## What did not break
 

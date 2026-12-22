@@ -178,10 +178,11 @@ fn in_kernel<T>(
 
 /// The kernel's price of the action `name` of the legacy chain over `tree`,
 /// where each situation of `levels` is at its level and each action of
-/// `actions` has its effects.
+/// `actions` has its effects on the situations outside `done`.
 fn kernel_price(
     tree: &Term,
     levels: &[(&str, f64)],
+    done: &[&str],
     actions: &[(&str, &Effects)],
     name: &str,
 ) -> f64 {
@@ -192,7 +193,10 @@ fn kernel_price(
         .collect();
     let actions: Vec<_> = actions
         .iter()
-        .map(|(name, effects)| (key(name), action_of(&Prodrome::Legacy, effects)))
+        .map(|(name, effects)| {
+            let action = action_of(&Prodrome::Legacy, effects, |todo| !done.contains(&todo));
+            (key(name), action)
+        })
         .collect();
     in_kernel(tree, &levels, &actions, |objective| {
         objective.price(&plan::Plan::new(), &key(name))
@@ -225,7 +229,7 @@ fn small_price(done: &[&str], home_offset: f64, name: &str) -> f64 {
         .map(|(action, situation)| (*action, raising(situation)))
         .collect();
     let actions: Vec<(&str, &Effects)> = effects.iter().map(|(name, e)| (*name, e)).collect();
-    kernel_price(&small_tree(home_offset), &levels, &actions, name)
+    kernel_price(&small_tree(home_offset), &levels, done, &actions, name)
 }
 
 /// The gaps of `Plan::gaps_with` are the gaps of the kernel's objective over
@@ -258,7 +262,7 @@ fn the_gaps_of_a_plan_are_the_gaps_of_the_kernel_by_todo() {
         ALL_OF,
     )
     .expect("valid");
-    let action = action_of(&Prodrome::Legacy, &raising("flights"));
+    let action = action_of(&Prodrome::Legacy, &raising("flights"), |_| true);
     let action = action.and_raising(&key("fly")).expect("valid");
     let kernel = in_kernel(
         &tree,
@@ -320,6 +324,7 @@ fn a_resolved_group_is_a_todo_that_is_done() {
     let want = kernel_price(
         &tree,
         &[("trip", 1.0), ("home", 0.8)],
+        &["trip"],
         &[("water", &water)],
         "water",
     );
@@ -504,13 +509,15 @@ fn some_effects() -> impl Strategy<Value = Effects> {
     })
 }
 
-/// The action that some effects give, as the kernel states it.
-fn action_of(store: &Prodrome, effects: &Effects) -> Action {
+/// The action that some effects give, as the kernel states it. It holds the
+/// moves to the todos that are open: no action moves a settled todo (law 248).
+fn action_of(store: &Prodrome, effects: &Effects, open: impl Fn(&str) -> bool) -> Action {
     let key = |todo: &prodrome::event::TodoId| plan::Key::new(store.clone(), todo.as_str());
     match effects {
         Effects::Open { moves } => Action::Open(
             moves
                 .iter()
+                .filter(|(todo, _)| open(todo.as_str()))
                 .map(|(todo, done)| (key(todo), *done))
                 .collect(),
         ),
@@ -518,6 +525,7 @@ fn action_of(store: &Prodrome, effects: &Effects) -> Action {
             deadline: fpl::instant_of(*deadline),
             moves: moves
                 .iter()
+                .filter(|(todo, _)| open(todo.as_str()))
                 .map(|(todo, outcome)| (key(todo), *outcome))
                 .collect(),
         },
@@ -529,7 +537,8 @@ proptest! {
 
     /// Law 173: the price of each open todo that is not a situation is the
     /// price of the kernel over the tree of the root, the situations of the
-    /// store, and the actions that the effects in force of the todos give.
+    /// store, and the actions that the effects in force of the todos give on
+    /// the situations that are open.
     /// A group and a situation have no price.
     #[test]
     fn under_stated_each_open_action_has_the_price_of_the_kernel(
@@ -552,7 +561,7 @@ proptest! {
             .collect();
         let actions = [("book", &book), ("pay", &pay)];
         for name in ["book", "pay"] {
-            let want = kernel_price(&small_tree(0.5), &levels, &actions, name);
+            let want = kernel_price(&small_tree(0.5), &levels, &done, &actions, name);
             let price = plan.price(&at(name)).expect("an open action has a price");
             prop_assert!((price - want).abs() <= 1e-12, "{name}: {price} against {want}");
         }
@@ -916,7 +925,9 @@ fn kernel_input(universe: &Universe, frame: &Frame, kept: &[usize]) -> KernelInp
         for (k, effects) in local.actions.iter().enumerate() {
             actions.push((
                 frame.key(n, &format!("a{k}")),
-                action_of(&frame.prodrome(n), effects),
+                action_of(&frame.prodrome(n), effects, |situation| {
+                    !local.done[situation_index(situation)]
+                }),
             ));
         }
     }
@@ -976,7 +987,7 @@ proptest! {
     /// of its groups, the reading of each group and the price of each action
     /// are the kernel's over the tree of the definition, with the todos named
     /// by their keys alone, as the plan of one store named them: equal to
-    /// the last bit.
+    /// the last bit. The actions of the kernel move the open situations.
     #[test]
     fn law_194_one_store_is_an_instance(universe in a_universe(1, 1)) {
         let (frame, old) = (Frame::of(1), Frame::legacy());

@@ -77,15 +77,16 @@ pub(super) struct State {
 /// One rule holds for each todo that is not a group. The todo is a
 /// situation: an open todo with its function as its course, and any other
 /// todo with the level 1. No action of the state moves a todo that is not
-/// open, so such a todo reads 1 at every instant of a plan. The latest judgment of the situation is the latest
-/// instant of the writes in force of its spec register, and the instant from
-/// which the todo exists where it has none.
+/// open, so such a todo reads 1 at every instant of a plan. The latest judgment
+/// of the situation is the latest instant of the writes in force of its spec
+/// register, and the instant from which the todo exists where it has none.
 ///
 /// The todo is an action where a candidate of its effects in force moves a
 /// todo. An open todo that `moves` does not hold also raises itself to 1, so
 /// it is always an action. An open action has a price. The action of a todo
 /// that is not open has a fulfillment from its outcome ([`fulfillment`]) and
-/// no price.
+/// no price. The moves of an action are stated at the latest instant of the
+/// writes in force of its effects register.
 ///
 /// # Errors
 ///
@@ -134,6 +135,9 @@ pub(super) fn state<P: Payload>(
         let mut candidates = candidates(&entry.reading.effects, acts, &key, own)?.into_iter();
         if let Some(first) = candidates.next() {
             if let Some(fulfillment) = fulfillment(outcome, function, &first) {
+                if let Some(stated) = entry.reading.stated.iter().max() {
+                    anchors.stated.insert(key.clone(), instant_of(*stated));
+                }
                 anchors.fulfillments.insert(key.clone(), fulfillment);
                 actions.push((key.clone(), first));
             }
@@ -164,10 +168,9 @@ fn settlement<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Option<&Outcome> {
 
 /// The action of the todo `key` for each candidate of its effects, or no
 /// action where no candidate moves a todo. `acts` gives the action of a
-/// candidate. `own` is the course of the
-/// todo where the todo raises itself: each action then also raises `key` to
-/// 1, and the deadline of an action with no other move is the deadline of the
-/// course.
+/// candidate. `own` is the course of the todo where the todo raises itself:
+/// each action then also raises `key` to 1, and the deadline of an action with
+/// no other move is the deadline of the course.
 fn candidates(
     effects: &[Effects],
     acts: impl Fn(&Effects) -> Action,

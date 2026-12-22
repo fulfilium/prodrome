@@ -1,5 +1,5 @@
 //! The composition of a goal's own reading with the work of the todos that
-//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 248).
+//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 250).
 //!
 //! A history has the goal `ledger`, which its judgments write, and up to four
 //! todos that link to the goal. The group `root` names the goal alone, so the
@@ -105,6 +105,8 @@ struct Work {
     pull: Pull,
     done: f64,
     due: Option<(u32, f64)>,
+    /// The day of the write of the link, at the hour 1.
+    linked: u32,
     fate: Fate,
 }
 
@@ -114,8 +116,18 @@ impl Work {
             pull: Pull::Gain,
             done,
             due: None,
+            linked: FIRST,
             fate: Fate::Open,
         }
+    }
+
+    /// The last day on which something of this work happens.
+    fn last_day(&self) -> u32 {
+        let settled = match self.fate {
+            Fate::Open => self.linked,
+            Fate::Completed(day) | Fate::Cancelled(day) => day,
+        };
+        settled.max(self.due.map_or(FIRST, |(day, _)| day))
     }
 
     /// The effects that do this work on each of `goals`.
@@ -145,7 +157,7 @@ impl Work {
 
     /// The write of the effects of `todo`, and the write that settles it.
     fn writes(&self, todo: &str, goals: &[&str]) -> Vec<Event> {
-        let linked = common::at(FIRST, 1, 0);
+        let linked = common::at(self.linked, 1, 0);
         let settled = |day| common::at(day, 9, 0);
         let mut out =
             vec![mk_effects_revised(todo, linked, "ada", self.effects(goals), "").expect("valid")];
@@ -166,6 +178,8 @@ fn deadline(day: u32) -> Datetime {
     common::at(day, 18, 0)
 }
 
+/// One todo that raises the goal. It is settled on the day of its link or
+/// later.
 fn a_work() -> impl Strategy<Value = Work> {
     let day = 2..NOW;
     let fate = prop_oneof![
@@ -173,12 +187,48 @@ fn a_work() -> impl Strategy<Value = Work> {
         day.clone().prop_map(Fate::Completed),
         day.clone().prop_map(Fate::Cancelled),
     ];
-    (0.0f64..=1.0, prop::option::of((day, 0.0f64..=1.0)), fate).prop_map(|(done, due, fate)| Work {
+    let due = prop::option::of((day, 0.0f64..=1.0));
+    (0.0f64..=1.0, due, FIRST..NOW, fate).prop_map(|(done, due, linked, fate)| Work {
         pull: Pull::Gain,
         done,
         due: due.map(|(day, share)| (day, share * done)),
-        fate,
+        linked,
+        fate: match fate {
+            Fate::Open => Fate::Open,
+            Fate::Completed(day) => Fate::Completed(day.max(linked)),
+            Fate::Cancelled(day) => Fate::Cancelled(day.max(linked)),
+        },
     })
+}
+
+/// One todo that raises the goal or lowers it.
+fn a_work_of_any_pull() -> impl Strategy<Value = Work> {
+    let pull = prop::sample::select(vec![Pull::Gain, Pull::Cost]);
+    (a_work(), pull).prop_map(|(work, pull)| Work { pull, ..work })
+}
+
+/// The first level of the goal, its judgments and up to three todos, where
+/// everything happens before the day of [`a_past`].
+type Past = (f64, Vec<(u32, f64)>, Vec<Work>);
+
+/// A day, and a history of the goal before that day.
+fn a_past() -> impl Strategy<Value = (u32, Past)> {
+    let works = prop::collection::vec(a_work_of_any_pull(), 0..=3);
+    (12..NOW - 2, 0.0f64..0.99, some_judgments(), works).prop_map(
+        |(today, first, mut judgments, mut works)| {
+            judgments.retain(|(day, _)| *day < today);
+            works.retain(|work| work.last_day() < today);
+            (today, (first, judgments, works))
+        },
+    )
+}
+
+/// The nodes of the store with the history `past` and the todo `work`.
+fn with_work((first, judgments, works): &Past, work: Work) -> Vec<Node<Event>> {
+    let works: Vec<Work> = works.iter().copied().chain([work]).collect();
+    let mut log = opening(*first, &TODOS[..works.len()]);
+    log.extend(later(judgments, &works).into_iter().flatten());
+    chain_of(&log)
 }
 
 fn some_work() -> impl Strategy<Value = Vec<Work>> {
@@ -241,6 +291,14 @@ fn level(nodes: &[Node<Event>]) -> f64 {
         .expect("the goal counts")
 }
 
+/// The level of the goal at the hour 12 of `day`. The reading of the group
+/// counts the days after `day` too, with the deadlines that pass in them.
+fn level_on(day: u32, nodes: &[Node<Event>]) -> f64 {
+    plan_on(day, nodes)
+        .level(&located(GOAL))
+        .expect("the goal counts")
+}
+
 /// The level of the goal judged at `judged`, with the work `works`.
 fn level_of(judged: f64, judgments: &[(u32, f64)], works: &[Work]) -> f64 {
     let mut log = opening(judged, &TODOS[..works.len()]);
@@ -296,50 +354,32 @@ fn close(read: f64, level: f64) -> bool {
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 244: a todo that was completed since the judgment takes the goal
-    /// to its done level, a todo whose deadline passed undone since takes it
-    /// to its missed level, also where the todo is closed afterwards, and an
-    /// open or a cancelled todo changes nothing.
+    /// Law 244: a link says what the goal reads with the todo done, if
+    /// nothing else changes after the link is written. So a todo that is
+    /// completed after its link was written takes the goal to the done level
+    /// of the link, or leaves it where it is above that level, whatever was
+    /// done, missed or judged before the link. A judgment says every older
+    /// link again.
     #[test]
-    fn law_244_a_goal_reads_the_work_finished_or_missed_since_its_judgment(
-        b in 0.0f64..0.99,
-        share in 0.0f64..=1.0,
-        missed in 0.0f64..=1.0,
-        due in 3u32..NOW,
-        closed in prop::option::of((any::<bool>(), 1u32..5)),
-        others in prop::collection::vec((0.0f64..=1.0, prop::option::of(2..NOW)), 0..=3),
+    fn law_244_a_goal_reads_what_its_link_says(
+        (linked, past) in a_past(),
+        done in 0.0f64..=1.0,
+        judged in prop::option::of(0.0f64..0.99),
+        due in prop::option::of(0.0f64..=1.0),
     ) {
-        let others: Vec<Work> = others
-            .into_iter()
-            .map(|(done, cancelled)| Work {
-                fate: cancelled.map_or(Fate::Open, Fate::Cancelled),
-                ..Work::once(done)
-            })
-            .collect();
-        let of = |work: Work| {
-            let mut works = others.clone();
-            works.push(work);
-            level_of(b, &[], &works)
-        };
-        let done = b + (1.0 - b) * share;
-        let finished = Work { fate: Fate::Completed(due), ..Work::once(done) };
-        prop_assert!(close(of(finished), done));
+        let mut past = past;
+        // The judgment is at a later hour of the day of the link.
+        past.1.extend(judged.map(|level| (linked, level)));
+        let open = Work { linked, ..Work::once(done) };
         // The deadline is at a later hour of the day of the completion.
-        let in_time = Work { due: Some((due, done * missed)), ..finished };
-        prop_assert!(close(of(in_time), done));
-
-        let fate = match closed {
-            Some((completed, late)) if due + late < NOW => {
-                if completed { Fate::Completed(due + late) } else { Fate::Cancelled(due + late) }
-            }
-            Some(_) | None => Fate::Open,
+        let finished = Work {
+            due: due.map(|share| (linked + 1, share * done)),
+            fate: Fate::Completed(linked + 1),
+            ..open
         };
-        let missed = b * missed;
-        let late = Work { pull: Pull::Gain, done, due: Some((due, missed)), fate };
-        prop_assert!(close(of(late), missed));
-
-        let cancelled = Work { fate: Fate::Cancelled(due), ..late };
-        prop_assert!(close(of(cancelled), b));
+        let before = level(&with_work(&past, open));
+        let read = level(&with_work(&past, finished));
+        prop_assert!(close(read, before.max(done)), "{read}: from {before} to {done}");
     }
 
     /// Law 245: a judgment ends the effect of all the work that was finished
@@ -358,13 +398,7 @@ proptest! {
         judgments.push((NOW - 1, judged));
         let works: Vec<Work> = works
             .into_iter()
-            .filter(|work| {
-                let settled = match work.fate {
-                    Fate::Open => FIRST,
-                    Fate::Completed(day) | Fate::Cancelled(day) => day,
-                };
-                settled.max(work.due.map_or(FIRST, |(day, _)| day)) < NOW - 1
-            })
+            .filter(|work| work.last_day() < NOW - 1)
             .collect();
         let read = level_of(first, &judgments, &works);
         prop_assert!(close(read, judged), "{read} != {judged}");
@@ -416,11 +450,7 @@ proptest! {
     fn law_248_a_settled_goal_reads_1_and_no_action_moves_it(
         first in 0.0f64..0.99,
         judgments in some_judgments(),
-        works in prop::collection::vec(
-            (a_work(), prop::sample::select(vec![Pull::Gain, Pull::Cost]))
-                .prop_map(|(work, pull)| Work { pull, ..work }),
-            1..=TODOS.len(),
-        ),
+        works in prop::collection::vec(a_work_of_any_pull(), 1..=TODOS.len()),
         settle in prop::sample::select(vec![mk_completed::<Payload>, mk_cancelled::<Payload>]),
         settled in 2..NOW,
         wait in 0..NOW,
@@ -452,6 +482,58 @@ proptest! {
             prop_assert_eq!(both.price(&at), open.price(&at));
             prop_assert!(only.price(&at).is_none_or(|price| price == 1.0));
         }
+    }
+
+    /// Law 249: right after a deadline that passed undone, the goal reads the
+    /// lesser of its level before and the missed level, whatever its history,
+    /// also where the todo is closed afterwards. A todo that is cancelled by
+    /// its deadline changes nothing.
+    #[test]
+    fn law_249_a_missed_deadline_takes_the_goal_to_the_missed_level(
+        (due, past) in a_past(),
+        done in 0.0f64..=1.0,
+        share in 0.0f64..=1.0,
+        linked in FIRST..12,
+        closed in prop::option::of(prop::sample::select(vec![
+            Fate::Completed as fn(u32) -> Fate,
+            Fate::Cancelled,
+        ])),
+    ) {
+        let missed = done * share;
+        let open = Work { linked, due: Some((due, missed)), ..Work::once(done) };
+        let late = Work { fate: closed.map_or(Fate::Open, |closed| closed(due + 1)), ..open };
+        let nodes = with_work(&past, late);
+        // The deadline is at a later hour of its day than the reading.
+        let (before, after) = (level_on(due, &nodes), level(&nodes));
+        prop_assert!(close(after, before.min(missed)), "{after}: from {before} to {missed}");
+
+        let cancelled = Work { fate: Fate::Cancelled(due), ..open };
+        let read = level(&with_work(&past, cancelled));
+        prop_assert!(close(read, before), "{read} != {before}");
+    }
+
+    /// Law 250: work that is done after a miss gains from the missed level. A
+    /// todo that was linked before the miss multiplies the shortfall by the
+    /// share that its link says, and a todo that is linked after the miss
+    /// takes the goal to its done level.
+    #[test]
+    fn law_250_work_after_a_miss_gains(
+        judged in 0.01f64..0.99,
+        missed in 0.0f64..=1.0,
+        rise in 0.0f64..=1.0,
+        due in 3..NOW - 2,
+    ) {
+        let missed = judged * missed;
+        let done = judged + (1.0 - judged) * rise;
+        let late = Work { due: Some((due, missed)), ..Work::once(judged) };
+        let repaired = |linked| {
+            let repair = Work { linked, fate: Fate::Completed(due + 1), ..Work::once(done) };
+            level_of(judged, &[], &[late, repair])
+        };
+        let share = (1.0 - done) / (1.0 - judged);
+        let read = repaired(FIRST);
+        prop_assert!(close(read, 1.0 - (1.0 - missed) * share), "{read} from {missed}");
+        prop_assert!(close(repaired(due + 1), done));
     }
 }
 
@@ -497,4 +579,37 @@ fn a_judgment_at_the_same_level_is_a_judgment() {
     let mut log = opening(0.5, &TODOS[..1]);
     log.extend(done.writes(TODOS[0], &[GOAL]));
     assert_eq!(plan_of(&chain_of(&log)).price(&located(TODOS[0])), None);
+}
+
+/// A goal judged 0.60 falls to 0.10 when a deadline passes. A todo that is
+/// linked afterwards takes it to its done level, and a todo that was linked
+/// before takes it from 0.10 by the share of the shortfall that its link says.
+#[test]
+fn a_goal_is_repaired_from_its_missed_level() {
+    let late = Work {
+        due: Some((5, 0.10)),
+        ..Work::once(0.60)
+    };
+    let repair = |linked, done| Work {
+        linked,
+        fate: Fate::Completed(9),
+        ..Work::once(done)
+    };
+    assert!(close(level_of(0.60, &[], &[late]), 0.10));
+    assert!(close(level_of(0.60, &[], &[late, repair(7, 0.80)]), 0.80));
+    let read = level_of(0.60, &[], &[late, repair(FIRST, 0.65)]);
+    assert!(close(read, 0.2125), "{read}");
+}
+
+/// A goal judged 0.50 reads 0.80 with its first todo done. A link that is
+/// written then and says 0.90 takes the goal to 0.90.
+#[test]
+fn a_link_speaks_about_the_level_at_its_write() {
+    let work = |linked, done, finished| Work {
+        linked,
+        fate: Fate::Completed(finished),
+        ..Work::once(done)
+    };
+    let works = [work(FIRST, 0.80, 3), work(5, 0.90, 7)];
+    assert!(close(level_of(0.50, &[], &works), 0.90));
 }
