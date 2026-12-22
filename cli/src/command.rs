@@ -297,8 +297,9 @@ pub enum Command {
     ///
     /// Each situation that the moves name is a todo. A todo that is the
     /// situation of another todo's effects has no price, and `list` puts it
-    /// after the todos that have one. A todo with no `effects` moves nothing,
-    /// and it has the price 1.
+    /// after the todos that have one. An open todo that no other todo moves
+    /// raises itself, and its effects add the goals that it moves.
+    /// `link` writes one goal, and keeps the others.
     ///
     /// Exit status:
     ///   0  the name of the object written is on the standard output
@@ -316,25 +317,78 @@ pub enum Command {
         stamp: Stamp,
     },
 
-    /// Replace the effects of every todo by links: each todo that moved a goal
-    /// becomes a member of the goal, and gets its own course.
+    /// Link a todo to a goal: write the level that the goal has once the todo
+    /// is done.
     ///
-    /// For each todo with effects in force, the verb adds the todo as a member
-    /// of each goal that it moved, writes the course of the todo from its
-    /// percent (0.5 where the store holds none), and writes an
-    /// `EffectsRevised` with no move. A goal that is no group keeps its level as
-    /// the judged row of its group, and the todos are the members of one
-    /// nested mean. Each link has the offset `1 - lift`, where the lift comes
-    /// from the done level and the likelihood of the move. The verb drops the
-    /// missed levels. It refuses a store with a cost move (`AtMost`). It
-    /// prints counts, and no titles.
+    /// The command adds the goal to the effects of the todo, and keeps the
+    /// other goals there. A second link to the same goal replaces the first.
+    /// It writes nothing on the goal. LEVEL is a number from 0 to 1. For
+    /// example:
+    ///
+    ///   prodrome link ship release --done 0.9
+    ///   prodrome link ship release --done 0.9 --missed 0.1
+    ///
+    /// A todo with a deadline needs `--missed`: the level of the goal once the
+    /// deadline passed with the todo not done. The deadline of the todo is the
+    /// one of its function (`revise --deadline`) or of its effects. The link
+    /// moves it into the effects, and it ends the function of the todo where
+    /// the function states only a level or a deadline, and no other todo reads
+    /// it. To change the deadline, run `revise --deadline` and then `link`, or
+    /// run `effects`.
+    ///
+    /// A group has no link, because its level is the mean of its parts.
+    ///
+    /// Exit status:
+    ///   0  the name of the last object written is on the standard output
+    ///   2  the command refused: a link with no level, a link from a group or
+    ///      to one, or a store that cannot be read or written
+    ///   3  the store holds no todo with one of the ids
+    #[command(verbatim_doc_comment)]
+    Link {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "GOAL")]
+        goal: String,
+        /// The level of the goal with the todo done.
+        #[arg(long, value_name = "LEVEL")]
+        done: Option<f64>,
+        /// The level of the goal once the deadline of the todo passed with
+        /// the todo not done.
+        #[arg(long, value_name = "LEVEL")]
+        missed: Option<f64>,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
+    /// Move the links that `migrate-links` wrote in the function of each goal
+    /// into the effects of each todo.
+    ///
+    /// `migrate-links` of an earlier version wrote a goal as the mean of its
+    /// level and of one mean of its links. For each such goal, this verb
+    /// writes the level of the goal as its function, and writes each link in
+    /// the effects of its todo. A goal whose links a later level replaced gets
+    /// the links of its latest group back.
+    ///
+    /// A link with the offset 0 states no level of the goal. The verb prints
+    /// each such link as `GOAL<TODO`, writes nothing, and exits with the
+    /// status 2. Write each one with its level on one line of a file
+    /// (`GOAL<TODO LEVEL`), and run the verb again with `--levels FILE`.
+    ///
+    /// The verb prints counts, and the links that it cannot move: a link from
+    /// a group, a link from a todo that this store does not hold, and a link
+    /// with a weight that is not 1. It leaves the goal of such a link as it
+    /// is.
     ///
     /// Exit status:
     ///   0  the counts are on the standard output
-    ///   2  the command refused: a cost move, or a store that cannot be read
-    ///      or written
+    ///   2  the command refused: a link with no level, a line of FILE that
+    ///      names no such link, or a store that cannot be read or written
     #[command(verbatim_doc_comment)]
-    MigrateLinks {
+    MigrateWork {
+        /// The level of each link that states none, one `GOAL<TODO LEVEL` on
+        /// each line.
+        #[arg(long, value_name = "FILE")]
+        levels: Option<PathBuf>,
         #[command(flatten)]
         stamp: Stamp,
     },

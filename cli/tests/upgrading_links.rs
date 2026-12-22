@@ -1,33 +1,38 @@
-//! The commands of entries 10 and 11 of `docs/UPGRADING.md`, each run on a store that the
-//! build of the last release wrote with effects (`fixtures/effects-form/`).
+//! The commands of entries 10 and 11 of `docs/UPGRADING.md`. Entry 10 runs on a
+//! store that `migrate-links` of an earlier build moved
+//! (`fixtures/links-form/`), and entry 11 on a store that the build of the last
+//! release wrote with effects (`fixtures/effects-form/`).
 //!
 //! This file holds one test, because the test changes the process's working
 //! directory, so that the commands name the copy.
 
 mod console;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const PAGE: &str = include_str!("../../docs/UPGRADING.md");
 
 #[test]
-fn every_command_of_entries_10_and_11_prints_what_the_page_shows_on_the_effects_store() {
-    check_entry("10", "11. ");
-    check_entry("11", "What did not break");
+fn every_command_of_entries_10_and_11_prints_what_the_page_shows() {
+    check_entry("10", "11. ", "links-form");
+    check_entry("11", "What did not break", "effects-form");
 }
 
 /// Run the commands of the entry `number`, which ends before the heading
-/// `next`, on a new copy of the fixture.
-fn check_entry(number: &str, next: &str) {
+/// `next`, on a new copy of the fixture `store`.
+fn check_entry(number: &str, next: &str, store: &str) {
     let dir: PathBuf = std::env::temp_dir().join(format!(
         "prodrome-upgrading-links-{number}-{}",
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&dir);
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/effects-form");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(store);
     let copied = Command::new("cp")
-        .args(["-r", fixture])
+        .arg("-r")
+        .arg(fixture)
         .arg(&dir)
         .status()
         .expect("cp starts");

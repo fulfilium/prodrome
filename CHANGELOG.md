@@ -52,55 +52,37 @@ constructor's fields never change, in any release.
   history strictly contains, whatever the order of arrival (law 243).
   Nothing that a store holds changes.
 
-### Changed: each todo has its own course, and a goal reads its links
+### Changed: BREAKING: a link is written in the effects of its todo, and a group holds parts only
+
+- **A goal no longer holds its links.** An earlier commit of `main` stored a
+  goal with links as the mean of a judged level and of one mean of its links.
+  `Group` loses the judged level (`judged`, `of_judged`, `judging`), and it
+  holds parts only. The module `prodrome::link` is deleted.
+- **New verb `prodrome link TODO GOAL --done LEVEL [--missed LEVEL]`.** It
+  writes the effects of the todo and nothing on the goal (law 251). It refuses
+  a link with no level, a link from a group and a link to a group. The effects
+  of a linked todo hold its deadline, and the todo keeps a function only where
+  the function says more than open, done and missed. `prodrome::work::link` is
+  the library call.
+- **New verb `prodrome migrate-work`, in the place of `migrate-links`.** It
+  moves a store from the earlier form to the effects of the todos (law 252).
+  `docs/UPGRADING.md` entry 10 gives the steps.
+- `prodrome effects` writes the effects that it is given, in each store.
+- `prodrome revise --priority` on a group replaces its function, as it did in
+  0.13.0.
+- `Effects::situations` gives the goals that a todo works for.
+
+### Changed: each todo has its own course
 
 - **A todo prices by its own course.** A plain todo with the percent p reads
   p until it is done, a todo with a deadline reads about 1 until its lead,
   falls to p at the deadline and reads p after it, and a done todo reads 1.
-  A store with no effects in force now prices each todo by its course, where
-  it priced each todo at 1 (law 230 to 233).
-- **A goal reads its judged level beside one mean of its links.** `Group`
-  holds a `judged` level (law 234). A goal with a judged row is the mean of
-  `Flat(J)` and one inner mean of its links, each link under an offset
-  (laws 237 to 240). The judged level keeps half of the weight, so the level
-  of the goal stays in a band that does not depend on the number of links.
-  `prodrome effects` writes a link and a percent in a store with no effects
-  in force, and `prodrome revise --priority` on a goal with members revises
-  the judged row. Each link has the offset `1 - lift`, where the lift comes
-  from the move that the link replaces (law 241).
-- **New verb `prodrome migrate-links`.** It moves each effect in force to a
-  link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes
-  the steps. A store with a cost move (`AtMost`) is refused.
+  A store with no effects in force prices each todo by its course, where
+  0.13.0 priced each todo at 1 (laws 230 to 233).
 - `Action::raising` builds the action that raises one todo to done.
-- **The writer of links is a library call.** `prodrome::link::write` (in the
-  crate `prodrome-reading`) gives the events that write the effects of a
-  todo: a link and a course where the rows hold no effects in force, and an
-  `EffectsRevised` where they hold some. The verb `prodrome effects` calls it
-  (law 236). `docs/UPGRADING.md` entry 10 names the path.
 
-### Fixed: `migrate-links` keeps the group of a todo that moves a goal
+### Fixed: the command line writes authored todos
 
-- A todo whose price in force is a group, and which also had effects, got its
-  own course written over the group, so each member of the group became a
-  root. `migrate-links` and `link::write` now write only the links of such a
-  todo (law 235). `docs/UPGRADING.md` entry 10 names how to repair a store
-  that an earlier commit migrated.
-- **New call `prodrome::link::goals_of`.** It gives the goals whose group in
-  force holds a todo as a member, sorted (law 236).
-- **New call `prodrome::link::deadline_of`.** It gives the deadline that a
-  todo's own course holds (law 236).
-
-### Fixed: `migrate-links` keeps every own course, and the CLI writes authored todos
-
-- `migrate-links` wrote the default percent 0.5 over a spec that is a
-  `Recur`, a `Curve` or a computed form. It now writes only the link and keeps
-  the spec of each todo that has one, and it gives the default percent only to
-  a todo with no spec. The output has the new line `own courses kept N`
-  (law 235). A store that an earlier commit migrated already holds the
-  default; `docs/UPGRADING.md` entry 10 names how to repair it.
-- `prodrome::link::write` gives a todo with a percent the deadline that the
-  effects ask, or removes its deadline where they ask none. It never replaces
-  a `Recur`, a `Curve` or a computed course (law 236).
 - The verbs that write a todo (`revise`, `effects`, `done` and the others) now
   accept a todo that content records alone make, as `show` reads it. They
   refused it with exit status 3.
