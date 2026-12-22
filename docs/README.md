@@ -13,8 +13,8 @@ specification.
 - [`kernel.md`](kernel.md) lists the 17 forms of the term kernel, each with
   its shape, its reading and an example, and walks one term from its
   construction to its normal form.
-- [`UPGRADING.md`](UPGRADING.md) lists each breaking change since the last
-  release, what a store in the old form reads as, and the steps to move it.
+- [`UPGRADING.md`](UPGRADING.md) lists each breaking change since v0.12.0,
+  what a store in the old form reads as, and the steps to move it.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
   and which changes affect the stored format.

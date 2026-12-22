@@ -36,7 +36,7 @@ the most urgent todo first.
 
 ## Installation
 
-A release of the library is a git tag, such as `v0.13.0`. Add
+A release of the library is a git tag, such as `v0.14.0`. Add
 each crate that the program needs at one tag. The library has eighteen
 crates, and a program rarely needs all of them. Depend on the crates
 in this table, and
@@ -70,17 +70,17 @@ read. This is a `Cargo.toml` of a program that opens a store:
 
 ```toml
 [dependencies]
-prodrome-dag = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
-prodrome-data = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
-prodrome-memo = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
-prodrome-store = { git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
+prodrome-dag = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
+prodrome-data = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
+prodrome-memo = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
+prodrome-store = { git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
 ```
 
 This is the dependency on the facade:
 
 ```toml
 [dependencies]
-prodrome = { package = "prodrome-core", git = "https://github.com/fulfilium/prodrome", tag = "v0.13.0" }
+prodrome = { package = "prodrome-core", git = "https://github.com/fulfilium/prodrome", tag = "v0.14.0" }
 ```
 
 Take EVERY crate from git, at one tag or at one commit, and none from
@@ -89,7 +89,7 @@ different crates to the compiler. The facade requires the exact version of
 each of the other crates that it is released with. Below 1.0 a new minor
 version may change the API, so name the tag exactly, as above. To use a
 commit that is not released yet, write `rev = "<commit>"` in place of
-`tag = "v0.13.0"`, in each crate:
+`tag = "v0.14.0"`, in each crate:
 
 ```toml
 [dependencies]
@@ -113,7 +113,7 @@ newest commit, which can do more than the release (`CHANGELOG.md` lists
 what):
 
 ```console
-$ cargo install --git https://github.com/fulfilium/prodrome --tag v0.13.0 prodrome-cli --locked
+$ cargo install --git https://github.com/fulfilium/prodrome --tag v0.14.0 prodrome-cli --locked
 $ cargo install --git https://github.com/fulfilium/prodrome prodrome-cli
 $ nix build github:fulfilium/prodrome#prodrome-cli
 ```
