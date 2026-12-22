@@ -1,115 +1,93 @@
-//! The two readings of the gains of a situation, and the anchors of the link
-//! reading (SPEC §7.6).
+//! The anchors of the links of a situation, and what one action gives to
+//! the level of a situation (SPEC §7.6).
 //!
-//! The floor reading gives a situation the greatest level of the gains that
-//! are done. The link reading gives it the level that the links of its gains
-//! imply ([`crate::shortfall`]). A link needs an anchor: a judgment of the
-//! situation, the level `B` that the situation had at an instant, and the
-//! fulfillment `φ` of the action at that instant.
+//! The level of a situation starts from the reading of its course. The latest
+//! judgment of the situation already counts the work that was done by then.
+//! So an action changes the level only by what it did after the judgment.
 
 use std::collections::BTreeMap;
 
-use prodrome_data::moves::Bound;
+use prodrome_data::moves::{Bound, Move};
 
-use crate::action::Fulfillment;
-use crate::fpl::{Env, Instant};
-use crate::plan::{Key, Objective, Plan};
-use crate::shortfall::{level, Link};
-use crate::world::World;
+use crate::action::{Action, Fulfillment};
+use crate::extreme::lesser;
+use crate::fpl::Instant;
+use crate::plan::{Key, Objective};
+use crate::pull::Pulls;
+use crate::shortfall::Link;
 
-/// A judgment of a situation: the level that it had at an instant.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Judgment {
-    pub at: Instant,
-    pub level: f64,
-}
-
-/// What the link reading reads beside the objective: the judgments of each
+/// The history that the levels of an objective read: the judgment of each
 /// situation, and the fulfillment of each action.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Anchors {
-    /// The judgments of each situation up to now, from the earliest to the
-    /// latest.
-    pub judged: BTreeMap<Key, Vec<Judgment>>,
+    /// The instant of the latest judgment of each situation. The level of a
+    /// situation that the map does not hold counts no work, so each
+    /// fulfillment is 0 at its anchor and each deadline is after it.
+    pub judged: BTreeMap<Key, Instant>,
     /// The fulfillment of each action. An action that the map does not hold
-    /// is done once.
+    /// is done once, and is not done yet.
     pub fulfillments: BTreeMap<Key, Fulfillment>,
 }
 
-/// How a reading gives the level of a gain to a situation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Gains<'a> {
-    /// The greatest level of the gains that are done, which holds the
-    /// situation at or above it.
-    Floor,
-    /// The level that the links of the gains imply, which the costs and the
-    /// missed levels still cap.
-    Link(&'a Anchors),
-}
-
-/// A gain that holds, with the fulfillment of its action.
-struct Gain<'a> {
-    done_level: f64,
-    fulfillment: &'a Fulfillment,
-    env: &'a Env,
-    /// The instant at which the plan does the action, where it does.
-    done: Option<Instant>,
-}
-
-impl Gain<'_> {
-    /// The fulfillment of the action at `at` in the history of the action,
-    /// without the pass of the plan.
-    fn before(&self, at: Instant) -> Option<f64> {
-        self.fulfillment.at(at, None, self.env)
-    }
-
-    /// The fulfillment of the action at `at`, with the pass of the plan.
-    fn under_plan(&self, at: Instant) -> Option<f64> {
-        self.fulfillment.at(at, self.done, self.env)
-    }
-}
-
 impl Anchors {
-    /// The level that the gains of `situation` give it at `at` under `plan`
-    /// in `world`, `None` where no gain has an effect.
+    /// The fulfillment of `action` as an action that moves `situation`. The
+    /// course of a todo reads the passes of the todo, so an action that moves
+    /// itself is done once.
+    fn fulfillment(&self, action: &Key, situation: &Key) -> &Fulfillment {
+        match self.fulfillments.get(action) {
+            Some(fulfillment) if action != situation => fulfillment,
+            Some(_) | None => &Fulfillment::Once,
+        }
+    }
+}
+
+impl Objective<'_> {
+    /// What the action `key` gives the level of `situation` at `at`, where
+    /// it moves the situation with the move `done`, the plan does it `day`
+    /// days after now, and the course of the situation reads `reading`.
     ///
-    /// The anchor is the latest judgment of the situation at which some gain
-    /// that holds has a fulfillment below 1. A gain that is 1 at the anchor,
-    /// and a gain at or below the judged level, have no effect.
-    pub(crate) fn gained(
+    /// A gain gives the factor of its link. It gives none where the
+    /// fulfillment at `at` is the fulfillment at the judgment. A cost gives
+    /// its level as a ceiling from the instant at which it is done, where
+    /// that is after the judgment. A deadline after the judgment and before
+    /// `at` gives the missed level as a ceiling, where the action is not done
+    /// by the deadline.
+    pub(crate) fn pulls(
         &self,
-        objective: &Objective,
-        plan: &Plan,
+        (key, action, done): (&Key, &Action, Move),
         situation: &Key,
+        day: Option<u32>,
         at: Instant,
-        world: &World,
-    ) -> Option<f64> {
-        let gains: Vec<Gain> = objective
-            .actions
-            .moving(situation)
-            .filter(|(key, _, done)| world.holds(key, done.likelihood))
-            .filter_map(|(key, action, done)| match done.bound {
-                Bound::AtLeast { level } => Some(Gain {
-                    done_level: level.get(),
-                    fulfillment: self.fulfillments.get(key).unwrap_or(&Fulfillment::Once),
-                    env: objective.env_of(key),
-                    done: action.done_at(objective.now, plan.get(key).copied()),
-                }),
-                Bound::AtMost { .. } => None,
-            })
-            .collect();
-        let anchor = self.judged.get(situation)?.iter().rev().find(|judgment| {
-            gains
-                .iter()
-                .any(|gain| gain.before(judgment.at).is_some_and(|phi| phi < 1.0))
-        })?;
-        let links: Vec<(Link, f64)> = gains
-            .iter()
-            .filter_map(|gain| {
-                let link = Link::new(anchor.level, gain.done_level, gain.before(anchor.at)?)?;
-                Some((link, gain.under_plan(at)?))
-            })
-            .collect();
-        (!links.is_empty()).then(|| level(anchor.level, links))
+        reading: Option<f64>,
+    ) -> Pulls {
+        let judged = self.anchors.judged.get(situation).copied();
+        let since = |instant: Instant| judged.is_none_or(|judged| judged < instant);
+        let fulfillment = self.anchors.fulfillment(key, situation);
+        let done_at = action.done_at(fulfillment, self.now, day);
+        let mut pulls = Pulls::default();
+        match done.bound {
+            Bound::AtLeast { level } => {
+                let env = self.env_of(key);
+                let before = action.done_at(fulfillment, self.now, None);
+                let phi = judged.map_or(Some(0.0), |judged| fulfillment.at(judged, before, env));
+                if let (Some(phi), Some(f)) = (phi, fulfillment.at(at, done_at, env)) {
+                    pulls.factor = (f != phi)
+                        .then(|| Link::new(reading.unwrap_or(0.0), level.get(), phi))
+                        .flatten()
+                        .map(|link| link.factor(f));
+                }
+            }
+            Bound::AtMost { level } => {
+                pulls.ceiling = done_at
+                    .filter(|done| since(*done) && *done <= at)
+                    .map(|_| level.get());
+            }
+        }
+        if let Some((deadline, level)) = action.missed_level(situation) {
+            if since(deadline) && deadline < at && done_at.is_none() {
+                pulls.ceiling = lesser(pulls.ceiling, Some(level));
+            }
+        }
+        pulls
     }
 }

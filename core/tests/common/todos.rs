@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use prodrome::plan::{self, Action, Actions, Course, Key, Situations};
+use prodrome::plan::{self, Action, Actions, Anchors, Course, Key, Situations};
 
 /// A todo that a tree names: done, or live with its own course.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +23,7 @@ pub enum TodoState {
 pub struct Leaves {
     pub situations: Situations,
     pub actions: Actions,
+    pub anchors: Anchors,
 }
 
 impl Leaves {
@@ -44,6 +45,7 @@ impl Leaves {
         Leaves {
             situations,
             actions: actions.into_iter().collect(),
+            anchors: Anchors::default(),
         }
     }
 }

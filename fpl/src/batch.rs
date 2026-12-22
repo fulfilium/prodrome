@@ -4,8 +4,8 @@
 //! level of a situation under that plan differs from the level under the
 //! plan alone only through the actions that are done now. [`Base`] holds,
 //! for each situation and instant that a price reads, what every action
-//! that moves the situation gives to its level, so that a price takes out the
-//! actions that it does and puts them back as it does them.
+//! that moves the situation gives to its level, so that a price
+//! replaces only what the actions that it does give.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -16,54 +16,47 @@ use crate::plan::{Key, Objective, Plan};
 use crate::pull::Pulls;
 use crate::world::World;
 
-/// The gift of each action that moves one situation to its level at one
+/// What each action that moves one situation gives to its level at one
 /// instant, in the world where every move holds, for the plan of the
 /// [`Base`].
 struct Standing<'o> {
     /// The reading of the course of the situation at the instant.
     reading: Option<f64>,
-    /// The floors that the actions give, each with its action, the greatest
-    /// first.
-    floors: Vec<(f64, &'o Key)>,
-    /// The ceilings that the actions give, each with its action, the least
-    /// first.
-    ceilings: Vec<(f64, &'o Key)>,
+    /// The pulls of each action, in the order of [`Actions::moving`].
+    ///
+    /// [`Actions::moving`]: crate::action::Actions
+    gifts: Vec<(&'o Key, Pulls)>,
+    /// The level that the gifts give together.
+    level: Option<f64>,
 }
 
 impl<'o> Standing<'o> {
     /// The standing of `situation` at `at` under `plan`, where
     /// `objective.situations` holds `situation`.
-    fn new(objective: &Objective<'o>, plan: &Plan, situation: &Key, at: Instant) -> Option<Self> {
+    fn new(
+        objective: &'o Objective<'o>,
+        plan: &Plan,
+        situation: &Key,
+        at: Instant,
+    ) -> Option<Self> {
         let course = objective.situations.get(situation)?;
-        let (mut floors, mut ceilings) = (Vec::new(), Vec::new());
-        for (key, action, done) in objective.actions.moving(situation) {
-            let day = plan.get(key).copied();
-            let pulls = action.pulls(situation, done, objective.now, day, true, at);
-            floors.extend(pulls.floor.map(|level| (level, key)));
-            ceilings.extend(pulls.ceiling.map(|level| (level, key)));
-        }
-        floors.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        ceilings.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+        let reading = objective.course_reading(course, situation, at);
+        let gifts: Vec<(&Key, Pulls)> = objective
+            .actions
+            .moving(situation)
+            .map(|mover| {
+                let day = plan.get(mover.0).copied();
+                (mover.0, objective.pulls(mover, situation, day, at, reading))
+            })
+            .collect();
+        let together = gifts
+            .iter()
+            .fold(Pulls::default(), |pulls, (_, gift)| pulls.and(*gift));
         Some(Standing {
-            reading: objective.course_reading(course, situation, at),
-            floors,
-            ceilings,
+            reading,
+            gifts,
+            level: together.level(reading),
         })
-    }
-
-    /// What the actions give, except the actions `left`: the first floor and
-    /// the first ceiling whose action is not in `left`.
-    fn without(&self, left: &[Key]) -> Pulls {
-        let first = |gifts: &[(f64, &Key)]| {
-            gifts
-                .iter()
-                .find(|(_, key)| !left.contains(key))
-                .map(|(level, _)| *level)
-        };
-        Pulls {
-            floor: first(&self.floors),
-            ceiling: first(&self.ceilings),
-        }
     }
 }
 
@@ -91,13 +84,34 @@ impl<'o> Base<'o> {
     pub fn level(&self, left: &[Key], situation: &Key, at: Instant, world: &World) -> Option<f64> {
         let standing = self.standing(situation, at)?;
         let objective = self.objective;
-        let done = left.iter().filter_map(|key| {
-            let action = objective.actions.get(key)?;
-            let done = action.done_move(situation)?;
-            let holds = world.holds(key, done.likelihood);
-            Some(action.pulls(situation, done, objective.now, Some(0), holds, at))
-        });
-        done.fold(standing.without(left), Pulls::and)
+        let moved: Vec<(&Key, Pulls)> = left
+            .iter()
+            .filter_map(|key| {
+                let action = objective.actions.get(key)?;
+                let done = action.done_move(situation)?;
+                let day = world.holds(key, done.likelihood).then_some(0);
+                let mover = (key, action, done);
+                Some((
+                    key,
+                    objective.pulls(mover, situation, day, at, standing.reading),
+                ))
+            })
+            .collect();
+        if moved.is_empty() {
+            return standing.level;
+        }
+        // The product of the factors has the bits of [`Objective::level_in`]
+        // because each gift stays in its place.
+        standing
+            .gifts
+            .iter()
+            .map(|(key, gift)| {
+                moved
+                    .iter()
+                    .find(|(other, _)| other == key)
+                    .map_or(*gift, |(_, pulls)| *pulls)
+            })
+            .fold(Pulls::default(), Pulls::and)
             .level(standing.reading)
     }
 

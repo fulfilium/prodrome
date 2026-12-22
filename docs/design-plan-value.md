@@ -626,25 +626,25 @@ their weights.
 The level of a situation `s` at the instant `t` under `P` in a world is:
 
 ```
-floor(s, t)   = Most  { done(a, s)   : a raises s, a is done in P by t, the move holds }
 ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a is done in P by t, the move holds }
                       ∪ { missed(a, s) : a moves s, D_a < t,
                                          a is not done in P by D_a or the move fails } )
-level_P(s, t) = Most( floor(s, t), Least(L_s(t), ceiling(s, t)) )
+links(s, t)   = 1 − (1 − L_s(t)) · ∏ { factor(a, s, t) : a raises s }
+level_P(s, t) = Least( links(s, t), ceiling(s, t) )
 ```
 
-`Least` is the minimum of the kernel, `Most` is the maximum, and `∅` is the
-identity of both. A situation that no action moves reads its course. A
-reference to a situation reads `level_P(s, t)`. The value of a plan in a
-world does not change: it is the mean over the days of the horizon, as in
-section 3, of the readings of the tree.
+`Least` is the minimum of the kernel, and `∅` is its identity. A situation
+that no action moves reads its course. A reference to a situation reads
+`level_P(s, t)`. The value of a plan in a world does not change: it is the
+mean over the days of the horizon, as in section 3, of the readings of the
+tree.
 
-The floor is what the gains that are done give to the situation. The
-ceiling is what the costs that are done and the actions that were missed
-leave of it. A cost is one more member of the ceiling, as a miss is. Moves do
-not add: two moves of one situation compose by `Most` and `Least`, never by a
-sum. A floor wins over every cap, so a plan that both lowers a situation and
-raises it reads the gain. That is a stated limit of the lattice.
+The factor of a gain is the part of the shortfall of `s` that the action
+leaves open, compared with the latest judgment of `s`. SPEC §7.6 defines it.
+Two gains of one situation multiply what they leave, so each closes its part
+of the shortfall. The ceiling is what the costs that are done and the actions
+that were missed leave of the situation. A cost is one more member of the
+ceiling, as a miss is. The ceiling wins over every gain.
 
 ### 12.2 A tree of todos is a case
 
@@ -735,13 +735,12 @@ worlds and plans:
   price can be above 1.
 - **Law 166, a miss is a ceiling.** An action that is not done by its
   deadline, or whose move fails, holds each situation that it moves at or
-  below its missed level at every instant after the deadline, unless the
-  done level of another action raises it.
+  below its missed level at every instant after the deadline.
 - **Law 169, bounds of any action.** The price lies in
   `[value(P), 1 / E(x)]` where `E(x) > 0`.
 - **Law 170, a cost is a cap.** An action that is done by day `k` holds each
   situation that it lowers, where the move holds, at or below its done level
-  from `now + k` on, unless the done level of another action raises it.
+  from `now + k` on, whatever the other actions of the plan are.
 - **Law 171, doing moves only what it moves.** Adding an action leaves
   unchanged the level of each situation that it does not move.
 - **Law 172, a likelihood never raises the price of a gain.** Raising the
@@ -788,8 +787,9 @@ The empty plan reads 0.64352 on days 0 to 4 and 0.56130 on days 8 to 32,
 because the missed `filing` holds `paperwork` at 0.55. Its value is
 0.62526. If the deadline of `f` is in 30, 10, 4 and 1 days, its price
 is 0.96473, 0.95583, 0.94011 and 0.89564. After `b` is
-done, the price of `a` is 0.87527, and that of `f` is
-0.90334. A copy `a2` of `a` has the price 0.80561, as `a` has. The test
+done, the price of `a` is 0.87196, and that of `f` is
+0.90334. With `a` and `b` done, `backlog` reads `1 − 0.5 × 0.8 × 0.2 =
+0.92`, because each closes its part of the shortfall. A copy `a2` of `a` has the price 0.80561, as `a` has. The test
 `plan_laws::the_worked_example_of_situations` pins these numbers to the
 fifth digit.
 
@@ -801,15 +801,15 @@ with the likelihood 0.3.
 
 - The likelihoods of `c` are 1 and 0.3, so it has three worlds. The world 0
   has the weight `1 − 1 = 0` and is not read. The world 1, with the weight
-  0.7, holds the gain alone: `filing` is at 1.0 on every day, above the
-  missed ceiling of `f`, because a floor wins. Its value is 0.66510. The
-  world 2, with the weight 0.3, holds both moves: `gate` is at 0.5, so
-  `system` falls. Its value is 0.58566.
-- `E(c) = 0.7 × 0.66510 + 0.3 × 0.58566 = 0.64127`, and the price is
-  `0.62526 / 0.64127 = 0.97504`. So `c` ranks after `f`.
+  0.7, holds the gain alone: `filing` is at 1.0 until the deadline of `f`,
+  and at 0.1 after it, because `f` is not done and its missed level is a
+  ceiling. Its value is 0.64191. The world 2, with the weight 0.3, holds
+  both moves: `gate` is at 0.5, so `system` falls. Its value is 0.57159.
+- `E(c) = 0.7 × 0.64191 + 0.3 × 0.57159 = 0.62081`, and the price is
+  `0.62526 / 0.62081 = 1.00717`: doing `c` now would cost value, and `c`
+  ranks after `f`.
 - With the likelihood 1 for the cost, `c` has one world, and its price is
-  `0.62526 / 0.58566 = 1.06762`: doing `c` now would cost value. The
-  likelihood turns the sign of the trade.
+  `0.62526 / 0.57159 = 1.09390`, so the trade is worse.
 - An action `k` that only lowers `gate` to 0.5 with the likelihood 0.3 has
   `E(k) = 0.7 × 0.62526 + 0.3 × 0.56245 = 0.60642` and the price 1.03108,
   which is inside `[0.62526, 1 / 0.60642]`.

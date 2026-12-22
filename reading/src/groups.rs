@@ -10,13 +10,14 @@
 //! each todo from the entries of a fold, and it calls the kernel to evaluate
 //! them. It adds no evaluator.
 //!
-//! The reader chooses which todos are situations. A situation that is not
-//! open reads 1, as the price of a resolved todo is a flat 1.0 in the fold.
-//! An open situation reads its function at the instant of the reading, and
-//! an open situation whose function does not link at that instant is not
-//! counted in the tree. Each open todo that is not a situation or a group is
-//! an action with the effects in force of its effects register, and it has a
-//! price.
+//! Each todo that is not a group is a situation. A todo that is not open
+//! reads 1, as the price of a resolved todo is a flat 1.0 in the fold. An
+//! open todo starts from the reading of its function at the instant of the
+//! reading, and an open todo whose function does not link at that instant is
+//! not counted in the tree. The effects of the todos then move the levels
+//! (SPEC §7.6). An open todo that moves a todo has a price. The reader
+//! chooses which todos other todos move, and each open todo outside that set
+//! also raises itself.
 //!
 //! The functions take rows and a set of stores to read them against, and no
 //! handle that can append: a reading of other stores writes nothing.
@@ -26,7 +27,7 @@ use std::collections::BTreeMap;
 use prodrome_data::instant::FplError;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
-pub use prodrome_fpl::plan::{Anchors, Gap, Step};
+pub use prodrome_fpl::plan::{Gap, Step};
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
@@ -36,7 +37,6 @@ use prodrome_todo::payload::Payload;
 use crate::fold;
 use crate::view::Entry;
 
-mod anchors;
 mod moves;
 mod set;
 
@@ -140,12 +140,13 @@ impl Shape {
 }
 
 /// The groups of a set of stores, the price of each open todo under an
-/// objective, and the reading of each group.
+/// objective, the level of each todo, and the reading of each group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     groups: Groups,
     prices: BTreeMap<Located, f64>,
-    readings: BTreeMap<Located, Option<f64>>,
+    levels: BTreeMap<Located, f64>,
+    readings: BTreeMap<Located, f64>,
 }
 
 /// The term in force at `now` of the function `spec` of a todo.
@@ -160,8 +161,8 @@ pub fn in_force(spec: &Term, now: Instant) -> &Term {
 impl Plan {
     /// The plan of `set`, the rows of the stores of a universe, each a fold
     /// at `now` read against `against`, the set of those stores
-    /// ([`crate::view::stores_with`]), with the todos that `moves` holds as
-    /// its situations ([`Moves::of`] gives the todos that the effects of
+    /// ([`crate::view::stores_with`]). The todos that `moves` holds do not
+    /// raise themselves ([`Moves::of`] gives the todos that the effects of
     /// each store move). The prices are under `objective`, a group of any
     /// store of the set.
     ///
@@ -172,9 +173,9 @@ impl Plan {
     /// [`Plan::lacks`] names it. A loop of groups across stores reads `∅` as
     /// a loop in one store does.
     ///
-    /// The price of an open todo that is not a situation or a group is the
-    /// price of its action under the empty plan ([`Objective::price_of`]),
-    /// whichever store holds the todo. A group has no price. An action whose
+    /// The price of an open todo that is an action is the price of the action
+    /// under the empty plan ([`Objective::price_of`]), whichever store holds
+    /// the todo. A group has no price. An action whose
     /// effects register holds several candidates, because two writers
     /// revised it, has the least price over its candidates, and the other
     /// actions read their first candidate meanwhile. The reading of a group
@@ -200,9 +201,9 @@ impl Plan {
     /// The gaps of `objective` over `set`, read as [`Plan::read_with`] reads
     /// it: the same rows, instant, `moves` and `against`, and the empty plan.
     /// The result holds the pull and the cover ([`Objective::gaps`], with the
-    /// rise `step`) of each situation that `moves` holds and that counts, by
-    /// the todo of the situation. The `situation` of each [`Gap`] is the key
-    /// that the kernel names that todo by. A situation that the objective
+    /// rise `step`) of each situation that counts, by the todo of the
+    /// situation. The `situation` of each [`Gap`] is the key that the kernel
+    /// names that todo by. A situation that the objective
     /// does not reach has the pull 1 and the cover 0, as the kernel gives.
     ///
     /// This reading is separate from [`Plan::read_with`], because a reader
@@ -222,22 +223,8 @@ impl Plan {
         World::of(set, now, moves, against)?.gaps(objective, step)
     }
 
-    /// The anchors of the link reading ([`prodrome_fpl::plan::Gains::Link`])
-    /// over `set`, read as [`Plan::read_with`] reads it: the same rows,
-    /// instant, `moves` and `against`. See the judgments of each situation and
-    /// the fulfillment of each action in [`Anchors`].
-    #[must_use]
-    pub fn anchors_with<P: Payload>(
-        set: &[Entry<TodoEvent<P>>],
-        now: Instant,
-        moves: &Moves,
-        against: &Stores,
-    ) -> Anchors {
-        anchors::read(moves, set, &Groups::read(set, now, against), now, against)
-    }
-
     /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:
-    /// the readings of the groups, and no price. A reader that finds no one
+    /// the levels and the readings of the groups, and no price. A reader that finds no one
     /// root in a store has no objective to give.
     ///
     /// # Errors
@@ -288,12 +275,21 @@ impl Plan {
         self.prices.get(at).copied()
     }
 
+    /// The level of the todo `at` at the instant of the plan: its own
+    /// reading with the effect of the work that was finished or missed since
+    /// its latest judgment, or, for a group, the mean of the levels of its
+    /// members. `None` where the todo does not count.
+    #[must_use]
+    pub fn level(&self, at: &Located) -> Option<f64> {
+        self.levels.get(at).copied()
+    }
+
     /// The reading of the group `at`: the value of the tree below it, over
     /// the next 32 days. `None` where `at` is no group, and where no member
     /// of the group counts.
     #[must_use]
     pub fn reading(&self, at: &Located) -> Option<f64> {
-        self.readings.get(at).copied().flatten()
+        self.readings.get(at).copied()
     }
 
     /// The members that no store of the set holds, which the tree below the
@@ -341,6 +337,7 @@ impl<'a> World<'a> {
             tree,
             situations: &self.state.situations,
             actions,
+            anchors: &self.state.anchors,
             env: &self.env,
             envs: &self.envs,
             now: self.now,
@@ -392,17 +389,24 @@ impl<'a> World<'a> {
 
     fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {
         let none = kernel::Plan::new();
+        let mut levels = BTreeMap::new();
+        for at in self.state.situated.values().chain(self.groups.nodes()) {
+            let tree = self.tree_of(at)?;
+            let level = self
+                .objective(&tree, &self.state.actions)
+                .reading(&none, self.now);
+            levels.extend(level.map(|level| (at.clone(), level)));
+        }
         let mut readings = BTreeMap::new();
         for at in self.groups.nodes() {
             let tree = self.tree_of(at)?;
-            readings.insert(
-                at.clone(),
-                self.objective(&tree, &self.state.actions).value(&none),
-            );
+            let value = self.objective(&tree, &self.state.actions).value(&none);
+            readings.extend(value.map(|value| (at.clone(), value)));
         }
         Ok(Plan {
             groups: self.groups,
             prices,
+            levels,
             readings,
         })
     }

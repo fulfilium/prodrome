@@ -341,13 +341,14 @@ pub enum Command {
 
     /// The open todos at an instant, most urgent first.
     ///
-    /// Where the store has one group that no group names, the root, each todo
-    /// that is not a situation of the effects of another todo has a price
-    /// against it, and the list is in the order of these prices. A todo that
-    /// has no price comes after the todos that have one. The header names the
-    /// root. A todo that no group names has the price 1.
-    /// Where the store has no root, each todo has the price of its own
-    /// spec.
+    /// Where the store has one group that no group names, the root, each open
+    /// todo that raises itself or another todo has a price against it, and the
+    /// list is in the order of these prices. A todo that has no price, such as
+    /// a goal or a group, comes after the todos that have one, and its number
+    /// is its level: its own reading with the effect of the work that other
+    /// todos finished or missed since its latest judgment. The header names
+    /// the root. Where the store has no root, the number of each todo is its
+    /// level.
     ///
     /// A todo whose references lead back to itself is on a loop: it reads `∅`,
     /// and its line ends with `[on a loop]`. A revise that removes a reference

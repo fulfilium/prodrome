@@ -1764,7 +1764,9 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    has one root (§7.6), the command line's `list --json` and `show --json`
    add one key to each row, `price`: the number of the price column of
    `list`, at full precision, or `null` where the row has no number (law
-   207). The WebAssembly module's row has no such key.
+   207). Each row whose level (§7.6) is not its own reading, because the work
+   of other todos changes it, also has the key `level`. The WebAssembly
+   module's row has neither key.
    `confidence` shows whether the
    answer is the confirmed reading whole: a claim refused, a candidate
    content record the policy does not `confirm`, or both. Checked against `conformance/view/*.py` — SEEDED, not
@@ -2948,7 +2950,7 @@ expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
 An action has MOVES. A move names one situation, and it gives a bound and a
 likelihood `p(a, s)` in `(0, 1]` (§4). The bound is `AtLeast(done(a, s))`, a
-gain: doing `a` holds `s` at or above the level. Or it is `AtMost(done(a,
+gain: doing `a` alone raises `s` to the level. Or it is `AtMost(done(a,
 s))`, a cost: doing `a` holds `s` at or below the level. An action with a
 deadline `D_a` also gives, for each move, the missed level `missed(a, s)`.
 For a gain, `missed(a, s) ≤ done(a, s)`. For a cost, the two levels have no
@@ -2971,31 +2973,71 @@ q_{j+1}`. A world of weight 0 is not read. Actions draw independently, so the
 weight of a world of several actions is the product of the weights of its
 parts.
 
+An action has one FULFILLMENT `f` in `[0, 1]` for each instant: how much of
+the action is done. For an action that is done once, `f` is 0 until the plan
+does it and 1 from then. For an action that was done at an instant before
+now, `f` is 0 before that instant and 1 from then. An action that recurs has
+a `Recur` as its function (§7.3), and `f` is the reading of that term, where
+a pass of the plan is one more pass of the todo. A percent that a plain todo
+states for itself does not enter the level of another situation: a change of
+that number would only rename the point of the link at which the todo stands
+now.
+
+The JUDGMENT of a situation is the instant `J(s)` at which a writer last
+stated its course. The reading of the course already counts the work that was
+done by then, so an action changes the level only by what it did after the
+judgment. A LINK `a → s` is a gain `AtLeast(D)` of the action `a` on `s`,
+whose move holds in the world. Let `b(t)` be the reading of the course of
+`s`, let `f(t)` be the fulfillment of `a` under the plan, and let `φ` be the
+fulfillment of `a` at `J(s)`, read without the plan. With `δ = (D − b(t)) /
+((1 − b(t)) − φ (1 − D))`, the link has the FACTOR
+
+```
+factor(a, s, t) = (1 − δ f(t)) / (1 − δ φ)
+```
+
+The factor is 1 where `f(t) = φ`, where `φ = 1`, and where `D ≤ b(t)`. Such a
+link has no effect. For `D > b(t)`, `δ` lies in `(0, 1)`.
+
 The LEVEL of the situation `s` at the instant `t` under `P` in a world is:
 
 ```
-floor(s, t)   = Most  { done(a, s)   : a raises s, a is done by t, the move holds }
-ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a is done by t, the move holds }
-                      ∪ { missed(a, s) : a moves s, D_a < t,
+raised(s, t)  = max(0, 1 − (1 − b(t)) · Π { factor(a, s, t) : a → s is a link })
+ceiling(s, t) = Least ( { done(a, s)   : a lowers s, a was done after J(s) and
+                                         is done by t, the move holds }
+                      ∪ { missed(a, s) : a moves s, J(s) < D_a < t,
                                          a is not done by D_a or the move fails } )
-level(s, t)   = Most(floor(s, t), Least(course(s)(t), ceiling(s, t)))
+level(s, t)   = Least(raised(s, t), ceiling(s, t))
 ```
 
-`Least` is the minimum of §7, `Most` is the maximum, and `∅` is the identity
-of both. A reference to `s` reads `level(s, t)` at the instant `t`. A
-situation that no action moves reads its course. Moves do not add: two moves
-of one situation compose by `Most` and `Least`. A floor wins over every cap,
-so a plan that both lowers a situation and raises it reads the gain.
+`Least` is the minimum of §7, and `∅` is its identity. A reference to `s`
+reads `level(s, t)` at the instant `t`. Where no link has an effect,
+`raised(s, t)` is `b(t)`, and it is `∅` where `b(t)` is `∅`. Where a link has
+an effect, a `b(t)` of `∅` counts as 0. A situation that the program gives no
+judgment has `φ = 0` for each link, and each deadline counts as later than
+the judgment.
+
+A link multiplies the shortfall `1 − b(t)`. With one link and `φ = 0`, the
+level is `b(t)` until the plan does the action and `D` from then on. Two links
+of one situation both count, so two half-measures raise it more than one. The
+ceiling wins over every link: a plan that both lowers a situation and raises
+it reads at most the level of the cost, until a later judgment.
+
+The level starts from the reading `b(t)` of the course, and not from the
+reading at the judgment. So a measured course keeps its movement after the
+judgment. At the judgment, every factor is 1 and no ceiling holds, so the
+level is the reading of the course (law 215).
 
 A tree of todos is a case of this reading. Each todo is a situation. A todo
 that is done has the course `Open(Flat(1))`. A todo that is not done has its
 own course, and it is also an action that moves itself, with the bound
-`AtLeast(1)` and the likelihood 1. Where the course is
-`Missable`, the action has the deadline of the course and the missed level 1.
-So a todo reads 1 from the instant at which the plan does it, if the course
-answers `Ongoing` there, and else it reads the answer of its course at `t`. A
-todo whose course answers `Missed` now reads the missed reading of its
-course at every instant, in every plan.
+`AtLeast(1)` and the likelihood 1. An action that moves itself is done once,
+whatever its function, because its course already reads the passes of the
+todo. Where the course is `Missable`, the action has the deadline of the
+course and the missed level 1. So a todo reads 1 from the instant at which
+the plan does it, if the course answers `Ongoing` there, and else it reads
+the answer of its course at `t`. A todo whose course answers `Missed` now
+reads the missed reading of its course at every instant, in every plan.
 
 Two builders give the course of a todo's own state. `progress(f)` is
 `Open(Flat(f))`. `due(deadline, lead)` is `Missable` over `Decay(0.98, 0,
@@ -3038,15 +3080,15 @@ value(P without the moves of x)`.
 A program that prices several sets of actions under one plan `P` reads the
 value `value(P)` once, and it reads the level of a situation once for all the
 sets. In a world of the set `X`, the level of the situation `s` at the instant
-`t` takes the floors and the ceilings of the actions that move `s`, as the
+`t` takes the factors and the ceilings of the actions that move `s`, as the
 level above defines them, from two parts. The first part is each action that
 is not in `X`, under `P` and in the world where every move holds. The second
 part is each action in `X`, done now, in the world. Only a situation that an
 action of `X` moves needs the second part, and the first part is the same for
 every set. The result of the batch is the result of the definition, bit for
-bit (law 199). The reason is that the floors are combined with `Most` and
-the ceilings with `Least`, which return one of their arguments and do not
-depend on the order. The cost of the batch is in the order of the number of
+bit (law 199). The reason is that both readings multiply the factors in the
+order of the keys of the actions, and that `Least` returns one of its
+arguments and does not depend on the order. The cost of the batch is in the order of the number of
 actions that move situations, and not of its square.
 
 **The gaps of a plan.** A price ranks the actions that exist. The GAPS of a
@@ -3057,28 +3099,29 @@ COVER. The STEP is a number in `(0, 1]`, 0.2 by default, and it is the same
 for every situation.
 
 Let `L` be the level of the situation `s` now under `P`, in the world where
-every move holds, and `to = min(1, L + step)`. The RISE of `s` is a gain
-`AtLeast(to)` of `s` with the likelihood 1 that is done now. So the rise
-holds `s` at or above `to` at every instant from now on, and it changes no
-other situation. The pull of `s` is `value(P with the rise) / value(P)`. It
+every move holds, and `to = min(1, L + step)`. The RISE of `s` takes the
+level from `L` to `to` as new work does: it multiplies the shortfall of `s`
+by `(1 − to) / (1 − L)` at every instant from now on, or by 0 where `to` is
+1. It changes no other situation. The pull of `s` is `value(P with the rise) / value(P)`. It
 is 1 where the two values are equal and where either is not counted, so it
 is +∞ where `value(P)` is 0 and the rise gives a value above 0.
 
 The cover of `s` is the share of the step that the gains of the actions
-already claim. Take the gains `AtLeast(d_i)` on `s`, with the likelihoods
-`p_i`, of each action that is done by now when the plan does it now, with
-`d_1 ≥ d_2 ≥ …`. A cost is no cover, and an action whose deadline is before
-now gives none. Each gain holds with its likelihood, independently, and the
-gains that hold compose by `Most`, as the level does. The greatest gain
-that holds is `d_i` with the chance `p_i · (1 − p_1) · … · (1 − p_{i−1})`.
-The cover is
+already claim. Each action that moves `s` with a gain is done now, and each
+gain holds with its likelihood, independently. A cost is no cover, and an
+action whose deadline is before now gives none. Let `factor_0(a)` be the
+factor of the link of `a` now under `P`, and `factor_1(a)` its factor where
+the plan does `a` now. The EXPECTED level is the level of `s` now, under its
+ceiling in `P`, with the factor `factor_0(a) + p(a, s) · (factor_1(a) −
+factor_0(a))` for each link. It is the mean of the levels of the worlds,
+because the draws are independent. The cover is
 
 ```
-cover(s) = Σ_i p_i · Π_{j<i} (1 − p_j) · clamp(d_i − L, 0, step) / step
+cover(s) = clamp((expected(s) − L) / step, 0, 1)
 ```
 
-and it lies in `[0, 1]`. Where `L` is not counted, the pull is 1 and the
-cover is 0. A situation with a high pull and a low cover is a gap.
+Where `L` is not counted, the pull is 1 and the cover is 0. A situation with a
+high pull and a low cover is a gap.
 
 The gaps read the levels of the situations and `value(P)` once, as the
 prices of a batch do, and they share that reading with the prices: the
@@ -3090,51 +3133,6 @@ Against a plan whose moves all have the likelihood 1, the plan has one world,
 and the price of `x` mixes its worlds exactly. Against a plan that holds an
 action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
-
-**The link reading of a gain.** The level of a situation above gives each
-gain a floor. A second reading gives a gain a link. The caller of
-`Objective::level_with`, `value_with` and `expected_with` chooses the reading
-by an argument: `Gains::Floor` is the reading above, and `Gains::Link` holds
-the anchors that the link reading needs. The functions without `_with` read
-the floor.
-
-An action has one FULFILLMENT `f` in `[0, 1]` for each instant. An action that
-is done once has `f = 0` until the plan does it and `f = 1` after. An action
-that recurs has a `Recur` as its function (§7.3), and `f` is the fulfillment
-of that term, where a pass of the plan is one more pass of the todo. The
-function `Plan::anchors_with` of `prodrome-reading` gives an action this
-fulfillment where the function of the todo in force is a `Recur`.
-
-A JUDGMENT of a situation is a level that it had at an instant up to now. The
-judgments of an open situation are the instant from which the todo exists and
-each instant at which its link starts a new stretch, each with the
-fulfillment of the stretch read at that instant. A LINK `x → g` is a gain
-`AtLeast(D)` of the action `x` on the situation `g`, whose move holds in the
-world. The ANCHOR of the situation is its latest judgment `(t_j, B)` at which
-the fulfillment `f_x` of some link is below 1. Each link has `φ = f_x(t_j)`
-at the anchor, read without the plan. A link with `φ = 1`, or with `D ≤ B`,
-has no effect. A situation with no judgment at which a link has `f_x < 1`
-has no anchor.
-
-With `δ = (D − B) / ((1 − B) − φ (1 − D))`, the link has the factor
-`(1 − δ f) / (1 − δ φ)` at the fulfillment `f`. For `D ≥ B`, `δ` lies in
-`[0, 1)`, and with `k = (1 − B) / (1 − D)`, `δ = (k − 1) / (k − φ)`. The links
-that have an effect give the level
-
-```
-level(t) = max(0, 1 − (1 − B) · Π_i (1 − δ_i f_i(t)) / (1 − δ_i φ_i))
-```
-
-where `f_i(t)` is the fulfillment of the action `i` under the plan at `t`. For
-one link, the level is `L0 + (D − L0) f` with `L0 = (B − D φ) / (1 − φ)`, cut
-at 0, so it is `B` at `f = φ` and `D` at `f = 1`. This level replaces the
-reading of the course. A situation with no link that has an effect reads its
-course.
-
-A cost (`AtMost`) and the missed level of a deadline are a ceiling, as in the
-floor reading, and the level of the situation is the least of the ceiling and
-the level of the links. A likelihood only chooses the worlds in which a link
-holds. It does not change `B`, `φ` or the level at the present.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 todos, its members. A member is a `Ref` to a todo of the store of the group,
@@ -3153,20 +3151,55 @@ of the store decide its root. A store has no root where it has no group,
 where each group is named, or where two or more groups are not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
 (`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root, over the situations that the program
-chooses. A todo whose key is in the set of situations is a situation, and its
-function is its course. Any other todo reads `∅` in the tree. The actions are
-the open todos outside the set, each with the effects in force of its
-register (§4, law 168). The function `moved` gives the todos that the effects
-in force of the open todos move. The deadline of an action is the instant of the
-deadline of its effects. A todo whose effects register holds several
-candidates is in conflict, and its price is the least price over its
-candidates. The other actions read their first candidate while a candidate is
-priced. A situation that is not open reads 1 in the tree, as the price of a
-resolved todo is a flat 1.0. An open situation reads its function at the
-instant of the reading, and where that function does not link, it is not
-counted in the tree. A todo that no group names has the price 1. A group and a
-situation have no price.
+each open todo against the root.
+
+**The facts of a store.** Four facts give the state of the plan, and each has
+one register (§4).
+
+| Fact | Register |
+|---|---|
+| the own reading of a goal, any term, judged or measured | the spec of the goal |
+| the parts of a goal, under an exponent | the spec of the goal, a group |
+| the work of a todo: for each goal, its level with the todo done, and its level once the deadline is missed; and the deadline | the effects of the todo (law 168) |
+| the level of a goal | none: the plan computes it |
+
+So a judgment and a link write registers of different entities, and they
+commute (law 246).
+
+Each todo that is not a group is a situation. An open todo has its function
+as its course, and it is not counted in the tree where that function does not
+link. A todo that is not open reads 1, as its price is a flat 1.0. The
+judgment `J(s)` is the instant of the spec in force of the todo, and the
+latest one where the register holds several candidates. A `Created` that
+holds a spec writes the register, and a todo with no spec has the instant
+from which it exists. A new write of the same term is a new judgment
+(law 245).
+
+A todo is an action where its effects in force move a todo, and its moves are
+those effects. The set of the MOVED todos holds the todos that the effects in
+force of the open todos move, or it is a set that the program chooses. An
+open todo outside that set also raises itself to 1, beside its effects. The
+deadline of the action is the instant of the deadline of its effects, and
+where it has no effects, it is the deadline of its course. So a store with no
+effects is the tree of todos above. The settlement of a todo decides the
+fulfillment of its action:
+
+- an open todo whose function is a `Recur` recurs. It meets a deadline only
+  by a pass of the plan. Any other open todo is done once;
+- a completed todo was done at the instant of its completion. So the goal
+  reads the done level with no write on the goal, until its next judgment.
+  Where the completion is after the deadline, the todo missed the deadline;
+- a todo that was cancelled after its deadline missed the deadline, so the
+  goal stays at or below the missed level until its next judgment;
+- a todo that was cancelled at or before its deadline, or that had none, is no
+  action.
+
+Each open todo that is an action has a price. A todo whose effects register
+holds several candidates is in conflict, and its price is the least price
+over its candidates. The other actions read their first candidate while a
+candidate is priced. An action whose moves the tree does not name has the
+price 1 (law 198). A group, a todo that is not open, and an open todo of the
+moved set that has no effects have no price.
 
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
@@ -3189,8 +3222,8 @@ mean. A loop across stores reads `∅`, as a loop in one store does.
 
 An OBJECTIVE `O` is any node that is a component of any member. The ROOT of a
 member `S`, `root(S)`, is the one component of `S` that no component of `S`
-names. The ACTIONS of `S`, `actions(S)`, are the open todos of `S` that are
-neither situations nor components. The moves of an action name keys of its
+names. The ACTIONS of `S`, `actions(S)`, are the todos of `S` that act, as
+the facts of a store above give them. The moves of an action name keys of its
 own store only. `actions(U)` is the union of `actions(S)` for each member `S`
 of `U`. The price of an action `a` under `O` is the quotient of this section,
 over the tree of `O`:
@@ -3203,7 +3236,7 @@ The default objective of an action is the root of its own store.
 
 The function `Plan::read_with` of `prodrome-reading` reads a universe. It
 takes the rows of each member, the set of stores of `view::stores_with`
-(§7.2) that reads the names of the stores, the todos that are situations
+(§7.2) that reads the names of the stores, the moved todos
 (`Moves::of` gives the todos that the effects of each store move), the
 objective, and the instant of the reading. A member of a group that the set
 does not hold reads `∅`, and `Plan::lacks` names its store and its entity, as
@@ -3216,7 +3249,7 @@ functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206 and 210 to 220.
+198, 199, 202 to 206, 210 to 220 and 244 to 247.
 
 ## 8. Types an implementation must have
 
@@ -5805,8 +5838,7 @@ situation under the gate of a `Gate`.
 166. **A miss is a ceiling.** An action with a deadline that is not done by
     its deadline, or whose move fails in the world, holds each situation that
     it moves at or below its missed level at every instant after the
-    deadline, unless another action that is done by that instant, and whose
-    gain holds, gives a higher done level.
+    deadline, where the deadline is after the judgment of the situation.
     `plan_laws.rs::law_166_a_miss_is_a_ceiling`.
 
 Laws 167 and 168 are the effects register of a todo (§4, §6).
@@ -5844,8 +5876,8 @@ reading of a store by them.
 
 170. **A cost is a cap.** An action that is done by day `k` holds each
     situation that it lowers, in a world where the move holds, at or below its
-    done level at every instant from `now + k` on, unless another action that
-    is done by that instant, and whose gain holds, gives a higher done level.
+    done level at every instant from `now + k` on, whatever the other actions
+    of the plan are.
     `plan_laws.rs::a_cost_is_a_cap`.
 
 171. **Doing moves only what it moves.** Adding an action to a plan, on any
@@ -5861,10 +5893,10 @@ reading of a store by them.
     `plan_laws.rs::a_likelihood_never_raises_the_price_of_a_gain`.
 
 173. **A store prices an action by its effects in force.** For any set of
-    situations, the price of each open todo that is not a situation, under
-    the empty plan, is the price of the kernel over the tree of the root, the
-    situations of the store, and the actions that the effects in force of the
-    todos give. A group and a situation have no price.
+    moved todos, the price of each open todo that acts, under the empty plan,
+    is the price of the kernel over the tree of the root, the situations of
+    the store, and the actions that the effects in force of the todos give. A
+    group and a moved todo with no effects have no price.
     `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
 
 Laws 190 to 193 are the entries of a todo (§4, §6).
@@ -5943,10 +5975,9 @@ Laws 194 to 198 are the plan over a set of stores (§7.6).
     bit for bit, `value(P)` divided by `E(X_i)`, with the price 1 where
     either is not counted or `E(X_i)` is 0 (§7.6). A key that names no action
     is allowed in a set. The batch reads each value and each level once, and
-    it combines floors and ceilings with `Most` and `Least`, which do not
-    round and do not depend on the order. So no bound other than equality is
-    needed. The sign of a zero level is the one case that `Most` and `Least`
-    leave open, and no price shows it.
+    it multiplies the factors in the order that the definition uses. So no
+    bound other than equality is needed. The sign of a zero level is the one
+    case that `Least` leaves open, and no price shows it.
     `plan_laws.rs::law_199_the_prices_of_a_batch_are_the_prices_of_the_definition`.
 
 Law 200 is §7's next change with a horizon, over generated terms on and off
@@ -6023,10 +6054,14 @@ Law 207 is the price in the command line's JSON.
     root, each row of `list --json` and `show --json` has the key `price`.
     Its value is the number of the price column of `list`, at full
     precision, so that the column is the value rounded to three places, or
-    `null` where the column holds `∅` or `—`. A store with no root, or with
-    several, adds no key to a row, and the row's `value` is the number of
-    the column.
-    `verbs.rs::json_rows_carry_the_price_that_the_list_prints`.
+    `null` where the column holds `∅` or `—`. The column holds the price of
+    the todo, or its level where it has no price. A row has the key `level`
+    where the work of other todos changes the level of the todo, so that the
+    level is not the row's `value`. A store with no root, or with several,
+    adds no key `price` to a row. The number of the column is then the
+    `level` of the row, and its `value` where it has no `level`.
+    `verbs.rs::json_rows_carry_the_price_that_the_list_prints`,
+    `verbs.rs::a_goal_shows_the_level_that_finished_work_gives`.
 
 Law 208 is the effects in the command line's `show`.
 
@@ -6103,8 +6138,7 @@ rounding of each equality.
     `plan_laws.rs::link_reading::law_218_the_level_with_several_links_is_a_level`.
 
 219. **No link gives no effect.** Where no action gains the situation, the
-    link reading is the floor reading: the course under the ceiling of the
-    costs.
+    level is the course under the ceiling of the costs.
     `plan_laws.rs::link_reading::law_219_no_link_gives_no_effect`.
 
 220. **A gain that is done once reads the judged level, then its level.**
@@ -6271,6 +6305,38 @@ the value as it is. A todo moves only itself, with likelihood 1.
     tables that hold the same answers, however they arrived, give the same
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
+
+Laws 244 to 247 are the goals of a store and the work on them (§7.6), over
+goals with several linked todos, judgments, completions, cancellations and
+deadlines. The mean of a group reads each member at 0.001 or above, and the
+laws compare the levels up to that bound and up to `1e-9`.
+
+244. **A goal reads the work that was finished or missed since its
+    judgment.** With one linked todo completed since the judgment, and by its
+    deadline, the goal reads the done level of the link. With one todo whose
+    deadline passed undone since the judgment, it reads the missed level,
+    also where the todo is closed afterwards. A todo that was cancelled by
+    its deadline changes nothing. A todo that is not open has no price.
+    `goal_work.rs::law_244_a_goal_reads_the_work_finished_or_missed_since_its_judgment`.
+
+245. **A judgment ends the work before it.** After a judgment, the goal reads
+    the judged level, whatever was completed, cancelled or missed before it,
+    and also where the judged level is the level of the judgment before.
+    `goal_work.rs::law_245_a_judgment_ends_the_work_before_it`,
+    `goal_work.rs::a_judgment_at_the_same_level_is_a_judgment`.
+
+246. **Writes of different todos commute.** The level of a goal does not
+    depend on the order in which one store receives the writes of different
+    todos, and replicas that write them apart and then join read that level.
+    So a judgment and a link commute, and no order of links or completions
+    matters.
+    `goal_work.rs::law_246_writes_of_different_todos_commute`.
+
+247. **Equal work on the lower goal gains at least as much.** Of two goals
+    under one mean, each with work that raises it by the same amount, the
+    work on the lower goal has a price that is not higher.
+    `goal_work.rs::law_247_equal_work_on_the_lower_goal_gains_at_least_as_much`,
+    `goal_work.rs::the_work_on_a_goal_far_from_done_comes_first`.
 
 ## 10. Non-goals
 

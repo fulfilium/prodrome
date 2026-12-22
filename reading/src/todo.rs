@@ -9,6 +9,7 @@ pub use prodrome_todo::todo::*;
 
 use prodrome_dag::policy::Policy;
 use prodrome_data::event::Hash;
+use prodrome_data::literal::Datetime;
 use prodrome_term::fpl::{self, Candidates, Env, FplError, Outcome};
 use prodrome_term::term::Term;
 use prodrome_todo::event::{Effects, TodoEvent, TodoId};
@@ -17,13 +18,16 @@ use prodrome_todo::payload::Payload;
 use crate::schema::{Bind, History, Price, Row};
 
 /// What a todo's row shows (SPEC §6.7): its candidate outcomes, with `None`
-/// for open, the sorted names of its candidate content records, and its
-/// effects in force: one candidate, or the candidates of a conflict.
+/// for open, the sorted names of its candidate content records, its effects
+/// in force (one candidate, or the candidates of a conflict), and the instant
+/// of each write in force of its spec register. Each of those writes is a
+/// judgment of the todo, also where it writes a term that another one wrote.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
     pub outcome: Candidates,
     pub content: Vec<Hash>,
     pub effects: Vec<Effects>,
+    pub judged: Vec<Datetime>,
 }
 
 /// FPL prices a todo (§6.4, §7): a flat 1.0 while resolved, else its spec on
@@ -60,6 +64,12 @@ impl<P: Payload> Row for TodoEvent<P> {
                 .map(|stamp| stamp.name)
                 .collect(),
             effects: registers.effects_in_force(),
+            judged: registers
+                .spec
+                .candidates()
+                .iter()
+                .map(|stamp| stamp.event.at())
+                .collect(),
         }
     }
 

@@ -8,9 +8,9 @@
 //! claim. A situation with a high pull and a low cover is a gap.
 
 use prodrome_data::instant::FplError;
-use prodrome_data::moves::Bound;
 
 use crate::plan::{Key, Levels, Objective, Plan};
+use crate::pull::Pulls;
 use crate::world::World;
 
 /// The rise of a level that a pull reads: a number in `(0, 1]`.
@@ -65,18 +65,19 @@ impl Objective<'_> {
     /// `plan`, in the order of the keys, with the rise `step`.
     ///
     /// Let `L` be the level of the situation `s` now under `plan`, and
-    /// `to = min(1, L + step)`. The raised plan holds `s` at or above `to`
-    /// at every instant from now on, as a gain to `to` that is done now and
-    /// holds. The pull of `s` is the value of the raised plan divided by the
-    /// value of `plan`. It is 1 where the two values are equal, and where
+    /// `to = min(1, L + step)`. The rise of `s` takes the level from `L` to
+    /// `to` as new work does: it multiplies the shortfall of `s` by
+    /// `(1 − to) / (1 − L)` at every instant from now on, or by 0 where `to`
+    /// is 1. The pull of `s` is the value of `plan` with the rise divided by
+    /// the value of `plan`. It is 1 where the two values are equal, and where
     /// either is not counted. So it is +∞ where the value of `plan` is 0 and
     /// the rise gives a value above 0.
     ///
     /// The cover of `s` is the expected lift of `s` above `L` under the
-    /// gains of the actions that move `s` and can still be done now, capped
-    /// at `step` and divided by `step`. Each gain holds with its likelihood,
-    /// independently, and the gains that hold compose by the most, as the
-    /// level of the plan composes them. A cost is no cover.
+    /// gains of the actions that move `s`, each done now, capped at `step` and
+    /// divided by `step`. Each gain holds with its likelihood, independently,
+    /// and the gains that hold compose as the level of the plan composes
+    /// them, under its ceiling. A cost is no cover.
     ///
     /// Where the level of `s` now is not counted, the pull is 1 and the cover
     /// is 0. The reading reads the levels and the value of `plan` once, as
@@ -96,11 +97,16 @@ impl Objective<'_> {
                     };
                 };
                 let to = (level + step.get()).min(1.0);
+                let rise = if to < 1.0 {
+                    (to - level) / (1.0 - level)
+                } else {
+                    1.0
+                };
                 let raised = self.value_by(
                     &Levels::Raised {
                         base: &base,
                         situation,
-                        to,
+                        rise,
                     },
                     &world,
                 );
@@ -111,40 +117,43 @@ impl Objective<'_> {
                 Gap {
                     situation: situation.clone(),
                     pull,
-                    cover: self.cover(situation, level, step),
+                    cover: self.cover(plan, situation, level, step),
                 }
             })
             .collect()
     }
 
     /// The cover of `situation` at the level `level` now, with the rise
-    /// `step`.
+    /// `step`: the level where each gain has its expected factor, less
+    /// `level`.
     ///
-    /// With the gains to the levels `d_1 ≥ d_2 ≥ …` and the likelihoods
-    /// `p_i`, the greatest gain that holds is `d_i` with the chance
-    /// `p_i · (1 − p_1) · … · (1 − p_{i−1})`, and it lifts the situation by
-    /// `d_i − level`, at least 0 and at most `step`.
-    fn cover(&self, situation: &Key, level: f64, step: Step) -> f64 {
-        let mut gains: Vec<(f64, f64)> = self
+    /// The gains hold independently, so the expected product of their factors
+    /// is the product of the expected factors.
+    fn cover(&self, plan: &Plan, situation: &Key, level: f64, step: Step) -> f64 {
+        let reading = self
+            .situations
+            .get(situation)
+            .and_then(|course| self.course_reading(course, situation, self.now));
+        let risen = self
             .actions
             .moving(situation)
-            .filter(|(_, action, _)| action.done_by(self.now, Some(0), self.now))
-            .filter_map(|(_, _, done)| match done.bound {
-                Bound::AtLeast { level: to } => Some((to.get(), done.likelihood.get())),
-                Bound::AtMost { .. } => None,
+            .map(|mover| {
+                let (key, _, done) = mover;
+                let pulls = |day| self.pulls(mover, situation, day, self.now, reading);
+                let (idle, now) = (pulls(plan.get(key).copied()), pulls(Some(0)));
+                let factor = match (idle.factor, now.factor) {
+                    (None, None) => None,
+                    (from, to) => {
+                        let from = from.unwrap_or(1.0);
+                        let share = done.likelihood.get();
+                        Some(from + share * (to.unwrap_or(1.0) - from))
+                    }
+                };
+                Pulls { factor, ..idle }
             })
-            .collect();
-        gains.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-        let (lift, _) = gains
-            .iter()
-            .fold((0.0, 1.0), |(lift, none_above), (to, likelihood)| {
-                let gain = (to - level).clamp(0.0, step.get());
-                (
-                    lift + none_above * likelihood * gain,
-                    none_above * (1.0 - likelihood),
-                )
-            });
-        // The chances sum to at most 1, and a rounding can pass 1 by an ulp.
-        (lift / step.get()).min(1.0)
+            .fold(Pulls::default(), Pulls::and)
+            .level(reading);
+        let lift = risen.map_or(0.0, |risen| risen - level);
+        (lift / step.get()).clamp(0.0, 1.0)
     }
 }

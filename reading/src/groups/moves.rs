@@ -1,11 +1,13 @@
-//! The moves that a reading gives to the todos of a set of stores: which
-//! todos are situations, and which are actions that move them.
+//! The state of the todos of a set of stores for the plan kernel: each todo
+//! as a situation, the actions that move them, and the history of both
+//! (SPEC §7.6).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::{instant_of, FplError};
 use prodrome_fpl::fpl::{Instant, Prodrome, Standing};
-use prodrome_fpl::plan::{self as kernel, Action, Course};
+use prodrome_fpl::plan::{self as kernel, Action, Anchors, Course, Fulfillment};
+use prodrome_term::fpl::Outcome;
 use prodrome_term::term::{Closed, KernelF};
 use prodrome_todo::event::{Effects, TodoEvent};
 use prodrome_todo::payload::Payload;
@@ -13,8 +15,7 @@ use prodrome_todo::payload::Payload;
 use super::{key_of, located, Groups, Located};
 use crate::view::Entry;
 
-/// The todos that the effects in force of the open todos move: the
-/// situations of a set of stores whose todos state what they do. An action
+/// The todos that the effects in force of the open todos move. An action
 /// moves todos of its own store only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Moves(BTreeSet<Located>);
@@ -41,33 +42,28 @@ impl Moves {
         )
     }
 
-    /// Whether no open todo has a move in force.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// Whether `at` is a situation.
+    /// Whether the set holds `at`.
     #[must_use]
     pub fn contains(&self, at: &Located) -> bool {
         self.0.contains(at)
     }
 }
 
-/// The situations that a reader chooses.
+/// The todos that a reader takes as moved by other todos.
 impl FromIterator<Located> for Moves {
     fn from_iter<I: IntoIterator<Item = Located>>(situations: I) -> Moves {
         Moves(situations.into_iter().collect())
     }
 }
 
-/// The kernel's input for a set of stores: its situations and actions, and
-/// the todos that have a price.
+/// The kernel's input for a set of stores: its situations, its actions and
+/// the history of both, and the todos that have a price.
 pub(super) struct State {
     pub situations: kernel::Situations,
     /// The todo of each key of `situations`.
     pub situated: BTreeMap<kernel::Key, Located>,
     pub actions: kernel::Actions,
+    pub anchors: Anchors,
     /// For an action in conflict, the candidates after the first. The first
     /// candidate is in `actions`.
     pub rivals: BTreeMap<kernel::Key, Vec<Action>>,
@@ -75,17 +71,20 @@ pub(super) struct State {
     pub priced: BTreeSet<Located>,
 }
 
-/// The situations, the actions and the priced todos of `entries`, with the
-/// groups `groups`, read at `now`.
+/// The situations, the actions, the anchors and the priced todos of
+/// `entries`, with the groups `groups`, read at `now`.
 ///
-/// The todos that `moves` holds are the situations, and the function of each
-/// is its course. Any other todo that is not a group reads `∅` in the tree.
-/// The actions are the open todos outside the set, each with the effects in
-/// force of its effects register.
+/// One rule holds for each todo that is not a group. The todo is a
+/// situation: an open todo with its function as its course, and any other
+/// todo with the level 1. The latest judgment of the situation is the latest
+/// instant of the writes in force of its spec register, and the instant from
+/// which the todo exists where it has none.
 ///
-/// Where `moves` is empty, the set is a tree of todos: every todo that is
-/// not a group is a situation with its own course, and each open one is an
-/// action that raises itself ([`Action::raising`]).
+/// The todo is an action where a candidate of its effects in force moves a
+/// todo. An open todo that `moves` does not hold also raises itself to 1, so
+/// it is always an action. An open action has a price. The action of a todo
+/// that is not open has a fulfillment from its outcome ([`fulfillment`]) and
+/// no price.
 ///
 /// # Errors
 ///
@@ -97,50 +96,118 @@ pub(super) fn state<P: Payload>(
     groups: &Groups,
     now: Instant,
 ) -> Result<State, FplError> {
-    let todos = entries
-        .iter()
-        .filter(|entry| groups.group(&located(entry)).is_none());
-    let mut courses = kernel::Situations::new();
+    let mut situations = kernel::Situations::new();
     let mut situated = BTreeMap::new();
+    let mut anchors = Anchors::default();
     let mut actions = Vec::new();
     let mut rivals = BTreeMap::new();
     let mut priced = BTreeSet::new();
-    for entry in todos {
+    for entry in entries {
         let at = located(entry);
+        if groups.group(&at).is_some() {
+            continue;
+        }
         let key = key_of(&at);
-        if moves.is_empty() || moves.contains(&at) {
-            if !entry.is_open() {
-                situated.insert(key.clone(), at);
-                courses.insert(key, kernel::progress(1.0)?);
-            } else if let Standing::Term(closed) = entry.linked().at(now) {
-                let course = course(closed);
-                if moves.is_empty() {
-                    actions.push((key.clone(), Action::raising(&key, &course)?));
-                    priced.insert(at.clone());
-                }
-                situated.insert(key.clone(), at);
-                courses.insert(key, course);
-            }
-        } else if entry.is_open() {
-            let mut candidates = entry
-                .reading
-                .effects
-                .iter()
-                .map(|effects| action_of(effects, &at.0));
-            if let Some(first) = candidates.next() {
+        let judged = entry.reading.judged.iter().max();
+        anchors
+            .judged
+            .insert(key.clone(), instant_of(*judged.unwrap_or(&entry.begun)));
+        let outcome = entry.outcome().iter().flatten().max_by_key(|out| out.at());
+        let function = match entry.linked().at(now) {
+            Standing::Term(closed) => Some(closed),
+            Standing::OnLoop | Standing::Unknown(_) => None,
+        };
+        let course = match outcome {
+            Some(_) => Some(kernel::progress(1.0)?),
+            None => function.map(course),
+        };
+        let own = course
+            .as_ref()
+            .filter(|_| outcome.is_none() && !moves.contains(&at));
+        let mut candidates = candidates(&entry.reading.effects, &at.0, &key, own)?.into_iter();
+        if let Some(first) = candidates.next() {
+            if let Some(fulfillment) = fulfillment(outcome, function, &first) {
+                anchors.fulfillments.insert(key.clone(), fulfillment);
                 actions.push((key.clone(), first));
-                rivals.insert(key, candidates.collect());
-                priced.insert(at);
             }
+            if outcome.is_none() {
+                rivals.insert(key.clone(), candidates.collect());
+                priced.insert(at.clone());
+            }
+        }
+        if let Some(course) = course {
+            situated.insert(key.clone(), at);
+            situations.insert(key, course);
         }
     }
     Ok(State {
-        situations: courses,
+        situations,
         situated,
         actions: actions.into_iter().collect(),
+        anchors,
         rivals,
         priced,
     })
+}
+
+/// The action of the todo `key` of `store` for each candidate of its effects,
+/// or no action where no candidate moves a todo. `own` is the course of the
+/// todo where the todo raises itself: each action then also raises `key` to
+/// 1, and the deadline of an action with no other move is the deadline of the
+/// course.
+fn candidates(
+    effects: &[Effects],
+    store: &Prodrome,
+    key: &kernel::Key,
+    own: Option<&Course>,
+) -> Result<Vec<Action>, FplError> {
+    let works = |effects: &Effects| !effects.situations().is_empty();
+    match own {
+        Some(course) => effects
+            .iter()
+            .map(|effects| {
+                if works(effects) {
+                    action_of(effects, store).and_raising(key)
+                } else {
+                    Action::raising(key, course)
+                }
+            })
+            .collect(),
+        None if effects.iter().any(works) => Ok(effects
+            .iter()
+            .map(|effects| action_of(effects, store))
+            .collect()),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The fulfillment of `action`, the action of a todo with the function
+/// `function` in force and the settlement `outcome`, or `None` where the
+/// todo does not act.
+///
+/// An open todo recurs where its function is a `Recur`, and is done once
+/// otherwise. A completed todo was done at its completion. A todo that was
+/// cancelled after its deadline did not meet the deadline, and a todo that
+/// was cancelled before it does not act.
+fn fulfillment(
+    outcome: Option<&Outcome>,
+    function: Option<&Closed>,
+    action: &Action,
+) -> Option<Fulfillment> {
+    match (outcome, action) {
+        (Some(Outcome::Completed(at)), _) => Some(Fulfillment::Done { at: *at }),
+        (Some(Outcome::Cancelled(at)), Action::Due { deadline, .. }) => {
+            (deadline < at).then_some(Fulfillment::Once)
+        }
+        (Some(Outcome::Cancelled(_)), Action::Open(_)) => None,
+        (None, _) => Some(match function.map(|closed| (closed, closed.out())) {
+            Some((closed, KernelF::Recur { todo, .. })) => Fulfillment::Recurring {
+                todo: todo.clone(),
+                term: closed.clone(),
+            },
+            Some(_) | None => Fulfillment::Once,
+        }),
+    }
 }
 
 /// The action that some effects of a todo of `store` give.

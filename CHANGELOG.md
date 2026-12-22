@@ -8,6 +8,35 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: BREAKING: the plan computes the level of a goal from the work of its todos
+
+- **A goal keeps its own reading, a todo keeps the work that it does, and
+  the plan computes the level.** The level of a goal starts from the reading
+  that its spec states. Each todo whose effects raise the goal closes a part
+  of what is missing to 1, from the latest judgment of the goal on. A
+  *judgment* is a write of the spec of the goal, also where it writes the
+  same level again (SPEC §7.6, laws 210 to 220 and 244 to 247). Before, the
+  greatest done level was a floor, and it won over every missed level and
+  every cost. A missed level and a cost now cap the goal in every case (laws
+  166 and 170).
+- **Finished work counts until the next judgment.** A todo that was completed
+  gives its done level to the goal with no write on the goal. A deadline that
+  passed with the todo not done holds the goal at the missed level, also
+  where the todo is closed later. A later judgment of the goal ends both (law
+  245). A todo that was cancelled before its deadline changes nothing.
+- **Each todo has one rule, whatever the rest of the store holds.** An open
+  todo that is not a group, and that no other todo moves, raises itself to 1,
+  beside its effects where it has any. Before, the first effects in a store
+  changed how each todo of the store priced.
+- **The command line prints the level of a goal.** Where a row of `list` has
+  no price, its number is the level that `Plan::level` gives. `show` prints
+  the line `level`, and a row of `--json` has the key `level`, where the work
+  of other todos changes the level of the todo (law 207).
+- **There is one reading of a gain.** `Objective` holds the `Anchors`, which
+  `Plan::read_with` and `Plan::gaps_with` read from the stores.
+- `docs/UPGRADING.md` entry 11 lists what a store reads as and the calls that
+  changed. No stored byte changes.
+
 ### Added: answers kept by the heads they read
 
 - **`prodrome::answers`.** A table of answers of named pure functions. An
@@ -135,19 +164,6 @@ constructor's fields never change, in any release.
   husks. A schema that implements `Husking` answers it, as it answers
   `Schema::husk`. `Slot::filled` of `prodrome-slot` does this for a slot. No
   stored byte changes.
-
-### Added: the link reading of an action's gain in the plan value
-
-- **`prodrome_fpl::plan` reads a gain by its link, beside the floor.** The new
-  methods `Objective::level_with`, `value_with` and `expected_with` take
-  `Gains::Floor`, which is the reading that `level_in`, `value_in` and
-  `expected` give, or `Gains::Link(&Anchors)`. The link reading gives a
-  situation the level that the links of its gains imply, from its latest
-  judgment and the fulfillment of each action then (SPEC §7.6, laws 210 to
-  220). A cost and a missed level still cap the level. A caller that keeps the
-  floor reads the same values as before. `Plan::anchors_with` of
-  `prodrome-reading` reads the anchors from a set of stores. No stored byte
-  changes.
 
 ### Fixed: a replica in a page writes over objects that its schema reads with a loss
 

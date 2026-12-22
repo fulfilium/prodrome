@@ -168,6 +168,7 @@ fn in_kernel<T>(
         tree: &tree,
         situations: &situations,
         actions: &actions,
+        anchors: &plan::Anchors::default(),
         env: &env,
         envs: &[],
         now: fpl::instant_of(common::at(9, 12, 0)),
@@ -230,7 +231,7 @@ fn small_price(done: &[&str], home_offset: f64, name: &str) -> f64 {
 /// The gaps of `Plan::gaps_with` are the gaps of the kernel's objective over
 /// the tree of the objective, by the todo of each situation. The store has
 /// the situations `flights` and `hotel` under `trip`. The action `fly` moves
-/// `flights`, and no action moves `hotel`.
+/// `flights` and its own situation, and no action moves `hotel`.
 #[test]
 fn the_gaps_of_a_plan_are_the_gaps_of_the_kernel_by_todo() {
     let mut store = vec![
@@ -258,9 +259,14 @@ fn the_gaps_of_a_plan_are_the_gaps_of_the_kernel_by_todo() {
     )
     .expect("valid");
     let action = action_of(&Prodrome::Legacy, &raising("flights"));
+    let action = action.and_raising(&key("fly")).expect("valid");
     let kernel = in_kernel(
         &tree,
-        &[(key("flights"), 0.2), (key("hotel"), 0.8)],
+        &[
+            (key("flights"), 0.2),
+            (key("hotel"), 0.8),
+            (key("fly"), 0.5),
+        ],
         &[(key("fly"), action)],
         |objective| objective.gaps(&plan::Plan::new(), Step::DEFAULT),
     );
@@ -661,17 +667,7 @@ fn a_local(named: usize) -> impl Strategy<Value = Local> {
         prop::array::uniform3(prop::sample::select(vec![0.0, 0.2, 0.5, 0.8, 1.0])),
         prop::array::uniform3(prop::sample::select(vec![false, false, false, true])),
         prop::collection::vec(a_grouped(named), 1..=GROUPS.len()),
-        // A store whose actions move nothing is a tree of todos, which a
-        // plan reads by the course of each todo (laws 230 to 234), so a
-        // store here has an action that moves a situation.
-        prop::collection::vec(some_effects(), 1..=2).prop_filter(
-            "an action moves a situation",
-            |actions| {
-                actions
-                    .iter()
-                    .any(|effects| effects.situations().into_iter().next().is_some())
-            },
-        ),
+        prop::collection::vec(some_effects(), 1..=2),
     )
         .prop_map(|(levels, done, groups, actions)| Local {
             levels,
@@ -906,22 +902,16 @@ struct KernelInput {
     actions: Vec<(plan::Key, Action)>,
 }
 
-/// The kernel's input for the stores `kept` of `universe`: each situation
-/// that an action moves at its level, and each action.
+/// The kernel's input for the stores `kept` of `universe`: each situation at
+/// its level, and each action.
 fn kernel_input(universe: &Universe, frame: &Frame, kept: &[usize]) -> KernelInput {
     let mut levels = Vec::new();
     let mut actions = Vec::new();
     for &n in kept {
         let local = &universe.stores[n];
-        let moved: Vec<usize> = local
-            .actions
-            .iter()
-            .flat_map(Effects::situations)
-            .map(|todo| situation_index(todo.as_str()))
-            .collect();
-        for i in (0..SITUATIONS.len()).filter(|i| moved.contains(i)) {
+        for (i, (name, _)) in SITUATIONS.iter().enumerate() {
             let level = if local.done[i] { 1.0 } else { local.levels[i] };
-            levels.push((frame.key(n, SITUATIONS[i].0), level));
+            levels.push((frame.key(n, name), level));
         }
         for (k, effects) in local.actions.iter().enumerate() {
             actions.push((
