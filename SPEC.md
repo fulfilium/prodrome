@@ -6383,12 +6383,14 @@ todo (§7.6), over generated scripts of writes.
 252. **`migrate-work` keeps each link and each level.** Take a store whose goals
     are in the form of `migrate-links`: the mean of a judged level J and of one
     mean of the links, each link under an offset d. After the verb, the effects
-    of each todo hold one link for each link of the latest group of each goal,
-    with the share `1 − d`. For d = 0 and d = 1 the share is the one of the level
-    that the owner of the store gives. Its missed level and its deadline are
-    those of the todo. The function of each goal is its own reading, at the
-    level that the work finished since the judgment gives. A second run writes
-    nothing.
+    of each todo hold one link for each link of the latest group of each goal
+    with d < 1, with the share `1 − d`. For d = 0 the share is the one of the
+    level that the owner of the store gives, and the verb refuses a link with no
+    level. A link with d = 1 closes nothing, so the effects hold it only where
+    the owner gives it a level, with the share of that level. The missed level
+    of a link and its deadline are those of the todo. The function of each goal
+    is its own reading, at the level that the work finished since the judgment
+    gives. A second run writes nothing.
     `work.rs::law_252_migrate_work_keeps_each_link_and_each_level`.
 
 253. **A write of the effects of a todo is local.** The effects of a todo

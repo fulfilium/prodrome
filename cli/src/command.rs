@@ -380,12 +380,16 @@ pub enum Command {
     /// the effects of its todo. A goal whose links a later level replaced gets
     /// the links of its latest group back.
     ///
-    /// A link with the offset 0 or 1 states no gain of the goal. The verb
+    /// A link with the offset 0 states no gain of the goal. The verb
     /// prints each such link as `GOAL<TODO`, writes nothing, and exits with the
     /// status 2. Write each one on one line of a file (`GOAL<TODO LEVEL`), with
     /// the level that the goal has with the todo done and no other work done
     /// since its judgment, and run the verb again with `--levels FILE`. The
     /// level is above the judged level of the goal.
+    ///
+    /// A link with the offset 1 says that the todo closes nothing. The verb
+    /// does not write it, prints the count of these links, and prints each one
+    /// whose todo is open. A line of FILE gives such a link a level.
     ///
     /// The verb prints counts, and the links that it cannot move: a link from
     /// a group, a link from a todo that this store does not hold, and a link
@@ -398,7 +402,7 @@ pub enum Command {
     ///      names no such link, or a store that cannot be read or written
     #[command(verbatim_doc_comment)]
     MigrateWork {
-        /// The level of each link that states no gain, one `GOAL<TODO LEVEL` on
+        /// The level of each link with the offset 0 or 1, one `GOAL<TODO LEVEL` on
         /// each line.
         #[arg(long, value_name = "FILE")]
         levels: Option<PathBuf>,

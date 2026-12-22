@@ -346,12 +346,12 @@ verb gives it the links of its latest group back.
 
 Two cases need a decision of the owner of the store.
 
-1. A link with the offset 0 or 1 states no gain of the goal. The verb lists
+1. A link with the offset 0 states no gain of the goal. The verb lists
    each such link, writes nothing and exits with the status 2. In the store
    below it prints:
 
    ```text
-   prodrome: 1 links have the offset 0 or 1, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:
+   prodrome: 1 links have the offset 0, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:
    release<docs
    ```
 
@@ -364,6 +364,13 @@ Two cases need a decision of the owner of the store.
    todo that the store does not hold, or has a weight that is not 1. The goal
    of such a link stays as it is. Give the goal a level with `prodrome revise
    GOAL --priority N`, and write its links with `prodrome link`.
+
+A link with the offset 1 says that the todo closes nothing, and a share of 0
+is no link. The verb does not write such a link, and it asks for no level. It
+prints the count of these links, and the key of each one whose todo is open.
+To give such a todo a gain, write a line for the link in the file of `--levels`
+in the same run, or run `prodrome link` later. A second run prints these links
+again, because the verb reads them in the history of the goal.
 
 If a todo has a deadline and its link has no missed level, the verb writes the
 level of the goal as the missed level, and it prints the keys of these
@@ -393,6 +400,8 @@ goals given their own reading 2
 goals given their links back 1
 links written 4
 functions ended 3
+links with the offset 1, not written 0
+links with the offset 1 whose todo is open 0
 links with no missed level, written with the level of the goal 0
 links not decided 0
 $ prodrome list --at 2026-12-06T12:00:00

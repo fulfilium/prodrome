@@ -125,13 +125,26 @@ struct Moved<'a> {
     own: f64,
 }
 
+/// What the offset of a link says that the todo closes.
+enum Gain {
+    /// The offset 0. `migrate-links` wrote it for a link that takes the goal
+    /// to 1, and the writer of a group wrote it for a link that nobody gave a
+    /// number, so only the owner of the store knows the gain.
+    Unstated,
+    /// The offset 1: the todo closes nothing, and a share of 0 is no link.
+    Nothing,
+    Closes(Share),
+}
+
 impl Moved<'_> {
-    /// The share that the offset of the link states. The offset 0 is the
-    /// offset of a link that no writer gave a number, and the offset 1 says
-    /// that the todo closes nothing, so these two state none.
-    fn share(&self) -> Option<Result<Share, Error>> {
-        (0.0 < self.offset && self.offset < 1.0)
-            .then(|| Share::new(1.0 - self.offset).map_err(Error::Fpl))
+    fn gain(&self) -> Result<Gain, Error> {
+        Ok(if self.offset <= 0.0 {
+            Gain::Unstated
+        } else if self.offset >= 1.0 {
+            Gain::Nothing
+        } else {
+            Gain::Closes(Share::new(1.0 - self.offset)?)
+        })
     }
 
     /// The share that takes the goal from its own reading to `done`.
@@ -173,7 +186,7 @@ fn stated(levels: Option<&Path>) -> Result<BTreeMap<String, Level>, Error> {
 ///
 /// # Errors
 ///
-/// A link that states no gain, in the store and in `levels`; a line of
+/// A link with the offset 0 and no level in `levels`; a line of
 /// `levels` that names no such link, or a level that is not above the own
 /// reading of the goal; and each refusal of the reading and of the writes. The
 /// verb then writes nothing.
@@ -208,7 +221,6 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
     };
 
     let mut held: Vec<(&Row, Links)> = Vec::new();
-    let mut restored: BTreeSet<&TodoId> = BTreeSet::new();
     let mut moved: Vec<Moved> = Vec::new();
     let mut undecided: Vec<String> = Vec::new();
     for goal in rows.values().copied() {
@@ -269,35 +281,41 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
                 held.push((goal, links));
                 moved.append(&mut found);
             }
-            Some(_) => {
-                restored.extend(found.iter().map(|link| &link.goal.key));
-                moved.append(&mut found);
-            }
+            Some(_) => moved.append(&mut found),
         }
         undecided.append(&mut refused);
     }
 
     let mut stated = stated(levels)?;
     let mut unstated = Vec::new();
+    let mut left_out = 0;
+    let mut left_open = Vec::new();
     let mut works: BTreeMap<&TodoId, Vec<(Moved, Share)>> = BTreeMap::new();
     for link in moved {
-        let share = match (link.share(), stated.remove(&link.key)) {
-            (Some(share), None) => Some(share?),
-            (None, Some(done)) => Some(link.share_to(done)?),
-            (None, None) => None,
-            (Some(_), Some(_)) => return Err(needless(&link.key)),
+        let share = match (link.gain()?, stated.remove(&link.key)) {
+            (Gain::Closes(share), None) => share,
+            (Gain::Unstated | Gain::Nothing, Some(done)) => link.share_to(done)?,
+            (Gain::Unstated, None) => {
+                unstated.push(link.key);
+                continue;
+            }
+            (Gain::Nothing, None) => {
+                left_out += 1;
+                if link.todo.is_open() {
+                    left_open.push(link.key);
+                }
+                continue;
+            }
+            (Gain::Closes(_), Some(_)) => return Err(needless(&link.key)),
         };
-        match share {
-            Some(share) => works.entry(&link.todo.key).or_default().push((link, share)),
-            None => unstated.push(link.key),
-        }
+        works.entry(&link.todo.key).or_default().push((link, share));
     }
     if let Some(key) = stated.keys().next() {
         return Err(needless(key));
     }
     if !unstated.is_empty() {
         return Err(Error::usage(format!(
-            "{} links have the offset 0 or 1, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:\n{}",
+            "{} links have the offset 0, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:\n{}",
             unstated.len(),
             unstated.join("\n")
         )));
@@ -421,12 +439,19 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
         store.append(of_todos(event))?;
     }
 
+    let restored: BTreeSet<&TodoId> = works
+        .values()
+        .flatten()
+        .map(|(link, _)| &link.goal.key)
+        .filter(|goal| !held.iter().any(|(own, _)| own.key == **goal))
+        .collect();
     let mut said = format!(
-        "goals given their own reading {}\ngoals given their links back {}\nlinks written {count}\nfunctions ended {ends}",
+        "goals given their own reading {}\ngoals given their links back {}\nlinks written {count}\nfunctions ended {ends}\nlinks with the offset 1, not written {left_out}",
         held.len(),
         restored.len(),
     );
     for (what, keys) in [
+        ("links with the offset 1 whose todo is open", left_open),
         (
             "links with no missed level, written with the level of the goal",
             assumed,

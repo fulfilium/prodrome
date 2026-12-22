@@ -500,22 +500,33 @@ proptest! {
     /// Law 252: `migrate-work` moves each link of the latest group of each
     /// goal into the effects of its todo, as the share `1 − d` of the offset
     /// `d`, with the missed level and the deadline of the todo. A link of the
-    /// offset 0 or 1 takes the share of the level that `--levels` states. The
-    /// function of each goal is then its own reading, at the level that the
-    /// finished work gives. A second run writes nothing.
+    /// offset 0 takes the share of the level that `--levels` states, and the
+    /// verb refuses it with no level. A link of the offset 1 takes the share of
+    /// its level too, and with no level it is not written. The function of each
+    /// goal is then its own reading, at the level that the finished work gives.
+    /// A second run writes nothing.
     #[test]
     fn law_252_migrate_work_keeps_each_link_and_each_level(
         judged in [0.05f64..0.95, 0.05f64..0.95],
         dues in prop::collection::vec(a_due(), 4),
         script in prop::collection::vec(a_step(), 0..14),
+        levels_of_ones in [prop::array::uniform4(any::<bool>()), prop::array::uniform4(any::<bool>())],
     ) {
         let (root, goals) = old_store(judged, &dues, &script);
         let at = hour(100);
         let mut wanted: Vec<Shares> = vec![BTreeMap::new(); 4];
         let mut stated = String::new();
+        let (mut needed, mut left_out) = (Vec::new(), 0);
         for (number, goal) in goals.iter().enumerate() {
             for (todo, offset) in &goal.links {
+                if *offset == 1.0 && !levels_of_ones[number][*todo] {
+                    left_out += 1;
+                    continue;
+                }
                 let share = if *offset == 0.0 || *offset == 1.0 {
+                    if *offset == 0.0 {
+                        needed.push(format!("g{number}<t{todo}"));
+                    }
                     stated.push_str(&format!("g{number}<t{todo} 0.97\n"));
                     (0.97 - goal.judged) / (1.0 - goal.judged)
                 } else {
@@ -529,19 +540,19 @@ proptest! {
             }
         }
         let file = root.with_extension("levels");
-        if !stated.is_empty() {
+        if !needed.is_empty() {
             let before = answer(&root, &["verify"]);
             let args = ["migrate-work", "--actor", "ada", "--at", &stamp(at)];
             let refused = answer(&root, &args).expect_err("a link that states no level");
-            for key in stated.lines().filter_map(|line| line.split(' ').next()) {
-                prop_assert!(refused.contains(key), "{key} is not in {refused}");
-            }
+            let listed: Vec<&str> = refused.lines().skip(1).collect();
+            prop_assert_eq!(listed, needed);
             prop_assert_eq!(before, answer(&root, &["verify"]));
         }
         std::fs::write(&file, &stated).expect("the levels");
         let levels = file.display().to_string();
         let said = write(&root, at, &["migrate-work", "--levels", &levels]);
         prop_assert_eq!(count(&said, "links written"), wanted.iter().map(BTreeMap::len).sum::<usize>());
+        prop_assert_eq!(count(&said, "links with the offset 1, not written"), left_out);
         prop_assert_eq!(count(&said, "links not decided"), 0);
         let rows = entries(&root, at);
         for (todo, wanted) in wanted.iter().enumerate() {
@@ -576,4 +587,32 @@ proptest! {
         std::fs::remove_dir_all(&root).expect("the store goes");
         std::fs::remove_file(&file).expect("the levels go");
     }
+}
+
+/// A goal at the level 1 whose links have the offset 1 needs no levels file: no
+/// level is above 1. The verb leaves the links out, and names the one whose
+/// todo is open.
+#[test]
+fn a_link_that_closes_nothing_is_left_out() {
+    let script = [
+        Step::Links(0, 0, 1.0),
+        Step::Links(0, 1, 1.0),
+        Step::Does(1),
+    ];
+    let (root, _) = old_store([1.0, 0.5], &[Due::Never; 4], &script);
+    let said = write(&root, hour(100), &["migrate-work"]);
+    assert_eq!(
+        said,
+        "goals given their own reading 1\n\
+         goals given their links back 0\n\
+         links written 0\n\
+         functions ended 0\n\
+         links with the offset 1, not written 2\n\
+         links with the offset 1 whose todo is open 1\n  g0<t0\n\
+         links with no missed level, written with the level of the goal 0\n\
+         links not decided 0"
+    );
+    let rows = entries(&root, hour(100));
+    assert_eq!(links(&rows, "t0"), (None, BTreeMap::new()));
+    assert_eq!(level_of(&root, hour(100), "g0"), 1.0);
 }
