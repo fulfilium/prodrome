@@ -27,10 +27,10 @@ use std::collections::BTreeMap;
 use prodrome_data::instant::FplError;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
-pub use prodrome_fpl::plan::{Gap, Step};
+pub use prodrome_fpl::plan::{Gap, Step, Unshared};
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
-use prodrome_todo::event::{TodoEvent, TodoId};
+use prodrome_todo::event::{Effects, Level, Share, TodoEvent, TodoId};
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
@@ -149,6 +149,19 @@ pub struct Plan {
     readings: BTreeMap<Located, f64>,
 }
 
+/// What a todo does for one goal, in levels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moved {
+    /// The level of the goal at the instant of the reading, `None` where the
+    /// goal does not count.
+    pub now: Option<f64>,
+    /// The level of the goal at that instant with the todo done then.
+    pub done: Option<f64>,
+    /// The level that the goal does not exceed once the deadline of the todo
+    /// passed with the todo not done, where the todo has a deadline.
+    pub missed: Option<Level>,
+}
+
 /// The term in force at `now` of the function `spec` of a todo.
 #[must_use]
 pub fn in_force(spec: &Term, now: Instant) -> &Term {
@@ -221,6 +234,73 @@ impl Plan {
         step: Step,
     ) -> Result<BTreeMap<Located, Gap>, FplError> {
         World::of(set, now, moves, against)?.gaps(objective, step)
+    }
+
+    /// Each goal that the effects of `todo` move, with its levels: the inverse
+    /// of the writer of links, which turns a level into a share
+    /// ([`Plan::share_with`]). A writer shows these levels to a person, and an
+    /// editor of links starts from them. Where two writers revised the
+    /// effects, the function reads the first candidate. It names no goal that
+    /// is a group, and none that is not open.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`].
+    pub fn moved_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        todo: &Entry<TodoEvent<P>>,
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+    ) -> Result<BTreeMap<TodoId, Moved>, FplError> {
+        let world = World::of(set, now, moves, against)?;
+        let (store, _) = located(todo);
+        let action = key_of(&located(todo));
+        let (none, done) = (kernel::Plan::new(), [(action.clone(), 0)].into());
+        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
+        let objective = world.objective(&tree, &world.state.actions);
+        let missed: Vec<(&TodoId, Option<Level>)> = match todo.reading.effects.first() {
+            None => Vec::new(),
+            Some(Effects::Open { moves }) => moves.keys().map(|goal| (goal, None)).collect(),
+            Some(Effects::Due { moves, .. }) => moves
+                .iter()
+                .map(|(goal, outcome)| (goal, Some(outcome.missed())))
+                .collect(),
+        };
+        Ok(missed
+            .into_iter()
+            .map(|(goal, missed)| (goal, key_of(&(store.clone(), goal.clone())), missed))
+            .filter(|(_, key, _)| world.state.actions.moves(&action, key))
+            .map(|(goal, key, missed)| {
+                let moved = Moved {
+                    now: objective.level(&none, &key, now),
+                    done: objective.level(&done, &key, now),
+                    missed,
+                };
+                (goal.clone(), moved)
+            })
+            .collect())
+    }
+
+    /// The share of the link that takes the todo `goal` to the level `done`
+    /// when `todo` is done now, whatever the effects of `todo` in `set` do to
+    /// `goal` ([`Objective::share`]).
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`], and [`Unshared`].
+    pub fn share_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        (todo, goal): (&Located, &Located),
+        done: Level,
+        now: Instant,
+        against: &Stores,
+    ) -> Result<Share, Unshared> {
+        let world = World::of(set, now, &Moves::of(set), against).map_err(Unshared::Refused)?;
+        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
+        world
+            .objective(&tree, &world.state.actions)
+            .share(&key_of(todo), &key_of(goal), done)
     }
 
     /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:

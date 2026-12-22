@@ -1,53 +1,55 @@
-//! The factor by which a link of a situation multiplies its shortfall
-//! (SPEC §7.6, the link reading).
+//! The share of a shortfall that a link closes (SPEC §7.6, the level of a
+//! goal).
 //!
-//! A link `x → g` holds `D`, the level of the situation `g` with the action
-//! `x` fully done. The fulfillment `f` of `x` is a number in `[0, 1]`. When the
-//! link was stated, the level of `g` was `B`, and `x` had the fulfillment
-//! `φ < 1`. A shortfall is `1 − level`. The link multiplies the shortfall of `g`
-//! by the factor
+//! A shortfall is `1 − level`. A link holds the share `c` of the shortfall of
+//! a situation that its action closes. The fulfillment `f` of the action is a
+//! number in `[0, 1]`, and `φ` is the fulfillment that the latest judgment of
+//! the situation counts already. The link multiplies the shortfall by
 //!
 //! ```text
-//! factor(f) = (1 − δ f) / (1 − δ φ)       δ = (D − B) / ((1 − B) − φ (1 − D))
+//! factor(c, φ, f) = (1 − c f) / (1 − c φ)
 //! ```
 //!
-//! A link with `D ≥ B` has `δ` in `[0, 1)`. The factor is 1 at `f = φ`, so the
-//! level is `B` there. It is `(1 − D) / (1 − B)` at `f = 1`, so the level of a
-//! lone link is `D` there. The level of a lone link is a line in `f`, cut at 0.
+//! The factor is 1 at `f = φ`, so a judgment is the level at its instant. For
+//! an action that is done once `φ` is 0, and the factor is `1 − c` once the
+//! action is done.
 
-/// One link of a situation, against the level at its statement.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Link {
-    delta: f64,
-    phi: f64,
+/// The factor by which a link of the share `share` multiplies the shortfall,
+/// where its action has the fulfillment `f`, and `phi` at the judgment. Where
+/// `share · phi` is 1 the judgment counts the whole shortfall as closed, and
+/// the factor is 1.
+#[must_use]
+pub fn factor(share: f64, phi: f64, f: f64) -> f64 {
+    let left = 1.0 - share * phi;
+    if left > 0.0 {
+        (1.0 - share * f) / left
+    } else {
+        1.0
+    }
 }
 
-impl Link {
-    /// The link to the level `d` of a situation that had the level `b` when the
-    /// link was stated, while its action had the fulfillment `phi`. It is `None`
-    /// where the link has no effect: `phi` is 1, so the level `b` already counts
-    /// the action, or `d` is not above `b`, so the action adds nothing to it.
-    #[must_use]
-    pub fn new(b: f64, d: f64, phi: f64) -> Option<Link> {
-        // For `d > b` and `phi < 1`, the divisor is at least `(1 − b)(1 − phi)`,
-        // which is above 0 because `b < d ≤ 1`.
-        (phi < 1.0 && d > b).then(|| Link {
-            delta: (d - b) / ((1.0 - b) - phi * (1.0 - d)),
-            phi,
-        })
-    }
-
-    /// The factor of the shortfall where the action has the fulfillment `f`.
-    #[must_use]
-    pub fn factor(self, f: f64) -> f64 {
-        (1.0 - self.delta * f) / (1.0 - self.delta * self.phi)
-    }
+/// The share `c` of a link that takes a situation from the shortfall `from`
+/// to the shortfall `to`, below it, when its action goes to the fulfillment 1:
+/// `from · factor(c, φ, 1) = to`. It is `None` where `phi` is 1, because the
+/// judgment then counts the action as done.
+#[must_use]
+pub fn share(from: f64, to: f64, phi: f64) -> Option<f64> {
+    // For `to < from` and `phi < 1` the divisor is above `from · (1 − phi)`,
+    // which is above 0.
+    (phi < 1.0).then(|| (from - to) / (from - phi * to))
 }
 
 /// The level of a situation at the level `b` after its shortfall is multiplied
 /// by `factor`, cut at 0:
-/// `max(0, 1 − (1 − b) · factor)`.
+/// `max(0, 1 − (1 − b) · factor)`. The number does not fall where `b` rises or
+/// `factor` falls. A factor that is at most 1 gives at least `b`, and any
+/// other gives at most `b`, also where the arithmetic rounds.
 #[must_use]
 pub fn level(b: f64, factor: f64) -> f64 {
-    (1.0 - (1.0 - b) * factor).max(0.0)
+    let level = 1.0 - (1.0 - b) * factor;
+    if factor <= 1.0 {
+        level.max(b)
+    } else {
+        level.min(b).max(0.0)
+    }
 }

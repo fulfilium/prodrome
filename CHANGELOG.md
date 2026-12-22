@@ -15,15 +15,18 @@ constructor's fields never change, in any release.
   that its spec states. Each todo whose effects raise the goal closes a part
   of what is missing to 1, from the latest judgment of the goal on. A
   *judgment* is a write of the spec of the goal, also where it writes the
-  same level again (SPEC §7.6, laws 210 to 220 and 244 to 250). Before, the
+  same level again (SPEC §7.6, laws 210 to 220, 244 to 250, 253 and 254). Before, the
   greatest done level was a floor, and it won over every missed level and
   every cost. A missed level and a cost now take the goal down at their
   instant, and later work gains from there (laws 166, 170, 249 and 250).
-- **A link speaks about the level at the instant of its write.** It says what
-  the goal reads with the todo done, if nothing else changes after the link is
-  written (law 244). So a link that is written after a missed deadline takes
-  the goal from the missed level to its done level. `Reading` holds the
-  instants of the writes of the effects in the field `stated`.
+- **A link holds the share of the shortfall that the todo closes.** The
+  shortfall is `1 − level`. The new bound `Closes(share)` of a move holds the
+  share, a float in `(0, 1]`. A person says a level, and `prodrome link` turns
+  it into the share once, against the level that the goal has at the write (law
+  244). So no later write changes what a link means: not a judgment at the
+  present level (law 254), and not a new link or a new deadline of the todo (law
+  253). `AtLeast(level)` stays a floor, as in 0.13.0. `conformance/effects.py`
+  gets five rows for `Closes`, and no other row changes.
 - **Finished work counts until the next judgment.** A todo that was completed
   gives its gain to the goal with no write on the goal. A deadline that passed
   with the todo not done takes the goal to the missed level, also where the
@@ -41,7 +44,8 @@ constructor's fields never change, in any release.
 - **There is one reading of a gain.** `Objective` holds the `Anchors`, which
   `Plan::read_with` and `Plan::gaps_with` read from the stores.
 - `docs/UPGRADING.md` entry 11 lists what a store reads as and the calls that
-  changed. No stored byte changes.
+  changed. Each stored event keeps its bytes. A build before this
+  change cannot parse an `EffectsRevised` that holds `Closes`.
 
 ### Added: answers kept by the heads they read
 
@@ -60,12 +64,18 @@ constructor's fields never change, in any release.
   holds parts only. The module `prodrome::link` is deleted.
 - **New verb `prodrome link TODO GOAL --done LEVEL [--missed LEVEL]`.** It
   writes the effects of the todo and nothing on the goal (law 251). It refuses
-  a link with no level, a link from a group and a link to a group. The effects
-  of a linked todo hold its deadline, and the todo keeps a function only where
-  the function says more than open, done and missed. `prodrome::work::link` is
-  the library call.
+  a link with no level or with a level that is not above the level that the goal
+  has, a link from or to a group, and a link from a todo that is not open or
+  whose deadline passed. The effects of a linked todo hold its deadline, and
+  the todo keeps a function only where the function says more than open, done
+  and missed. `prodrome::work::link` is the library call.
+- **`show` prints what a todo does for each goal, in levels.** The line `works
+  for` gives the level of the goal now, its level with the todo done now, and
+  its missed level where the todo has a deadline. `Plan::moved_with` is the
+  library call. `show --json` does not change.
 - **New verb `prodrome migrate-work`, in the place of `migrate-links`.** It
   moves a store from the earlier form to the effects of the todos (law 252).
+  A link with the offset d becomes the share 1 − d.
   `docs/UPGRADING.md` entry 10 gives the steps.
 - `prodrome effects` writes the effects that it is given, in each store.
 - `prodrome revise --priority` on a group replaces its function, as it did in

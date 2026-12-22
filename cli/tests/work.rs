@@ -22,10 +22,9 @@ use prodrome::policy::Untrusted;
 use prodrome::reference::Todo;
 use prodrome::store::EventStore;
 use prodrome::term::{Member, Term};
-use prodrome::view::Entry;
 use prodrome_cli::command::Cli;
 use prodrome_cli::others::Others;
-use prodrome_cli::{open, read, run};
+use prodrome_cli::{open, read, run, Row};
 use proptest::prelude::*;
 
 #[path = "../../core/tests/common/cases.rs"]
@@ -104,20 +103,20 @@ fn certain(done: f64) -> Move {
     }
 }
 
-fn entries(root: &Path, at: Datetime) -> Vec<Entry<TodoEvent<Todo>>> {
+fn entries(root: &Path, at: Datetime) -> Vec<Row> {
     let store = open(root, Untrusted::none()).expect("the store opens");
     let reading = read(&store, at, Others::none()).expect("the store reads");
     reading.rows.entries().to_vec()
 }
 
-fn entry<'a>(rows: &'a [Entry<TodoEvent<Todo>>], name: &str) -> &'a Entry<TodoEvent<Todo>> {
+fn entry<'a>(rows: &'a [Row], name: &str) -> &'a Row {
     rows.iter()
         .find(|entry| entry.key == id(name))
         .expect("the todo is in the store")
 }
 
 /// The effects in force of a todo with one writer.
-fn effects(rows: &[Entry<TodoEvent<Todo>>], name: &str) -> Effects {
+fn effects(rows: &[Row], name: &str) -> Effects {
     match &entry(rows, name).reading.effects[..] {
         [effects] => effects.clone(),
         more => panic!("{} effects of {name}", more.len()),
@@ -140,15 +139,15 @@ fn level_of(root: &Path, at: Datetime, name: &str) -> f64 {
         .expect("the goal has a level")
 }
 
-/// For each goal, its level with the todo done, and its missed level where the
-/// todo has a deadline.
-type Levels = BTreeMap<String, (f64, Option<f64>)>;
+/// For each goal, the share of its shortfall that the todo closes, and its
+/// missed level where the todo has a deadline.
+type Shares = BTreeMap<String, (f64, Option<f64>)>;
 
-/// The level of each goal that `name` moves with the todo done, the missed
-/// level where the todo has a deadline, and the deadline.
-fn links(rows: &[Entry<TodoEvent<Todo>>], name: &str) -> (Option<Datetime>, Levels) {
+/// The deadline of the todo `name`, and its links.
+fn links(rows: &[Row], name: &str) -> (Option<Datetime>, Shares) {
     let done = |done: Move| match done.bound {
-        Bound::AtLeast { level } | Bound::AtMost { level } => level.get(),
+        Bound::Closes { share } => share.get(),
+        Bound::AtLeast { .. } | Bound::AtMost { .. } => panic!("{name} holds a level: {done:?}"),
     };
     match effects(rows, name) {
         Effects::Open { moves } => (
@@ -169,6 +168,19 @@ fn links(rows: &[Entry<TodoEvent<Todo>>], name: &str) -> (Option<Datetime>, Leve
                 .collect(),
         ),
     }
+}
+
+/// Whether each goal has the share and the missed level of `wanted`.
+fn same(links: &Shares, wanted: &Shares) -> Result<(), TestCaseError> {
+    prop_assert_eq!(
+        links.keys().collect::<Vec<_>>(),
+        wanted.keys().collect::<Vec<_>>()
+    );
+    for ((share, missed), (wanted, stated)) in links.values().zip(wanted.values()) {
+        prop_assert!((share - wanted).abs() <= 1e-9, "{share} != {wanted}");
+        prop_assert_eq!(missed, stated);
+    }
+    Ok(())
 }
 
 /// One write of a link: the todo, the goal, the done level, and the missed
@@ -206,11 +218,12 @@ proptest! {
     #![proptest_config(cases::cases(48))]
 
     /// Law 251: after any writes of links, the effects of each todo hold the
-    /// last link to each goal and the deadline of the todo, and no goal has a
-    /// new judgment.
+    /// last link to each goal and the deadline of the todo. A link holds the
+    /// share of the shortfall that the level of `--done` closes, and no goal
+    /// has a new judgment.
     #[test]
     fn law_251_a_link_writes_the_effects_of_its_todo(
-        script in prop::collection::vec((0usize..3, 0usize..3, 0.0f64..=1.0, 0.0f64..=1.0), 0..8),
+        script in prop::collection::vec((0usize..3, 0usize..3, 0.51f64..=1.0, 0.0f64..=1.0), 0..8),
     ) {
         let root = linked_store(&script);
         let rows = entries(&root, hour(100));
@@ -223,27 +236,32 @@ proptest! {
             let mut wanted = BTreeMap::new();
             for (_, goal, done, share) in script.iter().filter(|(by, ..)| *by == todo) {
                 let missed = (todo == 0).then_some(done * share);
-                wanted.insert(format!("g{goal}"), (*done, missed));
+                wanted.insert(format!("g{goal}"), ((done - 0.5) / 0.5, missed));
             }
             let deadline = (todo == 0 && !wanted.is_empty()).then_some(evening(DUE));
-            prop_assert_eq!(links(&rows, &format!("t{todo}")), (deadline, wanted));
+            let (stored, links) = links(&rows, &format!("t{todo}"));
+            prop_assert_eq!(stored, deadline);
+            same(&links, &wanted)?;
         }
         std::fs::remove_dir_all(&root).expect("the store goes");
     }
 }
 
-/// `link` refuses a link with no level, a link from a group or to one, a link
-/// from a todo to itself, and a missed level that does not agree with the
-/// deadline of the todo. It then writes nothing.
+/// `link` refuses a link with no level or with a level that is not above the
+/// level that the goal has, a link from a group or to one, a link from a todo
+/// to itself or from a todo that no plan can do, and a missed level that does
+/// not agree with the deadline of the todo. It then writes nothing.
 #[test]
-fn a_link_that_states_no_level_is_refused() {
+fn a_link_that_states_no_gain_is_refused() {
     let root = linked_store(&[]);
     write(
         &root,
         hour(1),
         &["add", "all", "--body", "a group", "--all-of", "g0,g1"],
     );
+    write(&root, hour(1), &["done", "t2"]);
     let before = answer(&root, &["verify"]).expect("the store verifies");
+    let late = stamp(evening(DUE + 1));
     for (args, words) in [
         (&["link", "t1", "g0"][..], "give --done LEVEL"),
         (&["link", "t1", "all", "--done", "0.9"], "all is a group"),
@@ -261,10 +279,28 @@ fn a_link_that_states_no_level_is_refused() {
             &["link", "t0", "g0", "--done", "0.5", "--missed", "0.6"],
             "missed",
         ),
+        (
+            &["link", "t1", "g0", "--done", "0.5"],
+            "g0 has the level 0.5 without this link",
+        ),
+        (&["link", "t2", "g0", "--done", "0.9"], "t2 is not open"),
+        (
+            &[
+                "link", "t0", "g0", "--done", "0.9", "--missed", "0.1", "--at", &late,
+            ],
+            "the deadline of t0 passed",
+        ),
         (&["link", "t1", "g0", "--done", "1.5"], "1.5"),
         (&["link", "t1", "g9", "--done", "0.9"], "g9"),
     ] {
-        let refused = answer(&root, &[args, &["--actor", "ada"]].concat()).expect_err("a refusal");
+        let now = stamp(hour(2));
+        let at: &[&str] = if args.contains(&"--at") {
+            &[]
+        } else {
+            &["--at", &now]
+        };
+        let args = [args, at, &["--actor", "ada"]].concat();
+        let refused = answer(&root, &args).expect_err("a refusal");
         assert!(refused.contains(words), "{args:?}: {refused}");
     }
     assert_eq!(
@@ -321,7 +357,7 @@ enum Step {
 }
 
 fn a_step() -> impl Strategy<Value = Step> {
-    let offset = prop_oneof![1 => Just(0.0), 4 => 0.01f64..=1.0];
+    let offset = prop_oneof![1 => Just(0.0), 1 => Just(1.0), 6 => 0.01f64..0.99];
     prop_oneof![
         5 => (0usize..2, 0usize..4, offset).prop_map(|(goal, todo, d)| Step::Links(goal, todo, d)),
         2 => (0usize..2, 0.05f64..0.95).prop_map(|(goal, judged)| Step::Judges(goal, judged)),
@@ -351,8 +387,8 @@ fn a_due() -> impl Strategy<Value = Due> {
 /// What the script says about one goal.
 struct Goal {
     judged: f64,
-    /// Each link of the latest group, with the level judged at its write.
-    links: BTreeMap<usize, (f64, f64)>,
+    /// The offset of each link of the latest group.
+    links: BTreeMap<usize, f64>,
     /// The todos done since the latest judgment.
     done: Vec<usize>,
     dropped: bool,
@@ -418,11 +454,7 @@ fn old_store(judged: [f64; 2], dues: &[Due], script: &[Step]) -> (PathBuf, Vec<G
     for (step, write_of) in script.iter().enumerate() {
         let at = hour(4 + step as u32);
         let kept = |goal: &Goal| {
-            let links: Vec<_> = goal
-                .links
-                .iter()
-                .map(|(todo, (d, _))| (*todo, *d))
-                .collect();
+            let links: Vec<_> = goal.links.iter().map(|(todo, d)| (*todo, *d)).collect();
             old_form(goal.judged, &links)
         };
         match *write_of {
@@ -434,7 +466,7 @@ fn old_store(judged: [f64; 2], dues: &[Due], script: &[Step]) -> (PathBuf, Vec<G
                 if std::mem::take(&mut held.dropped) {
                     held.links.clear();
                 }
-                held.links.insert(todo, (offset, held.judged));
+                held.links.insert(todo, offset);
                 revise(goal, at, kept(held));
             }
             Step::Judges(goal, judged) | Step::Drops(goal, judged) => {
@@ -466,8 +498,9 @@ proptest! {
     #![proptest_config(cases::cases(64))]
 
     /// Law 252: `migrate-work` moves each link of the latest group of each
-    /// goal into the effects of its todo, with the done level `J + (1 − d)(1
-    /// − J)` and with the missed level and the deadline of the todo. The
+    /// goal into the effects of its todo, as the share `1 − d` of the offset
+    /// `d`, with the missed level and the deadline of the todo. A link of the
+    /// offset 0 or 1 takes the share of the level that `--levels` states. The
     /// function of each goal is then its own reading, at the level that the
     /// finished work gives. A second run writes nothing.
     #[test]
@@ -478,21 +511,21 @@ proptest! {
     ) {
         let (root, goals) = old_store(judged, &dues, &script);
         let at = hour(100);
-        let mut wanted: Vec<Levels> = vec![BTreeMap::new(); 4];
+        let mut wanted: Vec<Shares> = vec![BTreeMap::new(); 4];
         let mut stated = String::new();
         for (number, goal) in goals.iter().enumerate() {
-            for (todo, (offset, judged)) in &goal.links {
-                let done = if *offset == 0.0 {
-                    stated.push_str(&format!("g{number}<t{todo} 0.875\n"));
-                    0.875
+            for (todo, offset) in &goal.links {
+                let share = if *offset == 0.0 || *offset == 1.0 {
+                    stated.push_str(&format!("g{number}<t{todo} 0.97\n"));
+                    (0.97 - goal.judged) / (1.0 - goal.judged)
                 } else {
-                    judged + (1.0 - offset) * (1.0 - judged)
+                    1.0 - offset
                 };
                 let missed = match dues[*todo] {
                     Due::Never => None,
-                    Due::Effects(missed) | Due::Function(missed) => Some(missed.min(done)),
+                    Due::Effects(missed) | Due::Function(missed) => Some(missed),
                 };
-                wanted[*todo].insert(format!("g{number}"), (done, missed));
+                wanted[*todo].insert(format!("g{number}"), (share, missed));
             }
         }
         let file = root.with_extension("levels");
@@ -513,13 +546,7 @@ proptest! {
         let rows = entries(&root, at);
         for (todo, wanted) in wanted.iter().enumerate() {
             let (deadline, links) = links(&rows, &format!("t{todo}"));
-            prop_assert_eq!(links.keys().collect::<Vec<_>>(), wanted.keys().collect::<Vec<_>>());
-            for ((done, missed), (wanted, stated)) in links.values().zip(wanted.values()) {
-                prop_assert!((done - wanted).abs() <= 1e-9, "{done} != {wanted}");
-                prop_assert_eq!(missed.is_some(), stated.is_some());
-                let (missed, stated) = (missed.unwrap_or(0.0), stated.unwrap_or(0.0));
-                prop_assert!((missed - stated).abs() <= 1e-9, "{missed} != {stated}");
-            }
+            same(&links, wanted)?;
             let due = match dues[todo] {
                 Due::Never => None,
                 Due::Effects(_) => Some(evening(DUE)),
@@ -531,13 +558,13 @@ proptest! {
         }
         for (number, goal) in goals.iter().enumerate().filter(|(_, goal)| !goal.dropped) {
             let name = format!("g{number}");
-            let shares: f64 = goal
+            let left: f64 = goal
                 .done
                 .iter()
                 .filter_map(|todo| wanted[*todo].get(&name))
-                .map(|(done, _)| ((1.0 - done) / (1.0 - goal.judged)).min(1.0))
+                .map(|(share, _)| 1.0 - share)
                 .product();
-            let (read, wanted) = (level_of(&root, at, &name), 1.0 - (1.0 - goal.judged) * shares);
+            let (read, wanted) = (level_of(&root, at, &name), 1.0 - (1.0 - goal.judged) * left);
             prop_assert!((read - wanted).abs() <= 1e-9, "{name}: {read} != {wanted}");
         }
         let before = answer(&root, &["verify"]);

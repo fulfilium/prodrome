@@ -303,8 +303,10 @@ A goal that is not a group keeps its own reading: the level that a person
 gives it, or a term that measures it. The command `prodrome link` writes what
 a todo does for a goal: the level of the goal once the todo is done, and,
 where the todo has a deadline, the level once the deadline passed with the
-todo not done. The link is stored with the todo and not with the goal, so a
-new level of the goal never removes a link.
+todo not done. The first level must be above the level that the goal has now.
+The command stores the link with the todo, as the share of what is missing from
+the goal to 1 that the todo closes. So a new level of the goal does not remove
+a link, and it does not change the share.
 
 ```console
 $ prodrome init goals && cd goals

@@ -295,6 +295,11 @@ pub enum Command {
     ///
     ///   prodrome effects ship "Open(moves=(('release', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))"
     ///
+    /// The bound of a move is `Closes(share=S)`, which closes the share S of
+    /// what is missing from the situation to 1, `AtLeast(level=L)`, which
+    /// raises it to at least L, or `AtMost(level=L)`, which holds it at or
+    /// below L.
+    ///
     /// Each situation that the moves name is a todo. A todo that is the
     /// situation of another todo's effects has no price, and `list` puts it
     /// after the todos that have one. An open todo that no other todo moves
@@ -322,7 +327,11 @@ pub enum Command {
     ///
     /// The command adds the goal to the effects of the todo, and keeps the
     /// other goals there. A second link to the same goal replaces the first.
-    /// It writes nothing on the goal. LEVEL is a number from 0 to 1. For
+    /// It writes nothing on the goal. LEVEL is a number from 0 to 1. The level
+    /// of `--done` is above the level that the goal has now without this todo.
+    /// The command stores it as the share of what is missing from the goal to 1
+    /// that the todo closes, so the link keeps its gain when the level of the
+    /// goal changes. `show` prints the levels that the share gives. For
     /// example:
     ///
     ///   prodrome link ship release --done 0.9
@@ -340,8 +349,10 @@ pub enum Command {
     ///
     /// Exit status:
     ///   0  the name of the last object written is on the standard output
-    ///   2  the command refused: a link with no level, a link from a group or
-    ///      to one, or a store that cannot be read or written
+    ///   2  the command refused: a link with no level, or with a level that is
+    ///      not above the present one; a link from a group or to one; a todo
+    ///      that is not open, or whose deadline passed; or a store that cannot
+    ///      be read or written
     ///   3  the store holds no todo with one of the ids
     #[command(verbatim_doc_comment)]
     Link {
@@ -369,10 +380,12 @@ pub enum Command {
     /// the effects of its todo. A goal whose links a later level replaced gets
     /// the links of its latest group back.
     ///
-    /// A link with the offset 0 states no level of the goal. The verb prints
-    /// each such link as `GOAL<TODO`, writes nothing, and exits with the
-    /// status 2. Write each one with its level on one line of a file
-    /// (`GOAL<TODO LEVEL`), and run the verb again with `--levels FILE`.
+    /// A link with the offset 0 or 1 states no gain of the goal. The verb
+    /// prints each such link as `GOAL<TODO`, writes nothing, and exits with the
+    /// status 2. Write each one on one line of a file (`GOAL<TODO LEVEL`), with
+    /// the level that the goal has with the todo done and no other work done
+    /// since its judgment, and run the verb again with `--levels FILE`. The
+    /// level is above the judged level of the goal.
     ///
     /// The verb prints counts, and the links that it cannot move: a link from
     /// a group, a link from a todo that this store does not hold, and a link
@@ -385,7 +398,7 @@ pub enum Command {
     ///      names no such link, or a store that cannot be read or written
     #[command(verbatim_doc_comment)]
     MigrateWork {
-        /// The level of each link that states none, one `GOAL<TODO LEVEL` on
+        /// The level of each link that states no gain, one `GOAL<TODO LEVEL` on
         /// each line.
         #[arg(long, value_name = "FILE")]
         levels: Option<PathBuf>,

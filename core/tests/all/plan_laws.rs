@@ -25,7 +25,8 @@ use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
     self, mk_outcome, Action, Actions, Anchors, Answer, Bound, Course, Fulfillment, Holds, Key,
-    Level, Likelihood, Move, Objective, Plan, Situations, Step, World, HORIZON, PLAN_EXPONENT,
+    Level, Likelihood, Move, Objective, Plan, Share, Situations, Step, World, HORIZON,
+    PLAN_EXPONENT,
 };
 use prodrome::schedule::Schedule;
 use prodrome::term::{expand, Bodies, Expanded, ExpandedF, KernelF, Term, LIMIT};
@@ -695,29 +696,52 @@ enum Moves {
 }
 
 /// An action that moves up to three of `TODOS`, with a deadline in the
-/// range `deadlines` hours after now, or none. For a gain, the missed level
-/// is not above the done level, as `mk_outcome` requires.
+/// range `deadlines` hours after now, or none. For a floor, the missed level
+/// is not above the level of the floor, as `mk_outcome` requires.
+/// What a move does to a situation: it closes a share of the shortfall, raises
+/// the level to a floor, or holds it under a cap.
+#[derive(Debug, Clone, Copy)]
+enum Pull {
+    Closes,
+    Raises,
+    Lowers,
+}
+
+impl Pull {
+    /// The bound of the number `level`. A share is above 0.
+    fn bound(self, level: Level) -> Bound {
+        match self {
+            Pull::Closes => Bound::Closes {
+                share: Share::new(level.get().max(f64::MIN_POSITIVE)).expect("in (0, 1]"),
+            },
+            Pull::Raises => Bound::AtLeast { level },
+            Pull::Lowers => Bound::AtMost { level },
+        }
+    }
+}
+
 fn a_spec(deadlines: std::ops::Range<i64>, moves: Moves) -> impl Strategy<Value = Spec> {
-    let bound = match moves {
-        Moves::Gains => Just(true).boxed(),
-        Moves::Any => any::<bool>().boxed(),
+    let pull = match moves {
+        Moves::Gains => prop::sample::select(vec![Pull::Closes, Pull::Raises]),
+        Moves::Any => prop::sample::select(vec![Pull::Closes, Pull::Raises, Pull::Lowers]),
     };
     let moves = prop::collection::btree_map(
         prop::sample::select(TODOS.to_vec()),
-        (bound, a_level(), a_level(), a_likelihood()),
+        (pull, a_level(), a_level(), a_likelihood()),
         0..=3,
     );
     (prop::option::of(deadlines), moves).prop_map(|(deadline, moves)| Spec {
         deadline,
         moves: moves
             .into_iter()
-            .map(|(situation, (gain, a, b, likelihood))| {
-                let (level, missed) = if gain == (a >= b) { (a, b) } else { (b, a) };
-                let bound = if gain {
-                    Bound::AtLeast { level }
-                } else {
-                    Bound::AtMost { level }
+            .map(|(situation, (pull, a, b, likelihood))| {
+                let (low, high) = if a >= b { (b, a) } else { (a, b) };
+                let (level, missed) = match pull {
+                    Pull::Closes => (a, b),
+                    Pull::Raises => (high, low),
+                    Pull::Lowers => (low, high),
                 };
+                let bound = pull.bound(level);
                 (situation, Move { bound, likelihood }, missed)
             })
             .collect(),
@@ -735,7 +759,7 @@ fn without_gains_after(plan: Plan, specs: &[Spec], hours: i64) -> Plan {
     let raises = |spec: &Spec| {
         spec.moves
             .iter()
-            .any(|(_, done, _)| matches!(done.bound, Bound::AtLeast { .. }))
+            .any(|(_, done, _)| !matches!(done.bound, Bound::AtMost { .. }))
     };
     plan.into_iter()
         .filter(|(action, day)| {
@@ -780,12 +804,10 @@ fn some_situations() -> impl Strategy<Value = Situations> {
 }
 
 /// What happened before now, each in hours before now: the judgment of each
-/// situation, and for each action the write of its moves, its completion and a
-/// deadline that passed.
+/// situation, and for each action its completion and a deadline that passed.
 #[derive(Debug, Clone)]
 struct History {
     judged: Vec<Option<i64>>,
-    stated: Vec<Option<i64>>,
     done: Vec<Option<i64>>,
     missed: Vec<Option<i64>>,
 }
@@ -793,18 +815,11 @@ struct History {
 fn a_history() -> impl Strategy<Value = History> {
     let some = |count| prop::collection::vec(prop::option::of(1i64..200), count);
     let actions = ACTIONS.len();
-    (
-        some(TODOS.len()),
-        some(actions),
-        some(actions),
-        some(actions),
-    )
-        .prop_map(|(judged, stated, done, missed)| History {
-            judged,
-            stated,
-            done,
-            missed,
-        })
+    (some(TODOS.len()), some(actions), some(actions)).prop_map(|(judged, done, missed)| History {
+        judged,
+        done,
+        missed,
+    })
 }
 
 impl History {
@@ -821,7 +836,6 @@ impl History {
         done.remove(&key(ACTIONS[open]));
         Anchors {
             judged: instants(&TODOS, &self.judged),
-            stated: instants(&ACTIONS, &self.stated),
             fulfillments: done
                 .into_iter()
                 .map(|(action, at)| (action, Fulfillment::Done { at }))
@@ -858,8 +872,8 @@ proptest! {
     /// Law 161: doing a gain never lowers a level. For an action whose
     /// moves all raise, on a day not past its deadline, in any world, at
     /// any likelihood, the level of a situation whose course reads a number
-    /// does not fall at any instant, whatever was judged, linked, done or
-    /// missed before now. So the value of a tree with no
+    /// does not fall at any instant, whatever was judged, done or missed
+    /// before now. So the value of a tree with no
     /// situation under a `Gate` does not fall, and the expected value of
     /// the plan with the action is at least the value of the plan without it.
     #[test]
@@ -1277,12 +1291,9 @@ proptest! {
 }
 
 fn a_move() -> impl Strategy<Value = Move> {
-    (any::<bool>(), a_level(), a_likelihood()).prop_map(|(gain, level, likelihood)| Move {
-        bound: if gain {
-            Bound::AtLeast { level }
-        } else {
-            Bound::AtMost { level }
-        },
+    let pull = prop::sample::select(vec![Pull::Closes, Pull::Raises, Pull::Lowers]);
+    (pull, a_level(), a_likelihood()).prop_map(|(pull, level, likelihood)| Move {
+        bound: pull.bound(level),
         likelihood,
     })
 }
@@ -1311,10 +1322,22 @@ fn likelihood(value: f64) -> Likelihood {
     Likelihood::new(value).expect("a likelihood in (0, 1]")
 }
 
-fn gain(to: f64, likelihood: Likelihood) -> Move {
+/// The levels that the situations of the example have.
+const PRESENT: [(&str, f64); 3] = [("backlog", 0.5), ("gate", 0.8), ("filing", 0.6)];
+
+/// The certain gain that takes `situation` from its level in the example to
+/// the level `to`.
+fn gain(situation: &str, to: f64) -> Move {
+    let (_, from) = PRESENT
+        .into_iter()
+        .find(|(key, _)| *key == situation)
+        .expect("a situation of the example");
+    let share = plan::share(1.0 - from, 1.0 - to, 0.0).expect("no judgment counts it");
     Move {
-        bound: Bound::AtLeast { level: level(to) },
-        likelihood,
+        bound: Bound::Closes {
+            share: Share::new(share).expect("a share in (0, 1]"),
+        },
+        likelihood: Likelihood::CERTAIN,
     }
 }
 
@@ -1327,7 +1350,6 @@ fn cost(to: f64, likelihood: Likelihood) -> Move {
 
 impl Example {
     fn new() -> Example {
-        let situation = |value: f64| Course::Open(closed(&ok(fpl::mk_flat(value))));
         let reference = |name: &str| ok(fpl::mk_ref(name.to_owned()));
         let system = ok(fpl::mk_conj(
             vec![reference("backlog"), reference("gate")],
@@ -1335,12 +1357,10 @@ impl Example {
         ));
         let paperwork = ok(fpl::mk_offset(0.5, reference("filing")));
         Example {
-            situations: [
-                (key("backlog"), situation(0.5)),
-                (key("gate"), situation(0.8)),
-                (key("filing"), situation(0.6)),
-            ]
-            .into(),
+            situations: PRESENT
+                .into_iter()
+                .map(|(name, level)| (key(name), Course::Open(closed(&ok(fpl::mk_flat(level))))))
+                .collect(),
             tree: expanded(&ok(fpl::mk_conj(
                 vec![ok(fpl::mk_offset(0.0, system)), paperwork],
                 -4.0,
@@ -1352,12 +1372,7 @@ impl Example {
 
     /// An action with no deadline, with each move a gain of the likelihood 1.
     fn open(gains: &[(&str, f64)]) -> Action {
-        Action::Open(
-            gains
-                .iter()
-                .map(|(s, to)| (key(s), gain(*to, Likelihood::CERTAIN)))
-                .collect(),
-        )
+        Action::Open(gains.iter().map(|(s, to)| (key(s), gain(s, *to))).collect())
     }
 
     /// The action `f`: due in `days` days, `filing` to 1 and missed 0.1.
@@ -1366,7 +1381,8 @@ impl Example {
             deadline: self.now + Duration::days(days),
             moves: [(
                 key("filing"),
-                mk_outcome(gain(1.0, Likelihood::CERTAIN), level(0.1)).expect("0.1 is not above 1"),
+                mk_outcome(gain("filing", 1.0), level(0.1))
+                    .expect("a share takes each missed level"),
             )]
             .into(),
         }
@@ -1460,7 +1476,7 @@ fn the_worked_example_of_a_cost() {
     let hire = |gate: Likelihood| {
         Action::Open(
             [
-                (key("filing"), gain(1.0, Likelihood::CERTAIN)),
+                (key("filing"), gain("filing", 1.0)),
                 (key("gate"), cost(0.5, gate)),
             ]
             .into(),
@@ -1680,7 +1696,7 @@ proptest! {
             let raised = specs.iter().any(|spec| {
                 spec.done_by(0, 0)
                     && spec.moves.iter().any(|(moved, done, _)| {
-                        *moved == *todo && matches!(done.bound, Bound::AtLeast { .. })
+                        *moved == *todo && !matches!(done.bound, Bound::AtMost { .. })
                     })
             });
             if !raised {

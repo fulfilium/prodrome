@@ -2,16 +2,19 @@
 //! of a todo that has a deadline (SPEC §4, `EffectsRevised`).
 
 use crate::instant::FplError;
-use crate::level::{Level, Likelihood};
+use crate::level::{Level, Likelihood, Share};
 use crate::literal::codec::Literal;
 use crate::literal::ProdromeError;
 
-/// Where doing a todo holds a situation. Each value has one meaning on its
-/// own: it does not depend on the level that the situation has when the todo
-/// is done.
+/// What doing a todo does to the level of a situation. Each value has one
+/// meaning on its own: it is a map from the level before to the level after,
+/// and it does not depend on when the value was written.
 #[derive(Debug, Clone, Copy, PartialEq, Literal)]
 #[literal(crate = crate)]
 pub enum Bound {
+    /// The todo closes the share of the shortfall, `1 − level`: a gain, and
+    /// the link that a person states between a todo and a goal.
+    Closes { share: Share },
     /// At or above the level: a gain.
     AtLeast { level: Level },
     /// At or below the level: a cost.
@@ -57,8 +60,8 @@ impl Outcome {
 ///
 /// Refuses a `missed` above the level of an `AtLeast` bound: a miss above
 /// the done level would make doing the todo lower the situation after the
-/// deadline. For an `AtMost` bound the two levels have no order, and the
-/// constructor admits every `missed`.
+/// deadline. A share and an `AtMost` bound have no order with a level, and the
+/// constructor admits every `missed` for them.
 pub fn mk_outcome(done: Move, missed: Level) -> Result<Outcome, FplError> {
     match done.bound {
         Bound::AtLeast { level } if missed > level => Err(FplError(format!(
@@ -66,7 +69,9 @@ pub fn mk_outcome(done: Move, missed: Level) -> Result<Outcome, FplError> {
             missed.get(),
             level.get()
         ))),
-        Bound::AtLeast { .. } | Bound::AtMost { .. } => Ok(Outcome { done, missed }),
+        Bound::Closes { .. } | Bound::AtLeast { .. } | Bound::AtMost { .. } => {
+            Ok(Outcome { done, missed })
+        }
     }
 }
 

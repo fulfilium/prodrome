@@ -1,8 +1,8 @@
-//! A level and a likelihood: two numbers that an action gives to a situation
-//! (`docs/design-plan-value.md`, section 12).
+//! A level, a share and a likelihood: the numbers that an action gives to a
+//! situation (`docs/design-plan-value.md`, section 12).
 //!
-//! The plan and the todo schema's effects register use these two types, so
-//! they have one stored form.
+//! The plan and the todo schema's effects register use these types, so they
+//! have one stored form.
 
 use crate::instant::FplError;
 use crate::literal::codec::Literal;
@@ -15,6 +15,15 @@ fn float_of(value: Value, what: &str) -> Result<f64, ProdromeError> {
         other => Err(ProdromeError::invalid(format!(
             "{what} must be a float, got {other:?}"
         ))),
+    }
+}
+
+/// `value`, where it is above 0 and at most 1.
+fn positive(value: f64, what: &str) -> Result<Finite, FplError> {
+    if value > 0.0 && value <= 1.0 {
+        Ok(Finite::new(value)?)
+    } else {
+        Err(FplError(format!("{what} must be in (0, 1], got {value}")))
     }
 }
 
@@ -63,6 +72,43 @@ impl Literal for Level {
     }
 }
 
+/// A number in `(0, 1]`: the part of the shortfall of a situation,
+/// `1 − level`, that a todo closes. The constructor refuses 0, a negative
+/// number, a number above 1 and NaN. The literal of a share is that number as
+/// a float.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Share(Finite);
+
+impl Share {
+    /// The share 1.
+    pub const ALL: Share = Share(Finite::ONE);
+
+    /// The share `value`.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a `value` that is not in `(0, 1]`, and NaN.
+    pub fn new(value: f64) -> Result<Share, FplError> {
+        Ok(Share(positive(value, "a share")?))
+    }
+
+    /// The number of the share.
+    #[must_use]
+    pub fn get(self) -> f64 {
+        self.0.get()
+    }
+}
+
+impl Literal for Share {
+    fn to_value(&self) -> Value {
+        Value::Float(self.0)
+    }
+
+    fn from_value(value: Value) -> Result<Share, ProdromeError> {
+        Ok(Share::new(float_of(value, "a share")?)?)
+    }
+}
+
 /// A number in `(0, 1]`: how likely it is that a move holds. The constructor
 /// refuses 0, a negative number, a number above 1 and NaN. The literal of a
 /// likelihood is that number as a float.
@@ -79,13 +125,7 @@ impl Likelihood {
     ///
     /// Refuses a `value` that is not in `(0, 1]`, and NaN.
     pub fn new(value: f64) -> Result<Likelihood, FplError> {
-        if value > 0.0 && value <= 1.0 {
-            Ok(Likelihood(Finite::new(value)?))
-        } else {
-            Err(FplError(format!(
-                "a likelihood must be in (0, 1], got {value}"
-            )))
-        }
+        Ok(Likelihood(positive(value, "a likelihood")?))
     }
 
     /// The number of the likelihood.

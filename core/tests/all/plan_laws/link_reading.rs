@@ -3,15 +3,16 @@
 //!
 //! A scene holds one situation, `ledger`, whose course is the flat level `b`
 //! and that was judged at `b` some hours before now. Each gain is an action
-//! that raises the situation to a level, and it is done once or it recurs.
+//! that closes a share of the shortfall of the situation, and it is done once
+//! or it recurs.
 
 use std::collections::BTreeMap;
 
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
-    self, Action, Actions, Anchors, Bound, Course, Fulfillment, Key, Level, Likelihood, Link, Move,
-    Objective, Plan, Situations, PLAN_EXPONENT,
+    self, Action, Actions, Anchors, Bound, Course, Fulfillment, Key, Level, Likelihood, Move,
+    Objective, Plan, Share, Situations, Unshared, PLAN_EXPONENT,
 };
 use prodrome::term::{expand, Bodies, CurvePoint, Expanded, LIMIT};
 use proptest::prelude::*;
@@ -49,11 +50,11 @@ enum How {
     },
 }
 
-/// A gain of the situation: the level that it gives, how it is done, and the
+/// A gain of the situation: the share that it closes, how it is done, and the
 /// day after now at which the plan does it.
 #[derive(Debug, Clone)]
 struct GainSpec {
-    level: f64,
+    share: f64,
     how: How,
     day: Option<u32>,
 }
@@ -63,11 +64,16 @@ fn a_gain() -> impl Strategy<Value = GainSpec> {
         Just(How::Once),
         (24i64..400, 0i64..800).prop_map(|(lead, age)| How::Every { lead, age }),
     ];
-    (0.0f64..=1.0, how, prop::option::of(0u32..40)).prop_map(|(level, how, day)| GainSpec {
-        level,
+    (a_share(), how, prop::option::of(0u32..40)).prop_map(|(share, how, day)| GainSpec {
+        share,
         how,
         day,
     })
+}
+
+/// A share, with the share 1 drawn often.
+fn a_share() -> impl Strategy<Value = f64> {
+    prop_oneof![1 => Just(1.0), 4 => 0.001f64..=1.0]
 }
 
 /// A cost: the level that it holds the situation under, and its day.
@@ -95,8 +101,8 @@ impl Scene {
         anchors.judged.insert(situation.clone(), moment(-judged));
         for (gain, slot) in gains.iter().zip(slots) {
             let name = GAINS[*slot];
-            let level = Level::new(gain.level).expect("a level in [0, 1]");
-            let moves = BTreeMap::from([(situation.clone(), the_move(Bound::AtLeast { level }))]);
+            let share = Share::new(gain.share).expect("a share in (0, 1]");
+            let moves = BTreeMap::from([(situation.clone(), the_move(Bound::Closes { share }))]);
             actions.push((key(name), Action::Open(moves)));
             if let How::Every { lead, age } = gain.how {
                 let point = |at, value| CurvePoint {
@@ -165,12 +171,22 @@ impl Scene {
     }
 }
 
-/// The level of a situation with the reading `b` and the links `links`, each
-/// with the fulfillment of its action.
+/// A link: its share, and the fulfillment of its action at the judgment.
+#[derive(Debug, Clone, Copy)]
+struct Link {
+    share: f64,
+    phi: f64,
+}
+
+/// The level of a situation judged at `b` with the links `links`, each with
+/// the fulfillment of its action.
 fn linked_level(b: f64, links: impl IntoIterator<Item = (Link, f64)>) -> f64 {
     plan::linked_level(
         b,
-        links.into_iter().map(|(link, f)| link.factor(f)).product(),
+        links
+            .into_iter()
+            .map(|(link, f)| plan::factor(link.share, link.phi, f))
+            .product(),
     )
 }
 
@@ -183,87 +199,95 @@ fn some_gains() -> impl Strategy<Value = Vec<GainSpec>> {
     prop::collection::vec(a_gain(), 0..=5)
 }
 
-/// The link of a level `d` at or above `b` and a fulfillment `phi` below 1.
-fn a_link() -> impl Strategy<Value = (f64, f64, f64)> {
-    (0.0f64..0.99, 0.0f64..=1.0, 0.0f64..0.99)
-        .prop_map(|(b, share, phi)| (b, b + (1.0 - b) * share, phi))
+fn a_link() -> impl Strategy<Value = Link> {
+    (a_share(), 0.0f64..=1.0).prop_map(|(share, phi)| Link { share, phi })
 }
 
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 210: the level of a link at the fulfillment of its anchor is the
-    /// judged level.
+    /// Law 210: the level of a link at the fulfillment that the judgment
+    /// counts is the judged level.
     #[test]
     fn law_210_a_link_at_its_anchor_reads_the_judged_level(
-        (b, d, phi) in a_link(),
+        b in 0.0f64..=1.0,
+        link in a_link(),
     ) {
-        if let Some(link) = Link::new(b, d, phi) {
-            prop_assert!((linked_level(b, [(link, phi)]) - b).abs() < 1e-9);
-        }
+        prop_assert!((linked_level(b, [(link, link.phi)]) - b).abs() < 1e-9);
     }
 
-    /// Law 211: the level of a link at the fulfillment 1 is its level.
+    /// Law 211: the share that the function `share` gives for a level takes
+    /// the situation to that level at the fulfillment 1. It lies in `(0, 1]`.
     #[test]
-    fn law_211_a_link_at_full_fulfillment_reads_its_level(
-        (b, d, phi) in a_link(),
+    fn law_211_the_share_of_a_level_takes_the_situation_to_the_level(
+        b in 0.0f64..0.99,
+        rise in 0.001f64..=1.0,
+        phi in 0.0f64..0.99,
     ) {
-        if let Some(link) = Link::new(b, d, phi) {
-            prop_assert!((linked_level(b, [(link, 1.0)]) - d).abs() < 1e-9);
-        }
+        let d = b + (1.0 - b) * rise;
+        let share = plan::share(1.0 - b, 1.0 - d, phi).expect("phi is below 1");
+        prop_assert!(share > 0.0 && share <= 1.0 + 1e-12, "share {share}");
+        let read = linked_level(b, [(Link { share, phi }, 1.0)]);
+        prop_assert!((read - d).abs() < 1e-9);
     }
 
-    /// Law 212: for `D ≥ B`, the level of a link does not fall as the
-    /// fulfillment rises, and `δ = (k − 1)/(k − φ)` lies in `[0, 1)`. Where
-    /// the line `L0 + (D − L0) f` starts at or above 0, it is the level.
+    /// Law 212: the level of a link does not fall as the fulfillment rises.
+    /// Where it is above 0, it is a line in the fulfillment.
     #[test]
-    fn law_212_a_link_to_a_higher_level_does_not_fall(
-        (b, share, phi) in (0.0f64..0.99, 0.0f64..0.999, 0.0f64..0.99),
+    fn law_212_a_link_does_not_fall(
+        b in 0.0f64..0.99,
+        link in a_link(),
         (low, high) in (0.0f64..=1.0, 0.0f64..=1.0),
     ) {
-        let d = b + (1.0 - b) * share;
-        let k = (1.0 - b) / (1.0 - d);
-        let delta = (k - 1.0) / (k - phi);
-        prop_assert!((0.0..1.0).contains(&delta), "delta {delta}");
-        if let Some(link) = Link::new(b, d, phi) {
-            let (low, high) = if low <= high { (low, high) } else { (high, low) };
-            prop_assert!(linked_level(b, [(link, low)]) <= linked_level(b, [(link, high)]) + 1e-12);
-            let start = (b - d * phi) / (1.0 - phi);
-            if start >= 0.0 {
-                let line = start + (d - start) * high;
-                prop_assert!((linked_level(b, [(link, high)]) - line).abs() < 1e-9);
-            }
+        let (low, high) = if low <= high { (low, high) } else { (high, low) };
+        let read = |f| linked_level(b, [(link, f)]);
+        prop_assert!(read(low) <= read(high) + 1e-12);
+        let start = read(0.0);
+        if start > 0.0 {
+            let line = start + (read(1.0) - start) * high;
+            prop_assert!((read(high) - line).abs() < 1e-9);
         }
     }
 
-    /// Law 213: the level of a link lies in `[0, 1]`, for any levels.
+    /// Law 213: the level of a link lies in `[0, 1]`.
     #[test]
     fn law_213_a_link_reads_a_level(
         b in 0.0f64..=1.0,
-        d in 0.0f64..=1.0,
-        phi in 0.0f64..=1.0,
+        link in a_link(),
         f in 0.0f64..=1.0,
     ) {
-        let level = linked_level(b, Link::new(b, d, phi).map(|link| (link, f)));
+        let level = linked_level(b, [(link, f)]);
         prop_assert!((0.0..=1.0).contains(&level), "level {level}");
     }
 
-    /// Law 214: where the fulfillment at the judgment is 1, the link has no
-    /// anchor and no effect: the situation reads its course.
+    /// Law 214: where the judgment counts the action as done, the link never
+    /// takes the situation above the judged level, and no share takes it to a
+    /// higher level.
     #[test]
-    fn law_214_a_full_fulfillment_at_the_judgment_gives_no_anchor(
-        b in 0.0f64..=1.0,
-        d in 0.0f64..=1.0,
+    fn law_214_a_judgment_that_counts_the_action_as_done_leaves_no_gain(
+        b in 0.0f64..0.99,
+        rise in 0.001f64..=1.0,
+        share in a_share(),
         lead in 24i64..400,
         judged in 1i64..200,
-        plan_day in prop::option::of(0u32..40),
+        day in prop::option::of(0u32..40),
         at in -300i64..900,
     ) {
-        prop_assert!(Link::new(b, d, 1.0).is_none());
-        let gain = GainSpec { level: d, how: How::Every { lead, age: 0 }, day: plan_day };
+        let d = b + (1.0 - b) * rise;
+        prop_assert!(plan::share(1.0 - b, 1.0 - d, 1.0).is_none());
+        let gain = GainSpec { share, how: How::Every { lead, age: 0 }, day };
         let scene = Scene::new(b, judged, &[gain], &[0], &[]);
-        let level = scene.level(&scene.plan, moment(at));
-        prop_assert!((level - b).abs() < 1e-12, "{level} != {b}");
+        let level = scene.level(&scene.plan, moment(at.max(-judged)));
+        prop_assert!(level <= b + 1e-12, "{level} > {b}");
+        // The action is done again at the end of its day, so its fulfillment
+        // is 1 as it was at the judgment.
+        if let Some(day) = day {
+            let done = scene.level(&scene.plan, moment(i64::from(day) * 24));
+            prop_assert!((done - b).abs() < 1e-9, "{done} != {b}");
+        }
+        let to = Level::new(d).expect("a level");
+        let shared = scene.objective().share(&key(GAINS[0]), &key(SITUATION), to);
+        prop_assert!(matches!(shared, Err(Unshared::Counted)), "{shared:?}");
     }
 
     /// Law 215: at the instant of the judgment, the situation reads the
@@ -279,18 +303,18 @@ proptest! {
         prop_assert!((level - b).abs() < 1e-9, "{level} != {b}");
     }
 
-    /// Law 216: a new link to a level at or above the judged level leaves
-    /// the present level as it was.
+    /// Law 216: a new link whose todo is open leaves the present level as it
+    /// was.
     #[test]
     fn law_216_a_new_link_leaves_the_present_level(
         b in 0.0f64..0.99,
-        share in 0.0f64..=1.0,
+        share in a_share(),
         judged in 1i64..200,
         gains in some_gains(),
     ) {
         prop_assume!(gains.len() < 5);
         let before = Scene::new(b, judged, &gains, &in_order(gains.len()), &[]);
-        let new = GainSpec { level: b + (1.0 - b) * share, how: How::Once, day: None };
+        let new = GainSpec { share, how: How::Once, day: None };
         let mut more = gains.clone();
         more.push(new);
         let after = Scene::new(b, judged, &more, &in_order(more.len()), &[]);
@@ -305,17 +329,10 @@ proptest! {
     #[test]
     fn law_216_raising_a_fulfillment_never_lowers_the_level(
         b in 0.0f64..0.99,
-        links in prop::collection::vec((0.0f64..=1.0, 0.0f64..0.99, 0.0f64..=1.0), 1..=5),
+        links in prop::collection::vec((a_link(), 0.0f64..=1.0), 1..=5),
         which in 0usize..5,
         rise in 0.0f64..=1.0,
     ) {
-        let links: Vec<(Link, f64)> = links
-            .into_iter()
-            .filter_map(|(share, phi, f)| {
-                Some((Link::new(b, b + (1.0 - b) * share, phi)?, f))
-            })
-            .collect();
-        prop_assume!(!links.is_empty());
         let mut raised = links.clone();
         let one = which % raised.len();
         raised[one].1 += (1.0 - raised[one].1) * rise;
@@ -377,14 +394,14 @@ proptest! {
     #[test]
     fn law_220_a_gain_done_once_reads_the_judged_level_and_then_its_level(
         b in 0.0f64..0.99,
-        share in 0.001f64..=1.0,
+        rise in 0.001f64..=1.0,
         judged in 1i64..200,
         day in 0u32..40,
         early in 0i64..24,
         late in 0i64..400,
     ) {
-        let d = b + (1.0 - b) * share;
-        let gain = GainSpec { level: d, how: How::Once, day: Some(day) };
+        let d = b + (1.0 - b) * rise;
+        let gain = GainSpec { share: share_of(b, d, 0.0), how: How::Once, day: Some(day) };
         let scene = Scene::new(b, judged, &[gain], &[0], &[]);
         let done = i64::from(day) * 24;
         let before = scene.level(&scene.plan, moment(done - 1 - early));
@@ -392,6 +409,50 @@ proptest! {
         prop_assert!((before - b).abs() < 1e-9, "{before} != {b}");
         prop_assert!((after - d).abs() < 1e-9, "{after} != {d}");
     }
+
+    /// Law 244, for a todo that recurs too: the share that the writer gives
+    /// for a level takes the situation to that level with the action done
+    /// now, whatever other links it has and whatever their todos did.
+    #[test]
+    fn law_244_a_share_takes_the_situation_to_the_level_that_was_said(
+        b in 0.0f64..0.99,
+        judged in 1i64..200,
+        gains in prop::collection::vec(a_gain(), 1..=5),
+        to in 0.0f64..=1.0,
+    ) {
+        let mut gains = gains;
+        let slots = in_order(gains.len());
+        let nothing = Plan::new();
+        let before = Scene::new(b, judged, &gains, &slots, &[]);
+        let level = Level::new(to).expect("a level");
+        match before.objective().share(&key(GAINS[0]), &key(SITUATION), level) {
+            Ok(share) => {
+                gains[0].share = share.get();
+                let after = Scene::new(b, judged, &gains, &slots, &[]);
+                let read = after.level(&first(1), moment(0));
+                prop_assert!((read - to).abs() < 1e-9, "{read} != {to}");
+            }
+            Err(Unshared::NotAbove { now }) => {
+                prop_assert!(to <= now);
+                let others = Scene::new(b, judged, &gains[1..], &slots[1..], &[]);
+                let read = others.level(&nothing, moment(0));
+                prop_assert!((read - now).abs() < 1e-12, "{read} != {now}");
+            }
+            Err(Unshared::Counted) => {
+                let counted = matches!(gains[0].how, How::Every { .. });
+                prop_assert!(counted);
+            }
+            Err(Unshared::Refused(error)) => prop_assert!(false, "{error}"),
+        }
+    }
+}
+
+/// The share that takes a situation from the level `b` to the level `d`, where
+/// the judgment counts the fulfillment `phi` of the action.
+fn share_of(b: f64, d: f64, phi: f64) -> f64 {
+    plan::share(1.0 - b, 1.0 - d, phi)
+        .expect("phi is below 1")
+        .min(1.0)
 }
 
 /// A scene of one-off gains to the given levels, judged at `b`.
@@ -399,7 +460,7 @@ fn one_offs(b: f64, levels: &[f64]) -> Scene {
     let gains: Vec<GainSpec> = levels
         .iter()
         .map(|level| GainSpec {
-            level: *level,
+            share: share_of(b, *level, 0.0),
             how: How::Once,
             day: None,
         })
@@ -443,7 +504,7 @@ fn the_worked_examples_of_the_link_reading() {
             0.6,
             24 * (age + 1),
             &[GainSpec {
-                level: 0.95,
+                share: share_of(0.6, 0.95, 0.5),
                 how: How::Every {
                     lead: 14 * 24,
                     age: 7 * 24,

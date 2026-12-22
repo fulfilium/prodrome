@@ -5,17 +5,18 @@ implemented, see `SPEC.md` §7.6.
 
 A *register* is one field of a todo that events write. A *judgment* is a
 write of a goal's spec register. A *link* is one entry of a todo's effects
-register: the level of a goal once the todo is done, and its level once the
-deadline of the todo has passed with the todo not done.
+register: the share of what is missing from a goal to 1 that the todo closes,
+and the level of the goal once the deadline of the todo has passed with the
+todo not done.
 
 | Fact | Register that states it | Written by |
 |---|---|---|
 | The goal's own reading, a term `b(t)` | the goal's spec | a judgment (`SpecRevised`, or `Created` with a spec) |
 | The parts of a goal, under an exponent | the goal's spec, a `Group` | the person who arranges the tree |
-| The work of a todo: a done level and a missed level for each goal, and one deadline | the todo's effects | the person who links (`EffectsRevised`) |
+| The work of a todo: a share and a missed level for each goal, and one deadline | the todo's effects | the person who links (`EffectsRevised`) |
 | The goal's level | none | nobody: the plan computes it |
 
-The code corrects the brief in three places.
+The code corrects the brief in four places.
 
 - **The level is not frozen at the judgment.** The brief starts from the level
   `B` at the judgment. A measured reading moves after the judgment, and a
@@ -31,25 +32,33 @@ The code corrects the brief in three places.
   with a new link to 0.80 would read 0.10 with that work done. So a miss takes
   the level down at its instant, and later work gains from there.
 
-A judgment says what the goal reads at its instant. A link says what the goal
-reads with the todo done, if nothing else changes after the link is written.
-The *statement* of a link is the later of its write and the latest judgment.
+- **A link holds a share and not a level.** The brief stores the level of the
+  goal with the todo done. A level gives a gain only against the level that
+  the goal had at some instant, so each later write of the link or of the goal
+  changed the gain. For example, a goal is judged 0.5, and a link says 0.7.
+  Other work takes the goal to 0.8, and a person confirms 0.8. The link then
+  gave nothing. As a share, the link closes 0.4 of what is missing, and the
+  goal goes from 0.8 to 0.88. The share needs a new stored constructor,
+  `Closes`. The brief ruled out a new one, and the review of the second pull
+  request asked for it.
+
+A judgment says what the goal reads at its instant. A person says a link as a
+level, and the writer turns the level into the share once.
 
 ## The five questions
 
 1. **What does it mean?** The level at `t` is a fold over the events since the
    judgment, in the order of their instants, that starts from `b(t)`. A todo
-   that is done multiplies the shortfall `1 − level` by `(1 − D) / (1 − L)`,
-   where `D` is the done level and `L` is the level at the statement of the
-   link. The factor is at most 1. A deadline that passed undone, and a cost
+   that is done multiplies the shortfall `1 − level` by `1 − c`, where `c` is
+   the share of its link. A deadline that passed undone, and a cost
    that is done, take the level down to a number. A todo that recurs has a
    fulfillment that changes with the time and no instant at which it is done,
    so its factor applies last.
 2. **What is already there?** Both registers with the instants of their
    writes, `Fulfillment`, `Link` with its factor, and `Action::raising`.
 3. **Which law?** A judgment and a link write different entities, so they
-   commute (law 246). With one todo done after its link was written, the goal
-   reads the done level of the link (law 244). At the judgment no event counts
+   commute (law 246). With the todo done at the write of its link, the goal
+   reads the level that the person said (law 244). At the judgment no event counts
    (law 215). One more action in a plan never lowers a level (law 161). The
    rule for a todo that no other todo moves is the same rule: its work raises
    itself to 1.
@@ -63,13 +72,13 @@ The *statement* of a link is the later of its write and the latest judgment.
 
 `Timeline` in `fpl/src/timeline.rs` is the one new type of the kernel. It is
 the level of one situation at one instant, as a function of the days of a plan.
-It holds the level that the history gives, and one link for each action. The
+It holds the level that the history gives, and the move of each action. The
 prices, the gaps and the readings all ask it, so it takes the place of
-the module `pull`. The steps of the fold are maps `s ↦ max(a, r·s)` of the
-shortfall, and a pair `(a, r)` can hold a composition of them. `Timeline`
-carries the level itself in place of the pair, for two reasons. A course can
+the module `pull`. The steps of the fold are maps `s ↦ max(a, min(b, r·s))` of the
+shortfall, and a triple `(a, b, r)` can hold a composition of them. `Timeline`
+carries the level itself in place of the triple, for two reasons. A course can
 read `∅`, and a miss then gives a level where there was none. And the level
-after a miss is the missed level to the last bit, where the pair gives it
+after a miss is the missed level to the last bit, where the triple gives it
 through two subtractions.
 
 ## What each pull request deletes
@@ -101,3 +110,23 @@ holds the verb `migrate-work`.
    rest. `prodrome effects` still writes any effects, as a literal.
 5. **What goes.** The writer of the judged row, its two readers of goals and
    deadlines, and the verb `migrate-links`.
+
+## The share of a link
+
+`Share` in `data/src/level.rs` is the number that a link holds.
+`Objective::share` in `fpl/src/share.rs` computes it from a level, and
+`Plan::moved_with` gives the levels back.
+
+1. **Meaning.** A share `c` is the map `s ↦ (1 − c)·s` of the shortfall. Two
+   shares compose by the product of `1 − c`. This is a commutative monoid, and
+   its unit is the share 0, which no link needs to hold.
+2. **Already there.** The fold multiplies the shortfall by a factor, and the
+   offset of a link in the old form is `1 − c`.
+3. **Law.** The writer and the reader agree (law 244). A write of the effects of
+   a todo changes no other goal (law 253). A judgment at the present level
+   changes nothing (law 254).
+4. **By construction.** No write changes what another stored link means,
+   because no reading takes the instant of the write of a link.
+5. **What goes.** The instant of the write of the effects, in `Anchors`, in the
+   row of a todo and in the wire form; and the events of the fold that stated
+   a link.

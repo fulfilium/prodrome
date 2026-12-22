@@ -29,11 +29,12 @@ use crate::fpl::{
 };
 pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
-pub use crate::shortfall::{level as linked_level, Link};
+pub use crate::share::Unshared;
+pub use crate::shortfall::{factor, level as linked_level, share};
 use crate::timeline::Timeline;
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
-pub use prodrome_data::level::{Level, Likelihood};
+pub use prodrome_data::level::{Level, Likelihood, Share};
 pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 
 /// The days after now at which a plan reads the tree.
@@ -247,17 +248,16 @@ impl Objective<'_> {
     /// the latest judgment of the situation ([`Anchors`]) changes it, in the
     /// order of the instants:
     ///
-    /// - A gain that is done multiplies the shortfall, `1 − level`, by the
-    ///   factor of its [`Link`].
+    /// - A share that is closed multiplies the shortfall, `1 − level`, by the
+    ///   [`factor`] of the share ([`Bound::Closes`](crate::plan::Bound)).
+    /// - A floor takes the level up to its level, and a higher level stays.
     /// - A cost that is done takes the level down to the level of the cost, and
     ///   a deadline before `at` that passes with its action not done takes the
     ///   level down to the missed level. A lower level stays.
     ///
-    /// A link says what the situation reads once the action is done, if nothing
-    /// else changes after the link is stated. So its factor comes from the
-    /// level at the instant of the statement: the later of the write of the
-    /// move and the latest judgment. The factor of an action that recurs is a
-    /// state at `at` and no event, and it applies last.
+    /// The factor of a share whose action recurs is a state at `at` and no
+    /// event, and it applies last. No change depends on when a move was
+    /// written.
     ///
     /// Where a move does not hold in `world`, the plan does not do its action
     /// for the situation. An action that has a deadline is done only if it is

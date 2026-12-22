@@ -1,7 +1,13 @@
 //! The work that a todo does for its goals: a *link*. A link names a goal,
-//! the level of the goal with the todo done, and, for a todo with a
-//! deadline, the level of the goal once the deadline passed with the todo
-//! not done.
+//! the share of the shortfall of the goal that the todo closes, and, for a
+//! todo with a deadline, the level of the goal once the deadline passed with
+//! the todo not done.
+//!
+//! A person says a level: the level of the goal with the todo done. [`link`]
+//! turns that level into the share once, against the level that the goal has
+//! at the write. The share then means the same whatever happens to the goal.
+//! [`crate::groups::Plan::moved_with`] turns the shares of a todo back into
+//! levels.
 //!
 //! The effects of the todo hold its links and its deadline (SPEC §4,
 //! `EffectsRevised`), so [`Effects::situations`] answers which goals a todo
@@ -12,8 +18,9 @@
 use std::collections::BTreeMap;
 
 use prodrome_data::instant::{datetime_of, instant_of, FplError, Instant};
-use prodrome_data::level::{Level, Likelihood};
+use prodrome_data::level::{Level, Likelihood, Share};
 use prodrome_data::literal::{Datetime, ProdromeError};
+use prodrome_fpl::fpl::Stores;
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{Argument, KernelF, Term, TermF};
 use prodrome_todo::event::{
@@ -22,7 +29,7 @@ use prodrome_todo::event::{
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
-use crate::groups::in_force;
+use crate::groups::{in_force, located, Plan, Unshared};
 use crate::view::Entry;
 
 /// Why a link is not written.
@@ -42,6 +49,22 @@ pub enum Refused {
     },
     #[error("{0} has no deadline, so its link has no missed level; give {0} a deadline first, or leave the missed level out")]
     NoDeadline(TodoId),
+    #[error("{goal} has the level {now} without this link, and the level {} that the link says is not above it; say a higher level, or judge {goal} first", .done.get())]
+    NotAbove { goal: TodoId, now: f64, done: Level },
+    #[error("{todo} recurs, and the latest judgment of {goal} counts it as done, so a link adds nothing to that level; judge {goal} again when {todo} is not done")]
+    Counted { todo: TodoId, goal: TodoId },
+    #[error("the missed level {} of {goal} is above its done level {}", .missed.get(), .done.get())]
+    MissedAbove {
+        goal: TodoId,
+        done: Level,
+        missed: Level,
+    },
+    #[error(
+        "{0} is not open, and a link says what doing an open todo will do; judge the goal instead"
+    )]
+    NotOpen(TodoId),
+    #[error("the deadline of {0} passed, so no plan does {0}; give {0} a new deadline first")]
+    Passed(TodoId),
     #[error("two writers revised the effects of {0}, and neither read the other; write the effects that hold, then link")]
     Conflict(TodoId),
     #[error("{0}")]
@@ -128,12 +151,13 @@ fn names(spec: &Term, todo: &TodoId) -> bool {
     })
 }
 
-/// One link of a todo, as its writer states it.
+/// One link of a todo. `Gain` is what the link says that the todo does once
+/// it is done: a [`Level`] as a person says it, and a [`Share`] as the effects
+/// hold it.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Link {
+pub struct Link<Gain> {
     pub goal: TodoId,
-    /// The level of the goal with the todo done.
-    pub done: Level,
+    pub done: Gain,
     /// The level of the goal once the deadline passed with the todo not
     /// done, where the writer states one.
     pub missed: Option<Level>,
@@ -146,16 +170,15 @@ pub struct Link {
 /// # Errors
 ///
 /// A link or a move that states no missed level where the result has a
-/// deadline; a link that states one where the result has no deadline; a
-/// missed level above the done level.
+/// deadline, and a link that states one where the result has no deadline.
 pub fn linked(
     todo: &TodoId,
     effects: Effects,
     deadline: Option<Datetime>,
-    links: Vec<Link>,
+    links: Vec<Link<Share>>,
 ) -> Result<Effects, Refused> {
-    let done = |level| Move {
-        bound: Bound::AtLeast { level },
+    let done = |share| Move {
+        bound: Bound::Closes { share },
         likelihood: Likelihood::CERTAIN,
     };
     let (deadline, open, mut due) = match (effects, deadline) {
@@ -196,20 +219,23 @@ pub fn linked(
 
 /// The events that write the link `link` of the todo `todo`, read at `at`:
 /// the effects of the todo with the link, and the end of the todo's function
-/// where it is [`spent`]. The effects then hold the deadline of the todo.
+/// where it is [`spent`]. The effects then hold the deadline of the todo. The
+/// goal reads the level of the link when the todo is done at `at`.
 ///
 /// # Errors
 ///
 /// A todo or a goal that `rows` do not hold, a link from a todo to itself, a
-/// link from a group or to one, two effects in force, and each refusal of
-/// [`linked`].
+/// link from a group or to one, a todo that is not open or whose deadline
+/// passed, two effects in force, a level that no share gives, a missed level
+/// above the done level, and each refusal of [`linked`].
 pub fn link<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
+    against: &Stores,
     at: Datetime,
     actor: &str,
     note: &str,
     todo: &TodoId,
-    link: Link,
+    link: Link<Level>,
 ) -> Result<Vec<TodoEvent<P>>, Refused> {
     let now = instant_of(at);
     let find = |key: &TodoId| {
@@ -226,6 +252,9 @@ pub fn link<P: Payload>(
             return Err(Refused::Parts(end.key.clone()));
         }
     }
+    if !entry.is_open() {
+        return Err(Refused::NotOpen(todo.clone()));
+    }
     let [effects] = &entry.reading.effects[..] else {
         return Err(Refused::Conflict(todo.clone()));
     };
@@ -236,7 +265,36 @@ pub fn link<P: Payload>(
         (Function::Due(_), Effects::Due { .. })
         | (Function::Open | Function::Parts | Function::More, _) => None,
     };
+    let done = link.done;
+    if let Some(missed) = link.missed.filter(|missed| *missed > done) {
+        let goal = link.goal;
+        return Err(Refused::MissedAbove { goal, done, missed });
+    }
+    let share = Plan::share_with(rows, (&located(entry), &located(goal)), done, now, against)
+        .map_err(|unshared| match unshared {
+            Unshared::NotAbove { now } => Refused::NotAbove {
+                goal: link.goal.clone(),
+                now,
+                done,
+            },
+            Unshared::Counted => Refused::Counted {
+                todo: todo.clone(),
+                goal: link.goal.clone(),
+            },
+            Unshared::Refused(error) => Refused::Fpl(error),
+        })?;
+    let link = Link {
+        goal: link.goal,
+        done: share,
+        missed: link.missed,
+    };
     let effects = linked(todo, effects.clone(), deadline, vec![link])?;
+    match effects {
+        Effects::Due { deadline, .. } if instant_of(deadline) < now => {
+            return Err(Refused::Passed(todo.clone()));
+        }
+        Effects::Due { .. } | Effects::Open { .. } => {}
+    }
     let mut events = vec![mk_effects_revised(todo.as_str(), at, actor, effects, note)?];
     if spent {
         events.extend(ended(entry, at, actor, note)?);

@@ -332,8 +332,9 @@ in the old form, the verb writes these things:
 
 - **The function of the goal is its own level.** The write is a judgment, so
   the level counts the work that was finished since the last judgment.
-- **The effects of each linked todo hold the link.** The done level is
-  `J + (1 - d)(1 - J)`, with the J of the write that made the link. The
+- **The effects of each linked todo hold the link.** The link holds the share
+  `1 - d` of what is missing from the goal to 1, as the move
+  `Closes(share=1 - d)`. The todo so keeps the gain that its offset gave. The
   deadline and the missed level come from the last effects of the todo before
   `migrate-links`. If a later write gave the todo another deadline, the verb
   takes that deadline.
@@ -345,17 +346,19 @@ verb gives it the links of its latest group back.
 
 Two cases need a decision of the owner of the store.
 
-1. A link with the offset 0 states no level of the goal. The verb lists each
-   such link, writes nothing and exits with the status 2. In the store below
-   it prints:
+1. A link with the offset 0 or 1 states no gain of the goal. The verb lists
+   each such link, writes nothing and exits with the status 2. In the store
+   below it prints:
 
    ```text
-   prodrome: 1 links have the offset 0, which states no level of the goal: nothing was written. Write each one with its level, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:
+   prodrome: 1 links have the offset 0 or 1, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:
    release<docs
    ```
 
-   Decide the level of the goal once that todo is done, and write it in the
-   file.
+   Decide the level of the goal with that todo done and with no other work
+   done since the latest judgment of the goal, and write it in the file. The
+   verb reads the level against the judged level of the goal, and it refuses
+   a level that is not above that one.
 2. The verb prints the key of each link that it cannot move, as `GOAL<TODO`,
    under the count `links not decided`. Such a link comes from a group, from a
    todo that the store does not hold, or has a weight that is not 1. The goal
@@ -365,13 +368,6 @@ Two cases need a decision of the owner of the store.
 If a todo has a deadline and its link has no missed level, the verb writes the
 level of the goal as the missed level, and it prints the keys of these
 links. Run `prodrome link` again for a link that needs a lower one.
-
-A link keeps the done level that it stated. If finished work already takes the
-goal to that level or above it, the link has no gain after the move, and
-`list` prints 1 for its todo. For example, a goal is judged at 0.5, one todo
-that takes it to 0.8 is done, and an open todo takes it to 0.7: the goal reads
-0.8 after the move, and the open todo prints 1.000. If the open todo still
-helps, state its level again with `prodrome link TODO GOAL --done LEVEL`.
 
 If `migrate-links` replaced a function that measured the goal, the goal
 gets a fixed level. To measure it again, run `prodrome revise GOAL --term
@@ -401,7 +397,7 @@ links with no missed level, written with the level of the goal 0
 links not decided 0
 $ prodrome list --at 2026-12-06T12:00:00
 6 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
-0.821  cache    cache the pages
+0.820  cache    cache the pages
 0.920  docs     write the docs
 0.450  latency  the pages answer fast
 0.500  launch   an application launch
@@ -421,7 +417,7 @@ $ prodrome link docs release --done 0.95 --actor ada --at 2026-12-06T13:00:00
 $ prodrome revise latency --priority 40 --actor ada --at 2026-12-06T14:00:00
 $ prodrome list --at 2026-12-06T15:00:00
 6 open at 2026-12-06T15:00:00 — standing behind every writer — priced against the root program
-0.762  cache    cache the pages
+0.761  cache    cache the pages
 0.944  docs     write the docs
 0.400  latency  the pages answer fast
 0.500  launch   an application launch
@@ -433,7 +429,7 @@ $ prodrome list --at 2026-12-06T15:00:00
 
 | Before | After |
 |---|---|
-| `prodrome::link::write` | `prodrome::work::link`, with a `work::Link` that states the done level, and the missed level where the todo has a deadline |
+| `prodrome::link::write` | `prodrome::work::link`, with a `work::Link` that says the level of the goal with the todo done, and the missed level where the todo has a deadline |
 | `prodrome::link::goals_of` | `Effects::situations` |
 | `prodrome::link::deadline_of` | the field `deadline` of `Effects::Due` |
 | `Group::of_judged`, `Group::judged`, `Group::judging` | deleted: write the level of a goal as its spec |
@@ -445,10 +441,16 @@ keeps the work that it does, which its effects state. The plan computes the
 level of the goal from both (SPEC §7.6). A *judgment* is a write of the spec
 of the goal.
 
-- A link says what the goal reads with the todo done, if nothing else changes
-  after the link is written. A todo that is done gives the goal that gain,
-  until the next judgment of the goal. Before, a done todo gave the goal nothing, and a person wrote
-  the new level on the goal.
+- A link holds the share of what is missing from the goal to 1 that the todo
+  closes. A todo that is done closes that share, until the next judgment of the
+  goal. Before, a done todo gave the goal nothing, and a person wrote the new
+  level on the goal.
+- `prodrome effects` can still write the bound `AtLeast(level=L)`: the todo
+  raises the goal to at least `L`, and does nothing where the goal is there
+  already. `prodrome link` writes the new bound `Closes(share=C)`. One commit
+  of `main` between 0.13.0 and this change read `AtLeast` as a gain that adds
+  to the others. If you wrote effects for that reading, run `prodrome link`
+  for each of those links.
 - A deadline that passed with the todo not done takes the goal down to the
   missed level. The goal stays there also after the todo is closed, until
   later work raises it or somebody judges the goal.
@@ -458,8 +460,8 @@ of the goal.
 - A missed level and the level of a cost take the goal down at their instant,
   and later work gains from there. Before, the done level of another todo won
   over them.
-- Two todos that raise one goal add up. Before, the greatest done level alone
-  counted.
+- Two todos with links of `prodrome link` to one goal add up. The greatest done
+  level alone counts where the effects hold `AtLeast`, as before.
 - An open todo that no effects name raises itself, whatever the rest of the
   store holds. Release 0.13.0 gave such a todo the price 1. The function of
   the todo is its *course*: how the todo reads while it stays open.
@@ -476,7 +478,8 @@ A goal that counts work which was finished after its latest judgment reads
 the level that this work gives. If a person already knew of the work and left
 the level as it was, that level is not the level that `list` prints now.
 
-**The steps.** No stored byte changes, so no verb moves the store.
+**The steps.** Each stored event keeps its bytes, and `AtLeast` and `AtMost` mean
+what they mean in 0.13.0, so no verb moves the store.
 
 1. Run `prodrome list`, and look at each goal.
 2. If the level of a goal is not what you hold it to be, judge the goal
@@ -525,9 +528,10 @@ $ prodrome list --at 2026-12-10T14:00:00
 | `plan::Gains`, `plan::Judgment` | deleted: there is one reading |
 | `Objective::level_with`, `value_with`, `expected_with` | `level_in`, `value_in`, `expected` |
 | `Objective { … }` | takes the new field `anchors`, an `&Anchors`; `Anchors::default()` counts no history |
-| `Anchors::judged` | holds one instant for each situation, and the new field `Anchors::stated` holds the instant of the write of the moves of each action |
+| `Anchors::judged` | holds one instant for each situation |
+| a match on `Bound` | has the new variant `Bound::Closes { share }`, with the new type `Share` |
 | `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
-| `view::Reading { … }` | takes the new fields `judged` and `stated`, the instants of the writes in force of the spec register and of the effects register |
+| `view::Reading { … }` | takes the new field `judged`, the instant of the write in force of the spec register |
 
 ## What did not break
 

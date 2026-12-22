@@ -3,35 +3,33 @@
 //!
 //! `migrate-links` of an earlier version stored a goal with links as one term:
 //! the `Mean` of `Flat(J)`, the judged level of the goal, and of the `Mean` of
-//! its links, each one `Offset(d, Ref todo)`. The offset states the level of
-//! the goal with the todo done: `J + (1 − d)·(1 − J)`, with the `J` of the
-//! write that made the link. This verb reads the writes of each goal in causal
-//! order (`Goal::after`), because a later write changes `J` and keeps `d`,
-//! and a plain level drops the links.
+//! its links, each one `Offset(d, Ref todo)`. The offset states the share of
+//! the shortfall of the goal that stays once the todo is done, so the link in
+//! the effects holds the share `1 − d`. This verb reads the writes of each
+//! goal in causal order (`Goal::after`), because a plain level drops the
+//! links.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use prodrome::event::{mk_effects_revised, mk_spec_revised, Effects, Level, TodoEvent, TodoId};
+use prodrome::event::{mk_effects_revised, mk_spec_revised, Effects, Level, Share, TodoId};
 use prodrome::fpl::{datetime_of, instant_of, mk_flat, mk_mean, Instant};
 use prodrome::group::{Edge, Group, Referent};
 use prodrome::groups::{in_force, located, Moves, Plan};
 use prodrome::literal::Datetime;
+use prodrome::plan::share;
 use prodrome::policy::Policy;
 use prodrome::reference::Todo;
 use prodrome::registers;
 use prodrome::store::{Overlay, Replica};
 use prodrome::term::{KernelF, Term, TermF};
 use prodrome::todo::{Kind, Write};
-use prodrome::view::Entry;
 use prodrome::work::{ended, linked, spent, Function, Link};
 use prodrome_wire::Rows;
 
 use crate::command::Stamp;
 use crate::others::Others;
-use crate::{actor_of, of_todos, price, read, Error, Outcome, Store};
-
-type Row = Entry<TodoEvent<Todo>>;
+use crate::{actor_of, of_todos, price, read, Error, Outcome, Row, Store};
 
 /// The judged level and the links that one write of a goal stored.
 struct Links {
@@ -40,8 +38,7 @@ struct Links {
     since: Datetime,
     /// The instant of the write.
     written: Datetime,
-    /// Each link, with the judged level of the write that made it.
-    edges: Vec<(Edge, f64)>,
+    edges: Vec<Edge>,
 }
 
 /// What the writes of the function of one todo leave.
@@ -66,30 +63,25 @@ impl Goal {
                 Goal::Held(_) | Goal::Lost(..) | Goal::Plain(_) => Goal::Plain(Some(write)),
             };
         };
-        let (since, before) = match self {
-            Goal::Plain(None) => (at, Vec::new()),
+        let since = match self {
+            Goal::Plain(None) => at,
             Goal::Plain(Some((then, own))) | Goal::Lost(_, (then, own)) => {
-                (if states(&own, judged) { then } else { at }, Vec::new())
+                if states(&own, judged) {
+                    then
+                } else {
+                    at
+                }
             }
-            Goal::Held(links) => {
-                let relinked = !links.edges.iter().map(|(edge, _)| edge).eq(group.edges());
-                let kept = relinked && links.judged == judged;
-                (if kept { links.since } else { at }, links.edges)
+            Goal::Held(links) if links.judged == judged && links.edges != group.edges() => {
+                links.since
             }
+            Goal::Held(_) => at,
         };
-        let edges = group
-            .edges()
-            .iter()
-            .map(|edge| {
-                let made = before.iter().find(|(held, _)| held == edge);
-                (edge.clone(), made.map_or(judged, |(_, judged)| *judged))
-            })
-            .collect();
         Goal::Held(Links {
             judged,
             since,
             written: at,
-            edges,
+            edges: group.edges().to_vec(),
         })
     }
 }
@@ -128,11 +120,33 @@ struct Moved<'a> {
     goal: &'a Row,
     todo: &'a Row,
     key: String,
-    /// The level of the goal with the todo done, or `None` where the offset
-    /// of the link states none.
-    done: Option<f64>,
+    offset: f64,
     /// The own reading of the goal.
     own: f64,
+}
+
+impl Moved<'_> {
+    /// The share that the offset of the link states. The offset 0 is the
+    /// offset of a link that no writer gave a number, and the offset 1 says
+    /// that the todo closes nothing, so these two state none.
+    fn share(&self) -> Option<Result<Share, Error>> {
+        (0.0 < self.offset && self.offset < 1.0)
+            .then(|| Share::new(1.0 - self.offset).map_err(Error::Fpl))
+    }
+
+    /// The share that takes the goal from its own reading to `done`.
+    fn share_to(&self, done: Level) -> Result<Share, Error> {
+        let part = share(1.0 - self.own, 1.0 - done.get(), 0.0).unwrap_or(0.0);
+        if part > 0.0 {
+            return Ok(Share::new(part)?);
+        }
+        Err(Error::usage(format!(
+            "--levels: {} has the level {}, which is not above the level {} of the goal: nothing was written",
+            self.key,
+            done.get(),
+            self.own
+        )))
+    }
 }
 
 /// The levels of the file `levels`: one `GOAL<TODO LEVEL` on each line.
@@ -159,9 +173,10 @@ fn stated(levels: Option<&Path>) -> Result<BTreeMap<String, Level>, Error> {
 ///
 /// # Errors
 ///
-/// A link that states no level, in the store and in `levels`; a line of
-/// `levels` that names no such link; and each refusal of the reading and of
-/// the writes. The verb then writes nothing.
+/// A link that states no gain, in the store and in `levels`; a line of
+/// `levels` that names no such link, or a level that is not above the own
+/// reading of the goal; and each refusal of the reading and of the writes. The
+/// verb then writes nothing.
 pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Outcome, Error> {
     let at = price::instant(stamp.at.as_deref())?;
     let now = instant_of(at);
@@ -213,7 +228,7 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
         let own = lost.flatten().unwrap_or(links.judged);
         let conflict = goal.conflicts.contains_key(&Kind::Spec);
         let (mut found, mut refused) = (Vec::new(), Vec::new());
-        for (edge, judged) in &links.edges {
+        for edge in &links.edges {
             let key = format!("{}<{}", goal.key, edge.member);
             let todo = match &edge.member {
                 Referent::Here(todo) => rows.get(todo).copied(),
@@ -243,8 +258,7 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
                     goal,
                     todo,
                     key,
-                    done: (edge.offset != 0.0)
-                        .then_some(judged + (1.0 - edge.offset) * (1.0 - judged)),
+                    offset: edge.offset,
                     own,
                 });
             }
@@ -265,25 +279,25 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
 
     let mut stated = stated(levels)?;
     let mut unstated = Vec::new();
-    let mut works: BTreeMap<&TodoId, Vec<(Moved, Level)>> = BTreeMap::new();
+    let mut works: BTreeMap<&TodoId, Vec<(Moved, Share)>> = BTreeMap::new();
     for link in moved {
-        let done = match link.done {
-            Some(done) => Some(Level::new(done)?),
-            None => stated.remove(&link.key),
+        let share = match (link.share(), stated.remove(&link.key)) {
+            (Some(share), None) => Some(share?),
+            (None, Some(done)) => Some(link.share_to(done)?),
+            (None, None) => None,
+            (Some(_), Some(_)) => return Err(needless(&link.key)),
         };
-        match done {
-            Some(done) => works.entry(&link.todo.key).or_default().push((link, done)),
+        match share {
+            Some(share) => works.entry(&link.todo.key).or_default().push((link, share)),
             None => unstated.push(link.key),
         }
     }
     if let Some(key) = stated.keys().next() {
-        return Err(Error::usage(format!(
-            "--levels: {key} is no link that needs a level: nothing was written"
-        )));
+        return Err(needless(key));
     }
     if !unstated.is_empty() {
         return Err(Error::usage(format!(
-            "{} links have the offset 0, which states no level of the goal: nothing was written. Write each one with its level, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:\n{}",
+            "{} links have the offset 0 or 1, which states no gain of the goal: nothing was written. Write each one with the level that the goal has with the todo done, as GOAL<TODO LEVEL, on one line of a file, and give the file with --levels:\n{}",
             unstated.len(),
             unstated.join("\n")
         )));
@@ -312,7 +326,7 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
                 Effects::Due { .. } => (None, true),
             };
             let mut stated = Vec::new();
-            for (link, done) in links {
+            for (link, share) in links {
                 let missed = match &effects {
                     Some((_, Effects::Due { moves, .. })) => {
                         moves.get(&link.goal.key).map(|outcome| outcome.missed())
@@ -328,8 +342,8 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
                 };
                 stated.push(Link {
                     goal: link.goal.key.clone(),
-                    done: *done,
-                    missed: due.then_some(if missed > *done { *done } else { missed }),
+                    done: *share,
+                    missed: due.then_some(missed),
                 });
             }
             let effects = linked(&todo.key, current.clone(), deadline, stated)?;
@@ -344,9 +358,8 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
     }
 
     // The store as it is once each goal has its own reading and each todo has
-    // its links. These writes are no judgment and no statement yet, so the
-    // plan reads each goal from the instant at which its level was judged, and
-    // each link that moves here speaks about that level, as its offset did.
+    // its links. These writes are no judgment yet, so the plan reads each goal
+    // from the instant at which its level was judged.
     let overlay = Overlay::new(store);
     for (goal, links) in &held {
         let own = mk_flat(links.judged)?;
@@ -375,12 +388,6 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
         {
             entry.reading.judged = vec![links.since];
         }
-    }
-    for entry in entries
-        .iter_mut()
-        .filter(|entry| located(entry).0 == home && works.contains_key(&entry.key))
-    {
-        entry.reading.stated = Vec::new();
     }
     let entries = entries.as_slice();
     let plan = Plan::read_unpriced(entries, now, &Moves::of(entries), after.stores())?;
@@ -432,6 +439,13 @@ pub fn migrate(store: &Store, levels: Option<&Path>, stamp: &Stamp) -> Result<Ou
         }
     }
     Ok(Outcome::said(said))
+}
+
+/// The refusal of a line of `--levels` for a link that needs none.
+fn needless(key: &str) -> Error {
+    Error::usage(format!(
+        "--levels: {key} is no link that needs a level: nothing was written"
+    ))
 }
 
 /// The last effects of a todo that move a goal, and their instant.

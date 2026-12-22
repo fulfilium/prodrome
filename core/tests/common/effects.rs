@@ -1,9 +1,11 @@
 //! A generator of the effects of a todo (SPEC §4, `EffectsRevised`): both
-//! variants, both bounds, every likelihood, the empty map included.
+//! variants, each bound, every likelihood, the empty map included.
 
 use std::collections::BTreeMap;
 
-use prodrome::event::{mk_outcome, Bound, Effects, Level, Likelihood, Move, Outcome, TodoId};
+use prodrome::event::{
+    mk_outcome, Bound, Effects, Level, Likelihood, Move, Outcome, Share, TodoId,
+};
 use proptest::prelude::*;
 
 use super::{moment, TODOS, WINDOW};
@@ -19,8 +21,14 @@ fn a_likelihood() -> impl Strategy<Value = Likelihood> {
         .prop_map(|value| Likelihood::new(value).expect("in (0, 1]"))
 }
 
+fn a_share() -> impl Strategy<Value = Share> {
+    prop_oneof![Just(1.0), f64::MIN_POSITIVE..=1.0]
+        .prop_map(|value| Share::new(value).expect("in (0, 1]"))
+}
+
 fn a_bound() -> impl Strategy<Value = Bound> {
     prop_oneof![
+        a_share().prop_map(|share| Bound::Closes { share }),
         a_level().prop_map(|level| Bound::AtLeast { level }),
         a_level().prop_map(|level| Bound::AtMost { level }),
     ]
@@ -35,7 +43,7 @@ fn an_outcome() -> impl Strategy<Value = Outcome> {
     (a_move(), a_level()).prop_map(|(done, missed)| {
         let missed = match done.bound {
             Bound::AtLeast { level } if missed > level => level,
-            Bound::AtLeast { .. } | Bound::AtMost { .. } => missed,
+            Bound::Closes { .. } | Bound::AtLeast { .. } | Bound::AtMost { .. } => missed,
         };
         mk_outcome(done, missed).expect("the missed level is admitted")
     })

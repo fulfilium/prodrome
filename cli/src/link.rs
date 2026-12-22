@@ -14,10 +14,16 @@ impl From<Refused> for Error {
         match refused {
             Refused::NoSuchTodo(todo) => Error::NoSuchTodo(todo),
             Refused::NoMissed { .. } => Error::usage(format!("{refused}: give --missed LEVEL, or write all the links of the todo with prodrome effects")),
-            Refused::NoDeadline(_) => Error::usage(format!("{refused} (prodrome revise --deadline)")),
-            Refused::Parts(_) | Refused::Itself(_) | Refused::Conflict(_) => {
-                Error::usage(refused.to_string())
+            Refused::NoDeadline(_) | Refused::Passed(_) => {
+                Error::usage(format!("{refused} (prodrome revise --deadline)"))
             }
+            Refused::Parts(_)
+            | Refused::Itself(_)
+            | Refused::NotAbove { .. }
+            | Refused::Counted { .. }
+            | Refused::MissedAbove { .. }
+            | Refused::NotOpen(_)
+            | Refused::Conflict(_) => Error::usage(refused.to_string()),
             Refused::Store(error) => Error::Store(error),
             Refused::Fpl(error) => Error::Fpl(error),
         }
@@ -53,7 +59,8 @@ pub fn link(
     let actor = actor_of(stamp)?;
     let reading = read(store, at, Others::none())?;
     let mut said = String::new();
-    for event in work::link(reading.rows.entries(), at, &actor, &stamp.note, &todo, link)? {
+    let (rows, stores) = (reading.rows.entries(), reading.rows.stores());
+    for event in work::link(rows, stores, at, &actor, &stamp.note, &todo, link)? {
         said = store.append(of_todos(event))?.to_hex();
     }
     Ok(Outcome::said(said))
