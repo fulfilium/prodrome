@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('4a270dd6a8822816f57023adc562c5548911fca60463a5b11c747b4d1e0d4cf6',), event=Cancelled(todo='storemechanics', at=datetime(2026, 12, 22, 4, 35, 13, 781186), actor='bmabsout', note='Declared again as a goal with a level; this row was the wrong kind.'))

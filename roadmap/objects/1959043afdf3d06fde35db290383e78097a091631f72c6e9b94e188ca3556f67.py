@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('2d6f8e002c05f1662069757f2a3b6193820f6050da4f5a274b8d4e80520b7427',), event=SpecRevised(todo='peerchat', at=datetime(2026, 12, 22, 4, 32, 51, 701851), actor='bmabsout', spec=Offset(delta=0.85, term=Flat(value=0.0)), note='A direction, with no user waiting on it.'))
