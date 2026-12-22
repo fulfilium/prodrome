@@ -29,11 +29,11 @@ after the last law on `main`, and never change the number of a law that a
 release holds. `scripts/law_numbers.py` checks the numbers, and each "law N"
 in the repository.
 
-If you add, remove or change a public item of a library, or the first doc
-line of one, write `CATALOGUE.md` again with `python3 scripts/catalogue.py`,
-and commit the file. The file is generated: do not edit it by hand. Search it
-before you write a new type or function. `scripts/check.sh` and the flake
-check `prodrome-catalogue` fail when the file is stale or larger than 100000
+Before you write a new type or function, search the catalogue, the list of
+the public items of the libraries. `python3 scripts/catalogue.py` prints it,
+and `nix build .#catalogue` gives it as a file. Do not commit it.
+`scripts/check.sh` and the flake check `prodrome-catalogue` fail when the
+generator cannot read a source, or when the catalogue is larger than 100000
 bytes.
 
 ## Write the upgrade entry of a breaking change

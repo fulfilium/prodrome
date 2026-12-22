@@ -48,10 +48,10 @@ lint() {
   # checks that each live law names a Rust or Python file, and that each
   # `file.rs::name` in a law names a function that a tracked file defines.
   python3 scripts/law_numbers.py
-  # CATALOGUE.md is what scripts/catalogue.py writes from the sources of
-  # the libraries. The flake check `prodrome-catalogue` runs the same
-  # command.
-  python3 scripts/catalogue.py --check
+  # scripts/catalogue.py fails when it cannot read a source of a library, or
+  # when the catalogue passes its size limit. The flake check
+  # `prodrome-catalogue` runs the same program.
+  python3 scripts/catalogue.py > /dev/null
   # With no module named, edges.py prints each path in a crate of the
   # library that names the facade (`prodrome::`), which also breaks the
   # build. It does not prove the layering of a cut: each stage of

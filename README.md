@@ -381,9 +381,9 @@ documentation lists the forms and the options.
   [GitHub Pages](https://fulfilium.github.io/prodrome/), with the Prosopon
   store viewer.
 - Run `cargo doc --open` to read the API documentation.
-- Read [`CATALOGUE.md`](CATALOGUE.md) for a list of the public items of the
-  libraries, one line for each. The file is generated. Run
-  `python3 scripts/catalogue.py` to write it again.
+- Run `python3 scripts/catalogue.py` to print the catalogue, a list of the
+  public items of the libraries, one line for each. `nix build .#catalogue`
+  gives the same text as a file.
 
 ## Contributing
 
