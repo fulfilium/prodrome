@@ -9,7 +9,7 @@ use prodrome_fpl::fpl::{Instant, Prodrome, Standing};
 use prodrome_fpl::plan::{self as kernel, Action, Anchors, Course, Fulfillment};
 use prodrome_term::fpl::Outcome;
 use prodrome_term::term::{Closed, KernelF};
-use prodrome_todo::event::{Effects, TodoEvent};
+use prodrome_todo::event::{Effects, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 
 use super::{key_of, located, Groups, Located};
@@ -76,7 +76,8 @@ pub(super) struct State {
 ///
 /// One rule holds for each todo that is not a group. The todo is a
 /// situation: an open todo with its function as its course, and any other
-/// todo with the level 1. The latest judgment of the situation is the latest
+/// todo with the level 1. No action of the state moves a todo that is not
+/// open, so such a todo reads 1 at every instant of a plan. The latest judgment of the situation is the latest
 /// instant of the writes in force of its spec register, and the instant from
 /// which the todo exists where it has none.
 ///
@@ -96,6 +97,11 @@ pub(super) fn state<P: Payload>(
     groups: &Groups,
     now: Instant,
 ) -> Result<State, FplError> {
+    let settled: BTreeSet<kernel::Key> = entries
+        .iter()
+        .filter(|entry| settlement(entry).is_some())
+        .map(|entry| key_of(&located(entry)))
+        .collect();
     let mut situations = kernel::Situations::new();
     let mut situated = BTreeMap::new();
     let mut anchors = Anchors::default();
@@ -112,7 +118,7 @@ pub(super) fn state<P: Payload>(
         anchors
             .judged
             .insert(key.clone(), instant_of(*judged.unwrap_or(&entry.begun)));
-        let outcome = entry.outcome().iter().flatten().max_by_key(|out| out.at());
+        let outcome = settlement(entry);
         let function = match entry.linked().at(now) {
             Standing::Term(closed) => Some(closed),
             Standing::OnLoop | Standing::Unknown(_) => None,
@@ -124,7 +130,8 @@ pub(super) fn state<P: Payload>(
         let own = course
             .as_ref()
             .filter(|_| outcome.is_none() && !moves.contains(&at));
-        let mut candidates = candidates(&entry.reading.effects, &at.0, &key, own)?.into_iter();
+        let acts = |effects: &Effects| action_of(effects, &at.0, &settled);
+        let mut candidates = candidates(&entry.reading.effects, acts, &key, own)?.into_iter();
         if let Some(first) = candidates.next() {
             if let Some(fulfillment) = fulfillment(outcome, function, &first) {
                 anchors.fulfillments.insert(key.clone(), fulfillment);
@@ -150,14 +157,20 @@ pub(super) fn state<P: Payload>(
     })
 }
 
-/// The action of the todo `key` of `store` for each candidate of its effects,
-/// or no action where no candidate moves a todo. `own` is the course of the
+/// The latest settlement of a todo, or `None` where the todo is open.
+fn settlement<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Option<&Outcome> {
+    entry.outcome().iter().flatten().max_by_key(|out| out.at())
+}
+
+/// The action of the todo `key` for each candidate of its effects, or no
+/// action where no candidate moves a todo. `acts` gives the action of a
+/// candidate. `own` is the course of the
 /// todo where the todo raises itself: each action then also raises `key` to
 /// 1, and the deadline of an action with no other move is the deadline of the
 /// course.
 fn candidates(
     effects: &[Effects],
-    store: &Prodrome,
+    acts: impl Fn(&Effects) -> Action,
     key: &kernel::Key,
     own: Option<&Course>,
 ) -> Result<Vec<Action>, FplError> {
@@ -167,16 +180,13 @@ fn candidates(
             .iter()
             .map(|effects| {
                 if works(effects) {
-                    action_of(effects, store).and_raising(key)
+                    acts(effects).and_raising(key)
                 } else {
                     Action::raising(key, course)
                 }
             })
             .collect(),
-        None if effects.iter().any(works) => Ok(effects
-            .iter()
-            .map(|effects| action_of(effects, store))
-            .collect()),
+        None if effects.iter().any(works) => Ok(effects.iter().map(acts).collect()),
         None => Ok(Vec::new()),
     }
 }
@@ -210,21 +220,24 @@ fn fulfillment(
     }
 }
 
-/// The action that some effects of a todo of `store` give.
-fn action_of(effects: &Effects, store: &Prodrome) -> Action {
-    let key = |todo| key_of(&(store.clone(), todo));
+/// The action that some effects of a todo of `store` give: their moves of the
+/// todos that `settled` does not hold.
+fn action_of(effects: &Effects, store: &Prodrome, settled: &BTreeSet<kernel::Key>) -> Action {
+    let open = |todo: &TodoId| {
+        Some(key_of(&(store.clone(), todo.clone()))).filter(|key| !settled.contains(key))
+    };
     match effects {
         Effects::Open { moves } => Action::Open(
             moves
                 .iter()
-                .map(|(todo, done)| (key(todo.clone()), *done))
+                .filter_map(|(todo, done)| Some((open(todo)?, *done)))
                 .collect(),
         ),
         Effects::Due { deadline, moves } => Action::Due {
             deadline: instant_of(*deadline),
             moves: moves
                 .iter()
-                .map(|(todo, outcome)| (key(todo.clone()), *outcome))
+                .filter_map(|(todo, outcome)| Some((open(todo)?, *outcome)))
                 .collect(),
         },
     }

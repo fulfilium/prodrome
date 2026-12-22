@@ -460,6 +460,9 @@ of the goal.
 - A deadline that passed with the todo not done holds the goal at or below
   the missed level, until the next judgment of the goal. This holds also
   after the todo is closed.
+- A goal that is completed or cancelled reads 1. No finished work, no missed
+  deadline and no cost moves it, so such a goal needs no judgment. A todo
+  gains nothing through it, and keeps what it gains through its open goals.
 - A missed level and the level of a cost cap the goal in every case. Before,
   the done level of another todo won over them.
 - Two todos that raise one goal add up. Before, the greatest done level alone

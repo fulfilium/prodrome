@@ -1,5 +1,5 @@
 //! The composition of a goal's own reading with the work of the todos that
-//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 247).
+//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 248).
 //!
 //! A history has the goal `ledger`, which its judgments write, and up to four
 //! todos that link to the goal. The group `root` names the goal alone, so the
@@ -27,6 +27,8 @@ use proptest::prelude::*;
 type Event = TodoEvent<Payload>;
 
 const GOAL: &str = "ledger";
+/// A second goal, which stays open.
+const OTHER: &str = "journal";
 const ROOT: &str = "root";
 /// The day of the first write of each todo, which is the first judgment.
 const FIRST: u32 = 1;
@@ -89,10 +91,18 @@ enum Fate {
     Cancelled(u32),
 }
 
+/// Whether a todo raises a goal to its done level, or holds it at or below.
+#[derive(Debug, Clone, Copy)]
+enum Pull {
+    Gain,
+    Cost,
+}
+
 /// The work of one todo: the level of the goal with the todo done, and the
 /// deadline with the level once it is missed. A deadline is at the hour 18.
 #[derive(Debug, Clone, Copy)]
 struct Work {
+    pull: Pull,
     done: f64,
     due: Option<(u32, f64)>,
     fate: Fate,
@@ -101,40 +111,44 @@ struct Work {
 impl Work {
     fn once(done: f64) -> Work {
         Work {
+            pull: Pull::Gain,
             done,
             due: None,
             fate: Fate::Open,
         }
     }
 
-    fn effects(&self, goal: &str) -> Effects {
+    /// The effects that do this work on each of `goals`.
+    fn effects(&self, goals: &[&str]) -> Effects {
         let level = |level| Level::new(level).expect("a level in [0, 1]");
+        let done = level(self.done);
         let done = Move {
-            bound: Bound::AtLeast {
-                level: level(self.done),
+            bound: match self.pull {
+                Pull::Gain => Bound::AtLeast { level: done },
+                Pull::Cost => Bound::AtMost { level: done },
             },
             likelihood: Likelihood::CERTAIN,
         };
         match self.due {
             None => Effects::Open {
-                moves: [(id(goal), done)].into(),
+                moves: goals.iter().map(|goal| (id(goal), done)).collect(),
             },
             Some((day, missed)) => {
                 let outcome = mk_outcome(done, level(missed)).expect("not above the done level");
                 Effects::Due {
                     deadline: deadline(day),
-                    moves: [(id(goal), outcome)].into(),
+                    moves: goals.iter().map(|goal| (id(goal), outcome)).collect(),
                 }
             }
         }
     }
 
     /// The write of the effects of `todo`, and the write that settles it.
-    fn writes(&self, todo: &str, goal: &str) -> Vec<Event> {
+    fn writes(&self, todo: &str, goals: &[&str]) -> Vec<Event> {
         let linked = common::at(FIRST, 1, 0);
         let settled = |day| common::at(day, 9, 0);
         let mut out =
-            vec![mk_effects_revised(todo, linked, "ada", self.effects(goal), "").expect("valid")];
+            vec![mk_effects_revised(todo, linked, "ada", self.effects(goals), "").expect("valid")];
         match self.fate {
             Fate::Open => {}
             Fate::Completed(day) => {
@@ -160,6 +174,7 @@ fn a_work() -> impl Strategy<Value = Work> {
         day.clone().prop_map(Fate::Cancelled),
     ];
     (0.0f64..=1.0, prop::option::of((day, 0.0f64..=1.0)), fate).prop_map(|(done, due, fate)| Work {
+        pull: Pull::Gain,
         done,
         due: due.map(|(day, share)| (day, share * done)),
         fate,
@@ -195,7 +210,7 @@ fn later(judgments: &[(u32, f64)], works: &[Work]) -> Vec<Vec<Event>> {
     let worked = works
         .iter()
         .zip(TODOS)
-        .map(|(work, todo)| work.writes(todo, GOAL));
+        .map(|(work, todo)| work.writes(todo, &[GOAL]));
     std::iter::once(judged).chain(worked).collect()
 }
 
@@ -205,7 +220,12 @@ fn located(todo: &str) -> Located {
 
 /// The plan of the store that holds `nodes`, under the group `root`.
 fn plan_of(nodes: &[Node<Event>]) -> Plan {
-    let (when, policy) = (common::at(NOW, 12, 0), Untrusted::none());
+    plan_on(NOW, nodes)
+}
+
+/// The plan of [`plan_of`], read on `day`.
+fn plan_on(day: u32, nodes: &[Node<Event>]) -> Plan {
+    let (when, policy) = (common::at(day, 12, 0), Untrusted::none());
     let library = fpl::Library::new();
     let rows = entries(nodes, &library, when, &policy).expect("folds");
     let stores = stores_with(nodes, &library, when, &policy, &Stores::new()).expect("reads");
@@ -315,7 +335,7 @@ proptest! {
             Some(_) | None => Fate::Open,
         };
         let missed = b * missed;
-        let late = Work { done, due: Some((due, missed)), fate };
+        let late = Work { pull: Pull::Gain, done, due: Some((due, missed)), fate };
         prop_assert!(close(of(late), missed));
 
         let cancelled = Work { fate: Fate::Cancelled(due), ..late };
@@ -386,6 +406,53 @@ proptest! {
         let (lower, higher) = prices([(low, low + rise), (high, high + rise)], exponent);
         prop_assert!(lower <= higher + 1e-9, "{lower} above {higher}");
     }
+
+    /// Law 248: a goal that is completed or cancelled reads 1, whatever work
+    /// was finished or missed, or lowered it, before or after, and no action
+    /// gains through it. The levels and the prices are those of the store
+    /// whose todos do not name the settled goal, and a todo that moves
+    /// settled goals only has the price 1.
+    #[test]
+    fn law_248_a_settled_goal_reads_1_and_no_action_moves_it(
+        first in 0.0f64..0.99,
+        judgments in some_judgments(),
+        works in prop::collection::vec(
+            (a_work(), prop::sample::select(vec![Pull::Gain, Pull::Cost]))
+                .prop_map(|(work, pull)| Work { pull, ..work }),
+            1..=TODOS.len(),
+        ),
+        settle in prop::sample::select(vec![mk_completed::<Payload>, mk_cancelled::<Payload>]),
+        settled in 2..NOW,
+        wait in 0..NOW,
+    ) {
+        let settling = settle(GOAL, common::at(settled, 9, 0), "ada", "").expect("valid");
+        let day = (settled + wait).min(NOW);
+        let todos = &TODOS[..works.len()];
+        let plan = |goals: &[&str]| {
+            let mut log = vec![
+                authored(GOAL, flat(first)),
+                authored(OTHER, flat(first)),
+                authored(ROOT, group(&[GOAL, OTHER], ALL_OF)),
+            ];
+            log.extend(todos.iter().map(|todo| authored(todo, flat(0.0))));
+            log.extend(judgments.iter().map(|(day, level)| judgment(GOAL, *day, *level)));
+            log.push(settling.clone());
+            log.extend(works.iter().zip(todos).flat_map(|(work, todo)| work.writes(todo, goals)));
+            plan_on(day, &chain_of(&log))
+        };
+        let (both, open, only) = (plan(&[GOAL, OTHER]), plan(&[OTHER]), plan(&[GOAL]));
+        prop_assert_eq!(both.level(&located(GOAL)), Some(1.0));
+        prop_assert_eq!(only.level(&located(GOAL)), Some(1.0));
+        for at in [OTHER, ROOT] {
+            prop_assert_eq!(both.reading(&located(at)), open.reading(&located(at)));
+        }
+        prop_assert_eq!(both.level(&located(OTHER)), open.level(&located(OTHER)));
+        for todo in todos {
+            let at = located(todo);
+            prop_assert_eq!(both.price(&at), open.price(&at));
+            prop_assert!(only.price(&at).is_none_or(|price| price == 1.0));
+        }
+    }
 }
 
 /// The prices of the todos of two goals in one mean. Each goal has its
@@ -396,7 +463,7 @@ fn prices(goals: [(f64, f64); 2], exponent: f64) -> (f64, f64) {
     for ((goal, todo), (judged, done)) in names.into_iter().zip(goals) {
         log.push(authored(goal, flat(judged)));
         log.push(authored(todo, flat(0.0)));
-        log.extend(Work::once(done.min(1.0)).writes(todo, goal));
+        log.extend(Work::once(done.min(1.0)).writes(todo, &[goal]));
     }
     let plan = plan_of(&chain_of(&log));
     let price = |todo: &str| plan.price(&located(todo)).expect("an open action");
@@ -424,10 +491,10 @@ fn a_judgment_at_the_same_level_is_a_judgment() {
 
     // Two replicas judge the goal, before and after the completion.
     let judged = |day| vec![judgment(GOAL, day, 0.5)];
-    let lists = vec![judged(3), judged(9), done.writes(TODOS[0], GOAL)];
+    let lists = vec![judged(3), judged(9), done.writes(TODOS[0], &[GOAL])];
     assert!(close(level(&apart(&opening(0.5, &TODOS[..1]), lists)), 0.5));
 
     let mut log = opening(0.5, &TODOS[..1]);
-    log.extend(done.writes(TODOS[0], GOAL));
+    log.extend(done.writes(TODOS[0], &[GOAL]));
     assert_eq!(plan_of(&chain_of(&log)).price(&located(TODOS[0])), None);
 }

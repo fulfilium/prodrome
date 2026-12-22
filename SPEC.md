@@ -3168,7 +3168,11 @@ commute (law 246).
 
 Each todo that is not a group is a situation. An open todo has its function
 as its course, and it is not counted in the tree where that function does not
-link. A todo that is not open reads 1, as its price is a flat 1.0. The
+link. A todo that is not open reads 1 at every instant of a plan. The moves of
+an action that name such a todo are left out of the state that the plan
+values, so no work, no missed deadline and no cost moves a completed or a
+cancelled goal, and no action gains through it (law 248). The other moves of
+the action and its deadline stay. The
 judgment `J(s)` is the instant of the spec in force of the todo, and the
 latest one where the register holds several candidates. A `Created` that
 holds a spec writes the register, and a todo with no spec has the instant
@@ -3249,7 +3253,7 @@ functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220 and 244 to 247.
+198, 199, 202 to 206, 210 to 220 and 244 to 248.
 
 ## 8. Types an implementation must have
 
@@ -6306,7 +6310,7 @@ the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 247 are the goals of a store and the work on them (§7.6), over
+Laws 244 to 248 are the goals of a store and the work on them (§7.6), over
 goals with several linked todos, judgments, completions, cancellations and
 deadlines. The mean of a group reads each member at 0.001 or above, and the
 laws compare the levels up to that bound and up to `1e-9`.
@@ -6337,6 +6341,13 @@ laws compare the levels up to that bound and up to `1e-9`.
     work on the lower goal has a price that is not higher.
     `goal_work.rs::law_247_equal_work_on_the_lower_goal_gains_at_least_as_much`,
     `goal_work.rs::the_work_on_a_goal_far_from_done_comes_first`.
+
+248. **A settled goal reads 1, and no action moves it.** A goal that is
+    completed or cancelled reads 1, whatever work was finished or missed, or
+    lowered it, before or after its settlement. The levels and the prices of
+    a store are those of the store whose todos do not name the settled goal.
+    A todo that moves settled goals only has the price 1.
+    `goal_work.rs::law_248_a_settled_goal_reads_1_and_no_action_moves_it`.
 
 ## 10. Non-goals
 
