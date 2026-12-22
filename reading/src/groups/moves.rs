@@ -85,8 +85,7 @@ pub(super) struct State {
 /// todo. An open todo that `moves` does not hold also raises itself to 1, so
 /// it is always an action. An open action has a price. The action of a todo
 /// that is not open has a fulfillment from its outcome ([`fulfillment`]) and
-/// no price. The moves of an action are stated at the latest instant of the
-/// writes in force of its effects register.
+/// no price.
 ///
 /// # Errors
 ///
@@ -133,12 +132,10 @@ pub(super) fn state<P: Payload>(
             .filter(|_| outcome.is_none() && !moves.contains(&at));
         let acts = |effects: &Effects| action_of(effects, &at.0, &settled);
         let mut candidates = candidates(&entry.reading.effects, acts, &key, own)?.into_iter();
-        if let Some(first) = candidates.next() {
-            if let Some(fulfillment) = fulfillment(outcome, function, &first) {
-                if let Some(stated) = entry.reading.stated.iter().max() {
-                    anchors.stated.insert(key.clone(), instant_of(*stated));
-                }
-                anchors.fulfillments.insert(key.clone(), fulfillment);
+        let first = candidates.next();
+        let fulfillment = fulfillment(outcome, function, first.as_ref());
+        if let Some(first) = first {
+            if fulfillment.is_some() {
                 actions.push((key.clone(), first));
             }
             if outcome.is_none() {
@@ -146,6 +143,9 @@ pub(super) fn state<P: Payload>(
                 priced.insert(at.clone());
             }
         }
+        anchors
+            .fulfillments
+            .extend(fulfillment.map(|fulfillment| (key.clone(), fulfillment)));
         if let Some(course) = course {
             situated.insert(key.clone(), at);
             situations.insert(key, course);
@@ -194,9 +194,10 @@ fn candidates(
     }
 }
 
-/// The fulfillment of `action`, the action of a todo with the function
-/// `function` in force and the settlement `outcome`, or `None` where the
-/// todo does not act.
+/// The fulfillment of a todo with the function `function` in force, the
+/// settlement `outcome` and the action `action`, or `None` where the todo
+/// does not act. An open todo with no action has one too, because the writer
+/// of its first link reads it.
 ///
 /// An open todo recurs where its function is a `Recur`, and is done once
 /// otherwise. A completed todo was done at its completion. A todo that was
@@ -205,14 +206,14 @@ fn candidates(
 fn fulfillment(
     outcome: Option<&Outcome>,
     function: Option<&Closed>,
-    action: &Action,
+    action: Option<&Action>,
 ) -> Option<Fulfillment> {
     match (outcome, action) {
         (Some(Outcome::Completed(at)), _) => Some(Fulfillment::Done { at: *at }),
-        (Some(Outcome::Cancelled(at)), Action::Due { deadline, .. }) => {
+        (Some(Outcome::Cancelled(at)), Some(Action::Due { deadline, .. })) => {
             (deadline < at).then_some(Fulfillment::Once)
         }
-        (Some(Outcome::Cancelled(_)), Action::Open(_)) => None,
+        (Some(Outcome::Cancelled(_)), Some(Action::Open(_)) | None) => None,
         (None, _) => Some(match function.map(|closed| (closed, closed.out())) {
             Some((closed, KernelF::Recur { todo, .. })) => Fulfillment::Recurring {
                 todo: todo.clone(),

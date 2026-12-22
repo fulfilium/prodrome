@@ -20,6 +20,7 @@ pub mod exit;
 pub mod findings;
 pub mod json;
 pub mod link;
+pub mod migrate;
 pub mod others;
 pub mod price;
 pub mod render;
@@ -39,13 +40,12 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Absent, Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Effects, Hash,
-    TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
+    Actor, Effects, Hash, TodoEvent, TodoId,
 };
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
-use prodrome::groups::{in_force, Groups, Moves, Plan, Root};
-use prodrome::link::write;
+use prodrome::groups::{in_force, Groups, Moved, Moves, Plan, Root};
 use prodrome::literal::codec::Literal;
 use prodrome::literal::{parse_literal, Datetime, ProdromeError};
 use prodrome::names::Names;
@@ -339,6 +339,17 @@ pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
     Ok(match Groups::read(entries, now, stores).root(&home) {
         Root::One(root) => Plan::read_with(entries, &(home, root), now, &moves, stores)?,
         Root::Several(_) | Root::Missing => Plan::read_unpriced(entries, now, &moves, stores)?,
+    })
+}
+
+/// Each goal that the effects of the todo `todo` move, with its levels.
+fn moved_by(reading: &Reading, todo: &TodoId) -> Result<BTreeMap<TodoId, Moved>, Error> {
+    let entries = reading.rows.entries();
+    let now = prodrome::fpl::instant_of(reading.rows.at());
+    let (moves, stores) = (Moves::of(entries), reading.rows.stores());
+    Ok(match entries.iter().find(|entry| entry.key == *todo) {
+        Some(entry) => Plan::moved_with(entries, entry, now, &moves, stores)?,
+        None => BTreeMap::new(),
     })
 }
 
@@ -809,21 +820,14 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
         .and_then(Effects::from_value)
         .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
     let actor = actor_of(stamp)?;
-    let reading = read(store, at, Others::none())?;
-    let mut last = None;
-    for event in write(
-        reading.rows.entries(),
+    let digest = store.append(of_todos(mk_effects_revised(
+        id,
         at,
         &actor,
-        &stamp.note,
-        todo,
         effects,
-    )? {
-        last = Some(store.append(of_todos(event))?);
-    }
-    Ok(Outcome::said(
-        last.map_or_else(String::new, |digest| digest.to_hex()),
-    ))
+        &stamp.note,
+    )?))?;
+    Ok(Outcome::said(digest.to_hex()))
 }
 
 /// Run one verb.
@@ -871,7 +875,17 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             stamp,
         } => effects(&store, id, text, stamp),
 
-        Command::MigrateLinks { stamp } => link::migrate(&store, stamp),
+        Command::Link {
+            id,
+            goal,
+            done,
+            missed,
+            stamp,
+        } => link::link(&store, id, goal, *done, *missed, stamp),
+
+        Command::MigrateWork { levels, stamp } => {
+            migrate::migrate(&store, levels.as_deref(), stamp)
+        }
 
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),
@@ -960,7 +974,8 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             }
             let plan = plan_of(&reading)?;
             let mut waits = Waits::of(&reading, store.policy());
-            render::show(&reading, &plan, &mut waits, &todo)
+            let moved = moved_by(&reading, &todo)?;
+            render::show(&reading, &plan, &moved, &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }

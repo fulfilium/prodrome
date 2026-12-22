@@ -10,7 +10,7 @@ pub use crate::effects::{Effects, EffectsRevised};
 pub use crate::entry::{mk_entry_revised, Entry, EntryKind, EntryRevised, EntryState};
 pub use crate::word::Word;
 pub use prodrome_data::event::*;
-pub use prodrome_data::level::{Level, Likelihood};
+pub use prodrome_data::level::{Level, Likelihood, Share};
 pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 
 use crate::payload::{datetime_field, required, string_field, string_or_empty, Payload};

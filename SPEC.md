@@ -1079,16 +1079,17 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   sorted by situation, with each situation once; the empty tuple says that
   the todo moves nothing. In an `Open` the move is `Move(bound,
   likelihood)`. In a `Due` the move is `Outcome(done, missed)`, where `done`
-  is a `Move` and `missed` is a level. A `bound` is `AtLeast(level)`, which
-  is a gain, or `AtMost(level)`, which is a cost. A level is a float in
-  `[0, 1]`, and a likelihood is a float in `(0, 1]`. The print always
-  holds the bound and the likelihood of a move, the likelihood 1 included,
-  so a move has one print. The parse refuses a level or a likelihood
-  outside its range, a move with no likelihood, an `Outcome` whose
+  is a `Move` and `missed` is a level. A `bound` is `Closes(share)`, which is
+  a gain that closes a share of what is missing to 1, `AtLeast(level)`, which
+  is a gain to a floor, or `AtMost(level)`, which is a cost. A level is a
+  float in `[0, 1]`. A share and a likelihood are floats in `(0, 1]`. The
+  print always holds the bound and the likelihood of a move, the likelihood 1
+  included, so a move has one print. The parse refuses a level, a share or a
+  likelihood outside its range, a move with no likelihood, an `Outcome` whose
   `missed` is above the level of an `AtLeast` bound, and a `moves` tuple
-  that is not sorted or that holds a situation twice. For an `AtMost`
-  bound the parse admits every `missed`, because a cost and a miss have no
-  order. The kind holds no field for the effort of the todo.
+  that is not sorted or that holds a situation twice. For a `Closes` or an
+  `AtMost` bound the parse admits every `missed`, because a share and a level, or a cost
+  and a miss, have no order. The kind holds no field for the effort of the todo.
 - `EntryRevised(todo, at, actor, entry, kind, words, state, note)` — from
   `at`, the todo carries the entry `entry`. A group is a todo, so a group
   carries entries too. The field `entry` is the id of the entry: 64
@@ -2949,12 +2950,14 @@ instant where the objective holds no such situation, and a call that did not
 expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
 An action has MOVES. A move names one situation, and it gives a bound and a
-likelihood `p(a, s)` in `(0, 1]` (§4). The bound is `AtLeast(done(a, s))`, a
-gain: doing `a` alone raises `s` to the level. Or it is `AtMost(done(a,
-s))`, a cost: doing `a` holds `s` at or below the level. An action with a
-deadline `D_a` also gives, for each move, the missed level `missed(a, s)`.
-For a gain, `missed(a, s) ≤ done(a, s)`. For a cost, the two levels have no
-order. A plan maps some actions to a number of days after now. The action `a`
+likelihood `p(a, s)` in `(0, 1]` (§4). The bound is one of three.
+`Closes(c(a, s))` is a gain: doing `a` closes the share `c(a, s)` of what is
+missing from `s` to 1. `AtLeast(done(a, s))` is a gain too: doing `a` raises
+`s` to at least the level. `AtMost(done(a, s))` is a cost: doing `a` holds `s`
+at or below the level. An action with a deadline `D_a` also gives, for each
+move, the missed level `missed(a, s)`. For an `AtLeast` bound, `missed(a, s) ≤
+done(a, s)`. For the other two, the missed level has no order with the bound.
+A plan maps some actions to a number of days after now. The action `a`
 is DONE BY the instant `t` in the plan `P` where `P` maps `a` to `k`, the
 instant `k` days after now is not after `t`, and, where `a` has a deadline,
 is not after `D_a`. An action that is done after its deadline is not done
@@ -2986,67 +2989,73 @@ now.
 The JUDGMENT of a situation is the instant `J(s)` at which a writer last
 stated its course. The reading of the course already counts the work that was
 done by then, so only what happens after the judgment changes the level. A
-LINK `a → s` is a gain `AtLeast(D)` of the action `a` on `s`, whose move holds
-in the world. The STATEMENT of the link is the instant `σ(a, s)` at which it
-says its level: the later of `J(s)` and the write of the moves of `a`. So a
-judgment says each older link again. Where `a` is done and its moves were
-written again later, the instant at which `a` was done stands for the write.
+LINK `a → s` is a move `Closes(c)` of the action `a` on `s`.
 
-A judgment says what the situation reads at its instant. A link says what the
-situation reads with the action done, if nothing else changes after the
-statement. So the LEVEL of the situation `s` at the instant `t` under `P` in a
+The SHORTFALL of a situation is `1 − level`. Each move and each missed level is
+a map on the shortfall, and no map depends on the instant at which somebody
+wrote the move. So a stored link means the same whatever is judged or written
+after it. The LEVEL of the situation `s` at the instant `t` under `P` in a
 world is a fold over the time. Let `b(t)` be the reading of the course of `s`.
 The fold starts at `L = b(t)`, and it applies each event after `J(s)` and up
-to `t`, in the order of their instants:
+to `t`, in the order of their instants. A move that does not hold in the world
+gives no event:
 
 | Event | The level after it |
 |---|---|
-| `a`, which raises `s` and is done once, is done | `1 − (1 − L) · factor(a, s, 1)` |
-| `a`, which lowers `s` to `D`, is done | `Least(L, D)` |
+| `a`, with `AtLeast(D)` on `s`, is done | the greater of `L` and `D` |
+| `a`, with `Closes(c)` on `s` and done once, is done | `1 − (1 − L) · (1 − c)` |
+| `a`, with `AtMost(D)` on `s`, is done | `Least(L, D)` |
 | the deadline of `a` passes, where `a` is not done by it or its move fails in the world | `Least(L, missed(a, s))` |
 
 An event at the instant of the judgment is before the judgment, except an
-event of the plan, which always counts. At one instant, the statements come
-first, then the gains, and then the costs. A deadline passes right after its
-instant.
+event of the plan, which always counts. At one instant, the floors of
+`AtLeast` come first, then the shares, and then the costs and the missed
+levels. A deadline passes right after its instant.
 
-The factor of a link comes from the level `L_σ` that the fold has at the
-statement `σ(a, s)`, before the events of that instant. Let `f` be the
-fulfillment of `a` under the plan, and let `φ` be the fulfillment of `a` at
-`σ(a, s)`, read without the plan. With `δ = (D − L_σ) / ((1 − L_σ) −
-φ (1 − D))`, the FACTOR is
+An action that recurs gives its links a state at the instant `t`, and not an
+event. Let `f(t)` be the fulfillment of `a` under the plan. The judgment
+already counts what was done of `a` at its instant, so let `φ` be the
+fulfillment of `a` at `J(s)`, read without the plan, or 0 where the program
+gives no judgment. The FACTOR of the link is
 
 ```
-factor(a, s, f) = (1 − δ f) / (1 − δ φ)
+factor(c, φ, f) = (1 − c f) / (1 − c φ)
 ```
 
-The factor is 1 where `f = φ`, where `φ = 1`, and where `D ≤ L_σ`. Such a link
-has no effect. For `D > L_σ`, `δ` lies in `(0, 1)`. For an action that is done
-once and is not done at the statement, `φ` is 0, and the factor of the event
-is `(1 − D) / (1 − L_σ)`.
+It is 1 where `f = φ`, and it is 1 where `c φ = 1`, because the judgment then
+counts the whole shortfall as closed. For an action that is done once, `φ` is 0,
+and the factor is the `1 − c` of the table. The factors of the actions that
+recur apply after all the events: with `R` the product of
+`factor(c, φ, f(t))` over the links whose action recurs, the level is
+`max(0, 1 − (1 − L) · R)`.
 
-The fulfillment of an action that recurs is a state at the instant `t`, and
-not an event. So its factor applies after all the events: with `R` the product
-of `factor(a, s, f(t))` over the links whose action recurs, the level is
-`max(0, 1 − (1 − L) · R)`. The level `L_σ` of a statement has the factors of
-these actions at `σ`, in the same way.
+A person says a link as a LEVEL and not as a share. The writer of the link turns
+the level `D` into the share once, at the write. With `L` the level that `s`
+has now without the action `a`, and `φ` as above, the share is
+
+```
+c = (D − L) / ((1 − L) − φ (1 − D))
+```
+
+So `s` reads `D` where `a` is done at the instant of the write (law 244). The
+divisor holds the shortfall before the cut at the level 0. The share lies in
+`(0, 1]` for `D > L` and `φ < 1`. For `D ≤ L` or `φ = 1` no share gives the
+level, and the writer refuses the link.
 
 `Least` is the minimum of §7, and `∅` is its identity. A reference to `s`
 reads the level at the instant `t`. Where no event happens and no action
 recurs, the level is `b(t)`, and it is `∅` where `b(t)` is `∅`. Where a gain
 has an effect, a level of `∅` counts as 0. In a situation that the program
-gives no judgment, each event is after the judgment. A link whose write the
-program does not give is stated before each event.
+gives no judgment, each event is after the judgment.
 
 An event changes the level that is there when it happens. So work after a
-missed deadline gains from the missed level (law 250), and a link that is
-written after the miss takes the situation to its done level (law 244). Two
-links of one situation both count, so two half-measures raise it more than one.
+missed deadline gains from the missed level (law 250). Two links of one
+situation both count: the shares `c` and `d` together close the share
+`1 − (1 − c)(1 − d)`, so two half-measures raise the situation more than one.
 
 The fold starts from the reading `b(t)` of the course, and not from the
 reading at the judgment. So a measured course keeps its movement after the
-judgment, and a link of such a course says its level against the reading of
-the course at `t`. At the judgment, no event counts and every factor is 1, so
+judgment. At the judgment, no event counts and every factor is 1, so
 the level is the reading of the course (law 215).
 
 A tree of todos is a case of this reading. Each todo is a situation. A todo
@@ -3108,8 +3117,8 @@ it, from two parts. The first part is each action that is not in `X`, under
 and every world, so the program folds it once. Only a situation that an action
 of `X` moves needs the second part. The result of the batch is the result of
 the definition, bit for bit (law 199). The reason is that both readings apply
-the same events in the same order: by instant, by kind, and then by the key of
-the action. The cost of the batch is in the order of the number of
+the same events in the same order: by instant, by kind, and then by the number
+of the event. The cost of the batch is in the order of the number of
 actions that move situations, and not of its square.
 
 **The gaps of a plan.** A price ranks the actions that exist. The GAPS of a
@@ -3131,12 +3140,13 @@ The cover of `s` is the share of the step that the gains of the actions
 already claim. Each action that moves `s` with a gain is done now, and each
 gain holds with its likelihood, independently. A cost is no cover, and an
 action whose deadline is before now gives none. Let `factor_0(a)` be the
-factor that `a` gives `s` now under `P`, or 1 where it gives none, and
-`factor_1(a)` the factor where the plan does `a` now. The EXPECTED level is
+factor that a link of `a` gives `s` now under `P`, or 1 where it gives none,
+and `factor_1(a)` the factor where the plan does `a` now. The EXPECTED level is
 the level of `s` now, with the factor `factor_0(a) + p(a, s) · (factor_1(a) −
-factor_0(a))` for each link, and with each cost and each missed deadline as
-`P` has it. Where `P` does no cost now, it is the mean of the levels of the
-worlds, because the draws are independent. The cover is
+factor_0(a))` for each link, with the mean of the level before and after each
+floor of `AtLeast`, weighted by its likelihood, and with each cost and each
+missed deadline as `P` has it. Where `P` does no cost now, it is the mean of the
+levels of the worlds, because the draws are independent. The cover is
 
 ```
 cover(s) = clamp((expected(s) − L) / step, 0, 1)
@@ -3159,11 +3169,11 @@ it reads every other move of the plan as holding.
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 todos, its members. A member is a `Ref` to a todo of the store of the group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
-under an `Offset` with `δ` in `[0, 1]`. A group with a judged row has two
-members: `Flat(J)`, and one nested `Mean` with the same exponent that holds the
-references (laws 237 to 240). A group with no judged row holds the references
-as its members. The weight of the member is the
-weight of its row, and its offset is `δ`. The reference of a member that is
+under an `Offset` with `δ` in `[0, 1]`. The members of
+a group are its PARTS. A group holds no level of its own: a level that
+somebody judges, and the work that todos do for a goal, belong to a goal that is
+no group. The weight of the member is the weight of its row, and its offset is
+`δ`. The reference of a member that is
 a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
 its own member, at any depth, also across stores, reads `∅` in its own place.
@@ -3182,7 +3192,7 @@ one register (§4).
 |---|---|
 | the own reading of a goal, any term, judged or measured | the spec of the goal |
 | the parts of a goal, under an exponent | the spec of the goal, a group |
-| the work of a todo: for each goal, its level with the todo done, and its level once the deadline is missed; and the deadline | the effects of the todo (law 168) |
+| the work of a todo: for each goal, the share of its shortfall that the todo closes, and its level once the deadline is missed; and the deadline | the effects of the todo (law 168) |
 | the level of a goal | none: the plan computes it |
 
 So a judgment and a link write registers of different entities, and they
@@ -3199,9 +3209,8 @@ judgment `J(s)` is the instant of the spec in force of the todo, and the
 latest one where the register holds several candidates. A `Created` that
 holds a spec writes the register, and a todo with no spec has the instant
 from which it exists. A new write of the same term is a new judgment
-(law 245). The write of the moves of an action is the write in force of the
-effects of the todo, and the latest one where the register holds several
-candidates.
+(law 245). No level depends on the instant at which the effects of a todo were
+written (law 253).
 
 A todo is an action where its effects in force move a todo, and its moves are
 those effects. The set of the MOVED todos holds the todos that the effects in
@@ -5879,7 +5888,7 @@ Laws 167 and 168 are the effects register of a todo (§4, §6).
     `Effects`, with both constructors, each bound, each likelihood in `(0,
     1]`, and an empty tuple of moves, the canonical print of an
     `EffectsRevised` parses to the same event. The parse refuses a level
-    outside `[0, 1]`, a likelihood outside `(0, 1]`, a move without its
+    outside `[0, 1]`, a share or a likelihood outside `(0, 1]`, a move without its
     likelihood, a `missed` above the level of an `AtLeast` bound, and a
     `moves` tuple that is unsorted or holds a situation twice. The file
     `conformance/effects.py` holds the rows of the print.
@@ -6124,33 +6133,32 @@ field of each note.
     `wasm/exports/src/lossy.rs::a_write_rests_on_the_name_that_the_replica_admitted`.
 
 Laws 210 to 220 are the link reading of a gain (§7.6), over generated
-levels, links and situations. The levels `B`, `D` and `φ` and the
-fulfillment `f` are generated in `[0, 1]`, with `D ≥ B` where a law says it,
-and a situation has up to five links. A tolerance of `1e-9` bounds the
-rounding of each equality. The judged level `B` stands for the level at the
-statement of the link.
+shares, links and situations. The level `B` at the judgment, the
+fulfillment `φ` at the judgment and the fulfillment `f` are generated in
+`[0, 1]`, and the share `c` in `(0, 1]`. A situation has up to five links. A
+tolerance of `1e-9` bounds the rounding of each equality.
 
-210. **A link at its anchor reads the judged level.** For a link with an
-    effect, the level at `f = φ` is `B`.
+210. **A link at its anchor reads the judged level.** The level at `f = φ`
+    is `B`.
     `plan_laws.rs::link_reading::law_210_a_link_at_its_anchor_reads_the_judged_level`.
 
-211. **A link at full fulfillment reads its level.** For a link with an
-    effect, the level at `f = 1` is `D`.
-    `plan_laws.rs::link_reading::law_211_a_link_at_full_fulfillment_reads_its_level`.
+211. **The share of a level takes the situation to the level.** For `D > L`
+    and `φ < 1`, the share that the writer computes lies in `(0, 1]`, and the
+    link reads `D` at `f = 1`.
+    `plan_laws.rs::link_reading::law_211_the_share_of_a_level_takes_the_situation_to_the_level`.
 
-212. **A link to a higher level does not fall.** For `D ≥ B` and `φ < 1`, `δ`
-    lies in `[0, 1)`, and the level does not fall as `f` rises. Where
-    `L0 ≥ 0`, the level is `L0 + (D − L0) f`.
-    `plan_laws.rs::link_reading::law_212_a_link_to_a_higher_level_does_not_fall`.
+212. **A link does not fall.** The level does not fall as `f` rises. Where it
+    is above 0, it is a line in `f`.
+    `plan_laws.rs::link_reading::law_212_a_link_does_not_fall`.
 
-213. **A link reads a level.** For any `B`, `D`, `φ` and `f`, the level
+213. **A link reads a level.** For any `B`, `c`, `φ` and `f`, the level
     lies in `[0, 1]`.
     `plan_laws.rs::link_reading::law_213_a_link_reads_a_level`.
 
-214. **A full fulfillment at the judgment gives no anchor.** Where `φ = 1`,
-    the link has no effect, and a situation with only that link reads its
-    course.
-    `plan_laws.rs::link_reading::law_214_a_full_fulfillment_at_the_judgment_gives_no_anchor`.
+214. **A judgment that counts the action as done leaves no gain.** Where
+    `φ = 1`, the link never takes the situation above `B`, and no share takes
+    it to a higher level.
+    `plan_laws.rs::link_reading::law_214_a_judgment_that_counts_the_action_as_done_leaves_no_gain`.
 
 215. **The level at the judgment is the judged level.** At the instant of
     the anchor, the level of the situation is `B`, whatever the links and
@@ -6158,8 +6166,8 @@ statement of the link.
     `plan_laws.rs::link_reading::law_215_the_level_at_the_judgment_is_the_judged_level`.
 
 216. **A new link leaves the present level, and a rise never lowers it.**
-    Adding a link with `D ≥ B` that the plan does not do leaves the level
-    now as it was. Raising the fulfillment of any one link never lowers the
+    Adding a link of an action that is done once, and that the plan does not
+    do, leaves the level now as it was. Raising the fulfillment of any one link never lowers the
     level.
     `plan_laws.rs::link_reading::law_216_a_new_link_leaves_the_present_level`,
     `plan_laws.rs::link_reading::law_216_raising_a_fulfillment_never_lowers_the_level`.
@@ -6179,8 +6187,8 @@ statement of the link.
 
 220. **A gain that is done once reads the judged level, then its level.**
     For one link whose fulfillment is 0 before the plan does the action and
-    1 after, anchored at `φ = 0`, the level is `B` before the day of the
-    action and `D` from that day on.
+    1 after, the level is `B` before the day of the action, and
+    `1 − (1 − B)(1 − c)` from that day on.
     `plan_laws.rs::link_reading::law_220_a_gain_done_once_reads_the_judged_level_and_then_its_level`.
 
 221. **The empty plan writes nothing.** A rewrite with a plan that names no
@@ -6236,30 +6244,25 @@ horizons, and instants before, at and after each knot and anchor.
     answer for `x`.
     `observe.rs::a_term_cut_from_now_reads_as_the_term_from_now`.
 
-Laws 230 to 241 are the own fulfillment of a todo and the reading of a goal.
-A todo's *course* reads
-how bad it is that the todo stays open: the percent p for a plain todo,
-`translate` of a `Decay` for a todo with a deadline, and 1 for a done todo.
-A *link* is a reference to a todo, with an offset d, in the inner mean of a
-goal that has a judged row. Such a goal with the exponent p reads
-`M_p([Flat(J), M_p([Offset(d_1, Ref t_1), ..., Offset(d_n, Ref t_n)])])`,
-with every weight 1. The judged level J keeps half of the weight, and the
-linked todos share the other half. A link reads `m = d + (1 - d) x` where x is
-the value of the todo. A group with no judged row holds its links as plain
-members. The price of a todo is the value of the plan with the todo's course set to done, divided by
-the value as it is. A todo moves only itself, with likelihood 1.
+Laws 230 to 233 and law 239 are the own fulfillment of a todo and the reading of
+a group. A todo's *course* reads how bad it is that the todo stays open: the
+percent p for a plain todo, `translate` of a `Decay` for a todo with a deadline,
+and 1 for a done todo. A *part* is a reference to a todo in a group, with an
+offset d, and it reads `m = d + (1 - d) x` where x is the value of the todo. The
+price of a todo is the value of the plan with the todo's course set to done,
+divided by the value as it is. A todo moves only itself, with likelihood 1.
 
-230. **Two todos on one goal with the same links rank by their own
+230. **Two parts of one group with the same offset rank by their own
     fulfillment.** The todo with the lower percent has the lower price.
-    `own_fulfillment.rs::law_230_two_todos_on_one_goal_rank_by_their_own_fulfillment`.
+    `own_fulfillment.rs::law_230_two_parts_of_one_group_rank_by_their_own_fulfillment`.
 
-231. **A price depends only on the course, the links and the tree.** Swapping
-    the courses of two todos swaps their prices, and a todo that no link
-    reaches changes no price.
-    `own_fulfillment.rs::law_231_a_price_depends_only_on_the_course_the_links_and_the_tree`.
+231. **A price depends only on the course and the tree.** Swapping the courses of
+    two todos swaps their prices, and a todo that is not in the group changes no
+    price.
+    `own_fulfillment.rs::law_231_a_price_depends_only_on_the_course_and_the_tree`.
 
 232. **The gain of a deadline todo does not fall as the deadline nears.**
-    When the offset d of its link is under 1, the gain rises strictly from the
+    When the offset d of its part is under 1, the gain rises strictly from the
     instant `deadline - lead` on. A todo with d = 1 has the gain 0 at every
     instant.
     `own_fulfillment.rs::law_232_a_deadline_todo_gains_more_as_the_deadline_nears`.
@@ -6268,63 +6271,31 @@ the value as it is. A todo moves only itself, with likelihood 1.
     gain of a missed todo is 0 and its price is 1.
     `own_fulfillment.rs::law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent`.
 
-234. **A group of one judged row reads the row.** The group whose only member
-    is `Flat(l)` reads `l`. The judged row is a member of the outer mean, and
-    the value of a goal does not fall as the todos linked to it are done.
-    `own_fulfillment.rs::law_234_a_goal_moves_toward_its_judged_row_as_todos_are_done`.
+234. **Retired.** The law was about a goal whose function holds a judged level and its links.
+    A group holds parts only (§7.6).
 
-235. **`migrate-links` replaces effects by links.** It writes one link for
-    each move in force, each with the offset d of law 241, links each todo that had effects, leaves no effects
-    in force, keeps the goals, and keeps one judged row in each goal. No
-    level above a leaf is a typed "at least". A todo that is a group and also
-    moves goals stays that group with all its members, and it gets only links
-    into the goals that it moved. For each todo that is no group, the spec in
-    force after the verb is the spec in force before it, whatever the course
-    is (flat, decay, offset with a deadline, `Recur`, `Curve`, or a
-    computed form). The verb writes the default percent only for a todo that
-    has no spec.
-    `links.rs::law_235_migrate_links_writes_one_link_for_each_move`,
-    `links.rs::law_235_migrate_links_keeps_the_group_of_a_todo_that_moves`,
-    `links.rs::law_235_migrate_links_keeps_every_own_course`.
+235. **Retired.** The law was about the verb `migrate-links`. Law 252 states the move
+    of a store.
 
-236. **The writer of effects leaves no effects in force.** In a store with no
-    effects in force, the events that `prodrome::link::write` gives for any
-    effects of a todo leave the store with no effects in force, and
-    `prodrome::link::goals_of` a todo holds each goal that a write moved it
-    onto. For a todo whose course is a percent, with or without a deadline,
-    a write that asks the deadline d leaves d in force, a write that asks no
-    deadline leaves none, and a write that asks the deadline in force writes
-    no course. A course that is not such a percent (`Recur`, `Curve`, or a
-    computed form) stays as it is.
-    `links.rs::law_236_the_writer_leaves_no_effects_in_force`,
-    `links.rs::law_236_the_writer_sets_the_deadline_that_it_is_asked`.
+236. **Retired.** The law was about a writer that turned effects into links. Law 251
+    states what the writer of a link writes.
 
-237. **The level of a goal lies in a band that does not depend on the number
-    of todos.** For a goal with the judged level J and any number n of linked
-    todos, with m the mapped values of the links, `M_p(J, min m) <= level <=
-    M_p(J, 1)`.
-    `own_fulfillment.rs::law_237_the_level_lies_in_a_band_that_does_not_depend_on_the_number_of_todos`.
+237. **Retired.** The law was about a goal whose function holds a judged level and its links.
+    The level of a goal lies in [0, 1] for any number of links (law 218).
 
-238. **A goal with a judged row and no linked todo reads the belief.** Its
-    level is J.
-    `own_fulfillment.rs::law_238_a_goal_with_a_judged_row_and_no_todo_reads_the_belief`.
+238. **Retired.** The law was about a goal whose function holds a judged level and its links.
+    A goal reads its judged level at its judgment (law 215).
 
-239. **The lower mapped value has the higher gain.** Of two todos on one goal
+239. **The lower mapped value has the higher gain.** Of two todos in one group
     with the same percent and the same course shape, the todo with the lower
     m has the higher gain.
     `own_fulfillment.rs::law_239_the_lower_mapped_value_has_the_higher_gain`.
 
-240. **One added todo changes the level by a fixed amount.** Adding a todo
-    with the mapped value m to n todos with the mean T changes `level^p` by
-    exactly `(m^p - T^p) / (2 (n + 1))` for p not 0, and `ln level` by
-    `(ln m - ln T) / (2 (n + 1))` for p = 0.
-    `own_fulfillment.rs::law_240_one_added_todo_changes_the_level_by_a_fixed_amount`.
+240. **Retired.** The law was about a goal whose function holds a judged level and its links.
+    A new link leaves the present level as it was (law 216).
 
-241. **`migrate-links` writes the offset `d = 1 - lift` for each link.** For a
-    move `+g=x@q` onto a goal with the judged level J, `lift = q max(0, x -
-    J) / (1 - J)`, and `lift = 0` when J = 1. A move whose target is at or
-    below J gives d = 1.
-    `links.rs::law_241_migrate_links_writes_the_offset_of_each_move`.
+241. **Retired.** The law was about the offsets that `migrate-links` wrote. Law 252
+    states the level that each of these offsets gives.
 
 242. **An answer at fixed heads is the function at those heads.** The tips
     of the objects below some heads are those heads, and the objects below
@@ -6342,19 +6313,20 @@ the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 250 are the goals of a store and the work on them (§7.6), over
+Laws 244 to 250, 253 and 254 are the goals of a store and the work on them (§7.6), over
 goals with several linked todos, judgments, completions, cancellations and
 deadlines. The mean of a group reads each member at 0.001 or above, and the
 laws compare the levels up to that bound and up to `1e-9`.
 
-244. **A goal reads what its link says.** With one linked todo that is
-    completed after its link was written, and by its deadline, and nothing
-    else after the link, the goal reads the done level of the link. It stays
-    where it is if it was above that level. This holds for every history
-    before the link: done and missed work, costs and judgments. A judgment
-    after the link says the link again.
+244. **A goal reads what its link says.** Let a person say, with the writer of
+    a link, that the goal reads `D` with the todo done. The goal then reads `D`
+    where the todo is done at that instant. This holds for every history before
+    the link: done and missed work, costs and judgments, and also for a todo
+    that recurs. While a todo that is done once is open, its link changes no
+    level. The writer refuses a level that is not above the present one.
     `goal_work.rs::law_244_a_goal_reads_what_its_link_says`,
-    `goal_work.rs::a_link_speaks_about_the_level_at_its_write`.
+    `plan_laws.rs::link_reading::law_244_a_share_takes_the_situation_to_the_level_that_was_said`,
+    `goal_work.rs::a_link_says_a_level_against_the_level_at_its_write`.
 
 245. **A judgment ends the work before it.** After a judgment, the goal reads
     the judged level, whatever was completed, cancelled or missed before it,
@@ -6388,16 +6360,62 @@ laws compare the levels up to that bound and up to `1e-9`.
     also where the todo is closed afterwards. A todo that is cancelled by its
     deadline changes nothing. The law is stated over todos that are done once:
     the factor of a todo that recurs applies after the miss, so where its
-    fulfillment rose since its statement, the goal can read above the missed
+    fulfillment rose since the judgment, the goal can read above the missed
     level.
     `goal_work.rs::law_249_a_missed_deadline_takes_the_goal_to_the_missed_level`.
 
-250. **Work after a miss gains.** Let a goal that was judged at `B` fall to
-    the missed level `M`. A todo that was linked before the miss with the done
-    level `D ≥ B` takes the goal to `1 − (1 − M) (1 − D) / (1 − B)`. A todo that
-    is linked after the miss takes it to its done level.
+250. **Work after a miss gains.** Let a goal fall to the missed level `M`. A
+    todo whose link holds the share `c` and that is done after the miss takes
+    the goal to `1 − (1 − M)(1 − c)`, on whatever day the link was written.
     `goal_work.rs::law_250_work_after_a_miss_gains`,
     `goal_work.rs::a_goal_is_repaired_from_its_missed_level`.
+
+Laws 251 and 252 are the two writers of the work of a todo (§7.6), over generated
+scripts of writes: the verb `link`, and the function `migrate::migrate`, whose
+events the verb `migrate-work` appends.
+
+251. **A link writes the effects of its todo.** After any writes of `link`, the
+    effects of each todo hold the last link to each goal and the deadline of the
+    todo. Each link holds the share that takes the goal from its level at the
+    write to the level that was said. The function of each goal and the instant
+    of its judgment stay as they are.
+    `work.rs::law_251_a_link_writes_the_effects_of_its_todo`.
+
+252. **`migrate` keeps each link and each level.** Take a store whose goals
+    are in the form of `migrate-links`: the mean of a judged level J and of one
+    mean of the links, each link under an offset d. Append the events that
+    `migrate::migrate` gives for it, in their order. The effects of each todo
+    then hold one link for each link of the latest group of each goal
+    with d < 1, with the share `1 − d`. For d = 0 the share is the one of the
+    level that the owner of the store gives, and the function refuses a link with
+    no level. A link with d = 1 closes nothing, so the effects hold it only where
+    the owner gives it a level, with the share of that level. The missed level
+    of a link and its deadline are those of the todo. The function of each goal
+    is its own reading, at the level that the work finished since the judgment
+    gives. A second call gives no event. The function reads no field of a payload
+    but the function of the todo. `prodrome migrate-work` gives the rows that a
+    host gets when it appends the events itself.
+    `migrate_work.rs::law_252_migrate_keeps_each_link_and_each_level`,
+    `work.rs::law_252_migrate_work_appends_the_events_of_migrate`.
+
+253. **A write of the effects of a todo is local.** The effects of a todo
+    written again as they are, and a link of the todo to a second goal, change
+    the level of no other goal, on every day of a plan and for every history.
+    They change no price where the second goal is not in the tree. A new
+    deadline of the todo changes no level until the earlier of the two
+    deadlines.
+    `goal_work.rs::law_253_a_write_of_the_effects_of_a_todo_is_local`.
+
+254. **A judgment at the present level changes nothing.** A judgment of a goal
+    at the level that the goal has at that instant changes no level and no price
+    from then on, whatever was done or missed before it, and whatever is done or
+    missed after it. The law is stated over goals whose own reading is flat and
+    over todos that are done once, for a judgment that is at the instant of no
+    deadline. No link that is written after the judgment is of a todo that was
+    done, or whose deadline passed, before the judgment: the judgment did not
+    count such a link.
+    `goal_work.rs::law_254_a_judgment_at_the_present_level_changes_nothing`,
+    `goal_work.rs::a_link_keeps_its_gain_when_something_else_is_written`.
 
 ## 10. Non-goals
 

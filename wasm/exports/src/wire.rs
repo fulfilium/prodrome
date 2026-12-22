@@ -805,7 +805,6 @@ mod tests {
                 content: vec![name('a'), name('b')],
                 effects: vec![],
                 judged: vec![],
-                stated: vec![],
             },
             claim: None,
             confidence: Confidence::Confirmed,

@@ -32,6 +32,9 @@ pub mod calls;
 #[path = "horizon.rs"]
 pub mod horizon;
 
+#[path = "links_form.rs"]
+pub mod links_form;
+
 #[path = "todos.rs"]
 pub mod todos;
 
@@ -164,6 +167,7 @@ use prodrome::event::{
 };
 use prodrome::fpl::{self, mk_conj, mk_decay, mk_flat, mk_piecewise, mk_within, Instant};
 use prodrome::literal::Datetime;
+use prodrome::payload::Payload;
 pub use prodrome::reference::{mk_authored, mk_note, mk_source, mk_subtodo, Todo};
 use prodrome::term::Term;
 
@@ -759,7 +763,7 @@ pub fn seal<E: prodrome::schema::Schema, Pol: prodrome::policy::Policy<E>>(
 
 /// A log as the chain a single writer builds: each object sealed on the one
 /// before, so the node's parents are real and its name is its own hash.
-pub fn chain_of(log: &[Event]) -> Vec<prodrome::registers::Node<TodoEvent<Todo>>> {
+pub fn chain_of<P: Payload>(log: &[TodoEvent<P>]) -> Vec<prodrome::registers::Node<TodoEvent<P>>> {
     let mut prev: Option<Hash> = None;
     let mut objects = Vec::with_capacity(log.len());
     for event in log {
@@ -770,7 +774,7 @@ pub fn chain_of(log: &[Event]) -> Vec<prodrome::registers::Node<TodoEvent<Todo>>
     }
     objects
         .into_iter()
-        .collect::<prodrome::dag::Dag<TodoEvent<Todo>>>()
+        .collect::<prodrome::dag::Dag<TodoEvent<P>>>()
         .nodes()
         .expect("a chain")
 }

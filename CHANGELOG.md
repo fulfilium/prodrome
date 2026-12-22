@@ -15,15 +15,18 @@ constructor's fields never change, in any release.
   that its spec states. Each todo whose effects raise the goal closes a part
   of what is missing to 1, from the latest judgment of the goal on. A
   *judgment* is a write of the spec of the goal, also where it writes the
-  same level again (SPEC §7.6, laws 210 to 220 and 244 to 250). Before, the
+  same level again (SPEC §7.6, laws 210 to 220, 244 to 250, 253 and 254). Before, the
   greatest done level was a floor, and it won over every missed level and
   every cost. A missed level and a cost now take the goal down at their
   instant, and later work gains from there (laws 166, 170, 249 and 250).
-- **A link speaks about the level at the instant of its write.** It says what
-  the goal reads with the todo done, if nothing else changes after the link is
-  written (law 244). So a link that is written after a missed deadline takes
-  the goal from the missed level to its done level. `Reading` holds the
-  instants of the writes of the effects in the field `stated`.
+- **A link holds the share of the shortfall that the todo closes.** The
+  shortfall is `1 − level`. The new bound `Closes(share)` of a move holds the
+  share, a float in `(0, 1]`. A person says a level, and `prodrome link` turns
+  it into the share once, against the level that the goal has at the write (law
+  244). So no later write changes what a link means: not a judgment at the
+  present level (law 254), and not a new link or a new deadline of the todo (law
+  253). `AtLeast(level)` stays a floor, as in 0.13.0. `conformance/effects.py`
+  gets five rows for `Closes`, and no other row changes.
 - **Finished work counts until the next judgment.** A todo that was completed
   gives its gain to the goal with no write on the goal. A deadline that passed
   with the todo not done takes the goal to the missed level, also where the
@@ -41,7 +44,8 @@ constructor's fields never change, in any release.
 - **There is one reading of a gain.** `Objective` holds the `Anchors`, which
   `Plan::read_with` and `Plan::gaps_with` read from the stores.
 - `docs/UPGRADING.md` entry 11 lists what a store reads as and the calls that
-  changed. No stored byte changes.
+  changed. Each stored event keeps its bytes. A build before this
+  change cannot parse an `EffectsRevised` that holds `Closes`.
 
 ### Added: answers kept by the heads they read
 
@@ -52,55 +56,48 @@ constructor's fields never change, in any release.
   history strictly contains, whatever the order of arrival (law 243).
   Nothing that a store holds changes.
 
-### Changed: each todo has its own course, and a goal reads its links
+### Changed: BREAKING: a link is written in the effects of its todo, and a group holds parts only
+
+- **A goal no longer holds its links.** An earlier commit of `main` stored a
+  goal with links as the mean of a judged level and of one mean of its links.
+  `Group` loses the judged level (`judged`, `of_judged`, `judging`), and it
+  holds parts only. The module `prodrome::link` is deleted.
+- **New verb `prodrome link TODO GOAL --done LEVEL [--missed LEVEL]`.** It
+  writes the effects of the todo and nothing on the goal (law 251). It refuses
+  a link with no level or with a level that is not above the level that the goal
+  has, a link from or to a group, and a link from a todo that is not open or
+  whose deadline passed. The effects of a linked todo hold its deadline, and
+  the todo keeps a function only where the function says more than open, done
+  and missed. `prodrome::work::link` is the library call.
+- **`show` prints what a todo does for each goal, in levels.** The line `works
+  for` gives the level of the goal now, its level with the todo done now, and
+  its missed level where the todo has a deadline. `Plan::moved_with` is the
+  library call. `show --json` does not change.
+- **New verb `prodrome migrate-work`, in the place of `migrate-links`.** It
+  moves a store from the earlier form to the effects of the todos (law 252).
+  A link with the offset d becomes the share 1 − d. A link with the offset 1
+  closes nothing, so the verb leaves it out and prints it. A link with the
+  offset 0 needs a level from the owner of the store.
+  `prodrome::migrate::migrate` is the library call, generic over the payload. It
+  gives the events and writes nothing, so an application that signs its events,
+  or that has a payload of its own, appends them itself.
+  `docs/UPGRADING.md` entry 10 gives the steps.
+- `prodrome effects` writes the effects that it is given, in each store.
+- `prodrome revise --priority` on a group replaces its function, as it did in
+  0.13.0.
+- `Effects::situations` gives the goals that a todo works for.
+
+### Changed: each todo has its own course
 
 - **A todo prices by its own course.** A plain todo with the percent p reads
   p until it is done, a todo with a deadline reads about 1 until its lead,
   falls to p at the deadline and reads p after it, and a done todo reads 1.
-  A store with no effects in force now prices each todo by its course, where
-  it priced each todo at 1 (law 230 to 233).
-- **A goal reads its judged level beside one mean of its links.** `Group`
-  holds a `judged` level (law 234). A goal with a judged row is the mean of
-  `Flat(J)` and one inner mean of its links, each link under an offset
-  (laws 237 to 240). The judged level keeps half of the weight, so the level
-  of the goal stays in a band that does not depend on the number of links.
-  `prodrome effects` writes a link and a percent in a store with no effects
-  in force, and `prodrome revise --priority` on a goal with members revises
-  the judged row. Each link has the offset `1 - lift`, where the lift comes
-  from the move that the link replaces (law 241).
-- **New verb `prodrome migrate-links`.** It moves each effect in force to a
-  link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes
-  the steps. A store with a cost move (`AtMost`) is refused.
+  A store with no effects in force prices each todo by its course, where
+  0.13.0 priced each todo at 1 (laws 230 to 233).
 - `Action::raising` builds the action that raises one todo to done.
-- **The writer of links is a library call.** `prodrome::link::write` (in the
-  crate `prodrome-reading`) gives the events that write the effects of a
-  todo: a link and a course where the rows hold no effects in force, and an
-  `EffectsRevised` where they hold some. The verb `prodrome effects` calls it
-  (law 236). `docs/UPGRADING.md` entry 10 names the path.
 
-### Fixed: `migrate-links` keeps the group of a todo that moves a goal
+### Fixed: the command line writes authored todos
 
-- A todo whose price in force is a group, and which also had effects, got its
-  own course written over the group, so each member of the group became a
-  root. `migrate-links` and `link::write` now write only the links of such a
-  todo (law 235). `docs/UPGRADING.md` entry 10 names how to repair a store
-  that an earlier commit migrated.
-- **New call `prodrome::link::goals_of`.** It gives the goals whose group in
-  force holds a todo as a member, sorted (law 236).
-- **New call `prodrome::link::deadline_of`.** It gives the deadline that a
-  todo's own course holds (law 236).
-
-### Fixed: `migrate-links` keeps every own course, and the CLI writes authored todos
-
-- `migrate-links` wrote the default percent 0.5 over a spec that is a
-  `Recur`, a `Curve` or a computed form. It now writes only the link and keeps
-  the spec of each todo that has one, and it gives the default percent only to
-  a todo with no spec. The output has the new line `own courses kept N`
-  (law 235). A store that an earlier commit migrated already holds the
-  default; `docs/UPGRADING.md` entry 10 names how to repair it.
-- `prodrome::link::write` gives a todo with a percent the deadline that the
-  effects ask, or removes its deadline where they ask none. It never replaces
-  a `Recur`, a `Curve` or a computed course (law 236).
 - The verbs that write a todo (`revise`, `effects`, `done` and the others) now
   accept a todo that content records alone make, as `show` reads it. They
   refused it with exit status 3.

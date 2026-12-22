@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use crate::common::{self, chain_of};
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, Bound, Effects, Level, Likelihood,
-    Move, TodoEvent,
+    Move, Share, TodoEvent,
 };
 use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env, Instant, Prodrome, Stores};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
@@ -465,17 +465,19 @@ proptest! {
 fn some_effects() -> impl Strategy<Value = Effects> {
     let situation = prop::sample::select(SITUATIONS.to_vec()).prop_map(|(name, _)| id(name));
     let done = (
-        any::<bool>(),
+        0u32..3,
         0u32..=10,
         prop::sample::select(vec![0.3, 0.6, 1.0]),
     )
-        .prop_map(|(gain, level, likelihood)| {
-            let level = Level::new(f64::from(level) / 10.0).expect("a level");
+        .prop_map(|(kind, tenths, likelihood)| {
+            let level = Level::new(f64::from(tenths) / 10.0).expect("a level");
             Move {
-                bound: if gain {
-                    Bound::AtLeast { level }
-                } else {
-                    Bound::AtMost { level }
+                bound: match kind {
+                    0 => Bound::Closes {
+                        share: Share::new(f64::from(tenths.max(1)) / 10.0).expect("a share"),
+                    },
+                    1 => Bound::AtLeast { level },
+                    _ => Bound::AtMost { level },
                 },
                 likelihood: Likelihood::new(likelihood).expect("a likelihood"),
             }
@@ -495,7 +497,7 @@ fn some_effects() -> impl Strategy<Value = Effects> {
                 .map(|(todo, (done, missed))| {
                     let ceiling = match done.bound {
                         Bound::AtLeast { level } => level.get(),
-                        Bound::AtMost { .. } => 1.0,
+                        Bound::Closes { .. } | Bound::AtMost { .. } => 1.0,
                     };
                     let missed = (f64::from(missed) / 10.0).min(ceiling);
                     let missed = Level::new(missed).expect("a level");

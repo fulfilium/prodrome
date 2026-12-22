@@ -3,13 +3,13 @@
 //! Every function here is total and returns a `String`: the binary is the only
 //! thing that writes to a stream, so a test drives a verb and reads its answer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::{Effects, TodoId};
 use prodrome::fold::Kind;
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
 use prodrome::group::Group;
-use prodrome::groups::{in_force, located, Located, Plan, Root, Shape};
+use prodrome::groups::{in_force, located, Located, Moved, Plan, Root, Shape};
 use prodrome::literal::codec::Literal;
 use prodrome::literal::print_literal;
 use prodrome::names::{Named, Reads};
@@ -339,6 +339,21 @@ fn effects_written(entry: &Row) -> Vec<String> {
     }
 }
 
+/// What a todo does for the goal `goal`, in levels: the level now, the level
+/// with the todo done now, and the missed level where the todo has a deadline.
+fn works_for(goal: &TodoId, moved: &Moved) -> String {
+    let level =
+        |level: Option<f64>| level.map_or("absent".to_owned(), |level| format!("{level:.3}"));
+    let missed = moved.missed.map_or(String::new(), |missed| {
+        format!(", missed {:.3}", missed.get())
+    });
+    format!(
+        "{goal}: now {}, done {}{missed}",
+        level(moved.now),
+        level(moved.done)
+    )
+}
+
 /// The effects as the literal that `prodrome effects` takes.
 pub fn effects_literal(effects: &Effects) -> String {
     print_literal(&effects.to_value())
@@ -487,7 +502,13 @@ fn priced_by(waits: &Waits<'_>, row: &Row, words: &prodrome::words::Words<'_>) -
 /// spec again; `waits on`, what each todo that it reads
 /// reads; and `waited on by`, the todos of the stores of the reading that
 /// read it.
-pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) -> Option<String> {
+pub fn show(
+    reading: &Reading,
+    plan: &Plan,
+    moved: &BTreeMap<TodoId, Moved>,
+    waits: &mut Waits,
+    todo: &TodoId,
+) -> Option<String> {
     let rows = reading.rows.entries();
     let entry = rows.iter().find(|entry| &entry.key == todo)?;
     let mut out = Vec::new();
@@ -532,6 +553,11 @@ pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) ->
             .map_or(String::new(), |group| group.rule()),
     );
     field(&mut out, "effects", lines(effects_written(entry)));
+    field(
+        &mut out,
+        "works for",
+        lines(moved.iter().map(|(goal, moved)| works_for(goal, moved))),
+    );
     field(
         &mut out,
         "calls",

@@ -297,6 +297,50 @@ $ prodrome list --groups --at 2026-09-14T12:00:00
 0.723      book-the-hotel  book the hotel
 ```
 
+### Say what a todo does for a goal
+
+A goal that is not a group keeps its own reading: the level that a person
+gives it, or a term that measures it. The command `prodrome link` writes what
+a todo does for a goal: the level of the goal once the todo is done, and,
+where the todo has a deadline, the level once the deadline passed with the
+todo not done. The first level must be above the level that the goal has now.
+The command stores the link with the todo, as the share of what is missing from
+the goal to 1 that the todo closes. So a new level of the goal does not remove
+a link, and it does not change the share.
+
+```console
+$ prodrome init goals && cd goals
+$ prodrome add release --body "the release is ready" \
+    --priority 40 --at 2026-09-08T09:00:00
+$ prodrome add docs --body "write the docs" --at 2026-09-08T09:00:00
+$ prodrome add tests --body "write the tests" \
+    --deadline 2026-09-20 --at 2026-09-08T09:00:00
+$ prodrome add app --body "the application" \
+    --all-of release --at 2026-09-08T09:00:00
+$ prodrome link docs release --done 0.6 --at 2026-09-08T09:00:00
+$ prodrome link tests release --done 0.9 --missed 0.2 --at 2026-09-08T09:00:00
+$ prodrome list --at 2026-09-14
+4 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root app
+0.390  tests    write the tests
+0.708  docs     write the docs
+0.400  app      the application
+0.400  release  the release is ready
+```
+
+When a todo is done, the plan computes the new level of the goal, and nobody
+writes it. When a person gives the goal a level again, that level counts the
+work that was finished before it:
+
+```console
+$ prodrome done tests --at 2026-09-14T10:00:00
+$ prodrome list --at 2026-09-14T12:00:00
+3 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root app
+0.964  docs     write the docs
+0.900  app      the application
+0.900  release  the release is ready
+$ prodrome revise release --priority 70 --at 2026-09-14T13:00:00
+```
+
 The command `prodrome list` without a root prints the list of the first
 example, and `--json` does not change. A program that uses the library reads
 the same groups with `prodrome::groups::Plan::read_with`, and it builds a group

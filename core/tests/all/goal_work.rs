@@ -1,5 +1,6 @@
 //! The composition of a goal's own reading with the work of the todos that
-//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 250).
+//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 250, 253
+//! and 254).
 //!
 //! A history has the goal `ledger`, which its judgments write, and up to four
 //! todos that link to the goal. The group `root` names the goal alone, so the
@@ -11,17 +12,19 @@ use crate::common::{self, cases::cases, chain_of, terms::TODOS};
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, mk_sealed, mk_spec_revised,
-    seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, TodoEvent, TodoId,
+    seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, Share, TodoEvent, TodoId,
 };
 use prodrome::fpl::{self, mk_flat, Prodrome, Stores};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::groups::{Located, Moves, Plan};
 use prodrome::literal::Datetime;
+use prodrome::plan;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::registers::Node;
 use prodrome::term::Term;
-use prodrome::view::{entries, stores_with};
+use prodrome::view::{entries, stores_with, Entry};
+use prodrome::work::{self, Link, Refused};
 use proptest::prelude::*;
 
 type Event = TodoEvent<Payload>;
@@ -91,19 +94,45 @@ enum Fate {
     Cancelled(u32),
 }
 
-/// Whether a todo raises a goal to its done level, or holds it at or below.
+/// What a todo does to a goal once it is done: it closes a share of the
+/// shortfall, raises the level to a floor, or holds it under a cap.
 #[derive(Debug, Clone, Copy)]
-enum Pull {
-    Gain,
-    Cost,
+enum Done {
+    Closes(f64),
+    Raises(f64),
+    Lowers(f64),
 }
 
-/// The work of one todo: the level of the goal with the todo done, and the
+impl Done {
+    /// The share that takes a goal from the level `from` to the level `to`.
+    fn from(from: f64, to: f64) -> Done {
+        Done::Closes(plan::share(1.0 - from, 1.0 - to, 0.0).expect("no judgment counts it"))
+    }
+
+    fn bound(self) -> Bound {
+        match self {
+            Done::Closes(share) => Bound::Closes {
+                share: Share::new(share).expect("a share in (0, 1]"),
+            },
+            Done::Raises(level) => Bound::AtLeast {
+                level: a_level(level),
+            },
+            Done::Lowers(level) => Bound::AtMost {
+                level: a_level(level),
+            },
+        }
+    }
+}
+
+fn a_level(level: f64) -> Level {
+    Level::new(level).expect("a level in [0, 1]")
+}
+
+/// The work of one todo: what it does once it is done, and the
 /// deadline with the level once it is missed. A deadline is at the hour 18.
 #[derive(Debug, Clone, Copy)]
 struct Work {
-    pull: Pull,
-    done: f64,
+    done: Done,
     due: Option<(u32, f64)>,
     /// The day of the write of the link, at the hour 1.
     linked: u32,
@@ -111,9 +140,8 @@ struct Work {
 }
 
 impl Work {
-    fn once(done: f64) -> Work {
+    fn once(done: Done) -> Work {
         Work {
-            pull: Pull::Gain,
             done,
             due: None,
             linked: FIRST,
@@ -130,28 +158,47 @@ impl Work {
         settled.max(self.due.map_or(FIRST, |(day, _)| day))
     }
 
+    /// The first day on which the todo is settled or its deadline passes.
+    fn first_day(&self) -> Option<u32> {
+        let settled = match self.fate {
+            Fate::Open => None,
+            Fate::Completed(day) | Fate::Cancelled(day) => Some(day),
+        };
+        settled
+            .into_iter()
+            .chain(self.due.map(|(day, _)| day))
+            .min()
+    }
+
     /// The effects that do this work on each of `goals`.
     fn effects(&self, goals: &[&str]) -> Effects {
-        let level = |level| Level::new(level).expect("a level in [0, 1]");
-        let done = level(self.done);
-        let done = Move {
-            bound: match self.pull {
-                Pull::Gain => Bound::AtLeast { level: done },
-                Pull::Cost => Bound::AtMost { level: done },
-            },
-            likelihood: Likelihood::CERTAIN,
-        };
+        let goals: Vec<_> = goals.iter().map(|goal| (*goal, self.done)).collect();
+        self.effects_of(&goals)
+    }
+
+    /// The effects of a todo with this deadline that does to each goal of
+    /// `goals` what stands beside it.
+    fn effects_of(&self, goals: &[(&str, Done)]) -> Effects {
+        let goals = goals.iter().map(|(goal, done)| {
+            let done = Move {
+                bound: done.bound(),
+                likelihood: Likelihood::CERTAIN,
+            };
+            (id(goal), done)
+        });
         match self.due {
             None => Effects::Open {
-                moves: goals.iter().map(|goal| (id(goal), done)).collect(),
+                moves: goals.collect(),
             },
-            Some((day, missed)) => {
-                let outcome = mk_outcome(done, level(missed)).expect("not above the done level");
-                Effects::Due {
-                    deadline: deadline(day),
-                    moves: goals.iter().map(|goal| (id(goal), outcome)).collect(),
-                }
-            }
+            Some((day, missed)) => Effects::Due {
+                deadline: deadline(day),
+                moves: goals
+                    .map(|(goal, done)| {
+                        let outcome = mk_outcome(done, a_level(missed));
+                        (goal, outcome.expect("not above a floor"))
+                    })
+                    .collect(),
+            },
         }
     }
 
@@ -188,10 +235,16 @@ fn a_work() -> impl Strategy<Value = Work> {
         day.clone().prop_map(Fate::Cancelled),
     ];
     let due = prop::option::of((day, 0.0f64..=1.0));
-    (0.0f64..=1.0, due, FIRST..NOW, fate).prop_map(|(done, due, linked, fate)| Work {
-        pull: Pull::Gain,
+    let done = prop_oneof![
+        3 => a_share().prop_map(Done::Closes),
+        1 => (0.0f64..=1.0).prop_map(Done::Raises),
+    ];
+    (done, due, FIRST..NOW, fate).prop_map(|(done, due, linked, fate)| Work {
         done,
-        due: due.map(|(day, share)| (day, share * done)),
+        due: due.map(|(day, missed)| match done {
+            Done::Raises(level) => (day, missed * level),
+            Done::Closes(_) | Done::Lowers(_) => (day, missed),
+        }),
         linked,
         fate: match fate {
             Fate::Open => Fate::Open,
@@ -203,8 +256,15 @@ fn a_work() -> impl Strategy<Value = Work> {
 
 /// One todo that raises the goal or lowers it.
 fn a_work_of_any_pull() -> impl Strategy<Value = Work> {
-    let pull = prop::sample::select(vec![Pull::Gain, Pull::Cost]);
-    (a_work(), pull).prop_map(|(work, pull)| Work { pull, ..work })
+    let cap = prop::option::of(0.0f64..=1.0);
+    (a_work(), cap).prop_map(|(work, cap)| Work {
+        done: cap.map_or(work.done, Done::Lowers),
+        ..work
+    })
+}
+
+fn a_share() -> impl Strategy<Value = f64> {
+    prop_oneof![1 => Just(1.0), 5 => 0.001f64..=1.0]
 }
 
 /// The first level of the goal, its judgments and up to three todos, where
@@ -223,12 +283,39 @@ fn a_past() -> impl Strategy<Value = (u32, Past)> {
     )
 }
 
-/// The nodes of the store with the history `past` and the todo `work`.
-fn with_work((first, judgments, works): &Past, work: Work) -> Vec<Node<Event>> {
+/// The writes of the history `past` and of the todo `work`.
+fn log_with((first, judgments, works): &Past, work: Work) -> Vec<Event> {
     let works: Vec<Work> = works.iter().copied().chain([work]).collect();
     let mut log = opening(*first, &TODOS[..works.len()]);
     log.extend(later(judgments, &works).into_iter().flatten());
-    chain_of(&log)
+    log
+}
+
+/// The nodes of the store with the history `past` and the todo `work`.
+fn with_work(past: &Past, work: Work) -> Vec<Node<Event>> {
+    chain_of(&log_with(past, work))
+}
+
+/// The log `log` with the link that the library writes on `day` for the todo
+/// `todo`: the goal reads `to` with the todo done, and `missed` once its
+/// deadline passed.
+fn link_on(
+    day: u32,
+    log: &[Event],
+    todo: &str,
+    to: f64,
+    missed: Option<f64>,
+) -> Result<Vec<Event>, Refused> {
+    let link = Link {
+        goal: id(GOAL),
+        done: a_level(to),
+        missed: missed.map(a_level),
+    };
+    let when = common::at(day, 12, 0);
+    let written = reading_on(day, &chain_of(log), |rows, stores| {
+        work::link(rows, stores, when, "ada", "", &id(todo), link)
+    })?;
+    Ok(log.iter().cloned().chain(written).collect())
 }
 
 fn some_work() -> impl Strategy<Value = Vec<Work>> {
@@ -275,12 +362,24 @@ fn plan_of(nodes: &[Node<Event>]) -> Plan {
 
 /// The plan of [`plan_of`], read on `day`.
 fn plan_on(day: u32, nodes: &[Node<Event>]) -> Plan {
+    let now = fpl::instant_of(common::at(day, 12, 0));
+    reading_on(day, nodes, |rows, stores| {
+        Plan::read_with(rows, &located(ROOT), now, &Moves::of(rows), stores).expect("builds")
+    })
+}
+
+/// What `read` gives for the rows of the store that holds `nodes`, at the
+/// hour 12 of `day`.
+fn reading_on<T>(
+    day: u32,
+    nodes: &[Node<Event>],
+    read: impl FnOnce(&[Entry<Event>], &Stores) -> T,
+) -> T {
     let (when, policy) = (common::at(day, 12, 0), Untrusted::none());
     let library = fpl::Library::new();
     let rows = entries(nodes, &library, when, &policy).expect("folds");
     let stores = stores_with(nodes, &library, when, &policy, &Stores::new()).expect("reads");
-    let now = fpl::instant_of(when);
-    Plan::read_with(&rows, &located(ROOT), now, &Moves::of(&rows), &stores).expect("builds")
+    read(&rows, &stores)
 }
 
 /// The level of the goal in the store that holds `nodes`. The mean of a group
@@ -354,32 +453,49 @@ fn close(read: f64, level: f64) -> bool {
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 244: a link says what the goal reads with the todo done, if
-    /// nothing else changes after the link is written. So a todo that is
-    /// completed after its link was written takes the goal to the done level
-    /// of the link, or leaves it where it is above that level, whatever was
-    /// done, missed or judged before the link. A judgment says every older
-    /// link again.
+    /// Law 244: a person says the level of a goal with a todo done, and the
+    /// goal reads that level with the todo done at that instant, whatever was
+    /// done, missed or judged before. The link changes no level while the
+    /// todo is open. The library refuses a level that is not above the
+    /// present one.
     #[test]
     fn law_244_a_goal_reads_what_its_link_says(
-        (linked, past) in a_past(),
-        done in 0.0f64..=1.0,
-        judged in prop::option::of(0.0f64..0.99),
-        due in prop::option::of(0.0f64..=1.0),
+        (today, past) in a_past(),
+        to in 0.0f64..=1.0,
+        due in prop::option::of((1..3u32, 0.0f64..=1.0)),
     ) {
-        let mut past = past;
-        // The judgment is at a later hour of the day of the link.
-        past.1.extend(judged.map(|level| (linked, level)));
-        let open = Work { linked, ..Work::once(done) };
-        // The deadline is at a later hour of the day of the completion.
-        let finished = Work {
-            due: due.map(|share| (linked + 1, share * done)),
-            fate: Fate::Completed(linked + 1),
-            ..open
+        let todo = TODOS[past.2.len()];
+        let mut log = log_with(&past, Work::once(Done::Closes(1.0)));
+        // The todo has its deadline, and no goal, before the link.
+        let effects = due.map_or(Effects::Open { moves: [].into() }, |(days, _)| Effects::Due {
+            deadline: deadline(today + days),
+            moves: [].into(),
+        });
+        let at = common::at(FIRST, 2, 0);
+        log.push(mk_effects_revised(todo, at, "ada", effects, "").expect("valid"));
+        let before = level_on(today, &chain_of(&log));
+        let mut linked = match link_on(today, &log, todo, to, due.map(|(_, share)| share * to)) {
+            Ok(linked) => linked,
+            Err(Refused::NotAbove { now, .. }) => {
+                prop_assert!((now - before).abs() < 1e-12, "{now} != {before}");
+                prop_assert!(to <= now);
+                return Ok(());
+            }
+            Err(refused) => return Err(TestCaseError::fail(refused.to_string())),
         };
-        let before = level(&with_work(&past, open));
-        let read = level(&with_work(&past, finished));
-        prop_assert!(close(read, before.max(done)), "{read}: from {before} to {done}");
+        prop_assert!(to > before - 1e-12);
+        prop_assert_eq!(level_on(today, &chain_of(&linked)), before);
+        let now = common::at(today, 12, 0);
+        let moved = reading_on(today, &chain_of(&linked), |rows, stores| {
+            let entry = rows.iter().find(|row| row.key == id(todo)).expect("a row");
+            Plan::moved_with(rows, entry, fpl::instant_of(now), &Moves::of(rows), stores)
+        })
+        .expect("reads")[&id(GOAL)];
+        linked.push(mk_completed(todo, now, "ada", "").expect("valid"));
+        let read = level_on(today, &chain_of(&linked));
+        prop_assert!((read - to).abs() < 1e-9, "{read}: from {before} to {to}");
+        prop_assert_eq!((moved.now, moved.done), (Some(before), Some(read)));
+        prop_assert_eq!(moved.missed, due.map(|(_, share)| a_level(share * to)));
     }
 
     /// Law 245: a judgment ends the effect of all the work that was finished
@@ -431,8 +547,8 @@ proptest! {
     /// the same amount, the todo of the lower goal gains at least as much.
     #[test]
     fn law_247_equal_work_on_the_lower_goal_gains_at_least_as_much(
-        (low, high) in (0.001f64..=1.0, 0.001f64..=1.0),
-        share in 0.0f64..=1.0,
+        (low, high) in (0.001f64..0.999, 0.001f64..0.999),
+        share in 0.001f64..=1.0,
         exponent in prop::sample::select(vec![-32.0, -8.0, ALL_OF, -1.0, -0.5, 0.0]),
     ) {
         let (low, high) = if low <= high { (low, high) } else { (high, low) };
@@ -491,16 +607,15 @@ proptest! {
     #[test]
     fn law_249_a_missed_deadline_takes_the_goal_to_the_missed_level(
         (due, past) in a_past(),
-        done in 0.0f64..=1.0,
-        share in 0.0f64..=1.0,
+        share in a_share(),
+        missed in 0.0f64..=1.0,
         linked in FIRST..12,
         closed in prop::option::of(prop::sample::select(vec![
             Fate::Completed as fn(u32) -> Fate,
             Fate::Cancelled,
         ])),
     ) {
-        let missed = done * share;
-        let open = Work { linked, due: Some((due, missed)), ..Work::once(done) };
+        let open = Work { linked, due: Some((due, missed)), ..Work::once(Done::Closes(share)) };
         let late = Work { fate: closed.map_or(Fate::Open, |closed| closed(due + 1)), ..open };
         let nodes = with_work(&past, late);
         // The deadline is at a later hour of its day than the reading.
@@ -512,28 +627,112 @@ proptest! {
         prop_assert!(close(read, before), "{read} != {before}");
     }
 
-    /// Law 250: work that is done after a miss gains from the missed level. A
-    /// todo that was linked before the miss multiplies the shortfall by the
-    /// share that its link says, and a todo that is linked after the miss
-    /// takes the goal to its done level.
+    /// Law 250: work that is done after a miss gains from the missed level: it
+    /// closes the share of its link of the shortfall that the miss left, on
+    /// whatever day the link was written.
     #[test]
     fn law_250_work_after_a_miss_gains(
         judged in 0.01f64..0.99,
         missed in 0.0f64..=1.0,
-        rise in 0.0f64..=1.0,
+        (other, share) in (a_share(), a_share()),
         due in 3..NOW - 2,
+        after in any::<bool>(),
     ) {
         let missed = judged * missed;
-        let done = judged + (1.0 - judged) * rise;
-        let late = Work { due: Some((due, missed)), ..Work::once(judged) };
-        let repaired = |linked| {
-            let repair = Work { linked, fate: Fate::Completed(due + 1), ..Work::once(done) };
-            level_of(judged, &[], &[late, repair])
+        let late = Work { due: Some((due, missed)), ..Work::once(Done::Closes(other)) };
+        let repair = Work {
+            linked: if after { due + 1 } else { FIRST },
+            fate: Fate::Completed(due + 1),
+            ..Work::once(Done::Closes(share))
         };
-        let share = (1.0 - done) / (1.0 - judged);
-        let read = repaired(FIRST);
-        prop_assert!(close(read, 1.0 - (1.0 - missed) * share), "{read} from {missed}");
-        prop_assert!(close(repaired(due + 1), done));
+        let read = level_of(judged, &[], &[late, repair]);
+        let level = 1.0 - (1.0 - missed) * (1.0 - share);
+        prop_assert!(close(read, level), "{read}, not {level}, from {missed}");
+    }
+
+    /// Law 253: a write of the effects of a todo is local. The effects of the
+    /// todo again as they are, and a link of the todo to a second goal that the
+    /// tree does not hold, leave the level of the first goal and the prices as
+    /// they are, on every day and whatever the history. A new deadline leaves
+    /// the level as it is until the earlier of the two deadlines.
+    #[test]
+    fn law_253_a_write_of_the_effects_of_a_todo_is_local(
+        (first, judgments) in (0.0f64..0.99, some_judgments()),
+        works in prop::collection::vec(a_work_of_any_pull(), 1..=TODOS.len()),
+        (second, wrote, wait, moved) in (a_share(), 2..NOW, 0..NOW, 0..NOW),
+    ) {
+        let work = works[0];
+        // The write comes after the link that the todo has.
+        let wrote = wrote.max(work.linked);
+        let day = (wrote + wait).min(NOW);
+        let plan = |goals: Vec<Effects>| {
+            let mut log = opening(first, &TODOS[..works.len()]);
+            log.push(authored(OTHER, flat(first)));
+            log.extend(later(&judgments, &works).into_iter().flatten());
+            log.extend(goals.into_iter().map(|effects| {
+                let at = common::at(wrote, 11, 0);
+                mk_effects_revised(TODOS[0], at, "ada", effects, "").expect("valid")
+            }));
+            plan_on(day, &chain_of(&log))
+        };
+        let same = |plan: &Plan, other: &Plan| {
+            prop_assert_eq!(plan.level(&located(GOAL)), other.level(&located(GOAL)));
+            for todo in &TODOS[..works.len()] {
+                prop_assert_eq!(plan.price(&located(todo)), other.price(&located(todo)));
+            }
+            Ok(())
+        };
+        let before = plan(vec![]);
+        same(&plan(vec![work.effects(&[GOAL])]), &before)?;
+        let both = work.effects_of(&[(GOAL, work.done), (OTHER, Done::Closes(second))]);
+        same(&plan(vec![both]), &before)?;
+        if let Some((due, missed)) = work.due.filter(|(due, _)| day <= *due) {
+            let later = Work { due: Some(((due + moved).min(NOW).max(day), missed)), ..work };
+            let read = plan(vec![later.effects(&[GOAL])]);
+            prop_assert_eq!(read.level(&located(GOAL)), before.level(&located(GOAL)));
+        }
+    }
+
+    /// Law 254: a judgment at the level that the goal has at that instant
+    /// changes no level and no price from then on, whatever was done or
+    /// missed before it and whatever is done or missed after it. The judgment
+    /// knows each fact from before it: no link that is written later is of a
+    /// todo that was done, or whose deadline passed, before the judgment.
+    #[test]
+    fn law_254_a_judgment_at_the_present_level_changes_nothing(
+        (first, judgments) in (0.0f64..0.99, some_judgments()),
+        works in prop::collection::vec(a_work_of_any_pull(), 0..=TODOS.len()),
+        (today, wait) in (2..NOW, 0..NOW),
+    ) {
+        let works: Vec<_> = works
+            .into_iter()
+            .map(|work| {
+                let past = work.first_day().is_some_and(|day| day <= today);
+                let linked = if past { work.linked.min(today) } else { work.linked };
+                Work { linked, ..work }
+            })
+            .collect();
+        let judgments: Vec<_> = judgments.into_iter().filter(|(day, _)| *day < today).collect();
+        let mut log = opening(first, &TODOS[..works.len()]);
+        log.extend(later(&judgments, &works).into_iter().flatten());
+        log.retain(|event| event.at() <= common::at(today, 12, 0));
+        let now = level_on(today, &chain_of(&log));
+        let mut log = opening(first, &TODOS[..works.len()]);
+        log.extend(later(&judgments, &works).into_iter().flatten());
+        let judged = log.iter().cloned().chain([judgment(GOAL, today, now)]).collect::<Vec<_>>();
+        let day = (today + wait).min(NOW);
+        let (before, after) = (plan_on(day, &chain_of(&log)), plan_on(day, &chain_of(&judged)));
+        let near = |one: Option<f64>, two: Option<f64>| match (one, two) {
+            (Some(one), Some(two)) => (one - two).abs() < 1e-9,
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        let levels = [&before, &after].map(|plan| plan.level(&located(GOAL)));
+        prop_assert!(near(levels[0], levels[1]), "{levels:?}, judged {now}");
+        for todo in &TODOS[..works.len()] {
+            let prices = [&before, &after].map(|plan| plan.price(&located(todo)));
+            prop_assert!(near(prices[0], prices[1]), "{todo}: {prices:?}, judged {now}");
+        }
     }
 }
 
@@ -545,7 +744,7 @@ fn prices(goals: [(f64, f64); 2], exponent: f64) -> (f64, f64) {
     for ((goal, todo), (judged, done)) in names.into_iter().zip(goals) {
         log.push(authored(goal, flat(judged)));
         log.push(authored(todo, flat(0.0)));
-        log.extend(Work::once(done.min(1.0)).writes(todo, &[goal]));
+        log.extend(Work::once(Done::from(judged, done.min(1.0))).writes(todo, &[goal]));
     }
     let plan = plan_of(&chain_of(&log));
     let price = |todo: &str| plan.price(&located(todo)).expect("an open action");
@@ -566,7 +765,7 @@ fn the_work_on_a_goal_far_from_done_comes_first() {
 fn a_judgment_at_the_same_level_is_a_judgment() {
     let done = Work {
         fate: Fate::Completed(5),
-        ..Work::once(0.8)
+        ..Work::once(Done::from(0.5, 0.8))
     };
     assert!(close(level_of(0.5, &[], &[done]), 0.8));
     assert!(close(level_of(0.5, &[(9, 0.5)], &[done]), 0.5));
@@ -582,34 +781,80 @@ fn a_judgment_at_the_same_level_is_a_judgment() {
 }
 
 /// A goal judged 0.60 falls to 0.10 when a deadline passes. A todo that is
-/// linked afterwards takes it to its done level, and a todo that was linked
-/// before takes it from 0.10 by the share of the shortfall that its link says.
+/// linked afterwards takes it to the level that its link says, and a todo that
+/// was linked before closes its share of the shortfall that the miss left.
 #[test]
 fn a_goal_is_repaired_from_its_missed_level() {
     let late = Work {
         due: Some((5, 0.10)),
-        ..Work::once(0.60)
+        ..Work::once(Done::Closes(1.0))
     };
-    let repair = |linked, done| Work {
-        linked,
-        fate: Fate::Completed(9),
-        ..Work::once(done)
+    let log = log_with(&(0.60, vec![], vec![late]), Work::once(Done::Closes(1.0)));
+    assert!(close(level(&chain_of(&log)), 0.10));
+    let repaired = |day, to| {
+        let mut log = link_on(day, &log, TODOS[1], to, None).expect("links");
+        log.push(mk_completed(TODOS[1], common::at(9, 9, 0), "ada", "").expect("valid"));
+        level(&chain_of(&log))
     };
-    assert!(close(level_of(0.60, &[], &[late]), 0.10));
-    assert!(close(level_of(0.60, &[], &[late, repair(7, 0.80)]), 0.80));
-    let read = level_of(0.60, &[], &[late, repair(FIRST, 0.65)]);
+    assert!(close(repaired(7, 0.80), 0.80));
+    let read = repaired(2, 0.65);
     assert!(close(read, 0.2125), "{read}");
+}
+
+/// The log of a goal judged 0.50 and three todos, after each step of `steps`.
+/// Each step is on a day of its own, from the day 2.
+fn story(steps: &[Step]) -> Vec<Event> {
+    let mut log = opening(0.50, &TODOS[..3]);
+    for (day, step) in (2..).zip(steps) {
+        match *step {
+            Step::Link(todo, to) => {
+                log = link_on(day, &log, TODOS[todo], to, None).expect("links");
+            }
+            Step::Done(todo) => {
+                let at = common::at(day, 9, 0);
+                log.push(mk_completed(TODOS[todo], at, "ada", "").expect("valid"));
+            }
+            Step::Judged(level) => log.push(judgment(GOAL, day, level)),
+            Step::Again(todo) => {
+                let effects = reading_on(day, &chain_of(&log), |rows, _| {
+                    let row = rows.iter().find(|row| row.key == id(TODOS[todo]));
+                    row.expect("a row").reading.effects[0].clone()
+                });
+                let at = common::at(day, 9, 0);
+                log.push(mk_effects_revised(TODOS[todo], at, "ada", effects, "").expect("valid"));
+            }
+        }
+    }
+    log
+}
+
+/// One write of a [`story`], with the number of its todo.
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    /// A link that says the level of the goal with the todo done.
+    Link(usize, f64),
+    Done(usize),
+    Judged(f64),
+    /// The effects of the todo again, as they are.
+    Again(usize),
 }
 
 /// A goal judged 0.50 reads 0.80 with its first todo done. A link that is
 /// written then and says 0.90 takes the goal to 0.90.
 #[test]
-fn a_link_speaks_about_the_level_at_its_write() {
-    let work = |linked, done, finished| Work {
-        linked,
-        fate: Fate::Completed(finished),
-        ..Work::once(done)
-    };
-    let works = [work(FIRST, 0.80, 3), work(5, 0.90, 7)];
-    assert!(close(level_of(0.50, &[], &works), 0.90));
+fn a_link_says_a_level_against_the_level_at_its_write() {
+    use Step::{Done, Link};
+    let log = story(&[Link(0, 0.80), Done(0), Link(1, 0.90), Done(1)]);
+    assert!(close(level(&chain_of(&log)), 0.90));
+}
+
+/// A link keeps its share when a person confirms the level that the goal
+/// has, and when the effects of its todo are written again.
+#[test]
+fn a_link_keeps_its_gain_when_something_else_is_written() {
+    use Step::{Again, Done, Judged, Link};
+    let confirmed = [Link(0, 0.70), Link(1, 0.80), Done(1), Judged(0.80), Done(0)];
+    assert!(close(level(&chain_of(&story(&confirmed))), 0.88));
+    let again = [Link(0, 0.80), Link(1, 0.85), Done(1), Again(0), Done(0)];
+    assert!(close(level(&chain_of(&story(&again))), 0.94));
 }

@@ -161,7 +161,7 @@ impl Action {
 }
 
 /// How the fulfillment of an action moves with time: the number in `[0, 1]`
-/// that says how much of the action is done. The link reading of a gain
+/// that says how much of the action is done. The factor of a link
 /// reads it (SPEC §7.6).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Fulfillment {
@@ -234,6 +234,14 @@ impl Actions {
     /// The action with the key `key`.
     pub(crate) fn get(&self, key: &Key) -> Option<&Action> {
         self.by_key.get(key)
+    }
+
+    /// Whether the action `key` moves `situation`.
+    #[must_use]
+    pub fn moves(&self, key: &Key, situation: &Key) -> bool {
+        self.moving
+            .get(situation)
+            .is_some_and(|actions| actions.contains(key))
     }
 
     /// The actions with `action` in the place of the action `key`.

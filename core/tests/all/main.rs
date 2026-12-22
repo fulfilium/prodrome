@@ -72,6 +72,7 @@ mod memo_entities;
 mod memo_file;
 mod memo_fold;
 mod memory;
+mod migrate_work;
 mod nest;
 mod nest_histories;
 mod note;

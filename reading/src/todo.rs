@@ -21,17 +21,14 @@ use crate::schema::{Bind, History, Price, Row};
 /// What a todo's row shows (SPEC §6.7): its candidate outcomes, with `None`
 /// for open, the sorted names of its candidate content records, its effects
 /// in force (one candidate, or the candidates of a conflict), and the instants
-/// of the writes in force of its spec register (`judged`) and of its effects
-/// register (`stated`). A write of the spec is a judgment of the todo, and a
-/// write of the effects states what the todo does, also where it writes what
-/// another one wrote.
+/// of the writes in force of its spec register (`judged`). A write of the spec
+/// is a judgment of the todo, also where it writes what another one wrote.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reading {
     pub outcome: Candidates,
     pub content: Vec<Hash>,
     pub effects: Vec<Effects>,
     pub judged: Vec<Datetime>,
-    pub stated: Vec<Datetime>,
 }
 
 /// FPL prices a todo (§6.4, §7): a flat 1.0 while resolved, else its spec on
@@ -69,7 +66,6 @@ impl<P: Payload> Row for TodoEvent<P> {
                 .collect(),
             effects: registers.effects_in_force(),
             judged: instants(registers.spec.candidates()),
-            stated: instants(registers.effects.candidates()),
         }
     }
 

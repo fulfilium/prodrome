@@ -216,6 +216,7 @@ fn the_vocabulary_is_exactly_the_spec_s() {
             "Call",
             "Cancelled",
             "Change",
+            "Closes",
             "Completed",
             "Conj",
             "Created",

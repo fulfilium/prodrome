@@ -32,6 +32,7 @@ pub mod observe;
 mod onward;
 pub mod plan;
 mod reach;
+mod share;
 mod shortfall;
 mod snapshot;
 mod stores;

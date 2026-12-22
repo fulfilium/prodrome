@@ -9,21 +9,12 @@
 //! This module reads no history and evaluates no term. It builds the term of
 //! a group, parses a term back into a group, and writes the group's rule as
 //! words.
-//!
-//! A group can also hold one judged row: the level that a person judges for
-//! the part of the group that no member covers. The row is a `Flat(level)`
-//! with weight 1. It names no todo, no todo moves it, and it has no gain.
-//! A group with a judged row is the `Mean` of the judged row and one inner
-//! `Mean` of the members, both of the group's exponent and the inner one with
-//! weight 1. The judged row keeps half the weight, and the members share the
-//! other half. A group with no judged row is the `Mean` of the members.
 
 use std::fmt;
 
 use prodrome_data::event::TodoId;
 use prodrome_data::instant::FplError;
-use prodrome_data::level::Level;
-use prodrome_term::fpl::{mk_flat, mk_mean, mk_offset, mk_ref, mk_ref_in};
+use prodrome_term::fpl::{mk_mean, mk_offset, mk_ref, mk_ref_in};
 use prodrome_term::term::{KernelF, Member, Term, TermF};
 
 /// The exponent of the rule "all of": the weakest member counts most. A
@@ -116,13 +107,10 @@ impl Edge {
 /// A group: its members, its exponent, and the term that stores it.
 ///
 /// The members are distinct. The constructor [`Group::new`] checks every
-/// field once, so that [`Group::term`] cannot fail. The judged row, where
-/// there is one, is the first row of the outer `Mean`, and the members, in the
-/// order of their edges, are the rows of the inner `Mean`.
+/// field once, so that [`Group::term`] cannot fail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     exponent: f64,
-    judged: Option<Level>,
     edges: Vec<Edge>,
     term: Term,
 }
@@ -136,13 +124,6 @@ impl Group {
     /// and greater than 0, an offset outside `[0, 1]`, a member named
     /// twice, and no member.
     pub fn new(exponent: f64, edges: Vec<Edge>) -> Result<Group, FplError> {
-        Group::build(exponent, None, edges)
-    }
-
-    /// The group with the exponent `exponent`, the judged row `judged`
-    /// where there is one, and the members `edges`. It holds at least one
-    /// row: a judged row or a member.
-    fn build(exponent: f64, judged: Option<Level>, edges: Vec<Edge>) -> Result<Group, FplError> {
         distinct(&edges)?;
         for edge in &edges {
             if !(0.0..=1.0).contains(&edge.offset) {
@@ -156,44 +137,21 @@ impl Group {
             .iter()
             .map(|edge| edge.member.reference())
             .collect::<Result<Vec<_>, _>>()?;
-        let term = Group::term_over(exponent, judged, &edges, children)?;
+        let term = Group::term_over(exponent, &edges, children)?;
         Ok(Group {
             exponent,
-            judged,
             edges,
             term,
         })
     }
 
-    /// The group with the judged row `judged` in place of the row that this
-    /// group holds, or beside its members where it holds none. The members
-    /// and the exponent do not change.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a level that is not in `[0, 1]`.
-    pub fn judging(&self, judged: f64) -> Result<Group, FplError> {
-        Group::build(self.exponent, Some(Level::new(judged)?), self.edges.clone())
-    }
-
-    /// The group with the exponent `exponent` and the rows of this group.
+    /// The group with the exponent `exponent` and the members of this group.
     ///
     /// # Errors
     ///
     /// Refuses an exponent outside `[-32, 0]`.
     pub fn with_exponent(&self, exponent: f64) -> Result<Group, FplError> {
-        Group::build(exponent, self.judged, self.edges.clone())
-    }
-
-    /// The group that holds only the judged row `judged`, with the exponent
-    /// `exponent`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a level that is not in `[0, 1]`, and an exponent outside
-    /// `[-32, 0]`.
-    pub fn of_judged(exponent: f64, judged: f64) -> Result<Group, FplError> {
-        Group::build(exponent, Some(Level::new(judged)?), Vec::new())
+        Group::new(exponent, self.edges.clone())
     }
 
     /// The group that this group becomes when each edge of `edges` is added
@@ -213,7 +171,7 @@ impl Group {
                 None => all.push(edge),
             }
         }
-        Group::build(self.exponent, self.judged, all)
+        Group::new(self.exponent, all)
     }
 
     /// The group that this group becomes when the members `members` leave
@@ -241,7 +199,7 @@ impl Group {
             .filter(|edge| !members.contains(&edge.member))
             .cloned()
             .collect();
-        Group::build(self.exponent, self.judged, kept)
+        Group::new(self.exponent, kept)
     }
 
     /// The group that `term` is, where it has the form of [`Group::term`]:
@@ -253,31 +211,8 @@ impl Group {
         let TermF::Kernel(KernelF::Mean { members, p }) = term.out() else {
             return None;
         };
-        if let [first, rest @ ..] = members.as_slice() {
-            if let TermF::Kernel(KernelF::Flat { value }) = first.term.out() {
-                if first.weight != 1.0 {
-                    return None;
-                }
-                let judged = Some(Level::new(*value).ok()?);
-                return match rest {
-                    [] => Group::build(*p, judged, Vec::new()).ok(),
-                    [one] => {
-                        let TermF::Kernel(KernelF::Mean { members, p: inner }) = one.term.out()
-                        else {
-                            return None;
-                        };
-                        if one.weight != 1.0 || inner != p {
-                            return None;
-                        }
-                        let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
-                        Group::build(*p, judged, edges).ok()
-                    }
-                    [_, _, ..] => None,
-                };
-            }
-        }
         let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
-        Group::build(*p, None, edges).ok()
+        Group::new(*p, edges).ok()
     }
 
     /// The term that stores the group.
@@ -296,15 +231,10 @@ impl Group {
     /// Refuses a count of `children` that is not the count of the members,
     /// and a child that a smart constructor refuses.
     pub fn term_with(&self, children: Vec<Term>) -> Result<Term, FplError> {
-        Group::term_over(self.exponent, self.judged, &self.edges, children)
+        Group::term_over(self.exponent, &self.edges, children)
     }
 
-    fn term_over(
-        exponent: f64,
-        judged: Option<Level>,
-        edges: &[Edge],
-        children: Vec<Term>,
-    ) -> Result<Term, FplError> {
+    fn term_over(exponent: f64, edges: &[Edge], children: Vec<Term>) -> Result<Term, FplError> {
         if children.len() != edges.len() {
             return Err(FplError(format!(
                 "a group of {} members got {} terms",
@@ -327,35 +257,13 @@ impl Group {
                 })
             })
             .collect::<Result<Vec<_>, FplError>>()?;
-        match judged {
-            None => mk_mean(members, exponent),
-            Some(level) => {
-                let mut rows = vec![Member {
-                    weight: 1.0,
-                    term: mk_flat(level.get())?,
-                }];
-                if !members.is_empty() {
-                    rows.push(Member {
-                        weight: 1.0,
-                        term: mk_mean(members, exponent)?,
-                    });
-                }
-                mk_mean(rows, exponent)
-            }
-        }
+        mk_mean(members, exponent)
     }
 
     /// The exponent of the `Mean`.
     #[must_use]
     pub fn exponent(&self) -> f64 {
         self.exponent
-    }
-
-    /// The level that a person judges for the part of the group that no
-    /// member covers, where the group holds a judged row.
-    #[must_use]
-    pub fn judged(&self) -> Option<Level> {
-        self.judged
     }
 
     /// The members, in the order of the `Mean`.
@@ -366,7 +274,7 @@ impl Group {
 
     /// The rule of the group in plain words, from its term: the exponent as
     /// "all of" (−4), "most of" (0), or "the mean of exponent p of", then
-    /// the judged row where there is one, and the members, each with its
+    /// the members, each with its
     /// weight where that is not 1 and its offset where that is not 0.
     ///
     /// ```text
@@ -381,11 +289,8 @@ impl Group {
         } else {
             format!("the mean of exponent {} of ", self.exponent)
         };
-        if let Some(level) = self.judged {
-            words.push_str(&format!("judged {}", level.get()));
-        }
         for (index, edge) in self.edges.iter().enumerate() {
-            if index > 0 || self.judged.is_some() {
+            if index > 0 {
                 words.push_str(", ");
             }
             words.push_str(&edge.member.to_string());

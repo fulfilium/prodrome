@@ -2,11 +2,12 @@
 //! (SPEC §7.6).
 //!
 //! The level starts from the reading of the course of the situation. Each
-//! event after the judgment changes the level. A gain that is done multiplies
-//! the shortfall by the factor of its link. A cost that is done, and a
-//! deadline that passes undone, take the level down to a number. A link says
-//! a level about the instant at which it is stated, so its factor comes from
-//! the level that the fold has at that instant.
+//! event after the judgment is a map on the shortfall, `1 − level`. A share
+//! multiplies it, a floor caps it, and a cost or a deadline that passes undone
+//! raises it to a number. No map depends on the instant at which somebody
+//! wrote a link.
+
+use std::cmp::Ordering;
 
 use prodrome_data::moves::{Bound, Move};
 
@@ -14,29 +15,18 @@ use crate::action::{Action, Fulfillment};
 use crate::extreme::lesser;
 use crate::fpl::{Env, Instant};
 use crate::plan::{Key, Objective};
-use crate::shortfall::{level, Link};
+use crate::shortfall::{factor, level};
 
-/// What an action does once. The order is the order of the events of one
-/// instant: a cost caps the gains of its instant, and a deadline passes after
-/// its instant.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Event {
-    Raises,
-    Lowers,
-    Misses,
-}
-
-/// A step of the fold over the history. A statement speaks about the level
-/// before the events of its instant, so it comes first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Step {
-    States,
-    Happens(Event),
-}
-
-/// What an event does to the level.
-#[derive(Debug, Clone, Copy)]
+/// What an event does to the level. The order of the variants is the order of
+/// the events of one instant: a floor holds before a share closes its part of
+/// what remains, and a cost or a missed deadline caps the result. The floors
+/// of one instant apply from the lowest, so the levels that they expect are
+/// exact ([`Gift::mixed`]).
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 enum Change {
+    /// The level becomes at least `level` with the probability `likelihood`:
+    /// the change gives the expected level.
+    AtLeast { level: f64, likelihood: f64 },
     /// The shortfall is multiplied by the factor.
     Times(f64),
     /// The level becomes at most the number.
@@ -44,38 +34,58 @@ enum Change {
 }
 
 impl Change {
-    /// The level after the change. A level that is `∅` counts as 0 for a
-    /// factor, and becomes the number of a change that is `AtMost`.
+    /// The level after the change. A level that is `∅` counts as 0 for a floor
+    /// and for a factor, and becomes the number of a change that is `AtMost`.
     fn apply(self, before: Option<f64>) -> Option<f64> {
+        let from = before.unwrap_or(0.0);
         match self {
-            Change::Times(factor) => Some(level(before.unwrap_or(0.0), factor)),
+            Change::AtLeast { level, .. } if level <= from => Some(from),
+            Change::AtLeast { level, likelihood } => {
+                Some((1.0 - likelihood) * from + likelihood * level)
+            }
+            Change::Times(factor) => Some(level(from, factor)),
             Change::AtMost(most) => lesser(before, Some(most)),
         }
     }
 }
 
+/// An event of the history or of a plan.
+type Event = (Instant, Change);
+
+/// The level after `events` from the level `before`, in the order of time.
+fn after(before: Option<f64>, mut events: Vec<Event>) -> Option<f64> {
+    // Each number of a change is finite, so each two events have an order.
+    events.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    events
+        .into_iter()
+        .fold(before, |level, (_, change)| change.apply(level))
+}
+
 /// What an action gives to the level from now on.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gift {
-    event: Option<(Instant, Event, Change)>,
+    event: Option<Event>,
     /// The factor of an action that recurs. It is a state at the instant of
     /// the reading and no event, so it applies last.
     state: Option<f64>,
 }
 
 impl Gift {
-    /// The gift with the expected factor where the action gives the factor of
-    /// `done` with the probability `share`, and the factor of `self`
-    /// otherwise. An event of `self` stays, and a cost of `done` is no factor.
-    pub fn mixed(self, done: Gift, share: f64) -> Gift {
-        let mix = |from: f64, to: f64| from + share * (to - from);
+    /// The gift that is expected where the action gives the gain of `done`
+    /// with the probability `likelihood`, and the gift of `self` otherwise. An
+    /// event of `self` stays, and a cost of `done` is no gain.
+    pub fn mixed(self, done: Gift, likelihood: f64) -> Gift {
+        let mix = |from: f64, to: f64| from + likelihood * (to - from);
+        let gain = |change| match change {
+            Change::AtLeast { level, .. } => Some(Change::AtLeast { level, likelihood }),
+            Change::Times(factor) => Some(Change::Times(mix(1.0, factor))),
+            Change::AtMost(_) => None,
+        };
         Gift {
-            event: match (self.event, done.event) {
-                (None, Some((instant, event, Change::Times(factor)))) => {
-                    Some((instant, event, Change::Times(mix(1.0, factor))))
-                }
-                (idle, _) => idle,
-            },
+            event: self.event.or_else(|| {
+                done.event
+                    .and_then(|(at, change)| Some((at, gain(change)?)))
+            }),
             state: match (self.state, done.state) {
                 (None, None) => None,
                 (from, to) => Some(mix(from.unwrap_or(1.0), to.unwrap_or(1.0))),
@@ -94,33 +104,41 @@ pub(crate) struct Mover<'o> {
     fulfillment: &'o Fulfillment,
     /// The environment of the prodrome of the action.
     env: &'o Env,
-    /// The link of a gain that is stated and that has an effect.
-    link: Option<Link>,
+    /// How much of the action the judgment of the situation counts.
+    phi: f64,
 }
 
 impl Mover<'_> {
-    /// The factor at `at` of an action that recurs and is done at `done`. The
-    /// factor 1 is no factor.
+    /// The factor at `at` of a link whose action recurs and is done at `done`.
+    /// The factor 1 is no factor.
     fn state(&self, at: Instant, done: Option<Instant>) -> Option<f64> {
-        match self.fulfillment {
-            Fulfillment::Once | Fulfillment::Done { .. } => None,
-            Fulfillment::Recurring { .. } => {
-                let factor = self.link?.factor(self.fulfillment.at(at, done, self.env)?);
+        match (self.done.bound, self.fulfillment) {
+            (Bound::Closes { share }, Fulfillment::Recurring { .. }) => {
+                let factor = factor(
+                    share.get(),
+                    self.phi,
+                    self.fulfillment.at(at, done, self.env)?,
+                );
                 (factor != 1.0).then_some(factor)
             }
+            (Bound::Closes { .. }, Fulfillment::Once | Fulfillment::Done { .. })
+            | (Bound::AtLeast { .. } | Bound::AtMost { .. }, _) => None,
         }
     }
 
-    /// What `event` does to the level. A gain whose link has no effect does
-    /// nothing.
-    fn change(&self, event: Event) -> Option<Change> {
-        match event {
-            Event::Raises => Some(Change::Times(self.link?.factor(1.0))),
-            Event::Lowers => {
-                let (Bound::AtLeast { level } | Bound::AtMost { level }) = self.done.bound;
-                Some(Change::AtMost(level.get()))
+    /// What the action does to the level at the instant at which it is done. A
+    /// link whose action recurs has no event, because it is a state.
+    fn change(&self) -> Option<Change> {
+        match (self.done.bound, self.fulfillment) {
+            (Bound::Closes { .. }, Fulfillment::Recurring { .. }) => None,
+            (Bound::Closes { share }, Fulfillment::Once | Fulfillment::Done { .. }) => {
+                Some(Change::Times(factor(share.get(), self.phi, 1.0)))
             }
-            Event::Misses => self.missed.map(|(_, level)| Change::AtMost(level)),
+            (Bound::AtLeast { level }, _) => Some(Change::AtLeast {
+                level: level.get(),
+                likelihood: 1.0,
+            }),
+            (Bound::AtMost { level }, _) => Some(Change::AtMost(level.get())),
         }
     }
 }
@@ -152,82 +170,45 @@ impl<'o> Timeline<'o> {
             movers: objective
                 .actions
                 .moving(situation)
-                .map(|(key, action, done)| Mover {
-                    key,
-                    done,
-                    action,
-                    missed: action.missed_level(situation),
-                    fulfillment: anchors.fulfillment(key, situation),
-                    env: objective.env_of(key),
-                    link: None,
+                .map(|(key, action, done)| {
+                    let env = objective.env_of(key);
+                    Mover {
+                        key,
+                        done,
+                        action,
+                        missed: action.missed_level(situation),
+                        fulfillment: anchors.fulfillment(key, situation),
+                        env,
+                        phi: anchors.counted(key, situation, env),
+                    }
                 })
                 .collect(),
         };
-        // `None` sorts before each instant.
-        let mut steps: Vec<(Option<Instant>, Step, usize)> = Vec::new();
-        for (index, mover) in timeline.movers.iter().enumerate() {
-            let stated = anchors.statement(mover.key, situation);
-            if stated.is_none_or(|stated| stated <= at) {
-                steps.push((stated, Step::States, index));
-            }
-            if let Some((instant, event)) = timeline.event(mover, None) {
-                if instant < timeline.now {
-                    steps.push((Some(instant), Step::Happens(event), index));
-                }
-            }
-        }
-        steps.sort_unstable();
-        for (instant, step, index) in steps {
-            match step {
-                Step::States => timeline.movers[index].link = timeline.link(index, instant),
-                Step::Happens(event) => {
-                    if let Some(change) = timeline.movers[index].change(event) {
-                        timeline.past = change.apply(timeline.past);
-                    }
-                }
-            }
-        }
+        let history = timeline
+            .movers
+            .iter()
+            .filter_map(|mover| timeline.event(mover, None))
+            .filter(|(instant, _)| *instant < timeline.now)
+            .collect();
+        timeline.past = after(timeline.past, history);
         Some(timeline)
-    }
-
-    /// The link of the mover `index` that is stated at `stated`, where the
-    /// fold is at that instant: the level that it says, against the level that
-    /// the situation has then. A cost has no link.
-    fn link(&self, index: usize, stated: Option<Instant>) -> Option<Link> {
-        let mover = &self.movers[index];
-        match mover.done.bound {
-            Bound::AtMost { .. } => None,
-            Bound::AtLeast { level } => {
-                let (before, phi) = match stated {
-                    None => (self.past, 0.0),
-                    Some(stated) => (
-                        times(self.past, self.movers.iter().map(|m| m.state(stated, None))),
-                        mover.fulfillment.at(stated, None, mover.env)?,
-                    ),
-                };
-                Link::new(before.unwrap_or(0.0), level.get(), phi)
-            }
-        }
     }
 
     /// What `mover` does once by `at`, and when, where a plan does it `day`
     /// days after now. What the history holds counts only after the judgment.
-    fn event(&self, mover: &Mover, day: Option<u32>) -> Option<(Instant, Event)> {
+    fn event(&self, mover: &Mover, day: Option<u32>) -> Option<Event> {
         let since = |instant: Instant| self.judged.is_none_or(|judged| judged < instant);
         let Some(done) = mover.action.done_at(mover.fulfillment, self.now, day) else {
-            let (deadline, _) = mover.missed?;
-            return (since(deadline) && deadline < self.at).then_some((deadline, Event::Misses));
+            let (deadline, missed) = mover.missed?;
+            return (since(deadline) && deadline < self.at)
+                .then_some((deadline, Change::AtMost(missed)));
         };
         let counts = match mover.fulfillment {
             Fulfillment::Done { .. } => since(done),
             Fulfillment::Once | Fulfillment::Recurring { .. } => true,
         };
-        let event = match (mover.done.bound, mover.fulfillment) {
-            (Bound::AtMost { .. }, _) => Event::Lowers,
-            (Bound::AtLeast { .. }, Fulfillment::Once | Fulfillment::Done { .. }) => Event::Raises,
-            (Bound::AtLeast { .. }, Fulfillment::Recurring { .. }) => return None,
-        };
-        (counts && done <= self.at).then_some((done, event))
+        let change = mover.change()?;
+        (counts && done <= self.at).then_some((done, change))
     }
 
     /// What `mover` gives from now on, where a plan does it `day` days after
@@ -237,29 +218,38 @@ impl<'o> Timeline<'o> {
         Gift {
             event: self
                 .event(mover, day)
-                .filter(|(instant, _)| *instant >= self.now)
-                .and_then(|(instant, event)| Some((instant, event, mover.change(event)?))),
+                .filter(|(instant, _)| *instant >= self.now),
             state: mover.state(self.at, done),
         }
+    }
+
+    /// The shortfall at `at` where no plan does an action, before the cut at
+    /// the level 0. A situation without a reading has the shortfall 1.
+    pub fn shortfall(&self) -> f64 {
+        let gifts: Vec<Gift> = self.movers.iter().map(|m| self.gift(m, None)).collect();
+        (1.0 - self.past.unwrap_or(0.0)) * recurring(&gifts).unwrap_or(1.0)
     }
 
     /// The level where each action gives the gift that `gift` says: the events
     /// in the order of time, and then the factors of the actions that recur.
     pub fn level(&self, gift: impl Fn(&Mover<'o>) -> Gift) -> Option<f64> {
         let gifts: Vec<Gift> = self.movers.iter().map(gift).collect();
-        let mut events: Vec<_> = gifts.iter().filter_map(|gift| gift.event).collect();
-        events.sort_by_key(|(instant, event, _)| (*instant, *event));
-        let level = events
-            .into_iter()
-            .fold(self.past, |level, (_, _, change)| change.apply(level));
-        times(level, gifts.iter().map(|gift| gift.state))
+        let level = after(
+            self.past,
+            gifts.iter().filter_map(|gift| gift.event).collect(),
+        );
+        match recurring(&gifts) {
+            None => level,
+            Some(factor) => Change::Times(factor).apply(level),
+        }
     }
 }
 
-/// The level `before` with its shortfall multiplied by each of `factors`.
-fn times(before: Option<f64>, factors: impl Iterator<Item = Option<f64>>) -> Option<f64> {
-    match factors.flatten().reduce(|a, b| a * b) {
-        None => before,
-        Some(factor) => Change::Times(factor).apply(before),
-    }
+/// The product of the factors of the actions of `gifts` that recur, where one
+/// of them does.
+fn recurring(gifts: &[Gift]) -> Option<f64> {
+    gifts
+        .iter()
+        .filter_map(|gift| gift.state)
+        .reduce(|a, b| a * b)
 }
