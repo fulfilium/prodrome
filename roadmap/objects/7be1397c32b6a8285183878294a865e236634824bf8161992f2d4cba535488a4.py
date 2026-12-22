@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('c82f12a2b76ca45c570e227f6a10b91f15c83f7102a244cc88bdb50ddd7b5968',), event=Completed(todo='measuredgoals', at=datetime(2026, 12, 22, 11, 27, 28), actor='github-mirror', note='completed by pull request #254'))
