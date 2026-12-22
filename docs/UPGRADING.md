@@ -29,9 +29,9 @@ todo.
 |---|---|
 | v0.12.0, with no group | 2, 3 and 4. Its `list`, `show` and `--json` print the same text under `main`. |
 | A commit of `main` from #200 to #212, with a group | 1 to 4 |
-| A commit of `main` from #213 on | 2, 3 and 4. Entry 10 too, if the store holds effects. |
+| A commit of `main` from #213 on | 2, 3 and 4. Entry 10 too, if the store holds effects, and entry 11, if the store holds a group. |
 
-A program that links the library also reads entries 5 to 9.
+A program that links the library also reads entries 5 to 9 and entry 11.
 
 The check "the same text" is a run of both binaries on one generated store
 of two todos, a done todo and a todo with a deadline: `list`, `show` and
@@ -136,7 +136,7 @@ $ prodrome list --at 2026-12-12T12:00:00
 
 The store has no effects in force, so `prodrome effects` writes a link for
 each move (entry 10). The goals `docs` and `tests` read the mean of their
-linked tasks and of one judged row, and each task prices by its own course.
+linked tasks and of its own reading, and each task prices by its own course.
 The old store printed 0.473 for `docs` and 0.692 for `tests`. The new
 numbers are not the old numbers, because the price has a new definition
 (law 173).
@@ -313,13 +313,13 @@ deadline, and reads p after the deadline. A done todo reads 1. The price of
 a todo is the value of the plan with the todo's course set to done, divided
 by the value as it is.
 
-A *link* is a member of a goal's group. A goal with a *judged row*, the
-level J that a person states for the goal directly, reads the mean of two
-rows: the judged row, and one inner mean of its links. Both means have the
-exponent of the group, and each row has the weight 1. The judged row keeps
+A *link* is a member of a goal's group. A goal with an *own reading*, such
+as the level J that a person states for the goal directly, reads the mean of
+two rows: the own reading, and one inner mean of its links. Both means have the
+exponent of the group, and each row has the weight 1. The own reading keeps
 half of the weight, and the links share the other half, so the number of
-links does not wash out the judged row (laws 237 and 238). A goal with no
-judged row reads the mean of its links. The link is a reference to the todo,
+links does not wash out the own reading (laws 237 and 238). A goal with no
+own reading reads the mean of its links. The link is a reference to the todo,
 never a weight. A level above a leaf is derived from its links, and no typed
 "at least" is needed (law 235).
 
@@ -338,7 +338,7 @@ writes effects as before, and stage 4 of this change removes that form.
 An application that writes moves with the library calls instead of the
 command line calls `prodrome::link::write` (the crate `prodrome-reading`,
 module `link`). It takes the rows of the reading (`Rows::entries()`), the
-instant, the actor, the note, the todo and its `Effects`, and it gives the
+set of stores of the reading (`Rows::stores()`), the instant, the actor, the note, the todo and its `Effects`, and it gives the
 events to append. The function gives the same events as the verb `effects`:
 a link and a course where the rows hold no effects in force, and one
 `EffectsRevised` where they hold some. An application that appends an
@@ -351,7 +351,7 @@ calls.
 **What an old store reads as.** A todo that states no effects moves only
 itself, so it prices by its own course. A todo that an old `EffectsRevised`
 moves keeps reading as before until you run `prodrome migrate-links`. A goal
-that an earlier commit of `main` wrote as one flat mean (the judged row and
+that an earlier commit of `main` wrote as one flat mean (the judged level and
 the links as rows of one `Mean`, each link with offset 0) is not a group of
 this form, and it is not migrated by a verb: no release wrote it. The
 reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`
@@ -362,7 +362,7 @@ which the first commands add:
   0.437 `program` and 0.400 `release`.
 - After the verb, `list` prints 0.693 `docs`, 0.957 `tests`, 0.563 `launch`,
   0.322 `program` and 0.275 `release`. The numbers differ, because each goal
-  now reads its judged row and its links, and each link has the offset of its
+  now reads its own reading and its links, and each link has the offset of its
   move.
 
 **The steps.** Copy the store. Run the verb. The verb writes, for each todo
@@ -379,7 +379,7 @@ how many todos kept a course. The verb does not copy the deadline of the old
 effects to a course that has none, so give the deadline again with
 `prodrome revise TODO --deadline DATETIME`. A todo that has no course gets the percent 0.5,
 and the verb prints how many. A goal that was a leaf keeps its
-level as its judged row. The verb prints counts and no titles.
+price as its own reading. The verb prints counts and no titles.
 
 ```console
 $ prodrome add launch --body "an application launch" --priority 50 --actor ada --at 2026-12-06T08:00:00
@@ -402,7 +402,7 @@ goals before 3
 goals after 3
 own courses kept 2
 todos given the default 0.5 0
-goals with a judged row 2
+goals with an own reading 2
 $ prodrome list --at 2026-12-06T12:00:00
 5 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
 0.693  docs     write the docs
@@ -445,6 +445,104 @@ written`. Remove the cost from its effects, or state the goal directly, and
 run the verb again. The verb folds the "done" level and the likelihood
 of an old move into the offset of the link. It drops the "missed" level of an
 old move.
+
+## 11. A goal keeps its own reading beside the work linked to it
+
+**What changed.** A goal is a pair: its *own reading*, a term, and the todos
+linked to it. The own reading was one number, the judged level. It can now be
+any term, such as a `Curve` over a measured number, and the reading of the
+goal follows it with time. The stored form uses no new constructor (SPEC §7.6),
+and each group that the last release or an earlier commit of `main` wrote
+with a judged level, or with no judged level, reads as before.
+
+These verbs change:
+
+- `prodrome revise` on a group with `--priority`, `--deadline`, `--as`,
+  `--most-urgent-of`, `--call`, `--snapshot-of` or `--term` sets the own
+  reading, and the members stay. Before, only `--priority` kept the members of
+  a group, and each other option replaced the group by a price with no
+  members. A `--term` that is itself a group still replaces the whole spec.
+- `prodrome revise --all-of` on a todo that has a price and is no group keeps
+  the price as the own reading. Before, the group held only the named todos.
+- `prodrome effects` and `prodrome migrate-links` keep the price of a goal as a
+  term. Before, they stored its level at the instant of the write. The last
+  line that `migrate-links` prints is `goals with an own reading N`, in place
+  of `goals with a judged row N`.
+- A write to a goal that has a checklist, an outcome or two concurrent specs
+  keeps its members.
+
+These library calls change:
+
+| Before | Now |
+|---|---|
+| `Group::judged() -> Option<f64>` | `Group::own() -> &Term`, which is `Absent` where the group has no own reading |
+| `Group::of_judged(p, level)` | `Group::of_own(p, term)` |
+| `group.judging(level)` | `group.with_own(term)` |
+| `group.term_with(children)` | `group.term_with(own, children)` |
+| `link::write(rows, at, …)` and `link::link(rows, at, …)` | `link::write(rows, stores, at, …)` and `link::link(rows, stores, at, …)`, where `stores` is `Rows::stores()` |
+| the public field `Shape::term` | none: `Plan::reading` gives what the plan reads for a group |
+
+A program that builds a `Reading` of the module `todo` also fills its new field
+`specs`, the specs in force as their writers wrote them. A program that wrote a
+new measurement of a goal with `mk_spec_revised` replaced the group and lost its
+links. Call `prodrome::goal::revised` in its place. A program that showed
+`Group::judged` as the level of a goal calls `prodrome::goal::levels` with the
+own reading, and shows the level at the instant that it shows.
+
+**What an old store reads as.** `prodrome verify` prints the same text. One
+form reads differently: a todo whose price a writer stated as a `Mean` of one
+term, or of one term and one `Mean` of references, where the term is neither a
+`Flat` nor a reference and the weights are 1. No verb wrote this form, except
+`--term` with that literal. The todo is now a goal. For example, in the store
+of entry 10 with the price
+`Mean(members=(Member(weight=1.0, term=Curve(…)),), p=-4.0)` for `launch`, an
+earlier commit of `main` prints `0.859  launch` among the todos of `list`, and
+this build prints `0.380  launch` after them, with the rule `all of its own
+Curve(…)` in `list --groups`. The first number is the price of a todo that can
+be done, and the second is the level of a goal.
+
+A goal that lost its measurement to a link holds a fixed level. The old term
+is in the history of the store, and `prodrome show TODO` prints it in the line
+`spec`.
+
+**The steps.** No store must move. To give a goal its measurement back, state
+the term again. The links stay. This example continues in the store of
+entry 10. The level of `launch` falls from 0.5 to 0.3 in ten days, and the goal
+follows it:
+
+```console
+$ prodrome revise launch --term "Curve(points=(CurvePoint(at=datetime(2026, 12, 1), value=0.5), CurvePoint(at=datetime(2026, 12, 11), value=0.3)))" --actor ada --at 2026-12-07T09:00:00
+$ prodrome list --groups --at 2026-12-07T12:00:00
+5 open at 2026-12-07T12:00:00 — standing behind every writer — priced against the root program — each group by its rule
+0.314  program  all of release, launch  [reads 0.295]
+0.432    launch  all of its own Curve(points=(CurvePoint(at=datetime(2026, 12, 1, 0, 0, 0), value=0.5, label=''), CurvePoint(at=datetime(2026, 12, 11, 0, 0, 0), value=0.3, label=''))), docs (offset 0.6399999999999999)  [reads 0.389]
+0.770      docs  write the docs
+0.275    release  all of judged 0.4, docs, tests (offset 0.16666666666666663)  [reads 0.259]
+0.770      docs  write the docs
+0.957      tests  write the tests
+```
+
+To make a goal a plain todo again, which `prodrome revise TODO --deadline` did
+before, take out its members, take away its own reading, and state its price:
+
+```console
+$ prodrome revise launch --without docs --actor ada --at 2026-12-08T09:00:00
+$ prodrome revise launch --term "Absent()" --actor ada --at 2026-12-08T09:05:00
+$ prodrome revise launch --deadline 2026-12-20 --actor ada --at 2026-12-08T09:10:00
+$ prodrome list --groups --at 2026-12-08T12:00:00
+5 open at 2026-12-08T12:00:00 — standing behind every writer — priced against the root program — each group by its rule
+0.324  program  all of release, launch  [reads 0.274]
+0.906    launch  an application launch
+0.273    release  all of judged 0.4, docs, tests (offset 0.16666666666666663)  [reads 0.255]
+0.725      docs  write the docs
+0.937      tests  write the tests
+$ prodrome verify
+ok: 22 objects, 5 heads
+```
+
+The option `--term "Absent()"` alone, on a goal that has members, takes away
+its own reading and keeps the members. This is the form that `--all-of` wrote
+before for a todo with a price.
 
 ## What did not break
 

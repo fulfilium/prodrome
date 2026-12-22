@@ -39,6 +39,13 @@ pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 /// The days after now at which a plan reads the tree.
 pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];
 
+/// The instants at which a plan at `now` reads the tree: one for each day of
+/// [`HORIZON`], in its order.
+#[must_use]
+pub fn horizon(now: Instant) -> [Instant; HORIZON.len()] {
+    HORIZON.map(|day| after(now, day))
+}
+
 /// The exponent of the mean over the days of [`HORIZON`] that the design
 /// note gives as the default.
 pub const PLAN_EXPONENT: f64 = 0.5;
@@ -142,8 +149,9 @@ impl Objective<'_> {
 
     /// The value in `world` of the plan that `levels` reads.
     pub(crate) fn value_by(&self, levels: &Levels, world: &World) -> Option<f64> {
-        let readings = HORIZON.iter().filter_map(|&day| {
-            let reading = self.read(self.tree, after(self.now, day), levels, world)?;
+        let days = HORIZON.into_iter().zip(horizon(self.now));
+        let readings = days.filter_map(|(day, at)| {
+            let reading = self.read(self.tree, at, levels, world)?;
             Some((weight(day), reading))
         });
         weighted_power_mean(readings, self.exponent)

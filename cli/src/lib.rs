@@ -42,9 +42,9 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, Effects, Hash,
     TodoEvent, TodoId,
 };
-use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
-use prodrome::group::Group;
-use prodrome::groups::{in_force, Groups, Moves, Plan, Root};
+use prodrome::fpl::{mk_absent, FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
+use prodrome::goal;
+use prodrome::groups::{Groups, Moves, Plan, Root};
 use prodrome::link::write;
 use prodrome::literal::codec::Literal;
 use prodrome::literal::{parse_literal, Datetime, ProdromeError};
@@ -57,7 +57,7 @@ use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
-use prodrome::term::DEPTH;
+use prodrome::term::{Term, DEPTH};
 use prodrome::todo::TodoVocabulary;
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
@@ -509,7 +509,7 @@ fn require_known(store: &Store, id: &TodoId, at: Datetime) -> Result<Writable, E
 /// snapshot is taken by [`taken`], at the write's instant `at`.
 fn stated(
     store: &Store,
-    todo: &TodoId,
+    held: &Term,
     price: &Price,
     removed: &[String],
     writable: &Writable,
@@ -532,31 +532,13 @@ fn stated(
         }
     };
     let take = |text: &str, target| taken(store, writable, &others.borrow(), text, target, at);
-    let base = if price.all_of.is_empty() && removed.is_empty() && price.priority.is_none() {
-        None
-    } else {
-        group_of(store, todo, at)?
-    };
-    let stated = Stated::of(price, &writable.words(), base.as_ref(), resolve, take)?;
+    let stated = Stated::of(price, &writable.words(), held, resolve, take)?;
     let stated = if removed.is_empty() {
         stated
     } else {
-        Some(Stated::without(removed, base.as_ref())?)
+        Some(Stated::without(removed, held)?)
     };
     Ok((stated, others.into_inner()))
-}
-
-/// The group that the todo `todo` is at `at`, where its spec in force is one.
-/// `--all-of` adds its members to this group, and `--without` takes members
-/// out of it.
-fn group_of(store: &Store, todo: &TodoId, at: Datetime) -> Result<Option<Group>, Error> {
-    let reading = read(store, at, Others::none())?;
-    Ok(reading
-        .rows
-        .entries()
-        .iter()
-        .find(|entry| &entry.key == todo)
-        .and_then(|entry| Group::of_term(in_force(entry.spec(), prodrome::fpl::instant_of(at)))))
 }
 
 /// The refusal of the value `text` of `--snapshot-of`, which names the todo
@@ -813,6 +795,7 @@ fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome
     let mut last = None;
     for event in write(
         reading.rows.entries(),
+        reading.rows.stores(),
         at,
         &actor,
         &stamp.note,
@@ -887,9 +870,16 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let todo = TodoId::new(id)?;
             let at = price::instant(stamp.at.as_deref())?;
             let writable = require_known(&store, &todo, at)?;
+            let reading = read(&store, at, Others::none())?;
+            let entry = reading
+                .rows
+                .entries()
+                .iter()
+                .find(|entry| entry.key == todo)
+                .ok_or_else(|| Error::NoSuchTodo(todo.clone()))?;
             let (stated, others) = stated(
                 &store,
-                &todo,
+                &goal::spec_of(entry, prodrome::fpl::instant_of(at))?,
                 price,
                 &removal.without,
                 &writable,
@@ -902,8 +892,19 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 )
             })?;
             let actor = actor_of(stamp)?;
-            let revised =
-                mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(&stamp.note))?;
+            let note = stated.noted(&stamp.note);
+            let revised = match &stated {
+                Stated::Group(group) => {
+                    mk_spec_revised(id, at, &actor, group.term().clone(), &note)?
+                }
+                Stated::Priority(_)
+                | Stated::Deadline(_)
+                | Stated::As(_)
+                | Stated::MostUrgentOf(_)
+                | Stated::Call(_)
+                | Stated::Snapshot(_)
+                | Stated::Term(_) => goal::revised(entry, stated.term()?, at, &actor, &note)?,
+            };
             admit(
                 &store,
                 &todo,
@@ -1063,7 +1064,7 @@ fn add(
     let actor = actor_of(stamp)?;
 
     let created = mk_created(id, at, &actor, body, &stamp.note)?;
-    let (stated, others) = stated(store, &todo, price_args, &[], &writable, at, with)?;
+    let (stated, others) = stated(store, &mk_absent(), price_args, &[], &writable, at, with)?;
     let (priced, warnings) = match stated {
         Some(stated) => {
             let priced = mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(""))?;

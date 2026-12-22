@@ -140,7 +140,7 @@ fn migrates(percents: &[u8], moves: &[Vec<usize>]) -> Result<(), TestCaseError> 
     prop_assert_eq!(count(&said, "effects in force after"), 0);
     prop_assert_eq!(count(&said, "goals before"), goals.len());
     prop_assert_eq!(count(&said, "goals after"), goals.len());
-    prop_assert_eq!(count(&said, "goals with a judged row"), goals.len());
+    prop_assert_eq!(count(&said, "goals with an own reading"), goals.len());
     Ok(())
 }
 
@@ -759,6 +759,7 @@ fn retimes(course: &Course, first: Option<u8>, second: Option<u8>) -> Result<(),
         let reading = read(&opened, now, Others::none()).expect("the store reads");
         written = write(
             reading.rows.entries(),
+            reading.rows.stores(),
             now,
             "ada",
             "",

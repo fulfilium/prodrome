@@ -3,9 +3,9 @@
 //!
 //! A goal is a todo whose spec is a group (SPEC §5, GROUP). A link adds the
 //! todo as a member of the group of the goal, with the offset that
-//! [`offset_of`] computes from the move. A goal that was a leaf keeps its level
-//! as the judged row of the new group. The course of a
-//! todo is `Offset(p, Flat(0))`, where `p` is the percent of the todo. With a
+//! [`offset_of`] computes from the move. A goal that was a leaf keeps its spec,
+//! as it is, as the own reading of the new group ([`crate::goal`]). The course
+//! of a todo is `Offset(p, Flat(0))`, where `p` is the percent of the todo. With a
 //! deadline, the course is the translation of `Decay(0.98, p, deadline, lead)`.
 //!
 //! [`link`] writes a course only for a todo whose spec states none. It keeps
@@ -16,10 +16,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::{instant_of, FplError, Instant};
-use prodrome_data::level::Level;
 use prodrome_data::literal::{Datetime, ProdromeError};
+use prodrome_fpl::fpl::{Links as Linking, Stores};
 use prodrome_fpl::plan::translate;
-use prodrome_term::fpl::{delta_from_hours, mk_decay, mk_flat};
+use prodrome_term::fpl::{delta_from_hours, mk_absent, mk_decay, mk_flat};
 use prodrome_term::term::{Closed, KernelF, Term, TermF};
 use prodrome_todo::event::{
     mk_effects_revised, mk_spec_revised, Bound, Effects, Move, TodoEvent, TodoId,
@@ -27,6 +27,8 @@ use prodrome_todo::event::{
 use prodrome_todo::group::{Edge, Group, Referent, ALL_OF};
 use prodrome_todo::payload::Payload;
 
+use crate::fold;
+use crate::goal::{self, candidates, levels, spec_of};
 use crate::groups::in_force;
 use crate::view::Entry;
 
@@ -69,8 +71,8 @@ pub struct Links<P> {
     pub events: Vec<TodoEvent<P>>,
     /// The number of goal memberships written.
     pub written: usize,
-    /// The number of percents and judged levels that the writer chose, because
-    /// the store held none.
+    /// The number of percents and of levels of goals that the writer chose,
+    /// because the store held none.
     pub defaulted: usize,
     /// The number of movers that are no goal and whose spec is a course. The
     /// writer keeps each of them as it is.
@@ -118,9 +120,10 @@ fn moves(effects: &Effects) -> Vec<(&TodoId, Move)> {
     }
 }
 
-/// The offset of the link that replaces the move `mv` of a goal that a person
-/// judges at `judged`. The move raises the goal to `x` with likelihood `q`.
-/// The lift is `q·max(0, x − judged)/(1 − judged)`, and 0 where `judged` is 1.
+/// The offset of the link that replaces the move `mv` of a goal whose own
+/// reading has the level `judged` at the write. The move raises the goal to
+/// `x` with likelihood `q`. The lift is `q·max(0, x − judged)/(1 − judged)`,
+/// and 0 where `judged` is 1.
 /// The offset is `1 − lift`. A todo of this offset reads `1 − lift·(1 − v)` to
 /// its goal where the todo reads `v`. A cost (`AtMost`) and a target at or
 /// below `judged` lift nothing, and give the offset 1.
@@ -136,7 +139,8 @@ pub fn offset_of(judged: f64, mv: &Move) -> f64 {
 }
 
 /// The events that write the effects `effects` of the todo `todo`, read at
-/// `at`.
+/// `at`. `stores` is the set that the rows were read against: it gives the
+/// level of each goal at `at`.
 ///
 /// If the rows hold no effects in force, the events are the links and the
 /// course of `link`, and none of them is an `EffectsRevised`. After the
@@ -149,6 +153,7 @@ pub fn offset_of(judged: f64, mv: &Move) -> f64 {
 /// that the rows do not hold; a term or an event that its constructor refuses.
 pub fn write<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
+    stores: &Stores,
     at: Datetime,
     actor: &str,
     note: &str,
@@ -167,7 +172,7 @@ pub fn write<P: Payload>(
     let movers = [Mover { todo, effects }];
     match costs(&movers) {
         0 => {
-            let mut events = link(rows, at, actor, note, &movers)?.events;
+            let mut events = link(rows, stores, at, actor, note, &movers)?.events;
             let [mover] = &movers;
             events.extend(retimed(rows, at, actor, note, mover)?);
             Ok(events)
@@ -194,7 +199,7 @@ enum Own {
 }
 
 /// The own course that the spec `spec` states, read at `now`.
-fn own_of(spec: &Term, now: Instant) -> Own {
+fn course_of(spec: &Term, now: Instant) -> Own {
     let spec = in_force(spec, now);
     if Group::of_term(spec).is_some() {
         return Own::Group;
@@ -221,10 +226,15 @@ fn own_of(spec: &Term, now: Instant) -> Own {
 }
 
 /// The deadline of the own course of a todo at `at`: `None` where the todo has
-/// no course with a deadline.
+/// no course with a deadline, and where concurrent writers wrote several specs.
+/// The work linked to the todo does not change it.
 #[must_use]
 pub fn deadline_of<P: Payload>(entry: &Entry<TodoEvent<P>>, at: Datetime) -> Option<Instant> {
-    match own_of(entry.spec(), instant_of(at)) {
+    let now = instant_of(at);
+    let [spec] = candidates(entry, now)[..] else {
+        return None;
+    };
+    match course_of(&goal::own_of(spec), now) {
         Own::Due { deadline, .. } => Some(deadline),
         Own::Group | Own::Unpriced | Own::Open { .. } | Own::Other => None,
     }
@@ -250,7 +260,7 @@ fn retimed<P: Payload>(
     {
         return Ok(None);
     }
-    let percent = match (own_of(entry.spec(), now), &mover.effects) {
+    let percent = match (course_of(&spec_of(entry, now)?, now), &mover.effects) {
         (Own::Open { percent }, Effects::Due { .. })
         | (Own::Due { percent, .. }, Effects::Open { .. }) => percent,
         (
@@ -275,14 +285,16 @@ fn retimed<P: Payload>(
     )?))
 }
 
-/// The links of `movers`, read at `at`: for each goal that they move, the
-/// revised spec of the goal, and for each mover that is no goal, its course.
+/// The links of `movers`, read at `at` against `stores`: for each goal that
+/// they move, the revised spec of the goal, and for each mover that is no
+/// goal, its course.
 ///
 /// # Errors
 ///
 /// A goal that the store does not hold, or a term that its constructor refuses.
 pub fn link<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
+    stores: &Stores,
     at: Datetime,
     actor: &str,
     note: &str,
@@ -297,23 +309,31 @@ pub fn link<P: Payload>(
         }
     }
 
+    let mut linking = Linking::new(stores);
     let mut events = Vec::new();
     let mut written = 0;
     let mut defaulted = 0;
     for (goal, edges) in &members {
         let entry = find(goal).ok_or_else(|| Refused::NoSuchTodo((*goal).clone()))?;
         written += edges.len();
-        let base = match Group::of_term(in_force(entry.spec(), now)) {
+        let spec = spec_of(entry, now)?;
+        let base = match Group::of_term(&spec) {
             Some(group) => group,
-            None => {
-                let judged = entry.value().ok().flatten().unwrap_or_else(|| {
-                    defaulted += 1;
-                    DEFAULT_PERCENT
-                });
-                Group::of_judged(ALL_OF, judged)?
+            None if spec == mk_absent() => {
+                defaulted += 1;
+                Group::of_own(ALL_OF, mk_flat(DEFAULT_PERCENT)?)?
             }
+            None => Group::of_own(ALL_OF, spec)?,
         };
-        let judged = base.judged().map_or(0.0, Level::get);
+        let judged = if *base.own() == mk_absent() {
+            0.0
+        } else {
+            let home = fold::prodrome_of(entry.genesis.as_ref());
+            levels(&mut linking, base.own(), &home)(now).unwrap_or_else(|| {
+                defaulted += 1;
+                DEFAULT_PERCENT
+            })
+        };
         let group = base.with(
             edges
                 .iter()
@@ -341,7 +361,7 @@ pub fn link<P: Payload>(
         let Some(entry) = find(&mover.todo) else {
             continue;
         };
-        match own_of(entry.spec(), now) {
+        match course_of(&spec_of(entry, now)?, now) {
             Own::Unpriced => {
                 defaulted += 1;
                 let lead = lead_of(entry, &mover.effects);
@@ -378,8 +398,10 @@ pub fn goals_of<P: Payload>(
     let member = Referent::Here(todo.clone());
     rows.iter()
         .filter(|entry| {
-            Group::of_term(in_force(entry.spec(), now))
-                .is_some_and(|group| group.edges().iter().any(|edge| edge.member == member))
+            candidates(entry, now)
+                .into_iter()
+                .filter_map(Group::of_term)
+                .any(|group| group.edges().iter().any(|edge| edge.member == member))
         })
         .map(|entry| entry.key.clone())
         .collect::<BTreeSet<_>>()

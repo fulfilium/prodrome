@@ -14,7 +14,9 @@
 //! open reads 1, as the price of a resolved todo is a flat 1.0 in the fold.
 //! An open situation reads its function at the instant of the reading, and
 //! an open situation whose function does not link at that instant is not
-//! counted in the tree. Each open todo that is not a situation or a group is
+//! counted in the tree. The own reading of a group ([`Group::own`]) is read in
+//! the store of the group, at each instant at which the plan reads the tree,
+//! and no action moves it. Each open todo that is not a situation or a group is
 //! an action with the effects in force of its effects register, and it has a
 //! price.
 //!
@@ -24,16 +26,17 @@
 use std::collections::BTreeMap;
 
 use prodrome_data::instant::FplError;
-use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
+use prodrome_fpl::fpl::{Env, Instant, Lack, Links, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
 pub use prodrome_fpl::plan::{Anchors, Gap, Step};
-use prodrome_term::fpl::mk_absent;
+use prodrome_term::fpl::{mk_absent, mk_flat, mk_piecewise};
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{TodoEvent, TodoId};
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
 use crate::fold;
+use crate::goal;
 use crate::view::Entry;
 
 mod anchors;
@@ -95,24 +98,23 @@ impl Shape {
         }
     }
 
-    /// The tree as one term: each subgroup stands in the place of the
-    /// reference to it, and a loop and a lack read `∅`. The references that
-    /// remain name the todos that are not groups, each as [`kernel::leaf`]
-    /// names it.
-    ///
-    /// # Errors
-    ///
-    /// A term that a smart constructor refuses.
-    pub fn term(&self) -> Result<Term, FplError> {
+    /// The tree as the kernel reads it at `now`: each subgroup stands in the
+    /// place of the reference to it, and a loop and a lack read `∅`. The own
+    /// reading of each group stands as its level at each instant of the
+    /// horizon. The references that remain name the todos that are not
+    /// groups, each as [`kernel::leaf`] names it.
+    fn term(&self, links: &mut Links<'_>, now: Instant) -> Result<Term, FplError> {
         match self {
             Shape::Leaf(at) => kernel::leaf(&key_of(at)),
             Shape::Loop(_) | Shape::Lacking(_) => Ok(mk_absent()),
-            Shape::Group { group, members, .. } => group.term_with(
-                members
+            Shape::Group { at, group, members } => {
+                let own = sampled(goal::levels(links, group.own(), &at.0), now)?;
+                let members = members
                     .iter()
-                    .map(Shape::term)
-                    .collect::<Result<Vec<_>, _>>()?,
-            ),
+                    .map(|member| member.term(links, now))
+                    .collect::<Result<Vec<_>, _>>()?;
+                group.term_with(own, members)
+            }
         }
     }
 
@@ -137,6 +139,18 @@ impl Shape {
             }
         }
     }
+}
+
+/// The function `level` as a term that a plan at `now` reads: the level at
+/// each instant of the horizon, and `Absent` where there is none. A plan reads
+/// its tree at no other instant.
+fn sampled(level: impl Fn(Instant) -> Option<f64>, now: Instant) -> Result<Term, FplError> {
+    let at = |instant| level(instant).map_or_else(|| Ok(mk_absent()), mk_flat);
+    let pieces = kernel::horizon(now)
+        .into_iter()
+        .map(|instant| Ok((instant, at(instant)?)))
+        .collect::<Result<BTreeMap<_, _>, FplError>>()?;
+    mk_piecewise(at(now)?, pieces.into_iter().collect())
 }
 
 /// The groups of a set of stores, the price of each open todo under an
@@ -311,6 +325,7 @@ struct World<'a> {
     state: moves::State,
     env: Env,
     envs: Vec<(Prodrome, &'a Env)>,
+    against: &'a Stores,
     now: Instant,
 }
 
@@ -331,6 +346,7 @@ impl<'a> World<'a> {
                 .members()
                 .map(|(prodrome, member)| (prodrome.clone(), &member.env))
                 .collect(),
+            against,
             now,
         })
     }
@@ -348,9 +364,10 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The tree below `at` as the kernel reads it.
-    fn tree_of(&self, at: &Located) -> Result<Expanded, FplError> {
-        let term = shape(&self.groups, at, &mut Vec::new()).term()?;
+    /// The tree below `at` as the kernel reads it. `links` holds the links
+    /// that the trees of one reading share.
+    fn tree_of(&self, links: &mut Links<'a>, at: &Located) -> Result<Expanded, FplError> {
+        let term = shape(&self.groups, at, &mut Vec::new()).term(links, self.now)?;
         Ok(expand(&term, Bodies::none(), LIMIT))
     }
 
@@ -358,7 +375,7 @@ impl<'a> World<'a> {
     /// the kernel ([`Objective::prices_of`]). An action in conflict is also
     /// priced once for each of its other candidates, and has the least price.
     fn prices(&self, objective: &Located) -> Result<BTreeMap<Located, f64>, FplError> {
-        let tree = self.tree_of(objective)?;
+        let tree = self.tree_of(&mut Links::new(self.against), objective)?;
         let none = kernel::Plan::new();
         let objective = self.objective(&tree, &self.state.actions);
         let keys: Vec<kernel::Key> = self.state.priced.iter().map(key_of).collect();
@@ -381,7 +398,7 @@ impl<'a> World<'a> {
     /// [`Objective::gaps`] under the empty plan, by the todo of each
     /// situation.
     fn gaps(&self, objective: &Located, step: Step) -> Result<BTreeMap<Located, Gap>, FplError> {
-        let tree = self.tree_of(objective)?;
+        let tree = self.tree_of(&mut Links::new(self.against), objective)?;
         let gaps = self
             .objective(&tree, &self.state.actions)
             .gaps(&kernel::Plan::new(), step);
@@ -392,9 +409,10 @@ impl<'a> World<'a> {
 
     fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {
         let none = kernel::Plan::new();
+        let mut links = Links::new(self.against);
         let mut readings = BTreeMap::new();
         for at in self.groups.nodes() {
-            let tree = self.tree_of(at)?;
+            let tree = self.tree_of(&mut links, at)?;
             readings.insert(
                 at.clone(),
                 self.objective(&tree, &self.state.actions).value(&none),

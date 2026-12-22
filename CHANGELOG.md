@@ -8,6 +8,27 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: a goal keeps its own reading beside the work linked to it
+
+- **A goal whose level is measured can hold linked todos.** A `Group` holds
+  an own reading, which is any term, in place of a judged level. A `Flat` is the
+  level that a person judges. A `Curve`, a `Decay` or a computed form is
+  stored as it is, where a link evaluated it once and stored the number. A
+  goal that loses its links reads as its own reading (law 244). The stored form
+  of a group with a `Flat` does not change (law 246).
+- **A new own reading keeps the links.** `prodrome::goal::revised` gives the
+  event that sets the own reading of a goal and keeps its members, and
+  `goal::spec_of` reads the two halves of a goal, also of a goal in conflict
+  (law 245). `goal::levels` gives the level of a goal as a function of the
+  instant. Each price option of `prodrome revise` (`--priority`,
+  `--deadline`, `--as`, `--call`, `--snapshot-of`, `--term`) now keeps the
+  members of a group, and `--all-of` on a todo with a price keeps the price.
+- **Changed calls.** `Group::own`, `of_own` and `with_own` take the place of
+  `judged`, `of_judged` and `judging`. `link::write` and `link::link` also take
+  the set of stores (`Rows::stores`). `plan::horizon` gives the instants at
+  which a plan is read. `docs/UPGRADING.md` entry 11 lists each change and the
+  steps.
+
 ### Added: answers kept by the heads they read
 
 - **`prodrome::answers`.** A table of answers of named pure functions. An
@@ -24,14 +45,13 @@ constructor's fields never change, in any release.
   falls to p at the deadline and reads p after it, and a done todo reads 1.
   A store with no effects in force now prices each todo by its course, where
   it priced each todo at 1 (law 230 to 233).
-- **A goal reads its judged level beside one mean of its links.** `Group`
-  holds a `judged` level (law 234). A goal with a judged row is the mean of
-  `Flat(J)` and one inner mean of its links, each link under an offset
-  (laws 237 to 240). The judged level keeps half of the weight, so the level
+- **A goal reads its own reading beside one mean of its links.** A goal that
+  a person judges at J is the mean of `Flat(J)` and one inner mean of its
+  links, each link under an offset (laws 234 and 237 to 240). The own reading
+  keeps half of the weight, so the level
   of the goal stays in a band that does not depend on the number of links.
   `prodrome effects` writes a link and a percent in a store with no effects
-  in force, and `prodrome revise --priority` on a goal with members revises
-  the judged row. Each link has the offset `1 - lift`, where the lift comes
+  in force. Each link has the offset `1 - lift`, where the lift comes
   from the move that the link replaces (law 241).
 - **New verb `prodrome migrate-links`.** It moves each effect in force to a
   link and prints counts (law 235). `docs/UPGRADING.md` entry 10 describes

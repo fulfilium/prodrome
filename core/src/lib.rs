@@ -149,6 +149,7 @@
 //!   members, and its rule in words (§7.6)
 //! - `groups`: the groups of a fold, its root, and the price of each open
 //!   todo against the root (§7.6)
+//! - `goal`: the own reading of a goal beside the work linked to it (§7.6)
 //! - `event`: event kinds, envelopes and hashing (§3, §4)
 //! - `genesis`, `change`, `snapshot`: objects of a prodrome (§3)
 //! - `sign`: signatures, keys and their proof (§3, §5)
@@ -196,7 +197,7 @@ pub struct Readme;
 // schema, from `prodrome-reading`, at the paths that a program has always
 // named.
 pub use prodrome_reading::{
-    context, fold, groups, join, link, names, schema, sides, todo, view, waits, words,
+    context, fold, goal, groups, join, link, names, schema, sides, todo, view, waits, words,
 };
 
 // The terms of FPL, from `prodrome-term`, and the evaluator, from

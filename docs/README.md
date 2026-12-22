@@ -98,6 +98,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-sealed-slots.md`](design-sealed-slots.md): a design for content
   sealed under a key of its own, the key's lifetime, a reseal under a new
   key, and an erasure that destroys the key and leaves a husk.
+- [`design-measured-goals.md`](design-measured-goals.md): a design in which a
+  goal holds its own reading, a term, beside the todos linked to it, so that
+  a measured goal can hold linked work.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.

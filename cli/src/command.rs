@@ -322,8 +322,8 @@ pub enum Command {
     /// For each todo with effects in force, the verb adds the todo as a member
     /// of each goal that it moved, writes the course of the todo from its
     /// percent (0.5 where the store holds none), and writes an
-    /// `EffectsRevised` with no move. A goal that is no group keeps its level as
-    /// the judged row of its group, and the todos are the members of one
+    /// `EffectsRevised` with no move. A goal that is no group keeps its price
+    /// as the own reading of its group, and the todos are the members of one
     /// nested mean. Each link has the offset `1 - lift`, where the lift comes
     /// from the done level and the likelihood of the move. The verb drops the
     /// missed levels. It refuses a store with a cost move (`AtMost`). It
@@ -651,8 +651,10 @@ pub struct Price {
     /// counts most (a mean of exponent -4, or the exponent of `--exponent`).
     /// On `revise`, the todos are added to the group that the todo is now,
     /// and a member that the group holds takes the new `--weight` and
-    /// `--offset`. On a todo that is not a group, the group holds only these
-    /// members. `list` prices every todo against the one group that no group
+    /// `--offset`. On a todo that is not a group, the price that the todo has
+    /// becomes the own reading of the group, beside these members. Every other
+    /// price option changes only the own reading, and the members stay.
+    /// `list` prices every todo against the one group that no group
     /// names, the root.
     #[arg(
         long = "all-of",

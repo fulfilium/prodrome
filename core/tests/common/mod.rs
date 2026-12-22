@@ -760,6 +760,15 @@ pub fn seal<E: prodrome::schema::Schema, Pol: prodrome::policy::Policy<E>>(
 /// A log as the chain a single writer builds: each object sealed on the one
 /// before, so the node's parents are real and its name is its own hash.
 pub fn chain_of(log: &[Event]) -> Vec<prodrome::registers::Node<TodoEvent<Todo>>> {
+    sealed_chain(log)
+        .into_iter()
+        .collect::<prodrome::dag::Dag<TodoEvent<Todo>>>()
+        .nodes()
+        .expect("a chain")
+}
+
+/// The objects of [`chain_of`], each under its name, the last one the tip.
+pub fn sealed_chain(log: &[Event]) -> Vec<(Hash, Envelope<TodoEvent<Todo>>)> {
     let mut prev: Option<Hash> = None;
     let mut objects = Vec::with_capacity(log.len());
     for event in log {
@@ -769,10 +778,6 @@ pub fn chain_of(log: &[Event]) -> Vec<prodrome::registers::Node<TodoEvent<Todo>>
         objects.push((name, envelope));
     }
     objects
-        .into_iter()
-        .collect::<prodrome::dag::Dag<TodoEvent<Todo>>>()
-        .nodes()
-        .expect("a chain")
 }
 
 /// A log's one prodrome, folded from the chain its writer built.

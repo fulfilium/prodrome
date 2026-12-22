@@ -1586,8 +1586,8 @@ environment, the specs and the function of a todo do not depend on it. A
 writer that the policy does not bind is a claim, as for the other registers
 (§5).
 
-**The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
-over references to the todos of its store, and a todo is NAMED by each group
+**The context of a todo.** A GROUP (§7.6) is a todo whose spec in force is a
+`Mean` that holds references to todos, its members, and a todo is NAMED by each group
 that holds a reference to it. The PARENTS of a todo at the instant `t` are
 the groups that name it, and the situations (§7.6) that the effects in force
 of the todo move, in each candidate of a conflict. A situation is a todo, so
@@ -3139,11 +3139,47 @@ holds. It does not change `B`, `φ` or the level at the present.
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 todos, its members. A member is a `Ref` to a todo of the store of the group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
-under an `Offset` with `δ` in `[0, 1]`. A group with a judged row has two
-members: `Flat(J)`, and one nested `Mean` with the same exponent that holds the
-references (laws 237 to 240). A group with no judged row holds the references
-as its members. The weight of the member is the
-weight of its row, and its offset is `δ`. The reference of a member that is
+under an `Offset` with `δ` in `[0, 1]`. The weight of the member is the
+weight of its row, and its offset is `δ`.
+
+A group is a pair of two halves: its OWN READING, a term, and its EDGES, the
+list of its members with their weights and offsets. The own reading is what
+the group reads apart from its members: a level that a person judges, a
+`Flat`, or any other term, such as a `Curve` over a measured number. A group
+with the exponent `p` is stored in one of three forms:
+
+| The halves | The stored term |
+|---|---|
+| edges, and the own reading `Absent` | `Mean(edges, p)` |
+| edges, and the own reading `t` | `Mean([(1, t), (1, Mean(edges, p))], p)` |
+| no edge, and the own reading `t` | `Mean([(1, t)], p)` |
+
+Where `t` is itself a reference to a todo, the third form would be the first
+form, so it is stored as `Mean([(1, t), (1, Absent)], p)`. A reader takes a
+term for a group only where the term is one of these forms, with the weight 1
+where the table shows it, and with one exponent. The forms use only constructors of
+release 0.13.0. An older reader reads each stored form, and it gives the same
+value to the term. Where `t` is not a `Flat`, an older reader does not take
+the term for a group, so it lists the todo as a todo with a price of its own.
+
+The LEVEL of a goal is the value of its own reading, a function of the
+instant. A program that shows one level shows the level at the instant that it
+shows. The plan reads the own reading at each instant of the horizon, against
+the set of stores. No action moves it, also where it refers to a situation
+that an action moves (law 246). A write that needs one number, the offset of a
+link (law 241), reads the level at the instant of the write.
+
+A write that changes one half of a goal states the whole spec, and it copies
+the other half from the spec in force (law 245). Two writers that do not see
+each other write two candidates of the `spec` register, so the todo is in
+conflict and reads the `Least` of the two (§5). The next write states what all
+candidates state: the own reading is the `Least` of the own readings of the
+candidates, and the edges are the edges of every candidate. Where two
+candidates name one member, the edge of the first candidate stays. So a link
+that one writer removed comes back, where the other writer did not see the
+removal. The exponent is the exponent of the first candidate that is a group.
+
+The reference of a member that is
 a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
 its own member, at any depth, also across stores, reads `∅` in its own place.
@@ -3216,7 +3252,7 @@ functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206 and 210 to 220.
+198, 199, 202 to 206, 210 to 220 and 244 to 246.
 
 ## 8. Types an implementation must have
 
@@ -6171,11 +6207,12 @@ A todo's *course* reads
 how bad it is that the todo stays open: the percent p for a plain todo,
 `translate` of a `Decay` for a todo with a deadline, and 1 for a done todo.
 A *link* is a reference to a todo, with an offset d, in the inner mean of a
-goal that has a judged row. Such a goal with the exponent p reads
+goal that has an own reading. Where the own reading is a judged level, `Flat(J)`,
+the goal with the exponent p reads
 `M_p([Flat(J), M_p([Offset(d_1, Ref t_1), ..., Offset(d_n, Ref t_n)])])`,
-with every weight 1. The judged level J keeps half of the weight, and the
+with every weight 1. The own reading keeps half of the weight, and the
 linked todos share the other half. A link reads `m = d + (1 - d) x` where x is
-the value of the todo. A group with no judged row holds its links as plain
+the value of the todo. A group with no own reading holds its links as plain
 members. The price of a todo is the value of the plan with the todo's course set to done, divided by
 the value as it is. A todo moves only itself, with likelihood 1.
 
@@ -6198,14 +6235,14 @@ the value as it is. A todo moves only itself, with likelihood 1.
     gain of a missed todo is 0 and its price is 1.
     `own_fulfillment.rs::law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent`.
 
-234. **A group of one judged row reads the row.** The group whose only member
-    is `Flat(l)` reads `l`. The judged row is a member of the outer mean, and
+234. **A goal with a judged level and no link reads the level.** The group
+    `Mean([(1, Flat(l))], p)` reads `l`. The judged row is a member of the outer mean, and
     the value of a goal does not fall as the todos linked to it are done.
     `own_fulfillment.rs::law_234_a_goal_moves_toward_its_judged_row_as_todos_are_done`.
 
 235. **`migrate-links` replaces effects by links.** It writes one link for
     each move in force, each with the offset d of law 241, links each todo that had effects, leaves no effects
-    in force, keeps the goals, and keeps one judged row in each goal. No
+    in force, keeps the goals, and keeps the own reading of each goal. No
     level above a leaf is a typed "at least". A todo that is a group and also
     moves goals stays that group with all its members, and it gets only links
     into the goals that it moved. For each todo that is no group, the spec in
@@ -6271,6 +6308,41 @@ the value as it is. A todo moves only itself, with likelihood 1.
     tables that hold the same answers, however they arrived, give the same
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
+
+Laws 244 to 246 are the two halves of a goal (§7.6): its own reading, a term,
+and its edges. The own reading `t` of a law is any term that is no group,
+because a term that is a group states both halves.
+
+244. **A goal that loses its links reads as its own reading.** For each term
+    `t` other than `Absent`, a goal of the own reading `t` that gets links and
+    loses them all is the goal that it was. Its own reading is `t`, and at each
+    instant it reads what a `Mean` of the one member `t` reads: `max(0.001,
+    t)`, up to the rounding of the `Mean`, and `∅` where `t` reads `∅`.
+    `goal.rs::law_244_a_goal_that_loses_its_links_reads_as_its_own_reading`.
+
+245. **To set the own reading and to link work commute.** Each write changes
+    one half of the goal and leaves the other as it is. After any sequence of
+    writes, the own reading is the last one that a writer set, and the members
+    are those that the links and the removals alone leave. The law holds for
+    the edges as values. The offset that a writer computes from a move (law
+    241) depends on the level at the instant of the write. Where one writer
+    sets the own reading and another links a todo, and neither sees the other,
+    the next write keeps the link and the `Least` of the two own readings. A
+    writer who sets a term that is itself a group states both halves, so the
+    term becomes the whole spec.
+    `goal.rs::law_245_setting_the_own_reading_and_linking_commute`,
+    `goal.rs::law_245_each_half_of_a_goal_depends_only_on_its_own_writes`,
+    `goal.rs::law_245_two_writers_at_once_lose_neither_half`,
+    `goal.rs::law_245_a_term_that_is_a_group_states_both_halves`.
+
+246. **A judged level is the constant case of an own reading.** A goal with
+    the own reading `Flat(J)` is stored as laws 237 to 241 state. For any own
+    reading, the plan reads the goal between the least and the greatest of
+    what it reads with the constants that the own reading has at the instants
+    of the horizon. So an own reading that has the level J at each of them is
+    read as `Flat(J)`.
+    `goal.rs::law_246_a_constant_own_reading_is_the_flat_row_of_the_group`,
+    `goal.rs::law_246_the_plan_reads_the_own_reading_as_its_level_at_each_day`.
 
 ## 10. Non-goals
 

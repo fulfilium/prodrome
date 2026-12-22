@@ -51,6 +51,7 @@ mod fpl_vectors;
 mod frontier;
 mod frontier_reach;
 mod fuzz;
+mod goal;
 mod group;
 mod husk;
 mod join;

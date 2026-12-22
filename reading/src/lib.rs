@@ -14,6 +14,9 @@
 //!   of each open todo under an objective, a group of any store.
 //!   [`groups::Groups`] reads the groups, the groups above each todo and the
 //!   root of each store from the terms in force alone.
+//! - Goal: [`goal::spec_of`] reads the spec of a goal as its writer wrote it,
+//!   and [`goal::revised`] changes the own reading of a goal and keeps the
+//!   work linked to it.
 //! - Write: [`link::write`] gives the events that write the effects of a todo as a
 //!   link and a course, and [`link::movers`] reads the effects in force.
 //! - Context: [`context::context`] reads the entries on the groups above a todo
@@ -35,6 +38,7 @@
 pub mod context;
 mod declared;
 pub mod fold;
+pub mod goal;
 pub mod groups;
 pub mod join;
 pub mod link;

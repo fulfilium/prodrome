@@ -1,5 +1,6 @@
-//! The commands of entry 10 of `docs/UPGRADING.md`, run on a store that the
+//! The commands of entries 10 and 11 of `docs/UPGRADING.md`, run on a store that the
 //! build of the last release wrote with effects (`fixtures/effects-form/`).
+//! Entry 11 continues in the store of entry 10.
 //!
 //! This file holds one test, because the test changes the process's working
 //! directory, so that the commands name the copy.
@@ -12,7 +13,7 @@ use std::process::Command;
 const PAGE: &str = include_str!("../../docs/UPGRADING.md");
 
 #[test]
-fn every_command_of_entry_10_prints_what_the_page_shows_on_the_effects_store() {
+fn every_command_of_entries_10_and_11_prints_what_the_page_shows_on_the_effects_store() {
     let dir: PathBuf =
         std::env::temp_dir().join(format!("prodrome-upgrading-links-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -30,7 +31,7 @@ fn every_command_of_entry_10_prints_what_the_page_shows_on_the_effects_store() {
         .next()
         .expect("a start");
     let steps = console::steps(entry);
-    assert!(steps.len() >= 3, "the commands of the entry are read");
+    assert!(steps.len() >= 3, "the commands of the entries are read");
     console::check(&dir, &steps);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -215,7 +215,10 @@ group. On `revise`, it adds members to the group. The option `--offset`
 sets the least value that a member gives to its group, so the member cannot
 pull the group below that value. The option `--weight` sets how much a
 member counts beside the other members. Both options apply to each todo that
-the same `--all-of` names.
+the same `--all-of` names. A group can also have an own reading beside its
+members, such as a level that you judge or measure. The other price options of
+`revise`, such as `--priority` and `--term`, set the own reading, and the
+members stay.
 
 ```console
 $ prodrome init plan && cd plan

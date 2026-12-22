@@ -319,18 +319,6 @@ impl Stated {
         Ok(Stated::Priority(Percent::new("--priority", n)?))
     }
 
-    /// `--priority n` on a todo that is a group: the group with its judged
-    /// row at `n` percent, in place of the row that it holds, and with the
-    /// same members.
-    ///
-    /// # Errors
-    ///
-    /// A percentage above 100.
-    pub fn judge(group: &Group, n: u8) -> Result<Stated, Error> {
-        let percent = Percent::new("--priority", n)?;
-        Ok(Stated::Group(group.judging(percent.fulfillment())?))
-    }
-
     /// `--deadline day --start start --end end --lead-up-days lead_up_days`.
     ///
     /// # Errors
@@ -363,6 +351,8 @@ impl Stated {
     /// checks the value. A todo named twice is refused, in any two forms
     /// that name it, because the second `--as` changes nothing. `words`
     /// gives the names and the bodies that `--call` reads ([`Stated::call`]).
+    /// `held` is the spec that the todo holds now, and `Absent` where it holds
+    /// none: `--all-of` adds to it ([`Stated::group`]).
     /// `take` takes the snapshot of the target of `--snapshot-of`, which
     /// `resolve` gives first: it is where the command line reads the stores.
     ///
@@ -375,7 +365,7 @@ impl Stated {
     pub fn of(
         price: &Price,
         words: &Words<'_>,
-        base: Option<&Group>,
+        held: &Term,
         mut resolve: impl FnMut(&'static str, &str, Named) -> Result<Target, Error>,
         take: impl FnOnce(&str, Target) -> Result<Taken, Error>,
     ) -> Result<Option<Stated>, Error> {
@@ -394,7 +384,7 @@ impl Stated {
             return Stated::literal(text).map(Some);
         }
         if !price.all_of.is_empty() {
-            return Stated::group(price, base).map(Some);
+            return Stated::group(price, held).map(Some);
         }
         match (
             price.priority,
@@ -402,10 +392,7 @@ impl Stated {
             &price.priced_as[..],
             price.call.as_deref(),
         ) {
-            (Some(n), _, _, _) => match base {
-                Some(group) => Stated::judge(group, n).map(Some),
-                None => Stated::priority(n).map(Some),
-            },
+            (Some(n), _, _, _) => Stated::priority(n).map(Some),
             (None, Some(day), _, _) => {
                 Stated::deadline(day, price.start, price.end, price.lead_up_days).map(Some)
             }
@@ -434,19 +421,20 @@ impl Stated {
         }
     }
 
-    /// `--all-of`: the group that holds the members of `base`, the group that
-    /// the todo is now, and the todos that the command names, each with the
-    /// `--weight` and the `--offset` of the command. The exponent is the
-    /// `--exponent` of the command, else the exponent of `base`. Where the
-    /// todo is no group, `base` is `None`, and the group holds only the named
-    /// todos, with the rule "all of" where the command gives no exponent.
+    /// `--all-of`: the group that holds the members of `held`, the spec
+    /// that the todo holds now, and the todos that the command names, each with
+    /// the `--weight` and the `--offset` of the command. The exponent is the
+    /// `--exponent` of the command, else the exponent of `held`. Where `held`
+    /// is no group, it becomes the own reading of the group, and the members
+    /// are only the named todos, with the rule "all of" where the command gives
+    /// no exponent.
     ///
     /// # Errors
     ///
     /// A todo id that is no id, a todo named twice, a weight that is not
     /// finite and above 0, an offset outside `[0, 1]`, and an exponent
     /// outside `[-32, 0]`.
-    pub fn group(price: &Price, base: Option<&Group>) -> Result<Stated, Error> {
+    pub fn group(price: &Price, held: &Term) -> Result<Stated, Error> {
         let edges = price
             .all_of
             .iter()
@@ -458,12 +446,13 @@ impl Stated {
                 })
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        let group = match (base, price.exponent) {
+        let group = match (Group::of_term(held), price.exponent) {
             (Some(base), None) => base.with(edges),
             (Some(base), Some(exponent)) => base
                 .with(edges)
                 .and_then(|group| group.with_exponent(exponent)),
-            (None, exponent) => Group::new(exponent.unwrap_or(ALL_OF), edges),
+            (None, exponent) => Group::new(exponent.unwrap_or(ALL_OF), edges)
+                .and_then(|group| group.with_own(held.clone())),
         };
         group.map(Stated::Group).map_err(|why| {
             let flag = match price.exponent {
@@ -476,17 +465,16 @@ impl Stated {
         })
     }
 
-    /// `--without`: the group `base`, the group that the todo is now,
-    /// without the todos that the command names. Where the todo is no group,
-    /// `base` is `None`.
+    /// `--without`: the group `held`, the spec that the todo holds now,
+    /// without the todos that the command names.
     ///
     /// # Errors
     ///
     /// A todo that is no group, a todo id that is no id, and a refusal of
     /// [`Group::without`].
-    pub fn without(without: &[String], base: Option<&Group>) -> Result<Stated, Error> {
+    pub fn without(without: &[String], held: &Term) -> Result<Stated, Error> {
         let flag = format!("--without {}", without.join(","));
-        let Some(base) = base else {
+        let Some(base) = Group::of_term(held) else {
             return Err(Error::Usage(format!(
                 "{flag}: the todo is not a group, so it has no member to take out; give --all-of to make it one"
             )));
@@ -1027,7 +1015,7 @@ pub fn iso(at: Datetime) -> String {
 mod tests {
     use super::*;
     use clap::Parser;
-    use prodrome::fpl::{print_term, Closed, Env, Instant};
+    use prodrome::fpl::{mk_absent, print_term, Closed, Env, Instant};
     use prodrome::term::{CurvePoint, Term};
     use proptest::prelude::*;
 
@@ -1111,7 +1099,7 @@ mod tests {
     }
 
     fn term_of(price: &Price) -> Result<Option<Term>, Error> {
-        Stated::of(price, &words(), None, resolve, take)?
+        Stated::of(price, &words(), &mk_absent(), resolve, take)?
             .map(|stated| stated.term())
             .transpose()
     }
@@ -1446,7 +1434,7 @@ mod tests {
                     ..price()
                 },
                 &words,
-                None,
+                &mk_absent(),
                 resolve,
                 take,
             )
@@ -1642,7 +1630,7 @@ mod tests {
         /// store are its genesis form.
         #[test]
         fn the_words_write_the_term_that_they_state(price in a_price()) {
-            let Ok(Some(stated)) = Stated::of(&price, &words(), None, resolve, take) else {
+            let Ok(Some(stated)) = Stated::of(&price, &words(), &mk_absent(), resolve, take) else {
                 // A refused value writes nothing, so it has no words.
                 return Ok(());
             };
@@ -1668,7 +1656,7 @@ mod tests {
             let mut argv = vec!["words".to_owned()];
             argv.extend(shell_words(&said));
             let parsed = Group::try_parse_from(argv).expect("the words parse");
-            let again = Stated::of(&parsed.price, &words(), None, resolve, take)
+            let again = Stated::of(&parsed.price, &words(), &mk_absent(), resolve, take)
                 .expect("the words are admitted")
                 .expect("the words state a price")
                 .term()

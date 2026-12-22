@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 
 use prodrome::event::TodoId;
 use prodrome::fpl::instant_of;
+use prodrome::fpl::mk_absent;
+use prodrome::goal::spec_of;
 use prodrome::group::Group;
-use prodrome::groups::in_force;
 use prodrome::link::{cleared, costs, link, movers, Refused, DEFAULT_PERCENT};
 
 use crate::command::Stamp;
@@ -47,7 +48,14 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
         .iter()
         .map(|mover| mover.effects.situations().len())
         .sum();
-    let links = link(before.rows.entries(), at, &actor, &stamp.note, &movers)?;
+    let links = link(
+        before.rows.entries(),
+        before.rows.stores(),
+        at,
+        &actor,
+        &stamp.note,
+        &movers,
+    )?;
     for event in links
         .events
         .into_iter()
@@ -57,18 +65,19 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
     }
     let after = read(store, at, Others::none())?;
     let now = instant_of(at);
-    let groups = |reading: &Reading| -> Vec<(TodoId, Group)> {
+    let groups = |reading: &Reading| -> Result<Vec<(TodoId, Group)>, Error> {
         reading
             .rows
             .entries()
             .iter()
-            .filter_map(|entry| {
-                Group::of_term(in_force(entry.spec(), now)).map(|group| (entry.key.clone(), group))
+            .filter_map(|entry| match spec_of(entry, now) {
+                Ok(spec) => Group::of_term(&spec).map(|group| Ok((entry.key.clone(), group))),
+                Err(why) => Some(Err(why.into())),
             })
             .collect()
     };
-    let goals_after = groups(&after);
-    let groups_before = groups(&before);
+    let goals_after = groups(&after)?;
+    let groups_before = groups(&before)?;
     let goals_before: BTreeSet<&TodoId> = groups_before
         .iter()
         .map(|(goal, _)| goal)
@@ -78,9 +87,9 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
         .iter()
         .flat_map(|(_, group)| group.edges().iter().map(|edge| edge.member.todo()))
         .collect();
-    let judged = goals_after
+    let own = goals_after
         .iter()
-        .filter(|(_, group)| group.judged().is_some())
+        .filter(|(_, group)| *group.own() != mk_absent())
         .count();
     let effects_after = after
         .rows
@@ -95,7 +104,7 @@ pub fn migrate(store: &Store, stamp: &Stamp) -> Result<Outcome, Error> {
         })
         .count();
     Ok(Outcome::said(format!(
-        "moves in force {moves}\nlinks written {}\ntodos with effects before {}\ntodos linked after {}\neffects in force after {effects_after}\ngoals before {}\ngoals after {}\nown courses kept {}\ntodos given the default {DEFAULT_PERCENT} {}\ngoals with a judged row {judged}",
+        "moves in force {moves}\nlinks written {}\ntodos with effects before {}\ntodos linked after {}\neffects in force after {effects_after}\ngoals before {}\ngoals after {}\nown courses kept {}\ntodos given the default {DEFAULT_PERCENT} {}\ngoals with an own reading {own}",
         links.written,
         movers.len(),
         linked.len(),

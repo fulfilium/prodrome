@@ -10,20 +10,22 @@
 //! a group, parses a term back into a group, and writes the group's rule as
 //! words.
 //!
-//! A group can also hold one judged row: the level that a person judges for
-//! the part of the group that no member covers. The row is a `Flat(level)`
-//! with weight 1. It names no todo, no todo moves it, and it has no gain.
-//! A group with a judged row is the `Mean` of the judged row and one inner
-//! `Mean` of the members, both of the group's exponent and the inner one with
-//! weight 1. The judged row keeps half the weight, and the members share the
-//! other half. A group with no judged row is the `Mean` of the members.
+//! A group is a pair: its own reading, a term, and its members, a list of
+//! edges. The own reading is the part of the group that no member covers: a
+//! level that a person judges, a `Flat`, or a term that computes the level
+//! from a measurement. It has no gain, and no todo moves it. A group reads
+//! the `Mean` of its own reading and one inner `Mean` of the members, both of
+//! the group's exponent and each row with weight 1, so the own reading
+//! keeps half the weight and the members share the other half.
+//!
+//! A group whose own reading is `Absent` is the `Mean` of the members alone,
+//! because a `Mean` does not count a row that reads `∅`.
 
 use std::fmt;
 
 use prodrome_data::event::TodoId;
 use prodrome_data::instant::FplError;
-use prodrome_data::level::Level;
-use prodrome_term::fpl::{mk_flat, mk_mean, mk_offset, mk_ref, mk_ref_in};
+use prodrome_term::fpl::{mk_absent, mk_mean, mk_offset, mk_ref, mk_ref_in, print_term};
 use prodrome_term::term::{KernelF, Member, Term, TermF};
 
 /// The exponent of the rule "all of": the weakest member counts most. A
@@ -113,22 +115,23 @@ impl Edge {
     }
 }
 
-/// A group: its members, its exponent, and the term that stores it.
+/// A group: its own reading, its members, its exponent, and the term that
+/// stores the three.
 ///
-/// The members are distinct. The constructor [`Group::new`] checks every
-/// field once, so that [`Group::term`] cannot fail. The judged row, where
-/// there is one, is the first row of the outer `Mean`, and the members, in the
-/// order of their edges, are the rows of the inner `Mean`.
+/// The members are distinct, and a group holds a member or an own reading
+/// other than `Absent`. Each constructor checks every field once, so that
+/// [`Group::term`] cannot fail.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group {
     exponent: f64,
-    judged: Option<Level>,
+    own: Term,
     edges: Vec<Edge>,
     term: Term,
 }
 
 impl Group {
-    /// The group with the exponent `exponent` over `edges`.
+    /// The group with the exponent `exponent` over `edges`, whose own
+    /// reading is `Absent`.
     ///
     /// # Errors
     ///
@@ -136,13 +139,21 @@ impl Group {
     /// and greater than 0, an offset outside `[0, 1]`, a member named
     /// twice, and no member.
     pub fn new(exponent: f64, edges: Vec<Edge>) -> Result<Group, FplError> {
-        Group::build(exponent, None, edges)
+        Group::build(exponent, mk_absent(), edges)
     }
 
-    /// The group with the exponent `exponent`, the judged row `judged`
-    /// where there is one, and the members `edges`. It holds at least one
-    /// row: a judged row or a member.
-    fn build(exponent: f64, judged: Option<Level>, edges: Vec<Edge>) -> Result<Group, FplError> {
+    /// The group with the exponent `exponent` that has the own reading `own`
+    /// and no member.
+    ///
+    /// # Errors
+    ///
+    /// Refuses the own reading `Absent`, an exponent outside `[-32, 0]`, and
+    /// a term that is too deep to stand in a group.
+    pub fn of_own(exponent: f64, own: Term) -> Result<Group, FplError> {
+        Group::build(exponent, own, Vec::new())
+    }
+
+    fn build(exponent: f64, own: Term, edges: Vec<Edge>) -> Result<Group, FplError> {
         distinct(&edges)?;
         for edge in &edges {
             if !(0.0..=1.0).contains(&edge.offset) {
@@ -156,44 +167,34 @@ impl Group {
             .iter()
             .map(|edge| edge.member.reference())
             .collect::<Result<Vec<_>, _>>()?;
-        let term = Group::term_over(exponent, judged, &edges, children)?;
+        let term = term_over(exponent, own.clone(), &edges, children)?;
         Ok(Group {
             exponent,
-            judged,
+            own,
             edges,
             term,
         })
     }
 
-    /// The group with the judged row `judged` in place of the row that this
-    /// group holds, or beside its members where it holds none. The members
-    /// and the exponent do not change.
+    /// The group with the own reading `own` in place of the own reading of
+    /// this group. The members and the exponent do not change.
     ///
     /// # Errors
     ///
-    /// Refuses a level that is not in `[0, 1]`.
-    pub fn judging(&self, judged: f64) -> Result<Group, FplError> {
-        Group::build(self.exponent, Some(Level::new(judged)?), self.edges.clone())
+    /// The refusals of [`Group::of_own`], where `Absent` is refused only for
+    /// a group with no member.
+    pub fn with_own(&self, own: Term) -> Result<Group, FplError> {
+        Group::build(self.exponent, own, self.edges.clone())
     }
 
-    /// The group with the exponent `exponent` and the rows of this group.
+    /// The group with the exponent `exponent`, and the own reading and the
+    /// members of this group.
     ///
     /// # Errors
     ///
     /// Refuses an exponent outside `[-32, 0]`.
     pub fn with_exponent(&self, exponent: f64) -> Result<Group, FplError> {
-        Group::build(exponent, self.judged, self.edges.clone())
-    }
-
-    /// The group that holds only the judged row `judged`, with the exponent
-    /// `exponent`.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a level that is not in `[0, 1]`, and an exponent outside
-    /// `[-32, 0]`.
-    pub fn of_judged(exponent: f64, judged: f64) -> Result<Group, FplError> {
-        Group::build(exponent, Some(Level::new(judged)?), Vec::new())
+        Group::build(exponent, self.own.clone(), self.edges.clone())
     }
 
     /// The group that this group becomes when each edge of `edges` is added
@@ -213,7 +214,7 @@ impl Group {
                 None => all.push(edge),
             }
         }
-        Group::build(self.exponent, self.judged, all)
+        Group::build(self.exponent, self.own.clone(), all)
     }
 
     /// The group that this group becomes when the members `members` leave
@@ -223,7 +224,8 @@ impl Group {
     /// # Errors
     ///
     /// Refuses a member that `members` names twice, a member that the group
-    /// does not hold, and a removal that leaves no member.
+    /// does not hold, and a removal that leaves neither a member nor an
+    /// own reading.
     pub fn without(&self, members: &[Referent]) -> Result<Group, FplError> {
         for (index, member) in members.iter().enumerate() {
             if members[..index].contains(member) {
@@ -241,43 +243,34 @@ impl Group {
             .filter(|edge| !members.contains(&edge.member))
             .cloned()
             .collect();
-        Group::build(self.exponent, self.judged, kept)
+        Group::build(self.exponent, self.own.clone(), kept)
     }
 
-    /// The group that `term` is, where it has the form of [`Group::term`]:
-    /// a `Mean` whose members are references to todos, of this store or of
-    /// another, each one bare or under an `Offset` in `[0, 1]`, with no
-    /// member named twice.
+    /// The group that `term` is, where it is the [`Group::term`] of a group.
     #[must_use]
     pub fn of_term(term: &Term) -> Option<Group> {
         let TermF::Kernel(KernelF::Mean { members, p }) = term.out() else {
             return None;
         };
-        if let [first, rest @ ..] = members.as_slice() {
-            if let TermF::Kernel(KernelF::Flat { value }) = first.term.out() {
-                if first.weight != 1.0 {
-                    return None;
+        let (own, edges) = match (edges_of(members), members.as_slice()) {
+            (Some(edges), _) => (mk_absent(), edges),
+            (None, [own]) => (own.term.clone(), Vec::new()),
+            (None, [own, linked]) => match linked.term.out() {
+                TermF::Kernel(KernelF::Mean { members, .. }) => {
+                    (own.term.clone(), edges_of(members)?)
                 }
-                let judged = Some(Level::new(*value).ok()?);
-                return match rest {
-                    [] => Group::build(*p, judged, Vec::new()).ok(),
-                    [one] => {
-                        let TermF::Kernel(KernelF::Mean { members, p: inner }) = one.term.out()
-                        else {
-                            return None;
-                        };
-                        if one.weight != 1.0 || inner != p {
-                            return None;
-                        }
-                        let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
-                        Group::build(*p, judged, edges).ok()
-                    }
-                    [_, _, ..] => None,
-                };
-            }
-        }
-        let edges = members.iter().map(edge_of).collect::<Option<Vec<_>>>()?;
-        Group::build(*p, None, edges).ok()
+                TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => {
+                    (own.term.clone(), Vec::new())
+                }
+            },
+            (None, [] | [_, _, _, ..]) => return None,
+        };
+        // The parts above drop the weights of the two rows, the inner
+        // exponent and the padding. A group is read only from the term that
+        // it stores, so a term that differs in one of them is no group.
+        Group::build(*p, own, edges)
+            .ok()
+            .filter(|group| group.term == *term)
     }
 
     /// The term that stores the group.
@@ -286,63 +279,17 @@ impl Group {
         &self.term
     }
 
-    /// The same term with `children` in the place of the reference of each
-    /// member, in the order of [`Group::edges`]. A program that holds the
-    /// tree of a plan puts the term of each subgroup in place of the
-    /// reference to it.
+    /// The same term with `own` in the place of the own reading, and with
+    /// `children` in the place of the reference of each member, in the order
+    /// of [`Group::edges`]. A program that holds the tree of a plan puts the
+    /// term of each subgroup in place of the reference to it.
     ///
     /// # Errors
     ///
     /// Refuses a count of `children` that is not the count of the members,
     /// and a child that a smart constructor refuses.
-    pub fn term_with(&self, children: Vec<Term>) -> Result<Term, FplError> {
-        Group::term_over(self.exponent, self.judged, &self.edges, children)
-    }
-
-    fn term_over(
-        exponent: f64,
-        judged: Option<Level>,
-        edges: &[Edge],
-        children: Vec<Term>,
-    ) -> Result<Term, FplError> {
-        if children.len() != edges.len() {
-            return Err(FplError(format!(
-                "a group of {} members got {} terms",
-                edges.len(),
-                children.len()
-            )));
-        }
-        let members = edges
-            .iter()
-            .zip(children)
-            .map(|(edge, child)| {
-                let term = if edge.offset == 0.0 {
-                    child
-                } else {
-                    mk_offset(edge.offset, child)?
-                };
-                Ok(Member {
-                    weight: edge.weight,
-                    term,
-                })
-            })
-            .collect::<Result<Vec<_>, FplError>>()?;
-        match judged {
-            None => mk_mean(members, exponent),
-            Some(level) => {
-                let mut rows = vec![Member {
-                    weight: 1.0,
-                    term: mk_flat(level.get())?,
-                }];
-                if !members.is_empty() {
-                    rows.push(Member {
-                        weight: 1.0,
-                        term: mk_mean(members, exponent)?,
-                    });
-                }
-                mk_mean(rows, exponent)
-            }
-        }
+    pub fn term_with(&self, own: Term, children: Vec<Term>) -> Result<Term, FplError> {
+        term_over(self.exponent, own, &self.edges, children)
     }
 
     /// The exponent of the `Mean`.
@@ -351,11 +298,11 @@ impl Group {
         self.exponent
     }
 
-    /// The level that a person judges for the part of the group that no
-    /// member covers, where the group holds a judged row.
+    /// The own reading of the group: what it reads apart from its members.
+    /// It is `Absent` where the group is only its members.
     #[must_use]
-    pub fn judged(&self) -> Option<Level> {
-        self.judged
+    pub fn own(&self) -> &Term {
+        &self.own
     }
 
     /// The members, in the order of the `Mean`.
@@ -366,8 +313,10 @@ impl Group {
 
     /// The rule of the group in plain words, from its term: the exponent as
     /// "all of" (−4), "most of" (0), or "the mean of exponent p of", then
-    /// the judged row where there is one, and the members, each with its
-    /// weight where that is not 1 and its offset where that is not 0.
+    /// the own reading where it is not `Absent`, and the members, each with
+    /// its weight where that is not 1 and its offset where that is not 0. An
+    /// own reading that is a `Flat` is written as the level that a person
+    /// judges, and any other as its literal.
     ///
     /// ```text
     /// all of flights, hotel (weight 2), visa (offset 0.3)
@@ -381,14 +330,15 @@ impl Group {
         } else {
             format!("the mean of exponent {} of ", self.exponent)
         };
-        if let Some(level) = self.judged {
-            words.push_str(&format!("judged {}", level.get()));
-        }
-        for (index, edge) in self.edges.iter().enumerate() {
-            if index > 0 || self.judged.is_some() {
-                words.push_str(", ");
+        let own = match self.own.out() {
+            TermF::Kernel(KernelF::Absent) => None,
+            TermF::Kernel(KernelF::Flat { value }) => Some(format!("judged {value}")),
+            TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => {
+                Some(format!("its own {}", print_term(&self.own)))
             }
-            words.push_str(&edge.member.to_string());
+        };
+        let members = self.edges.iter().map(|edge| {
+            let mut words = edge.member.to_string();
             let mut notes = Vec::new();
             if edge.weight != 1.0 {
                 notes.push(format!("weight {}", edge.weight));
@@ -399,9 +349,67 @@ impl Group {
             if !notes.is_empty() {
                 words.push_str(&format!(" ({})", notes.join(", ")));
             }
-        }
+            words
+        });
+        let rows: Vec<String> = own.into_iter().chain(members).collect();
+        words.push_str(&rows.join(", "));
         words
     }
+}
+
+/// The term of a group: the own reading `own`, and `children` in the place
+/// of the reference of each edge of `edges`.
+///
+/// A group with an own reading and no member has the one row `own`. Where
+/// `own` is itself a row that [`edge_of`] reads as a member, a second row
+/// `Absent` tells the own reading from a member. A `Mean` does not count that
+/// row.
+fn term_over(
+    exponent: f64,
+    own: Term,
+    edges: &[Edge],
+    children: Vec<Term>,
+) -> Result<Term, FplError> {
+    if children.len() != edges.len() {
+        return Err(FplError(format!(
+            "a group of {} members got {} terms",
+            edges.len(),
+            children.len()
+        )));
+    }
+    let members = edges
+        .iter()
+        .zip(children)
+        .map(|(edge, child)| {
+            let term = if edge.offset == 0.0 {
+                child
+            } else {
+                mk_offset(edge.offset, child)?
+            };
+            Ok(Member {
+                weight: edge.weight,
+                term,
+            })
+        })
+        .collect::<Result<Vec<_>, FplError>>()?;
+    if matches!(own.out(), TermF::Kernel(KernelF::Absent)) {
+        return mk_mean(members, exponent);
+    }
+    let row = |term| Member { weight: 1.0, term };
+    let own = row(own);
+    let rows = if !members.is_empty() {
+        vec![own, row(mk_mean(members, exponent)?)]
+    } else if edge_of(&own).is_some() {
+        vec![own, row(mk_absent())]
+    } else {
+        vec![own]
+    };
+    mk_mean(rows, exponent)
+}
+
+/// The edges that the rows of a `Mean` are, where each row is an edge.
+fn edges_of(rows: &[Member<Term>]) -> Option<Vec<Edge>> {
+    rows.iter().map(edge_of).collect()
 }
 
 /// The edge that a row of a `Mean` is: a reference to a todo, of this store
