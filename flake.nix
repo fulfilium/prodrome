@@ -253,10 +253,21 @@
             mainProgram = "prodrome-github";
           };
         });
+
+        # THE CATALOGUE (`nix build .#catalogue`): the list of the public
+        # items of the libraries, computed from their sources. `$out` is the
+        # file itself. The generator fails when the text passes its limit.
+        catalogue = pkgs.runCommand "prodrome-catalogue" {
+          nativeBuildInputs = [ pkgs.python3 ];
+          src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./slot/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./scripts/catalogue.py ./scripts/rust_items.py ];
+        } ''
+          cd $src
+          python3 scripts/catalogue.py > $out
+        '';
       in
       {
         packages = {
-          inherit prodrome-cli prodrome-github prodrome-wasm;
+          inherit prodrome-cli prodrome-github prodrome-wasm catalogue;
           default = prodrome-cli;
         };
 
@@ -285,18 +296,9 @@
           # differs only in the profile and in wasm-opt.
           prodrome-wasm = prodrome-wasm-check;
           inherit prodrome-cli prodrome-github;
-          # `CATALOGUE.md` is generated from the sources of the libraries.
-          # The check writes it again and fails when it differs from the
-          # file in the repository. The failure message names the command
-          # that writes the file.
-          prodrome-catalogue = pkgs.runCommand "prodrome-catalogue" {
-            nativeBuildInputs = [ pkgs.python3 ];
-            src = rustSrc [ ./core/src ./dag/src ./data/src ./declared/src ./digest/src ./memo/src ./nest/src ./slot/src ./store/src ./tags/src ./term/src ./fpl/src ./todo/src ./reading/src ./wire/src ./derive/src ./json/src ./scripts/catalogue.py ./scripts/rust_items.py ./CATALOGUE.md ];
-          } ''
-            cd $src
-            python3 scripts/catalogue.py --check
-            touch $out
-          '';
+          # The catalogue is built here too, so that a source that the
+          # generator cannot read, or a broken rule, fails the check.
+          prodrome-catalogue = catalogue;
         };
 
         # `nix develop` — the toolchain the checks above use, plus the editor's
