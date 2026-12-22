@@ -20,17 +20,17 @@ use prodrome_data::event::Hash;
 use prodrome_term::term::{Expanded, ExpandedF, Term};
 
 pub use crate::action::{Action, Actions, Fulfillment};
+pub use crate::anchors::Anchors;
 use crate::batch::Base;
 pub use crate::course::{due, progress, Answer, Course};
-use crate::extreme::greater;
 use crate::fpl::{
-    advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
+    advance, eval_layer, mk_ref, mk_ref_in, offset, weighted_power_mean, Delta, Env, FplError,
+    Instant,
 };
-pub use crate::gain::{Anchors, Gains, Judgment};
 pub use crate::gap::{Gap, Step};
 use crate::node::{Node, Prodrome};
-use crate::pull::Pulls;
 pub use crate::shortfall::{level as linked_level, Link};
+use crate::timeline::Timeline;
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood};
@@ -93,8 +93,8 @@ pub(crate) fn after(now: Instant, day: u32) -> Instant {
 
 /// The state against which a program values a plan: the tree, the
 /// situations that its references name, the actions that move them, the
-/// environment of the tree and of each course, the instant now, and the
-/// exponent of the mean over the days.
+/// history of both ([`Anchors`]), the environment of the tree and of each
+/// course, the instant now, and the exponent of the mean over the days.
 ///
 /// A course reads against the environment that `envs` lists for the prodrome
 /// of its situation, and against `env` where `envs` lists none. The tree
@@ -109,6 +109,7 @@ pub struct Objective<'a> {
     pub tree: &'a Expanded,
     pub situations: &'a Situations,
     pub actions: &'a Actions,
+    pub anchors: &'a Anchors,
     pub env: &'a Env,
     pub envs: &'a [(Prodrome, &'a Env)],
     pub now: Instant,
@@ -130,14 +131,7 @@ impl Objective<'_> {
     /// is counted.
     #[must_use]
     pub fn value_in(&self, plan: &Plan, world: &World) -> Option<f64> {
-        self.value_with(Gains::Floor, plan, world)
-    }
-
-    /// The value of `plan` in `world`, where `gains` gives the level of a
-    /// gain to a situation. See [`Objective::value_in`].
-    #[must_use]
-    pub fn value_with(&self, gains: Gains, plan: &Plan, world: &World) -> Option<f64> {
-        self.value_by(&Levels::Rule(plan, gains), world)
+        self.value_by(&Levels::Rule(plan), world)
     }
 
     /// The value in `world` of the plan that `levels` reads.
@@ -226,14 +220,7 @@ impl Objective<'_> {
     /// without the moves of `x` (law 172).
     #[must_use]
     pub fn expected(&self, plan: &Plan, left: &[Key]) -> Option<f64> {
-        self.expected_with(Gains::Floor, plan, left)
-    }
-
-    /// The expected value over the worlds of `left`, where `gains` gives the
-    /// level of a gain to a situation. See [`Objective::expected`].
-    #[must_use]
-    pub fn expected_with(&self, gains: Gains, plan: &Plan, left: &[Key]) -> Option<f64> {
-        self.expected_by(&Levels::Rule(plan, gains), left)
+        self.expected_by(&Levels::Rule(plan), left)
     }
 
     /// The expected value of the plan that `levels` reads, over the worlds of
@@ -256,15 +243,25 @@ impl Objective<'_> {
     /// The level of `situation` at `at` under `plan` in `world`, `∅` (`None`)
     /// where the situation is not one of `self.situations`.
     ///
-    /// A move counts where its action is done by `at` in the plan and the
-    /// move holds in the world. The floor is the greatest level of the gains
-    /// that count. The ceiling is the least of the levels of the costs that
-    /// count, and of the missed levels of the actions that move the
-    /// situation, whose deadline is before `at`, and whose move does not
-    /// count at the deadline. The level is the greater of the floor and the
-    /// lesser of the reading of the course and the ceiling. An action that
-    /// has a deadline is done by `at` only if its day is at or before the
-    /// deadline.
+    /// The level starts from the reading of the course, and what happens after
+    /// the latest judgment of the situation ([`Anchors`]) changes it, in the
+    /// order of the instants:
+    ///
+    /// - A gain that is done multiplies the shortfall, `1 − level`, by the
+    ///   factor of its [`Link`].
+    /// - A cost that is done takes the level down to the level of the cost, and
+    ///   a deadline before `at` that passes with its action not done takes the
+    ///   level down to the missed level. A lower level stays.
+    ///
+    /// A link says what the situation reads once the action is done, if nothing
+    /// else changes after the link is stated. So its factor comes from the
+    /// level at the instant of the statement: the later of the write of the
+    /// move and the latest judgment. The factor of an action that recurs is a
+    /// state at `at` and no event, and it applies last.
+    ///
+    /// Where a move does not hold in `world`, the plan does not do its action
+    /// for the situation. An action that has a deadline is done only if it is
+    /// done at or before the deadline.
     #[must_use]
     pub fn level_in(
         &self,
@@ -273,52 +270,11 @@ impl Objective<'_> {
         at: Instant,
         world: &World,
     ) -> Option<f64> {
-        self.level_with(Gains::Floor, plan, situation, at, world)
-    }
-
-    /// The level of `situation` at `at` under `plan` in `world`, where
-    /// `gains` gives the level of a gain to a situation.
-    ///
-    /// With [`Gains::Floor`] it is [`Objective::level_in`]. With
-    /// [`Gains::Link`] the gains that count make no floor. Their links give
-    /// the level instead of the reading of the course, and the ceiling
-    /// still caps it. A situation with no gain that has an anchor reads its
-    /// course under the ceiling.
-    #[must_use]
-    pub fn level_with(
-        &self,
-        gains: Gains,
-        plan: &Plan,
-        situation: &Key,
-        at: Instant,
-        world: &World,
-    ) -> Option<f64> {
-        let course = self.situations.get(situation)?;
-        let pulls =
-            self.actions
-                .moving(situation)
-                .fold(Pulls::default(), |pulls, (key, action, done)| {
-                    let day = plan.get(key).copied();
-                    let holds = world.holds(key, done.likelihood);
-                    pulls.and(action.pulls(situation, done, self.now, day, holds, at))
-                });
-        let reading = self.course_reading(course, situation, at);
-        match gains {
-            Gains::Floor => pulls.level(reading),
-            Gains::Link(anchors) => {
-                pulls.capped(anchors.gained(self, plan, situation, at, world).or(reading))
-            }
-        }
-    }
-
-    /// The reading of `course`, the course of `situation`, at `at`.
-    pub(crate) fn course_reading(
-        &self,
-        course: &Course,
-        situation: &Key,
-        at: Instant,
-    ) -> Option<f64> {
-        course.answer(at, self.env_of(situation)).reading()
+        let timeline = Timeline::new(self, situation, at)?;
+        timeline.level(|mover| {
+            let holds = world.holds(mover.key, mover.done.likelihood);
+            timeline.gift(mover, plan.get(mover.key).copied().filter(|_| holds))
+        })
     }
 
     /// The environment that the course of the todo `key` reads against.
@@ -339,7 +295,7 @@ impl Objective<'_> {
     /// The reading of the tree at `at` under `plan` in `world`.
     #[must_use]
     pub fn reading_in(&self, plan: &Plan, at: Instant, world: &World) -> Option<f64> {
-        self.read(self.tree, at, &Levels::Rule(plan, Gains::Floor), world)
+        self.read(self.tree, at, &Levels::Rule(plan), world)
     }
 
     /// The reading of `tree` at `at` in `world`, where `levels` gives the
@@ -358,16 +314,16 @@ impl Objective<'_> {
             ExpandedF::Ref { store, entity } => {
                 let key = key_of_leaf(store.as_deref(), entity)?;
                 match levels {
-                    Levels::Rule(plan, gains) => self.level_with(*gains, plan, &key, at, world),
+                    Levels::Rule(plan) => self.level_in(plan, &key, at, world),
                     Levels::Batch { base, left } => base.level(left, &key, at, world),
                     Levels::Raised {
                         base,
                         situation,
-                        to,
+                        rise,
                     } => {
                         let level = base.level(&[], &key, at, world);
                         if key == **situation && at >= self.now {
-                            greater(level, Some(*to))
+                            level.map(|level| offset(level, *rise))
                         } else {
                             level
                         }
@@ -381,17 +337,16 @@ impl Objective<'_> {
 
 /// Where a reading of the tree gets the level of a situation.
 pub(crate) enum Levels<'s, 'o> {
-    /// From [`Objective::level_with`], under the plan.
-    Rule(&'s Plan, Gains<'s>),
+    /// From [`Objective::level_in`], under the plan.
+    Rule(&'s Plan),
     /// From the levels that `base` holds for its plan, with each action of
     /// `left` done now.
     Batch { base: &'s Base<'o>, left: &'s [Key] },
-    /// From the levels that `base` holds for its plan, with `situation` held
-    /// at or above `to` at every instant from now on, as a gain to `to` that
-    /// is done now and holds.
+    /// From the levels that `base` holds for its plan, with the offset
+    /// `rise` on the level of `situation` at every instant from now on.
     Raised {
         base: &'s Base<'o>,
         situation: &'s Key,
-        to: f64,
+        rise: f64,
     },
 }

@@ -3858,6 +3858,47 @@ fn json_rows_carry_the_price_that_the_list_prints() {
     assert!(row["price"].is_number());
 }
 
+/// Law 207: in a store with no root, `list` prints the level of a goal whose
+/// todo was done after its judgment, `show` names the level, and the JSON row
+/// has it as `level`. The row's `value` stays the goal's own reading. A row
+/// that no work changes has no such key.
+#[test]
+fn a_goal_shows_the_level_that_finished_work_gives() {
+    let root = a_store();
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/effects-form/.");
+    let copied = std::process::Command::new("cp")
+        .args(["-r", fixture])
+        .arg(&root)
+        .status()
+        .expect("cp starts");
+    assert!(copied.success(), "the fixture is copied");
+    let goal = |day| {
+        let text = said(&root, &["list", "--at", day]);
+        let answer = json(&root, &["list", "--at", day]);
+        let row = answer["entries"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["todo"] == "release")
+            .expect("a row")
+            .clone();
+        let column = text_rows(&text).into_iter().find(|(_, id)| id == "release");
+        assert_eq!(row["value"], 0.4);
+        assert!(row.get("price").is_none());
+        (column.expect("a line").0, row.get("level").cloned())
+    };
+    assert_eq!(goal("2026-12-06"), ("0.400".to_owned(), None));
+    let level = |level: f64| Some(serde_json::json!(level));
+    assert_eq!(goal("2026-12-11"), ("0.300".to_owned(), level(0.3)));
+    for todo in ["docs", "tests"] {
+        let at = ["--actor", "ada", "--at", "2026-12-06T10:00:00"];
+        said(&root, &[&["done", todo][..], &at[..]].concat());
+    }
+    assert_eq!(goal("2026-12-11"), ("1.000".to_owned(), level(1.0)));
+    let shown = said(&root, &["show", "release", "--at", "2026-12-11"]);
+    assert!(shown.contains("\nlevel      1.000"), "{shown}");
+}
+
 /// Law 208: `show` names the effects in force of a todo as the literals that
 /// `prodrome effects` takes, in the line `effects` and in the key `effects`
 /// of `show --json`. A todo that no `EffectsRevised` wrote has no line, and

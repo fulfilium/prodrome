@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5ae3b1e2af4f986224719cdeae7a30531c52b1395bc4cb1642729c649209c07d # shrinks to universe = Universe { stores: [Local { levels: [0.0, 0.0, 0.0], done: [false, true, false], groups: [Grouped { exponent: -32.0, links: [Link { of: Of { store: 0, name: Situation(1) }, weight: 1.0, offset: 0.0 }] }], actions: [Open { moves: {TodoId("hotel"): Move { bound: AtMost { level: Level(Finite(0.0)) }, likelihood: Likelihood(Finite(0.3)) }} }] }] }
+cc bc6a3cd4dfeb18434b91d916b3adaff8365687b16e4b696bae8b6b3d1a8d8e7e # shrinks to book = Open { moves: {TodoId("flights"): Move { bound: AtMost { level: Level(Finite(0.0)) }, likelihood: Likelihood(Finite(0.3)) }} }, pay = Open { moves: {} }, done = ["flights"]

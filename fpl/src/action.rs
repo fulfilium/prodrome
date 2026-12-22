@@ -2,18 +2,16 @@
 //! section 12).
 //!
 //! An action has moves. Each move names one situation and gives a bound and
-//! a likelihood. A gain holds the situation at or above a level, and a cost
-//! holds it at or below a level. An action with a deadline gives, for each
+//! a likelihood. A gain raises the situation to a level, and a cost holds it
+//! at or below a level. An action with a deadline gives, for each
 //! move, a second level: the level at or below which the action holds the
 //! situation after the deadline, if the action is not done by then.
 
 use std::collections::BTreeMap;
 
 use crate::course::Course;
-use crate::extreme::lesser;
 use crate::fpl::{fulfillment, Env, FplError, Instant};
 use crate::plan::{after, Key};
-use crate::pull::Pulls;
 use crate::world::Holds;
 use prodrome_data::level::{Level, Likelihood};
 use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
@@ -42,16 +40,40 @@ impl Action {
     /// A missed level that `mk_outcome` refuses. It is the level 1, so no
     /// course gives one.
     pub fn raising(key: &Key, course: &Course) -> Result<Action, FplError> {
+        match course {
+            Course::Open(_) => Action::Open(BTreeMap::new()),
+            Course::Missable { deadline, .. } => Action::Due {
+                deadline: *deadline,
+                moves: BTreeMap::new(),
+            },
+        }
+        .and_raising(key)
+    }
+
+    /// The action that does what this action does and raises the situation
+    /// `key` to the level 1 with the likelihood 1. Where the action has a
+    /// deadline, the missed level of `key` is 1.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of [`Action::raising`].
+    pub fn and_raising(self, key: &Key) -> Result<Action, FplError> {
         let raise = Move {
             bound: Bound::AtLeast { level: Level::ONE },
             likelihood: Likelihood::CERTAIN,
         };
-        match course {
-            Course::Open(_) => Ok(Action::Open(BTreeMap::from([(key.clone(), raise)]))),
-            Course::Missable { deadline, .. } => Ok(Action::Due {
-                deadline: *deadline,
-                moves: BTreeMap::from([(key.clone(), mk_outcome(raise, Level::ONE)?)]),
-            }),
+        match self {
+            Action::Open(mut moves) => {
+                moves.insert(key.clone(), raise);
+                Ok(Action::Open(moves))
+            }
+            Action::Due {
+                deadline,
+                mut moves,
+            } => {
+                moves.insert(key.clone(), mk_outcome(raise, Level::ONE)?);
+                Ok(Action::Due { deadline, moves })
+            }
         }
     }
 
@@ -117,54 +139,24 @@ impl Action {
             .collect()
     }
 
-    /// What the action gives the level of `situation` at `at`, where it moves
-    /// the situation with the move `done`, `now` is the instant now, the plan
-    /// does the action `day` days after now (`None` where it does not), and
-    /// its moves hold where `holds` is true.
-    ///
-    /// A move that holds and is done by `at` gives its bound: a floor for a
-    /// gain, a ceiling for a cost. An action whose deadline is before `at`
-    /// gives its missed level as a ceiling, unless a move that holds is done
-    /// by the deadline.
-    pub(crate) fn pulls(
+    /// The instant at which the action is done: the instant of its
+    /// `fulfillment` where it is finished, else the day `day` after `now` on
+    /// which a plan does it. An action with a deadline that is done after the
+    /// deadline is not done.
+    pub(crate) fn done_at(
         &self,
-        situation: &Key,
-        done: Move,
+        fulfillment: &Fulfillment,
         now: Instant,
         day: Option<u32>,
-        holds: bool,
-        at: Instant,
-    ) -> Pulls {
-        let mut pulls = Pulls::default();
-        if holds && self.done_by(now, day, at) {
-            match done.bound {
-                Bound::AtLeast { level } => pulls.floor = Some(level.get()),
-                Bound::AtMost { level } => pulls.ceiling = Some(level.get()),
-            }
-        }
-        if let Some((deadline, level)) = self.missed_level(situation) {
-            if deadline < at && !(holds && self.done_by(now, day, deadline)) {
-                pulls.ceiling = lesser(pulls.ceiling, Some(level));
-            }
-        }
-        pulls
-    }
-
-    /// The instant at which the action is done, in a plan that does it `day`
-    /// days after `now`, or does not do it. An action with a deadline that is
-    /// done after the deadline is not done.
-    pub(crate) fn done_at(&self, now: Instant, day: Option<u32>) -> Option<Instant> {
-        let done = after(now, day?);
+    ) -> Option<Instant> {
+        let done = match fulfillment {
+            Fulfillment::Done { at } => *at,
+            Fulfillment::Once | Fulfillment::Recurring { .. } => after(now, day?),
+        };
         match self {
             Action::Open(_) => Some(done),
             Action::Due { deadline, .. } => (done <= *deadline).then_some(done),
         }
-    }
-
-    /// Whether the action is done at or before `by`, in a plan that does it
-    /// `day` days after `now`, or does not do it.
-    pub(crate) fn done_by(&self, now: Instant, day: Option<u32>, by: Instant) -> bool {
-        self.done_at(now, day).is_some_and(|done| done <= by)
     }
 }
 
@@ -173,9 +165,13 @@ impl Action {
 /// reads it (SPEC §7.6).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub enum Fulfillment {
-    /// An action that is done once: 0 until it is done, and 1 after.
+    /// An action that is done once and is not done yet: 0 until the plan does
+    /// it, and 1 from then.
     #[default]
     Once,
+    /// An action that was done at `at`: 0 before `at`, and 1 from then. No
+    /// plan does it again.
+    Done { at: Instant },
     /// An action that recurs. The term is its function, a `Recur` that reads
     /// the passes of the todo `todo`. A pass of the plan is one more pass.
     Recurring { todo: String, term: Closed },
@@ -183,10 +179,12 @@ pub enum Fulfillment {
 
 impl Fulfillment {
     /// The fulfillment at `at`, where the action has the passes of `env` and
-    /// the plan does it at `done`. `None` is `∅`.
+    /// is done at `done` ([`Action::done_at`]). `None` is `∅`.
     pub(crate) fn at(&self, at: Instant, done: Option<Instant>, env: &Env) -> Option<f64> {
         match (self, done) {
-            (Fulfillment::Once, done) => Some(f64::from(done.is_some_and(|done| done <= at))),
+            (Fulfillment::Once | Fulfillment::Done { .. }, done) => {
+                Some(f64::from(done.is_some_and(|done| done <= at)))
+            }
             (Fulfillment::Recurring { term, .. }, None) => fulfillment(term, at, env),
             (Fulfillment::Recurring { todo, term }, Some(done)) => {
                 let mut passed = env.clone();

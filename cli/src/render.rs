@@ -37,32 +37,39 @@ fn said(price: &Price, home: &Genesis, names: &Named) -> String {
 }
 
 /// A price in `list`'s column, five wide: the price against the root where
-/// the plan has one, else the row's own reading: `∅` for absent, `—` for a
-/// function that does not link.
+/// the plan has one, else the level that the plan gives the row: `∅` for
+/// absent, `—` for a function that does not link.
 fn column(plan: &Plan, entry: &Row) -> String {
-    match (plan.price(&located(entry)), entry.value()) {
-        (Some(price), _) => format!("{price:.3}"),
-        (None, Ok(Some(value))) => format!("{value:.3}"),
-        (None, Ok(None)) => "  ∅  ".to_owned(),
+    match (listed(plan, entry), entry.value()) {
+        (Some(number), _) => format!("{number:.3}"),
+        (None, Ok(_)) => "  ∅  ".to_owned(),
         (None, Err(_)) => "  —  ".to_owned(),
     }
 }
 
 /// The number that `list` prints in a row's price column, at full precision:
-/// the price against the root where the plan has one, else the row's own
-/// reading, and `None` for a row that reads `∅` or does not link.
+/// the price against the root where the plan has one, else the level of the
+/// row ([`Plan::level`]), and `None` for a row that reads `∅` or does not link.
 pub fn listed(plan: &Plan, entry: &Row) -> Option<f64> {
-    plan.price(&located(entry))
-        .or_else(|| entry.value().ok().flatten())
+    let at = located(entry);
+    plan.price(&at).or_else(|| plan.level(&at))
+}
+
+/// The level of a row where the work of other todos changes it, so that it is
+/// not the row's own reading.
+pub fn worked(plan: &Plan, entry: &Row) -> Option<f64> {
+    let own = entry.value().ok().flatten();
+    plan.level(&located(entry))
+        .filter(|level| own != Some(*level))
 }
 
 /// The number that orders a row in `list`: its price against the root where
-/// the store has a root, else the row's own reading.
+/// the store has a root, else its level.
 fn number(plan: &Plan, entry: &Row) -> Option<f64> {
     let at = located(entry);
     match plan.root(&at.0) {
         Root::One(_) => plan.price(&at),
-        Root::Several(_) | Root::Missing => entry.value().ok().flatten(),
+        Root::Several(_) | Root::Missing => plan.level(&at),
     }
 }
 
@@ -471,7 +478,9 @@ fn priced_by(waits: &Waits<'_>, row: &Row, words: &prodrome::words::Words<'_>) -
 ///
 /// The spec prints each call by the word that names its body
 /// ([`prodrome::words::Shown`]), and the line `calls` says, for each body
-/// that the spec calls, which word names it, or why none does. Where the store
+/// that the spec calls, which word names it, or why none does. Where the work of
+/// other todos changes the level of the todo, the line `level` gives the
+/// level. Where the store
 /// has a root, the line `plan price` gives the price against it, and where the
 /// todo is a group, the line `rule` gives its rule in words. Then three lines
 /// read the todo's references: `stated`, the words that write its
@@ -501,6 +510,11 @@ pub fn show(reading: &Reading, plan: &Plan, waits: &mut Waits, todo: &TodoId) ->
         &mut out,
         "price",
         said(&entry.price, &entry.genesis, words.named),
+    );
+    field(
+        &mut out,
+        "level",
+        worked(plan, entry).map_or(String::new(), |level| format!("{level:.3}")),
     );
     field(
         &mut out,

@@ -43,7 +43,7 @@ use prodrome::fpl::{
     weighted_power_mean, Closed, Env, Instant, Prodrome,
 };
 use prodrome::plan::{
-    self, Actions, Course, Key, Objective, Plan, Situations, HORIZON, PLAN_EXPONENT,
+    self, Actions, Anchors, Course, Key, Objective, Plan, Situations, HORIZON, PLAN_EXPONENT,
 };
 use prodrome::term::{self as kernel, expand, Bodies, CurvePoint, Expanded, KernelF, Term, LIMIT};
 
@@ -265,6 +265,7 @@ struct Kernel {
     tree: Expanded,
     situations: Situations,
     actions: Actions,
+    anchors: Anchors,
     env: Env,
 }
 
@@ -277,11 +278,13 @@ impl Kernel {
         let Leaves {
             situations,
             actions,
+            anchors,
         } = Leaves::of(&todos);
         Ok(Kernel {
             tree: expand(tree, &Bodies::default(), LIMIT),
             situations,
             actions,
+            anchors,
             env: Env::default(),
         })
     }
@@ -327,6 +330,7 @@ impl Kernel {
             tree: &self.tree,
             situations: &self.situations,
             actions: &self.actions,
+            anchors: &self.anchors,
             env: &self.env,
             envs: &[],
             now,

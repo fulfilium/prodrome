@@ -10,26 +10,31 @@ use prodrome_wire::{json_entries, Ambiguous, Select};
 use serde_json::Value;
 
 use crate::price::iso;
-use crate::render::{effects_literal, listed};
+use crate::render::{effects_literal, listed, worked};
 use crate::waits::Waits;
 use crate::Reading;
 
-/// The answer of `json_entries`, where a plan reads the store against one
-/// root with each row's `price` added: the number that `list` prints in its
-/// price column, at full precision, or `null` where the row has no number. A
-/// store with no root, or with several, adds no key, and the row's `value` is
-/// then that number. A row that the plan does not price, such as a group or
-/// a situation that an action moves, has its own `value` as its `price`.
+/// The answer of `json_entries`, with the key `level` on each row whose level
+/// the work of other todos changes ([`worked`]). Where the plan reads the
+/// store against one root, each row also has its `price`: the number that
+/// `list` prints in its price column, at full precision, or `null` where the
+/// row has no number. In a store with no root, or with several, that number
+/// is the row's `level`, and its `value` where the row has no such key.
 fn print(reading: &Reading, plan: &Plan, select: &Select) -> Result<Value, Ambiguous> {
     let mut answer = json_entries(&reading.rows, select)?;
     let entries = reading.rows.entries();
-    if let Root::One(_) = plan.root(&reading.home()) {
-        for row in answer["entries"].as_array_mut().into_iter().flatten() {
-            let priced = entries
-                .iter()
-                .find(|entry| row["todo"] == entry.key.as_str())
-                .and_then(|entry| listed(plan, entry));
-            row["price"] = priced.map_or(Value::Null, Value::from);
+    let root = plan.root(&reading.home());
+    for row in answer["entries"].as_array_mut().into_iter().flatten() {
+        let entry = entries
+            .iter()
+            .find(|entry| row["todo"] == entry.key.as_str());
+        if let Some(level) = entry.and_then(|entry| worked(plan, entry)) {
+            row["level"] = Value::from(level);
+        }
+        if let Root::One(_) = root {
+            row["price"] = entry
+                .and_then(|entry| listed(plan, entry))
+                .map_or(Value::Null, Value::from);
         }
     }
     Ok(answer)
@@ -45,8 +50,8 @@ pub fn list(reading: &Reading, plan: &Plan) -> Result<String, Ambiguous> {
 }
 
 /// One todo, `None` when the DAG has never mentioned it: the answer of
-/// `entries` with this todo as its only row (with its `price` where [`list`]
-/// adds one), and the key `priced_by`, the
+/// `entries` with this todo as its only row (with its `level`, and its `price`
+/// where [`list`] adds one), and the key `priced_by`, the
 /// writes that the reading of the todo's spec register names under the
 /// policy at the instant ([`Waits::priced`]), each with its `actor`, its
 /// `at` and its `note`: one write, or each candidate of a conflict. The key

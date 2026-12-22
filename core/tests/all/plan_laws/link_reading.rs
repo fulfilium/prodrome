@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
 use prodrome::plan::{
-    self, linked_level, Action, Actions, Anchors, Bound, Course, Fulfillment, Gains, Judgment, Key,
-    Level, Likelihood, Link, Move, Objective, Plan, Situations, World, PLAN_EXPONENT,
+    self, Action, Actions, Anchors, Bound, Course, Fulfillment, Key, Level, Likelihood, Link, Move,
+    Objective, Plan, Situations, PLAN_EXPONENT,
 };
 use prodrome::term::{expand, Bodies, CurvePoint, Expanded, LIMIT};
 use proptest::prelude::*;
@@ -92,14 +92,7 @@ impl Scene {
         let mut actions = Vec::new();
         let mut anchors = Anchors::default();
         let mut plan = Plan::new();
-        let judged_at = moment(-judged);
-        anchors.judged.insert(
-            situation.clone(),
-            vec![Judgment {
-                at: judged_at,
-                level: b,
-            }],
-        );
+        anchors.judged.insert(situation.clone(), moment(-judged));
         for (gain, slot) in gains.iter().zip(slots) {
             let name = GAINS[*slot];
             let level = Level::new(gain.level).expect("a level in [0, 1]");
@@ -156,6 +149,7 @@ impl Scene {
             tree: &self.tree,
             situations: &self.situations,
             actions: &self.actions,
+            anchors: &self.anchors,
             env: &self.env,
             envs: &[],
             now: moment(0),
@@ -166,15 +160,18 @@ impl Scene {
     /// The level of the situation at `at` under `plan`, by the link reading.
     fn level(&self, plan: &Plan, at: Instant) -> f64 {
         self.objective()
-            .level_with(
-                Gains::Link(&self.anchors),
-                plan,
-                &key(SITUATION),
-                at,
-                &World::default(),
-            )
+            .level(plan, &key(SITUATION), at)
             .expect("the situation has a course that reads a number")
     }
+}
+
+/// The level of a situation with the reading `b` and the links `links`, each
+/// with the fulfillment of its action.
+fn linked_level(b: f64, links: impl IntoIterator<Item = (Link, f64)>) -> f64 {
+    plan::linked_level(
+        b,
+        links.into_iter().map(|(link, f)| link.factor(f)).product(),
+    )
 }
 
 /// The slots of `n` gains in the order that they are given.
@@ -356,8 +353,8 @@ proptest! {
         prop_assert!((0.0..=1.0).contains(&level), "level {level}");
     }
 
-    /// Law 219: with no gain, the link reading is the floor reading: the
-    /// course under the ceiling of the costs.
+    /// Law 219: with no gain, the level is the course under the ceiling of the
+    /// costs that are done.
     #[test]
     fn law_219_no_link_gives_no_effect(
         b in 0.0f64..=1.0,
@@ -366,12 +363,12 @@ proptest! {
         at in -300i64..900,
     ) {
         let scene = Scene::new(b, judged, &[], &[], &costs);
-        let linked = scene.level(&scene.plan, moment(at));
-        let floor = scene
-            .objective()
-            .level_in(&scene.plan, &key(SITUATION), moment(at), &World::default())
-            .expect("the situation has a course that reads a number");
-        prop_assert!((linked - floor).abs() < 1e-12, "{linked} != {floor}");
+        let level = scene.level(&scene.plan, moment(at));
+        let capped = costs
+            .iter()
+            .filter(|(_, day)| day.is_some_and(|day| i64::from(day) * 24 <= at))
+            .fold(b, |least, (cap, _)| least.min(*cap));
+        prop_assert_eq!(level, capped);
     }
 
     /// Law 220: with a gain that is done once, the fulfillments 0 and 1, and
@@ -467,13 +464,10 @@ fn the_worked_examples_of_the_link_reading() {
     };
     let at = |scene: &Scene, plan: &Plan| {
         let objective = scene.objective();
-        let gains = Gains::Link(&scene.anchors);
         let done = objective
-            .expected_with(gains, plan, &[key(GAINS[0])])
+            .expected(plan, &[key(GAINS[0])])
             .expect("the situation counts");
-        let alone = objective
-            .value_with(gains, &Plan::new(), &World::default())
-            .expect("the situation counts");
+        let alone = objective.value(&Plan::new()).expect("the situation counts");
         done - alone
     };
     let now = first(1);

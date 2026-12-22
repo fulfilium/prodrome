@@ -29,9 +29,9 @@ todo.
 |---|---|
 | v0.12.0, with no group | 2, 3 and 4. Its `list`, `show` and `--json` print the same text under `main`. |
 | A commit of `main` from #200 to #212, with a group | 1 to 4 |
-| A commit of `main` from #213 on | 2, 3 and 4. Entry 10 too, if the store holds effects. |
+| A commit of `main` from #213 on | 2, 3 and 4. Entries 10 and 11 too, if the store holds effects. |
 
-A program that links the library also reads entries 5 to 9.
+A program that links the library also reads entries 5 to 9, and entry 11.
 
 The check "the same text" is a run of both binaries on one generated store
 of two todos, a done todo and a todo with a deadline: `list`, `show` and
@@ -49,12 +49,12 @@ todo's place in the tree of groups said what it moves.
 
 - A *situation* is a todo that the effects of another open todo name. It has
   a level, which its own price gives.
-- An *action* is an open todo that is not a situation. It has *effects*: the
-  situations that doing it raises or lowers, each with a bound and a
-  likelihood. The new verb `prodrome effects` writes them.
+- An *action* is a todo that has *effects*: the situations that doing it
+  raises or lowers, each with a bound and a likelihood. The new verb
+  `prodrome effects` writes them. An open todo that no effects name also
+  raises itself.
 
-One todo cannot be both. The tree form needed no effects, so a store in that
-form holds none.
+The tree form needed no effects, so a store in that form holds none.
 
 **What the store reads as under `main`.**
 
@@ -350,7 +350,8 @@ calls.
 
 **What an old store reads as.** A todo that states no effects moves only
 itself, so it prices by its own course. A todo that an old `EffectsRevised`
-moves keeps reading as before until you run `prodrome migrate-links`. A goal
+moves keeps its effects until you run `prodrome migrate-links`, and entry 11
+says how the plan reads them. A goal
 that an earlier commit of `main` wrote as one flat mean (the judged row and
 the links as rows of one `Mean`, each link with offset 0) is not a group of
 this form, and it is not migrated by a verb: no release wrote it. The
@@ -358,7 +359,7 @@ reading changes as follows, for the store of `cli/tests/fixtures/effects-form/`
 with a second goal `launch`, a root `program` and a second move of `docs`,
 which the first commands add:
 
-- Before the verb, `list` prints 0.529 `docs`, 0.689 `tests`, 0.500 `launch`,
+- Before the verb, `list` prints 0.687 `docs`, 0.689 `tests`, 0.500 `launch`,
   0.437 `program` and 0.400 `release`.
 - After the verb, `list` prints 0.693 `docs`, 0.957 `tests`, 0.563 `launch`,
   0.322 `program` and 0.275 `release`. The numbers differ, because each goal
@@ -387,7 +388,7 @@ $ prodrome add program --body "an application program" --all-of release,launch -
 $ prodrome effects docs "Open(moves=(('launch', Move(bound=AtLeast(level=0.8), likelihood=0.6)), ('release', Move(bound=AtLeast(level=1.0), likelihood=1.0))))" --actor ada --at 2026-12-06T08:30:00
 $ prodrome list --at 2026-12-06T12:00:00
 5 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
-0.529  docs     write the docs
+0.687  docs     write the docs
 0.689  tests    write the tests
 0.500  launch   an application launch
 0.437  program  an application program
@@ -445,6 +446,95 @@ written`. Remove the cost from its effects, or state the goal directly, and
 run the verb again. The verb folds the "done" level and the likelihood
 of an old move into the offset of the link. It drops the "missed" level of an
 old move.
+
+## 11. The plan computes the level of a goal from the work of its todos
+
+**What changed.** A goal keeps its own reading, which its spec states. A todo
+keeps the work that it does, which its effects state. The plan computes the
+level of the goal from both (SPEC §7.6). A *judgment* is a write of the spec
+of the goal.
+
+- A link says what the goal reads with the todo done, if nothing else changes
+  after the link is written. A todo that is done gives the goal that gain,
+  until the next judgment of the goal. Before, a done todo gave the goal nothing, and a person wrote
+  the new level on the goal.
+- A deadline that passed with the todo not done takes the goal down to the
+  missed level. The goal stays there also after the todo is closed, until
+  later work raises it or somebody judges the goal.
+- A goal that is completed or cancelled reads 1. No finished work, no missed
+  deadline and no cost moves it, so such a goal needs no judgment. A todo
+  gains nothing through it, and keeps what it gains through its open goals.
+- A missed level and the level of a cost take the goal down at their instant,
+  and later work gains from there. Before, the done level of another todo won
+  over them.
+- Two todos that raise one goal add up. Before, the greatest done level alone
+  counted.
+- An open todo that no effects name raises itself, also in a store that holds
+  effects. Before, such a todo had the price 1 there.
+- Where a row of `list` has no price, `list` prints the level of the row.
+  Before, it printed the row's own reading. `show` prints the line `level`,
+  and a row of `--json` has the key `level`, where the work of other todos
+  changes the level.
+
+**What an old store reads as.** A store with no effects reads as before. In a
+store with effects, a goal that has one open todo with effects, and no todo
+that was done or missed since its judgment, gives the same prices as before.
+A goal that counts work which was finished after its latest judgment reads
+the level that this work gives. If a person already knew of the work and left
+the level as it was, that level is not the level that `list` prints now.
+
+**The steps.** No stored byte changes, so no verb moves the store.
+
+1. Run `prodrome list`, and look at each goal.
+2. If the level of a goal is not what you hold it to be, judge the goal
+   again: `prodrome revise GOAL --priority N`. The judgment counts the work
+   that was finished before it, also where `N` is the level that the goal
+   already had.
+
+A small store before and after: the store of
+`cli/tests/fixtures/effects-form/` holds the goal `release`, judged at 0.4.
+The todo `docs` takes it to 1.0. The todo `tests` takes it to 0.9, and to 0.3
+where `tests` is not done by 2026-12-10. The first commands add a root and
+finish `docs`:
+
+```console
+$ prodrome add program --body "an application program" --all-of release --actor ada --at 2026-12-06T09:00:00
+$ prodrome done docs --actor ada --at 2026-12-06T11:00:00
+$ prodrome list --at 2026-12-06T12:00:00
+3 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
+0.684  tests    write the tests
+1.000  program  an application program
+1.000  release  an application release
+```
+
+The build before this change printed 0.400 for `tests`, `program` and
+`release` here. After the deadline of `tests`, the goal reads the missed
+level, and a judgment ends that:
+
+```console
+$ prodrome list --at 2026-12-10T12:00:00
+3 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root program
+1.000  tests    write the tests
+0.300  program  an application program
+0.300  release  an application release
+$ prodrome revise release --priority 40 --actor ada --at 2026-12-10T13:00:00
+$ prodrome list --at 2026-12-10T14:00:00
+3 open at 2026-12-10T14:00:00 — standing behind every writer — priced against the root program
+1.000  tests    write the tests
+0.400  program  an application program
+0.400  release  an application release
+```
+
+**What a program changes.**
+
+| Before | After |
+|---|---|
+| `plan::Gains`, `plan::Judgment` | deleted: there is one reading |
+| `Objective::level_with`, `value_with`, `expected_with` | `level_in`, `value_in`, `expected` |
+| `Objective { … }` | takes the new field `anchors`, an `&Anchors`; `Anchors::default()` counts no history |
+| `Anchors::judged` | holds one instant for each situation, and the new field `Anchors::stated` holds the instant of the write of the moves of each action |
+| `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
+| `view::Reading { … }` | takes the new fields `judged` and `stated`, the instants of the writes in force of the spec register and of the effects register |
 
 ## What did not break
 
