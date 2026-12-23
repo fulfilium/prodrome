@@ -70,7 +70,7 @@ const SNAPSHOTS: Fixture = Fixture {
     policies: &[("[]", "todos-snapshot.list.json")],
 };
 
-/// The fixture's objects as `[{hash, text}]`, by name.
+/// The fixture's prints, by name.
 fn objects_of(fixture: &Fixture) -> String {
     let mut sent: Vec<(String, String)> =
         std::fs::read_dir(fixtures().join(fixture.dir).join("objects"))
@@ -88,7 +88,7 @@ fn objects_of(fixture: &Fixture) -> String {
     sent.sort();
     Value::Array(
         sent.into_iter()
-            .map(|(hash, text)| json!({"hash": hash, "text": text}))
+            .map(|(_, text)| json!(text))
             .collect(),
     )
     .to_string()

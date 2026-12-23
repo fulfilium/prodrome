@@ -34,28 +34,42 @@ fn tips(chat: &Chat) -> Result<Value, String> {
     crate::tips(chat.0.replica()).map(|text| serde_json::from_str(&text).expect("JSON"))
 }
 
-fn open(rows: &[Value]) -> Chat {
-    Chat::new(DECLARED, &Value::from(rows).to_string()).unwrap_or_else(|_| panic!("opened"))
+/// A page on the list of texts that `json` writes.
+fn open(json: &str) -> Chat {
+    Chat::new(DECLARED, json).unwrap_or_else(|_| panic!("opened"))
 }
 
 #[test]
-fn a_row_with_no_name_does_not_stop_the_readings() {
+fn a_text_that_is_no_object_does_not_stop_the_readings() {
     let [genesis, change] = store();
-    let chat = open(&[
-        json!({ "hash": genesis.0.to_hex(), "text": genesis.1 }),
-        json!({ "hash": change.0.to_hex(), "text": change.1 }),
-        json!({ "hash": "not a name", "text": "junk" }),
-    ]);
-    assert_eq!(tips(&chat).expect("reads")["tips"], json!([change.0.to_hex()]));
+    let chat = open(&json!([genesis.1, change.1, "junk", ""]).to_string());
+    assert_eq!(
+        tips(&chat).expect("reads")["tips"],
+        json!([change.0.to_hex()])
+    );
 }
 
 #[test]
-fn a_false_row_does_not_hide_the_true_one() {
+fn a_false_text_does_not_hide_the_true_one() {
     let [genesis, change] = store();
-    let chat = open(&[
-        json!({ "hash": genesis.0.to_hex(), "text": genesis.1 }),
-        json!({ "hash": change.0.to_hex(), "text": "junk" }),
-        json!({ "hash": change.0.to_hex(), "text": change.1 }),
-    ]);
-    assert_eq!(tips(&chat).expect("reads")["tips"], json!([change.0.to_hex()]));
+    let cut = &change.1[..change.1.len() - 1];
+    let chat = open(&json!([genesis.1, cut, change.1]).to_string());
+    assert_eq!(
+        tips(&chat).expect("reads")["tips"],
+        json!([change.0.to_hex()])
+    );
+}
+
+/// A JavaScript string can hold half of a surrogate pair, and
+/// `JSON.stringify` writes it as an escape.
+#[test]
+fn half_of_a_surrogate_pair_is_one_more_text_that_is_no_object() {
+    let [genesis, change] = store();
+    let list = json!([genesis.1, change.1]).to_string();
+    let with = format!(r#"["\ud800",{}"#, &list[1..]);
+    let chat = open(&with);
+    assert_eq!(
+        tips(&chat).expect("reads")["tips"],
+        json!([change.0.to_hex()])
+    );
 }

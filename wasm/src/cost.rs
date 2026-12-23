@@ -75,11 +75,11 @@ fn price(todo: usize, lcg: &mut Lcg) -> Term {
     fpl::mk_piecewise(head, pieces).expect("a schedule")
 }
 
-/// The objects of a store of `todos` todos, as `[{hash, text}]`.
+/// The prints of a store of `todos` todos, a JSON list.
 fn objects(todos: usize) -> String {
     let genesis: Object = Envelope::Genesis(mk_genesis("cost", &"0".repeat(32)).expect("ok"));
     let root = seal_hash(&genesis);
-    let mut sent = vec![json!({"hash": root.to_hex(), "text": canonical_envelope(&genesis)})];
+    let mut sent = vec![json!(canonical_envelope(&genesis))];
     let mut lcg = Lcg(7);
     for todo in 0..todos {
         let id = format!("todo-{todo}");
@@ -94,7 +94,7 @@ fn objects(todos: usize) -> String {
         for event in events {
             let change: Object = Envelope::Change(mk_change(root, deps, event).expect("ok"));
             let name = seal_hash(&change);
-            sent.push(json!({"hash": name.to_hex(), "text": canonical_envelope(&change)}));
+            sent.push(json!(canonical_envelope(&change)));
             deps = vec![name];
         }
     }

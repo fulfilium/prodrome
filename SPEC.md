@@ -1813,7 +1813,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    depends on the order of the addresses, except that a store lists its
    addresses in that order (law 136). The WebAssembly class of todos reads
    the list in one call, `Todos.join(addresses, at, untrusted)`, with
-   `addresses` as `[{label, pin, objects}]`. A row's `waits` lists each
+   `addresses` as `[{label, pin, objects}]`, where `objects` is the list of
+   texts that the page fetched from the address. A row's `waits` lists each
    wait of the row as `loaded`, `unheld` (a todo that another listed store
    does not hold) or `elsewhere`. It omits a wait on a missing key of the
    row's own store, because the row's `unlinked` field already reports

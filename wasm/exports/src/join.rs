@@ -3,7 +3,7 @@
 //!
 //! A page fetches the objects of each address of its link, and calls `join`
 //! once with all of them. This module reads each address's objects as
-//! `new Todos(objects)` reads them, so an object whose bytes do not hash to
+//! `new Todos(prints)` reads them, so an object whose bytes do not hash to
 //! its name is left out with everything that rests on it (law 40). It groups
 //! the addresses with [`prodrome::join::group`], lists the rows with
 //! [`prodrome::join::list`], and answers what the page shows: each row with
@@ -14,19 +14,19 @@
 use std::collections::BTreeSet;
 
 use prodrome::composed::Composed;
+use prodrome::dag::Dag;
 use prodrome::event::Hash;
 use prodrome::fold::prodrome_of;
 use prodrome::fpl::{instant_of, iso, Prodrome};
 use prodrome::join::{self, Address, Grouped, Line, Listing, Part, Pin, Placed, Wait};
 use prodrome::payload::Payload;
 use prodrome::sides::Sided;
-use prodrome::store::Sender;
 use prodrome::words::Words;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::wire::{parse_moment, parse_policy, strings, ObjectIn, Refusal};
-use crate::{absent, members, Read, Replica};
+use crate::wire::{parse_moment, parse_policy, strings, Print, Refusal};
+use crate::{absent, members, Opening, Read, Replica};
 
 /// One address as the page sends it: its label, the genesis it is pinned
 /// to (`null` for none), and the objects that the page fetched from it.
@@ -35,7 +35,7 @@ use crate::{absent, members, Read, Replica};
 struct AddressIn {
     label: String,
     pin: Option<String>,
-    objects: Vec<ObjectIn>,
+    objects: Vec<Print>,
 }
 
 /// A label: the name of an address in the page, 1 to 32 characters of
@@ -83,11 +83,10 @@ fn short(name: &Hash) -> String {
 /// and a line for each object that it left out.
 fn read_address<P: Payload>(
     schema: &<Composed<P> as prodrome::schema::Schema>::Vocabulary,
-    objects: Vec<ObjectIn>,
-) -> Result<(prodrome::dag::Dag<Composed<P>>, Vec<String>), Refusal> {
-    let replica = Replica::<Composed<P>>::sent(schema.clone(), objects, Sender::Stranger);
-    let read = replica.read()?;
-    let lines = read
+    prints: Vec<Print>,
+) -> (Dag<Composed<P>>, Vec<String>) {
+    let replica = Replica::<Composed<P>>::at(schema.clone(), Opening::of_prints(prints));
+    let lines = replica
         .excluded
         .iter()
         .map(|out| {
@@ -100,7 +99,7 @@ fn read_address<P: Payload>(
             format!("object {} is left out: {why}{resting}", short(&out.name))
         })
         .collect();
-    Ok((read.dag.clone(), lines))
+    (Dag::clone(&replica.history), lines)
 }
 
 /// The label of each part: the label of its store's first address where the
@@ -146,7 +145,7 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
 }
 
 /// §6.8: the one list of the stores at `addresses`, `[{label, pin,
-/// objects}]`, at `at` under `untrusted`, as [`crate::entries`] reads one
+/// objects}]`, where `objects` is a stranger's list of texts, at `at` under `untrusted`, as [`crate::entries`] reads one
 /// store. The answer is `{at, entries, parts, addresses, notices, prices,
 /// definitions}`:
 ///
@@ -166,7 +165,7 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
 ///   `null` for a legacy chain, and `addresses` the labels of its store's
 ///   addresses.
 /// - `addresses`: for each address, `{label, kept}`: the objects that its
-///   read kept, or `null` where its objects are not a set of objects.
+///   read kept.
 /// - `notices`: `[{label, addresses, lines}]`, what the page says about an
 ///   address or a store: what a read left out, a pin that the address does
 ///   not hold, addresses joined into one store, a store of several
@@ -218,22 +217,13 @@ pub fn join<P: Payload>(
             addresses: vec![label.0.clone()],
             lines: Vec::new(),
         };
-        match read_address::<P>(&schema, objects) {
-            Ok((dag, lines)) => {
-                notice.lines = lines;
-                kept.push(json!({
-                    "label": label.0,
-                    "kept": strings(dag.objects().keys().map(|name| name.to_hex())),
-                }));
-                read.push((labels.len(), Address { dag, pin }));
-            }
-            Err(why) => {
-                notice
-                    .lines
-                    .push(format!("the core could not read this store: {why}"));
-                kept.push(json!({ "label": label.0, "kept": null }));
-            }
-        }
+        let (dag, lines) = read_address::<P>(&schema, objects);
+        notice.lines = lines;
+        kept.push(json!({
+            "label": label.0,
+            "kept": strings(dag.objects().keys().map(|name| name.to_hex())),
+        }));
+        read.push((labels.len(), Address { dag, pin }));
         notices.push(notice);
         labels.push(label);
     }
@@ -479,7 +469,7 @@ mod tests {
         }
         let sent = objects
             .iter()
-            .map(|object| json!({"hash": seal_hash(object).to_hex(), "text": canonical_envelope(object)}))
+            .map(|object| json!(canonical_envelope(object)))
             .collect();
         (root.to_hex(), sent)
     }
@@ -576,21 +566,14 @@ mod tests {
         );
         assert_eq!(row(&alone, "b1")["value"], json!("absent"));
 
-        // One byte of a2's spec changed: the object is left out, with what
-        // rests on it, and the page says why.
+        // a2's spec print cut short: the text is no object, so it is left
+        // out, and the page says why.
         let mut changed = of_alpha.clone();
-        let text = changed[4]["text"]
-            .as_str()
-            .expect("a print")
-            .replace("0.8", "0.7");
-        changed[4]["text"] = json!(text);
-        let tampered = answer(&json!([address("alpha", None, &changed)]));
-        assert_eq!(keys(&tampered), ["a1", "a2"]);
-        assert!(
-            said(&tampered).contains("does not hash to its own name"),
-            "{}",
-            said(&tampered)
-        );
+        let text = changed[4].as_str().expect("a print");
+        changed[4] = json!(&text[..text.len() - 1]);
+        let cut = answer(&json!([address("alpha", None, &changed)]));
+        assert_eq!(keys(&cut), ["a1", "a2"]);
+        assert!(said(&cut).contains("failed to parse"), "{}", said(&cut));
 
         // A pin that the address does not hold: no row of it, and a notice.
         let wrong = "e".repeat(64);

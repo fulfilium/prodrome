@@ -21,7 +21,7 @@ use prodrome::store::{MemoryStore, Replica as _, Sender};
 use proptest::prelude::*;
 use serde_json::{json, Value as Json};
 
-use crate::{cases, Replica};
+use crate::{cases, Opening, Replica};
 
 /// `Noted(note, at, actor, mood)`, the one constructor of both schemas.
 const NOTED: Constructor = ("Noted", &["note", "at", "actor", "mood"]);
@@ -123,18 +123,17 @@ fn a_kept_store() -> (MemoryStore<Kept>, Hash) {
     (store, name)
 }
 
-/// Every object that `store` holds, as a page sends it: its name and the
-/// print that the store keeps.
-fn sent(store: &MemoryStore<Kept>) -> String {
+/// Every print that `store` keeps, as a page sends a stranger's.
+fn sent(store: &MemoryStore<Kept>) -> Opening {
     let held = store.held().expect("reads").dag;
-    let rows: Vec<Json> = held
+    let texts: Vec<Json> = held
         .held()
         .map(|(name, _)| {
             let print = store.kept(name).expect("a store keeps each print");
-            json!({ "hash": name.to_hex(), "text": String::from_utf8(print).expect("text") })
+            json!(String::from_utf8(print).expect("text"))
         })
         .collect();
-    Json::Array(rows).to_string()
+    Opening::stranger(&Json::Array(texts).to_string()).expect("the shape")
 }
 
 fn answer(text: Result<String, String>) -> Json {
@@ -156,8 +155,7 @@ fn a_write_rests_on_the_name_that_the_replica_admitted() {
             Mood("glad".to_owned()),
         ))
         .expect("appends");
-    let mut replica =
-        Replica::<Lossy>::at(Default::default(), &sent(&store), Sender::Stranger).expect("shape");
+    let mut replica = Replica::<Lossy>::at(Default::default(), sent(&store));
     let read = replica.read().expect("reads");
     let admitted = read.dag.get(&glad).expect("the note is admitted");
     assert_ne!(
@@ -212,8 +210,7 @@ proptest! {
         }
         let event = Event::of(format!("n{last}"), at(minute), ada(), Plain);
 
-        let mut replica = Replica::<Lossy>::at(Default::default(), &sent(&kept), Sender::Stranger)
-            .expect("shape");
+        let mut replica = Replica::<Lossy>::at(Default::default(), sent(&kept));
         let written = answer(crate::append(&mut replica, &canonical(&event), Some(genesis.to_hex())));
 
         let store = MemoryStore::<Lossy>::default();
