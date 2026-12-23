@@ -21,6 +21,15 @@ each law to that number of cases. Every law still runs, with fewer cases.
 One function, in `core/tests/common/cases.rs`, applies this limit, and the
 configuration of every law calls it.
 
+A test runs every command of the book in `docs/book/`, and draws each curve of
+the book again with the library. The test fails if a curve differs from the
+image in `docs/book/curves/`. If a change alters a curve on purpose, write
+the images again with this command, and look at each image that changed:
+
+```console
+$ PRODROME_DRAW_BOOK=1 cargo test --locked -p prodrome-cli --test book
+```
+
 ## CI
 
 The workflow `.github/workflows/ci.yml` runs two jobs. Both use the flake's

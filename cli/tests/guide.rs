@@ -28,6 +28,6 @@ fn every_command_of_the_guide_prints_what_the_guide_shows() {
     assert!(steps.len() > 10, "the guide's commands are read");
     let dir = fresh();
     std::env::set_current_dir(&dir).expect("the fresh directory");
-    console::check(&dir, &steps);
+    console::check(&steps);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -33,7 +33,7 @@ fn every_command_of_the_page_prints_what_the_page_shows_on_the_tree_store() {
 
     let steps = console::steps(before_entry_10());
     assert!(steps.len() >= 8, "the commands of the page are read");
-    console::check(&dir, &steps);
+    console::check(&steps);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

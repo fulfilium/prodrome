@@ -8,6 +8,17 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a book on how much work matters
+
+- **`docs/book/` teaches a person to put numbers on their own work.** Its nine
+  chapters start from situations in ordinary life. They describe the level of
+  a goal, the share that a todo closes, groups, curves over time, prices, how
+  to find a number, how to correct one, and two copies of one store. The test
+  `cli/tests/book.rs` runs each command of the book, compares each output, and
+  draws each curve again with the evaluation of the library.
+- **The book replaces Part II of `docs/guide.md` and two sections of
+  `README.md`.** The guide keeps the numbers of its other sections.
+
 ### Added: the account of a level
 
 - **`Plan::account_with` says how the level of a todo came about.** It gives
