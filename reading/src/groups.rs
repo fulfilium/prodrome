@@ -14,10 +14,10 @@
 //! reads 1, as the price of a resolved todo is a flat 1.0 in the fold. An
 //! open todo has its function over the whole time axis as its course, which
 //! reads `∅` where the todo is on a loop. An open todo whose function does not
-//! link at the instant of the reading is not counted in the tree. The effects of the todos then move the levels
-//! (SPEC §7.6). An open todo that moves a todo has a price. The reader
-//! chooses which todos other todos move, and each open todo outside that set
-//! also raises itself.
+//! link at the instant of the reading is not counted in the tree. The effects
+//! of the todos then move the levels (SPEC §7.6). An open todo that moves a
+//! todo has a price. The reader chooses which todos other todos move, and each
+//! open todo outside that set also raises itself.
 //!
 //! The functions take rows and a set of stores to read them against, and no
 //! handle that can append: a reading of other stores writes nothing.
