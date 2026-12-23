@@ -4,15 +4,14 @@ module Todo
 
 import Data.List (nub, sort)
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
-import qualified Data.Map as M
-import qualified Data.Set as S
+import qualified Data.Text as T
 
 import Env
 import Event
 import Fold
 import Object (Name)
-import Term (Piece (..), Term, TermF (Conj, Least, OffsetBy), absent, flat, piecewise)
-import qualified Term as T (Term (Term))
+import Term (Term, TermF (Conj, OffsetBy), absent, flat, leastOf)
+import qualified Term (Term (Term))
 
 type Todos = Log Event Register
 
@@ -38,7 +37,8 @@ todos :: Schema Event Register
 todos = Schema
   { events = event, entity = todo, stamped = \e -> (at e, actor e)
   , asks = \case Authored {} -> False; _ -> True
-  , writing = registersOf, order = const Discrete }
+  , writing = registersOf, order = const Discrete
+  , called = T.toLower . T.pack . show, cites = const [] }
 
 -- | §6.1. The candidates of the state, and the tendings.
 environment :: Todos -> Moment -> Name -> Env
@@ -58,37 +58,23 @@ specs l m x = nub (mapMaybe specOf (candidates l m x Spec))
 specOf :: Event -> Maybe Term
 specOf = \case SpecRevised {spec = s} -> Just s; Authored {ownSpec = s} -> s; _ -> Nothing
 
--- | §6.4. The function of a todo: a piece at each instant a write is dated,
--- each the least over the worlds in force there.
+-- | §6.4. The function of a todo: the least over the worlds in force, where a
+-- world is a state, a spec and a record. A todo that nothing demands is absent.
 flatten :: Todos -> Moment -> Entity -> Term
 flatten l m x
-  | all isNothing (demands firstSpecs firstItems) = absent
-  | otherwise = piecewise (worst (demands firstSpecs firstItems)) [Piece t (inForce t) | t <- moments]
+  | all isNothing (demands (const [])) = absent
+  | otherwise = overTime l m x [State, Spec, Content] $ \now -> leastOf $ concat
+      [ case s of StillOpen -> map (fromMaybe absent) (demands now); _ -> [flat 1]
+      | s <- orElse [StillOpen] (nub (map binding (now State))) ]
   where
-    moments = S.toAscList (S.fromList [at e | r <- [State, Spec, Content], (_, e) <- writesTo r])
-    writesTo r = filter (elem r . registersOf . snd) (joined l m x)
-    firstSpecs = orElse [Nothing] (nub (map (specOf . snd) (first Spec)))
-    firstItems = orElse [0] (nub (map (itemsOf . snd) (first Content)))
-    first r = keep (\names -> [n | n <- names, not (any (`S.member` M.findWithDefault S.empty n (ancestry l)) names)]) (writesTo r)
-    inForce t = worst $ concat
-      [ case s of StillOpen -> demands ownSpecs items; _ -> [Just (flat 1)]
-      | s <- orElse [StillOpen] (states l now x) ]
-      where
-        now = m { time = t }
-        ownSpecs = orElse firstSpecs (map Just (specs l now x))
-        items = orElse firstItems (nub (map itemsOf (candidates l now x Content)))
-    demands ss ns = [checklist s n | s <- ss, n <- ns]
-    itemsOf = length . subtodos
-    worst terms = case nub (map (fromMaybe absent) terms) of [one] -> one; several -> T.Term (Least several)
-
-orElse :: [a] -> [a] -> [a]
-orElse other = \case [] -> other; xs -> xs
+    demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 (length . subtodos)]
+    standing now r none get = orElse [none] (nub (map get (orElse (firstRead l m x r) (now r))))
 
 -- | The demand of a spec with a number of items to do.
 checklist :: Maybe Term -> Int -> Maybe Term
 checklist own 0 = own
-checklist own n = Just (maybe items (\s -> T.Term (OffsetBy s items)) own)
-  where items = T.Term (Conj (replicate n (flat 0.5)) (-4))
+checklist own n = Just (maybe items (\s -> Term.Term (OffsetBy s items)) own)
+  where items = Term.Term (Conj (replicate n (flat 0.5)) (-4))
 
 -- | The effects that each candidate gives. A todo without a revision moves
 -- nothing.

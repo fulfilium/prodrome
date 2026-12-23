@@ -1,8 +1,9 @@
 -- | @dag.py@: the graph of generated stores in the legacy envelopes.
-module Dags (dags, objectRow) where
+module Dags (dags, objectRow, stored, later) where
 
 import qualified Data.Map as M
 import qualified Data.Text as T
+import Data.Text.Encoding (encodeUtf8)
 
 import Dag
 import Env
@@ -14,6 +15,7 @@ import Object
 import Standing
 import Todo
 import Vector
+import Verify (Entry (Bytes), Files, says, verify)
 
 dags :: Literal -> Check
 dags file = check "dag.py" (row "Dags" (get "dags" (listOf dagCase)) file) concat
@@ -25,7 +27,7 @@ dagCase = row "DagCase" $ do
   wantTips <- get "tips" (listOf str)
   wantLinear <- get "linearisation" (listOf str)
   wantParents <- get "parents" (listOf (row "Parents" ((,) <$> get "name" str <*> get "parents" (listOf str))))
-  _ <- get "verify" raw
+  verdict <- get "verify" (listOf str)
   env <- get "env" (listOf boundRow)
   conflicted <- get "conflicts" (listOf (row "Conflict" ((,,) <$> get "todo" str <*> get "kind" str <*> get "writes" (listOf str))))
   let dag = M.fromList objects
@@ -37,9 +39,14 @@ dagCase = row "DagCase" $ do
     , expect "env" env
         [(t, b) | (g, t) <- M.keys (streams l), b <- bindings (environment l (Moment later (reference ["triage"])) g) t]
     , expect "conflicts" conflicted
-        [(t, kind', names) | x@(_, t) <- M.keys (streams l), (r, names) <- conflicts l (Moment later (reference ["triage"])) x
+        [(t, kind', writes) | x@(_, t) <- M.keys (streams l), (r, writes) <- conflicts l (Moment later (reference ["triage"])) x
         , kind' <- [T.toLower (T.pack (show r))]]
+    , expect "verify" (map Just verdict) (map says (verify todos (reference ["triage"]) (stored objects)))
     ]
+
+-- | A store that holds these objects, and nothing else.
+stored :: [(Name, Object)] -> Files
+stored objects = M.fromList [("objects/" <> name <> ".py", Bytes (encodeUtf8 (printed object o))) | (name, o) <- objects]
 
 -- | An object, read from its print. It prints back as the same bytes.
 objectRow :: Literal -> Either Why (Name, Object)

@@ -6,7 +6,7 @@ module Literal
   ( Literal (..), Arg, Time, Span, Why
   , render, renderFloat, parse, nesting
   , printable, printableDigest, sha256
-  , fromCivil, second, hour, day, hex
+  , fromCivil, civil, second, hour, day, hex
   ) where
 
 import Control.Monad (ap, liftM)

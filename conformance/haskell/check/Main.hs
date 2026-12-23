@@ -1,7 +1,9 @@
 -- | The checker: it reads each vector file of @conformance/@ and compares each
 -- row with what the definitions of @src/@ give.
 --
--- > prodrome-conformance <the directory conformance/>
+-- > prodrome-conformance <the directory conformance/> [<file> ...]
+--
+-- With names of files, it checks these files alone.
 module Main (main) where
 
 import Control.Monad (forM, unless)
@@ -14,6 +16,10 @@ import System.FilePath ((</>))
 import Hashes
 import Literal
 import Dags
+import Ed25519 (verifies)
+import Object (asHex)
+import Declareds
+import Findings
 import Folds
 import Vector
 
@@ -25,14 +31,17 @@ files =
   , ("folds.py", folds)
   , ("effects.py", effectsFile)
   , ("entries.py", entriesFile)
+  , ("declared_term.py", declaredTerms)
+  , ("finding.py", findings)
   ]
 
 main :: IO ()
 main = getArgs >>= \case
-  [directory] -> do
+  directory : chosen -> do
     unless (printableDigest == "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595") $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
-    bad <- forM files $ \(path, run) -> do
+    unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
+    bad <- forM [f | f <- files, null chosen || fst f `elem` chosen] $ \(path, run) -> do
       outcomes <- either (\why -> check (T.pack path) (Left why) id) run <$> load (directory </> path)
       let failures = failing outcomes
       Utf8.putStrLn (T.pack (path ++ ": " ++ show (length outcomes) ++ " comparisons, " ++ show (length failures) ++ " differ"))
@@ -40,3 +49,8 @@ main = getArgs >>= \case
       pure (length failures)
     unless (sum bad == 0) exitFailure
   _ -> fail "usage: prodrome-conformance <the directory conformance/>"
+
+-- | The first test of RFC 8032, section 7.1: a signature of the empty message.
+signs :: Bool
+signs = verifies (asHex "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a") "" $ asHex
+  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"

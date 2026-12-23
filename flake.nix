@@ -281,7 +281,7 @@
           src = ./conformance/haskell;
           isLibrary = false;
           isExecutable = true;
-          executableHaskellDepends = with haskell; [ base bytestring containers cryptohash-sha256 filepath text ];
+          executableHaskellDepends = with haskell; [ base bytestring containers cryptohash-sha256 cryptohash-sha512 filepath text ];
           license = with lib.licenses; [ mit asl20 ];
         };
       in

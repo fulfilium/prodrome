@@ -1,12 +1,12 @@
 -- | SPEC §3: the graph of objects. It is a set of objects under their names,
 -- with the order "rests on", and union is the merge of two stores.
 module Dag
-  ( Dag, history, tipsOf, linear, above, Above, frontier, rootOf, eventsOf
+  ( Dag, history, historyWith, tipsOf, linear, above, Above, frontier, rootOf, eventsOf
   ) where
 
 import Data.Map (Map)
 import qualified Data.Map as M
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set (Set)
 import qualified Data.Set as S
 import qualified Data.Text as T
@@ -16,12 +16,17 @@ import Object
 
 type Dag = Map Name Object
 
--- | The objects whose ancestors are all held.
-history :: Dag -> Dag
-history dag
+-- | The largest set of the objects that holds the parents of each member, and
+-- each group whole or not at all.
+historyWith :: [[Name]] -> Dag -> Dag
+historyWith groups dag
   | M.size whole == M.size dag = dag
-  | otherwise = history whole
-  where whole = M.filter (all (`M.member` dag) . parentsOf) dag
+  | otherwise = historyWith groups whole
+  where
+    whole = M.filterWithKey (\name o -> all (`M.member` dag) (parentsOf o ++ concat [g | g <- groups, name `elem` g])) dag
+
+history :: Dag -> Dag
+history = historyWith []
 
 -- | The objects of the history that no object of it names as a parent.
 tipsOf :: Dag -> [Name]
@@ -56,16 +61,16 @@ frontier :: Above -> [Name] -> [Name]
 frontier up names = filter (`S.notMember` beneath) names
   where beneath = S.unions [M.findWithDefault S.empty n up | n <- names]
 
--- | The genesis of an object of a history. The legacy objects are one
--- prodrome, named by the least of their roots.
-rootOf :: Dag -> Name -> Name
-rootOf dag name = case dag M.! name of
-  Genesis {} -> name
+-- | The genesis of an object. The legacy objects are one prodrome, named by the
+-- least of their roots. A signature lies in the prodrome of what it signs.
+rootOf :: Dag -> Name -> Maybe Name
+rootOf dag name = M.lookup name dag >>= \case
+  Genesis {} -> Just name
   Signed o _ _ -> rootOf dag o
   Sealed {} -> legacy
   Woven {} -> legacy
-  o -> genesis o
-  where legacy = minimum [n | (n, Sealed Nothing _) <- M.toList dag]
+  o -> Just (genesis o)
+  where legacy = listToMaybe [n | (n, Sealed Nothing _) <- M.toAscList dag]
 
 -- | The events of a graph, under the names of the objects that hold them.
 eventsOf :: Dag -> [(Name, Literal)]

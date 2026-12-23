@@ -2,7 +2,7 @@
 -- | SPEC §7: the syntax of FPL, its normal form, and its hash (§7.4).
 module Term
   ( TermF (..), Term (..), CurvePoint (..), Piece (..), Member (..), Argument (..), Finding (..)
-  , cata, layerOf, term, termAsStored, piecewise, normalize, depth, deepest
+  , cata, layerOf, term, termAsStored, piecewise, leastOf, normalize, depth, deepest
   , hashOf, own, layers, children
   , flat, absent
   ) where
@@ -13,7 +13,7 @@ import qualified Data.ByteString.Lazy as L
 import qualified Data.ByteString.Char8 as C
 import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Foldable (toList)
-import Data.List (sort)
+import Data.List (nub, sort)
 import Data.Bits (shiftR)
 import Data.Char (isHexDigit, isUpper)
 import Data.Text (Text)
@@ -261,3 +261,10 @@ own literal = case literal of
     build = L.toStrict . Builder.toLazyByteString
     bytesOfHex (a : b : rest) = read ("0x" ++ [a, b]) : bytesOfHex rest
     bytesOfHex _ = []
+
+-- | The least of several demands: one alone is itself, and none is absent.
+leastOf :: [Term] -> Term
+leastOf several = case nub several of
+  [] -> absent
+  [one] -> one
+  distinct -> Term (Least distinct)

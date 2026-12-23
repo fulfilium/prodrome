@@ -4,8 +4,8 @@
 -- joined it by an instant under a policy, which stand? 'reading' answers it,
 -- and the rest are projections of it.
 module Fold
-  ( Schema (..), Order (..), Entity, Log (..), logOf, readLog
-  , Moment (..), joined, reading, candidates, conflicts, registersIn, keep
+  ( Schema (..), Order (..), Citation, Entity, Log (..), logOf, readLog
+  , Moment (..), joined, reading, candidates, conflicts, registersIn, firstRead, overTime, orElse, below
   ) where
 
 import Data.List (nub, sort, sortOn)
@@ -19,6 +19,7 @@ import Form
 import Literal
 import Object (Name)
 import Standing
+import Term (Piece (..), Term, piecewise)
 
 -- | What a schema says of its events @e@ and its registers @r@.
 data Schema e r = Schema
@@ -28,6 +29,8 @@ data Schema e r = Schema
   , asks :: e -> Bool             -- ^ whether a policy is asked: it binds where not
   , writing :: e -> [r]           -- ^ the registers that the event writes
   , order :: r -> Order e
+  , called :: r -> Text           -- ^ the name of a register, in a refusal
+  , cites :: e -> [Citation]
   }
 
 -- | How the writes of a register compare, by the value that each gives.
@@ -35,6 +38,10 @@ data Order e
   = Discrete                      -- ^ no two distinct events compare
   | Ordered (e -> e -> Bool)      -- ^ at most; the later writes stand
   | Inflationary (e -> e -> Bool) -- ^ at most; no write falls below another
+
+-- | A field that names an event of a constructor of the schema: the name of the
+-- field, the constructor, and the object that it names.
+type Citation = (Text, Text, Name)
 
 -- | An entity of one prodrome: the name of its genesis, and its id.
 type Entity = (Name, Text)
@@ -44,7 +51,7 @@ data Log e r = Log { schema :: Schema e r, ancestry :: Above, streams :: Map Ent
 
 logOf :: Schema e r -> Dag -> [(Name, e)] -> Log e r
 logOf s dag written = Log s (above dag) $
-  M.fromListWith (flip (++)) [((rootOf dag name, entity s e), [(name, e)]) | (name, e) <- written]
+  M.fromListWith (flip (++)) [((g, entity s e), [(name, e)]) | (name, e) <- written, Just g <- [rootOf dag name]]
 
 readLog :: Schema e r -> Dag -> Either Why (Log e r)
 readLog s dag = logOf s dag <$> traverse (traverse (readAt (events s) "")) (eventsOf dag)
@@ -90,3 +97,24 @@ registersIn l m x = S.toAscList (S.fromList (concatMap (writing (schema l) . snd
 -- | Each register whose reading holds two or more writes, with their names.
 conflicts :: Ord r => Log e r -> Moment -> Entity -> [(r, [Name])]
 conflicts l m x = [(r, names) | r <- registersIn l m x, let names = sort (map fst (reading l m x r)), length names > 1]
+
+-- | The first writes to a register: those that rest on no other write to it.
+-- Before its first write, a register reads as these.
+firstRead :: (Eq e, Eq r) => Log e r -> Moment -> Entity -> r -> [e]
+firstRead l m x r = nub [e | (name, e) <- mine, not (any (`S.member` M.findWithDefault S.empty name (ancestry l)) (map fst mine))]
+  where mine = filter (elem r . writing (schema l) . snd) (joined l m x)
+
+-- | A function of time from what some registers read: a piece at each instant
+-- that one of them is written. The head is the value with nothing written.
+overTime :: (Eq e, Eq r) => Log e r -> Moment -> Entity -> [r] -> ((r -> [e]) -> Term) -> Term
+overTime l m x rs value = piecewise (value (const [])) [Piece t (value (candidates l m { time = t } x)) | t <- S.toAscList instants]
+  where instants = S.fromList [fst (stamped (schema l) e) | (_, e) <- joined l m x, any (`elem` rs) (writing (schema l) e)]
+
+orElse :: [a] -> [a] -> [a]
+orElse other = \case [] -> other; xs -> xs
+
+-- | The inflationary registers that a write takes below what they read from the
+-- writes that it rests on. An append refuses such a write.
+below :: Eq r => Schema e r -> e -> [e] -> [r]
+below s e beneath =
+  [ r | r <- writing s e, Inflationary atMost <- [order s r], not (and [atMost v e | v <- beneath, r `elem` writing s v]) ]

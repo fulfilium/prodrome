@@ -5,7 +5,7 @@
 -- that list. So @parse form (print form x) == Right x@ for each form here.
 module Form
   ( Form (..), printed, parsed, refine
-  , Fields, field, optionalField, suchThat, variants, only
+  , Fields, field, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
   , boolean, integer, real, realIn, text, instant, timespan, tupleOf, orNone
   ) where
 
@@ -35,7 +35,7 @@ refine form rule = Form (write form) $ \place x -> do
 -- | The fields of a constructor of @r@, which together give an @a@. The
 -- printer gives each field of an @r@, and the parser takes the named
 -- arguments and leaves those that it does not read.
-data Fields r a = Fields [Text] (r -> [Literal]) (Reader a)
+data Fields r a = Fields [Text] (r -> [(Text, Literal)]) (Reader a)
 
 newtype Reader a = Reader { runReader :: (Text, [(Text, Literal)]) -> Either Why (a, [(Text, Literal)]) }
 
@@ -57,8 +57,13 @@ field name form get = fieldOr name (\place -> Left (place <> " is missing")) for
 optionalField :: a -> Text -> Form a -> (r -> a) -> Fields r a
 optionalField value name = fieldOr name (const (Right value))
 
+-- | A field that the print leaves out where it has no value.
+leftOut :: Text -> Form a -> (r -> Maybe a) -> Fields r (Maybe a)
+leftOut name form get = Fields names (\r -> [(name, write form a) | Just a <- [get r]]) into
+  where Fields names _ into = optionalField Nothing name (Form (const None) (\place x -> Just <$> readAt form place x)) get
+
 fieldOr :: Text -> (Text -> Either Why a) -> Form a -> (r -> a) -> Fields r a
-fieldOr name absent form get = Fields [name] (\r -> [write form (get r)]) $ Reader $ \(constructor, args) ->
+fieldOr name absent form get = Fields [name] (\r -> [(name, write form (get r))]) $ Reader $ \(constructor, args) ->
   let place = constructor <> "." <> name
       (before, rest) = break ((== name) . fst) args
    in case rest of
@@ -76,17 +81,25 @@ suchThat (Fields names out (Reader into)) rule = Fields names out $ Reader $ \in
 -- | A sum type. The name of a constructor in a literal is its name in Haskell,
 -- which is the first word that 'show' gives.
 variants :: Show r => [(Text, Fields r r)] -> Form r
-variants table = Form out into
+variants = sumOf (T.pack . takeWhile (`notElem` (" {" :: String)) . show)
+
+-- | A type of one constructor, under a name.
+only :: Text -> Fields r r -> Form r
+only name fields = sumOf (const name) [(name, fields)]
+
+-- | A sum type, with the name of the constructor of each value.
+sumOf :: (r -> Text) -> [(Text, Fields r r)] -> Form r
+sumOf nameOf table = Form out into
   where
     out r = case find ((== nameOf r) . fst) table of
-      Just (name, Fields names values _) -> Apply name (zip (map Just names) (values r))
+      Just (name, Fields _ values _) -> Apply name [(Just key, x) | (key, x) <- values r]
       Nothing -> error ("a constructor without a form: " ++ T.unpack (nameOf r))
-    nameOf = T.takeWhile (`notElem` (" {" :: String)) . T.pack . show
     into place literal = case literal of
       Apply name args | Just (Fields names _ (Reader reader)) <- lookup name table -> do
         (r, rest) <- align name names args >>= \named -> reader (name, named)
         unless (null rest) (Left (name <> " has no field " <> fst (head rest)))
         Right r
+      Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
       _ -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
     -- Positional arguments take the first fields, in declared order.
     align name names args
@@ -94,8 +107,9 @@ variants table = Form out into
       | otherwise = Right (zip names (map snd positional) ++ [(key, x) | (Just key, x) <- keyed])
       where (positional, keyed) = span ((== Nothing) . fst) args
 
-only :: Show r => Text -> Fields r r -> Form r
-only name fields = variants [(name, fields)]
+-- | The literals of a form, each in its canonical spelling.
+canonical :: Form a -> Form Literal
+canonical form = Form id (\place x -> write form <$> readAt form place x)
 
 -- * The forms of the plain values
 

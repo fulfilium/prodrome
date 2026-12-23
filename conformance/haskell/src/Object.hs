@@ -2,7 +2,7 @@
 --
 -- An event is a literal here. A schema reads it (§4, §6); the graph does not.
 module Object
-  ( Name, Object (..), object, nameOf, eventId, parentsOf, eventOf, signedBytes
+  ( Name, Object (..), object, admitted, nameOf, eventId, parentsOf, eventOf, signedBytes
   , nameForm, namesForm, hexOf, isHex, asHex
   ) where
 
@@ -13,6 +13,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 
+import Ed25519 (isPoint)
 import Form
 import Literal
 
@@ -37,14 +38,31 @@ object = variants
   , ("Snapshot", Snapshot <$> field "genesis" nameForm genesis <*> field "tips" (namesForm 1) tips <*> field "previous" orEmpty previous)
   , ("Sealed", Sealed <$> field "prev" orEmpty prev <*> field "event" free event)
   , ("Woven", Woven <$> field "parents" (namesForm 2) parents <*> field "event" (orNone free) merged)
-  , ("Signed", Signed <$> field "object" nameForm object_ <*> field "key" nameForm key <*> field "signature" (hexadecimal 128) signature)
-  , ("KeyAdded", KeyAdded <$> field "genesis" nameForm genesis <*> field "actor" text actor <*> field "key" nameForm key)
-  , ("KeyRevoked", KeyRevoked <$> field "genesis" nameForm genesis <*> field "deps" (namesForm 0) deps <*> field "actor" text actor <*> field "key" nameForm key)
+  , ("Signed", Signed <$> field "object" nameForm object_ <*> field "key" keyForm key <*> field "signature" (hexadecimal 128) signature)
+  , ("KeyAdded", KeyAdded <$> field "genesis" nameForm genesis <*> field "actor" text actor <*> field "key" keyForm key)
+  , ("KeyRevoked", KeyRevoked <$> field "genesis" nameForm genesis <*> field "deps" (namesForm 0) deps <*> field "actor" text actor <*> field "key" keyForm key)
   ]
   where free = Form id (const Right)
 
+-- | An object that a store writes: a reader can parse its print.
+admitted :: Object -> Either Why Object
+admitted o
+  | deep > nesting = Left (T.concat ["the print of the object nests ", T.pack (show deep), " levels deep, and a reader parses an object to 128 levels: write a value that nests less deep"])
+  | otherwise = Right o
+  where
+    deep = levels (write object o)
+    levels = \case
+      Tuple xs -> under xs
+      Apply _ args -> under (map snd args)
+      _ -> 0
+    under xs = maximum (0 : map ((+ 1) . levels) xs)
+
 nameForm :: Form Name
 nameForm = hexadecimal 64
+
+-- | A public key: the bytes of a point of the curve.
+keyForm :: Form Text
+keyForm = refine nameForm (\k -> if isPoint (asHex k) then Nothing else Just "must be a point of the curve")
 
 hexadecimal :: Int -> Form Text
 hexadecimal n = refine text $ \s ->
