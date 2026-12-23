@@ -54,7 +54,7 @@ for nothing here.
    repeats, a wait for somebody else, and a thing that is only good for a
    while. Each one gets its curve. You find which of the five shapes your own
    things have.
-5. **Urgent and important.** A bill is due tomorrow, and a friendship has been
+5. **[Urgent and important](05-urgent-and-important.md).** A bill is due tomorrow, and a friendship has been
    quiet for a year. The chapter shows how the list tells the two apart, and
    what the price of a piece of work means. You read your list for three days.
 6. **[Finding the number](06-finding-the-number.md).** Ada moves to another
