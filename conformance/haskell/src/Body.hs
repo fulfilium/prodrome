@@ -6,7 +6,7 @@
 -- that it builds. Each part of it follows from the same part of the children,
 -- so a parameter reads as the meaning of its argument, and no node is walked
 -- once for each place that names it.
-module Body (Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, limitByDefault, says) where
+module Body (Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, findingsIn, limitByDefault, says) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless, when, zipWithM_)
@@ -23,6 +23,7 @@ import Form
 import Literal
 import Object (Name)
 import Term
+import Union (Union, split, wider)
 
 -- | An admitted body: its literal, and the sort of each parameter.
 data Body = Body { sorts :: [Text], syntax :: Literal } deriving (Eq, Ord, Show)
@@ -39,7 +40,7 @@ admitBody literal = do
   sorts' <- parametersOf (map snd places)
   mapM_ standing places
   mapM_ entityField places
-  _ <- readAt termAsStored "a body" (inBounds literal)
+  _ <- readAt (form @Term) "a body" (inBounds literal)
   pure (Body sorts' literal)
   where places = placesOf literal
 
@@ -136,29 +137,34 @@ data Plain = Plain
   { gas :: Integer             -- ^ how many nodes it has
   , missing :: Maybe Name      -- ^ the first body that it calls and nobody holds
   , tall :: Int                -- ^ the levels below it, where a call is a level
-  , built :: Either Why Term   -- ^ the term that the smart constructors build
+  , built :: Either Why Expanded -- ^ the term that the smart constructors build
   }
 
-node :: [Plain] -> Either Why Term -> Plain
+node :: [Plain] -> Either Why Expanded -> Plain
 node below = Plain (1 + sum (map gas below)) (foldr ((<|>) . missing) Nothing below) (if null below then 0 else 1 + maximum (map tall below))
 
 leaf :: Finding -> Plain
-leaf finding = (node [] (Right (Term (Leaf finding)))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
+leaf finding = (node [] (Right (Term (Unexpanded finding)))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
 
 -- | The meaning of a term. Each call in it is a call of the term, which has a
 -- leaf of its own where the smart constructors refuse it.
 plainOf :: Bodies -> Term -> Plain
-plainOf bodies = cata $ \case
-  Call h args' -> case called bodies h args' of
+plainOf bodies = cata \layer -> case split layer of
+  Left (Call (Digest h) args') -> case called bodies h args' of
     Left finding -> leaf finding
-    Right p -> p { built = either (Right . Term . Leaf . Unfit h) Right (built p) }
-  l -> node (toList l) (rebuild =<< traverse built l)
+    Right p -> p { built = either (Right . Term . Unexpanded . Unfit h) Right (built p) }
+  Right open -> node (toList open) (rebuild <$> traverse built open)
 
--- | A layer from its children, through the smart constructor.
-rebuild :: TermF Term -> Either Why Term
-rebuild = \case
-  Piecewise h ps -> Right (piecewise h ps)
-  l -> Right (Term l)
+-- | A layer from its children, through the smart constructor. A schedule that
+-- holds a finding keeps its shape.
+rebuild :: Union (Ref : RefIn : Kernel) Expanded -> Expanded
+rebuild open = case wider open of
+  l@(Is (Piecewise _ _)) | not (null (concatMap findingsIn l)) -> Tree l
+  l -> smart l
+
+-- | The findings of the calls that did not expand, in the order of the fields.
+findingsIn :: Expanded -> [Finding]
+findingsIn = cata \case { Is (Unexpanded finding) -> [finding]; l -> concat l }
 
 -- | A call at some arguments: the finding that its own text gives, or the
 -- meaning of its body. A call is one level above its body, and no node.
@@ -204,16 +210,17 @@ instantiate bodies args' = go . scalars
       _ -> x
     go x
       | Just (i, _) <- parameter x, ATerm p <- args' !! i = p
-      | Right (Call h given) <- layer' = inside h (map (fmap go) given)
-      | otherwise = node (map go (snd (own x))) (rebuild =<< traverse (built . go) =<< layer')
-      where layer' = readAt (layerOf raw) "" x
+      | otherwise = case split <$> readAt form "" x of
+          Right (Left (Call (Digest h) given)) -> inside h (map (fmap go) given)
+          Right (Right open) -> node below (rebuild <$> traverse (built . go) open)
+          Left why -> node below (Left why)
+      where below = map go (snd (own x))
     -- A value that a sort refuses here depends on the arguments of the call of
     -- the term, so it refuses that call.
     inside h given = case called bodies h given of
       Right p -> p
       Left finding@(Unfit _ why) | Right () <- maybe (Right ()) (\b -> fits (sorts b) given) (M.lookup h bodies) -> (leaf finding) { built = Left why }
       Left finding -> leaf finding
-    raw = Form id (const Right)
     scalarForm = Form (\case
       ANumber x -> Float x; AnInstant t -> DateTime t; ASpan d -> TimeDelta d; AnEntity e -> Str e; ATerm _ -> None) (\_ _ -> Left "")
 
@@ -224,19 +231,19 @@ limitByDefault = 49150
 
 -- | A term with no call. The leaf of a call that does not expand holds the
 -- finding, and each other layer is rebuilt by its smart constructor.
-expand :: Bodies -> Integer -> Term -> Term
+expand :: Bodies -> Integer -> Term -> Expanded
 expand bodies limit = go 0
   where
-    go :: Int -> Term -> Term
-    go d t = case layer t of
-      Call h args' -> either (Term . Leaf) id $ do
+    go :: Int -> Term -> Expanded
+    go d (Tree layer) = case split layer of
+      Left (Call (Digest h) args') -> either (Term . Unexpanded) id do
         p <- called bodies h (map (fmap (plainOf bodies)) args')
         mapM_ (Left . Undefined) (missing p)
         when (gas p > limit) $ Left (TooLarge h (gas p))
         when (d + 1 + tall p > deepest) $ Left (TooDeep h)
         either (Left . Unfit h) Right (built p)
-      Piecewise h ps -> piecewise (go d h) (map (fmap (go d)) ps)
-      l -> Term (fmap (go (d + 1)) l)
+      Right open@(Is (Piecewise _ _)) -> rebuild (go d <$> open)
+      Right open -> rebuild (go (d + 1) <$> open)
 
 -- | The sentence of a finding.
 says :: Finding -> Text

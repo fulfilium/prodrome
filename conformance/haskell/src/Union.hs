@@ -8,7 +8,7 @@
 -- instance for a shape is not defined on the trees that hold it.
 module Union
   ( Shape, Union, Tree (.., Term), type (:<), pattern Is, On
-  , over, split
+  , over, split, wider
   ) where
 
 import Data.Coerce (coerce)
@@ -73,6 +73,7 @@ split :: Union (f : fs) a -> Either (f a) (Union fs a)
 split (Union (Z (At x))) = Left x
 split (Union (S shape)) = Right (Union shape)
 
+-- | Put one more shape in the list.
 wider :: Union fs a -> Union (f : fs) a
 wider (Union shape) = Union (S shape)
 

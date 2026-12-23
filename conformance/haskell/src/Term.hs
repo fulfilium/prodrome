@@ -7,6 +7,7 @@ module Term
   , Mean (..), Member (..), Absent (..), Ref (..), RefIn (..), Call (..), Argument (..), Unexpanded (..), Finding (..)
   , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Period (..), Label (..), Digest (..), Rising (..)
   , Kernel, Closed, Term, Expanded, Tree (..), pattern Is, cata
+  , closedOf, asTerm
   , term, smart, piecewise, leastOf, depth, deepest
   , hashOf, hashOfLiteral, own, layers, children
   , flat, absent, lastBy
@@ -21,7 +22,8 @@ import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Char (isHexDigit, isUpper)
 import Data.Coerce (coerce)
 import Data.Foldable (toList)
-import Data.Functor.Foldable (cata, embed, project)
+import Control.Monad ((>=>))
+import Data.Functor.Foldable (cata, embed, hoist, project)
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (listToMaybe)
@@ -31,7 +33,6 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import GHC.Generics (Generic)
-import GHC.Records (HasField (getField))
 
 import Form
 import Literal
@@ -52,6 +53,17 @@ type Term = Tree (Call : Ref : RefIn : Kernel)
 
 -- | A term after its calls (§7.5): one that did not expand leaves a finding.
 type Expanded = Tree (Unexpanded : Ref : RefIn : Kernel)
+
+-- | A term as a closed one, where it names nothing outside itself.
+closedOf :: Functor f => Tree (f : Ref : RefIn : Kernel) -> Maybe Closed
+closedOf = cata ((past >=> past >=> past) >=> fmap Tree . sequence)
+  where
+    past :: Union (f : fs) a -> Maybe (Union fs a)
+    past = either (const Nothing) Just . split
+
+-- | A closed term as one that a store can hold.
+asTerm :: Closed -> Term
+asTerm = hoist (wider . wider . wider)
 
 -- * The shapes
 
@@ -183,12 +195,17 @@ instance Written Digest where
   form = coerce (refine text \s -> if T.length s == 64 && T.all lowerHex s then Nothing else Just "must be 64 hex digits")
     where lowerHex c = isHexDigit c && not (isUpper c)
 
+-- | A row that has an instant.
+class Dated a where dated :: a -> Time
+instance Dated CurvePoint where dated = (.at)
+instance Dated (Piece a) where dated = (.at)
+
 -- | Rows in the order of their instants, each later than the one before.
 newtype Rising t a = Rising (t a)
   deriving stock (Functor, Foldable, Traversable)
   deriving newtype (Eq, Ord)
-instance (Foldable t, HasField "at" a Time, Written (t a)) => Written (Rising t a) where
-  form = coerce (refine (form @(t a)) \rows -> let ts = getField @"at" <$> toList rows in
+instance (Foldable t, Dated a, Written (t a)) => Written (Rising t a) where
+  form = coerce (refine (form @(t a)) \rows -> let ts = dated <$> toList rows in
     if and (zipWith (<) ts (drop 1 ts)) then Nothing else Just "must have increasing instants")
 
 instance Written a => Written (Argument a) where

@@ -2,87 +2,151 @@
 -- which its parent reads it, with notes.
 module Explain (Explained (..), Note (..), explain, isoText) where
 
-import Data.List (maximumBy, sortOn)
+import Data.Foldable (toList)
+import Data.List (find, maximumBy, sortOn)
+import Data.Maybe (catMaybes, fromMaybe)
 import Data.Ord (comparing)
+import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Typeable (Typeable, tyConName, typeRep, typeRepTyCon)
 
 import Env
 import Literal
 import Meaning
 import Term
+import Union (over)
 
 data Explained = Explained { kind :: Text, worth :: Value, notes :: [(Text, Note)], below :: [Explained] }
   deriving (Eq, Show)
 
 data Note = One Literal | Many [Literal] | Rows [[(Text, Literal)]] deriving (Eq, Show)
 
-explain :: Env -> Time -> Term -> Explained
-explain env now t = case layer t of
-  Flat x -> node "flat" [("value", number x)] []
-  Decay s e ends lead starts -> node "decay"
-    ([("start", number s), ("end", number e), ("endDate", instantOf ends), ("leadUpHours", hours lead)]
-      ++ [("startDate", instantOf at) | Just at <- [starts]]) []
-  Curve ps -> node "curve"
-    [("points", Rows [[("at", iso (pointAt q)), ("value", Float (pointValue q))] ++ [("label", Str (label q)) | label q /= ""] | q <- ps])] []
-  Conj ts p -> let values = [meaning env u now | u <- ts] in node "conj"
-    (("p", number p) : if null [() | Just _ <- values] then [] else
-      [("certifies", One (Float (certified p [x | Just x <- values]))), ("shares", Many (map Float (shares p values)))])
-    (map here ts)
-  Mean ms _ -> node "mean" [] [here (member m) | m <- ms]
-  Least ts -> node "least" [] (map here ts)
-  Offset d u -> node "offset" [("delta", number d)] [here u]
-  OffsetBy d u -> node "offsetBy" [] [here d, here u]
-  Gate g b -> node "gate" [] [here g, here b]
-  Importance w u -> node "importance" [("w", number w)] [here u]
-  Shift d u -> node "shift" [("deltaHours", hours d)] [at' (now + d) u]
-  Within width p u ->
-    let instants = samples width now
-        values = [meaning env u i | i <- instants]
-        (share, peak) = maximumBy (comparing fst) (reverse (zip (shares p values) instants))
-        given = [("p", number p), ("windowHours", hours width)]
-     in if null [() | Just _ <- values] then node "within" given [here u]
-        else node "within" (given ++ [("peakAt", instantOf peak), ("peakShare", number share)]) [at' peak u]
-  After x anchor' u pending' _ ->
-    let slid s = [at' (now - (s - anchor')) u, here pending']
-     in case filter begun (bindings env x) of
-          Done s : _ -> node "after" (after "completed" x anchor') (slid s)
-          Dropped _ : _ -> node "after" (after "cancelled" x anchor') [here u, here pending']
-          _ -> node "after" (after "pending" x anchor') [here u, here pending']
-  Recur x anchor' u pending' -> case lastBy id now (tendings env x) of
-    Nothing -> node "recur" (recur "pending" x anchor') [here u, here pending']
-    Just s -> node "recur" (recur "tended" x anchor' ++ [("lastTended", instantOf s), ("hoursSince", hours (now - s))])
-      [at' (now - (s - anchor')) u, here pending']
-  Periodic width anchor' u -> let start' = cycleStart width anchor' now in
-    node "periodic" [("periodHours", hours width), ("anchor", instantOf anchor'), ("cycleStart", instantOf start')] [at' (anchor' + now - start') u]
-  Piecewise h ps -> let found = lastBy from now ps in
-    node "piecewise" [("pieces", One (Int (toInteger (length ps)))), ("since", maybe (One (Str "")) (instantOf . from) found)]
-      [here (maybe h piece found)]
-  Absent -> node "absent" [] []
-  Ref x -> node "ref" [("todo", One (Str x))] []
-  RefIn s x -> node "refIn" [("store", One (Str s)), ("entity", One (Str x))] []
-  Call d _ -> node "call" [("definition", One (Str d))] []
-  Leaf _ -> node "call" [] []
+-- | A decoration of the term: each node has the meaning that 'means' gives it
+-- from the values of its children.
+explain :: Env -> Time -> Closed -> Explained
+explain env now t = cata (over @Explains explained) t now
   where
-    node name given = Explained name (meaning env t now) (sortOn fst given)
-    here = explain env now
-    at' i = explain env (onAxis i)
-    begun = \case Done s -> s <= now; Dropped s -> s <= now; StillOpen -> False
-    after bound x anchor' = [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor')]
-    recur bound x anchor' = [("todo", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor')]
-    number = One . Float
-    hours s = number (fromInteger s / fromInteger hour)
-    instantOf = One . iso
+    explained :: Explains f => f (Time -> Explained) -> Time -> Explained
+    explained shape at = Explained
+      { kind = kindOf shape
+      , worth = means env (fmap worth <$> shape) at
+      , notes = sortOn fst (noted env (fmap worth <$> shape) at)
+      , below = shown env shape at
+      }
+
+-- | What a shape shows of itself, and which children it shows at which
+-- instants. By default it shows each child at the instant of the reading.
+class (Means f, Foldable f, Typeable f) => Explains f where
+  noted :: Env -> f (Time -> Value) -> Time -> [(Text, Note)]
+  noted _ _ _ = []
+
+  shown :: Env -> f (Time -> Explained) -> Time -> [Explained]
+  shown _ shape now = ($ now) <$> toList shape
+
+-- | The name of a shape, with a small first letter.
+kindOf :: forall f a. Typeable f => f a -> Text
+kindOf _ = T.toLower (T.take 1 name) <> T.drop 1 name
+  where name = T.pack (tyConName (typeRepTyCon (typeRep (Proxy @f))))
+
+instance Explains Absent
+instance Explains Mean
+instance Explains Least
+instance Explains OffsetBy
+instance Explains Gate
+
+instance Explains Flat where
+  noted _ (Flat x) _ = [("value", number x)]
+
+instance Explains Offset where
+  noted _ (Offset d _) _ = [("delta", number d)]
+
+instance Explains Importance where
+  noted _ (Importance w _) _ = [("w", number w)]
+
+instance Explains Decay where
+  noted _ (Decay s e end (Length lead) start) _ =
+    [("start", number s), ("end", number e), ("endDate", instantOf end), ("leadUpHours", hours lead)]
+      ++ [("startDate", instantOf at) | at <- toList start]
+
+instance Explains Curve where
+  noted _ (Curve points) _ = [("points", Rows (rowOf <$> toList points))]
+    where
+      rowOf (CurvePoint at value (Label label)) =
+        [("at", iso at), ("value", Float (realToFrac value))] ++ [("label", Str label) | label /= ""]
+
+instance Explains Conj where
+  noted _ (Conj ts p) now = ("p", number p) : case catMaybes values of
+    [] -> []
+    some -> [("certifies", One (Float (certified p some))), ("shares", Many (Float <$> shares p values))]
+    where values = ($ now) <$> ts
+
+instance Explains Shift where
+  noted _ (Shift (Reach d) _) _ = [("deltaHours", hours d)]
+  shown _ (Shift (Reach d) t) now = [t (onAxis (now + d))]
+
+-- | The sample with the greatest share is the peak. A window without a value
+-- has none.
+instance Explains Within where
+  noted _ (Within (Length width) p t) now = [("p", number p), ("windowHours", hours width)]
+    ++ concat [[("peakAt", instantOf at), ("peakShare", number share)] | (share, at) <- toList (peak (Length width) p t now)]
+  shown _ (Within width p t) now = [t (maybe now snd (peak width p (worth . t) now))]
+
+peak :: Length -> Double -> (Time -> Value) -> Time -> Maybe (Double, Time)
+peak width p t now
+  | null (catMaybes values) = Nothing
+  | otherwise = Just (maximumBy (comparing fst) (reverse (zip (shares p values) instants)))
+  where
+    instants = samples width now
+    values = t <$> instants
+
+instance Explains After where
+  noted env (After x anchor _ _ _) now = [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor)]
+    where bound = case begun env x now of { Done _ -> "completed"; Dropped _ -> "cancelled"; StillOpen -> "pending" }
+  shown env (After x anchor t pending _) now = case begun env x now of
+    Done at -> [t (onAxis (now - (at - anchor))), pending now]
+    _ -> [t now, pending now]
+
+-- | The first binding that holds at an instant.
+begun :: Env -> Text -> Time -> Binding
+begun env x now = fromMaybe StillOpen (find holds (bindings env x))
+  where holds = \case { Done at -> at <= now; Dropped at -> at <= now; StillOpen -> False }
+
+instance Explains Recur where
+  noted env (Recur x anchor _ _) now = [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
+    Nothing -> [("bound", One (Str "pending"))]
+    Just s -> [("bound", One (Str "tended")), ("lastTended", instantOf s), ("hoursSince", hours (now - s))]
+  shown env (Recur x anchor t pending) now = [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
+    where tended s = t (onAxis (now - (s - anchor)))
+
+instance Explains Periodic where
+  noted _ (Periodic period@(Period width) anchor _) now =
+    [("periodHours", hours width), ("anchor", instantOf anchor), ("cycleStart", instantOf (cycleStart period anchor now))]
+  shown _ (Periodic period anchor t) now = [t (onAxis (anchor + now - cycleStart period anchor now))]
+
+instance Explains Piecewise where
+  noted _ (Piecewise _ (Rising ps)) now =
+    [("pieces", One (Int (toInteger (length ps)))), ("since", maybe (One (Str "")) (instantOf . (.at)) (lastBy (.at) now ps))]
+  shown _ (Piecewise h (Rising ps)) now = [maybe h (.term) (lastBy (.at) now ps) now]
+
+number :: Real a => a -> Note
+number = One . Float . realToFrac
+
+hours :: Span -> Note
+hours s = number (fromInteger s / fromInteger hour :: Double)
+
+instantOf :: Time -> Note
+instantOf = One . iso
 
 -- | The part of a mean that each member gives. An absent member gives none.
-shares :: Double -> [Value] -> [Double]
+shares :: Real p => p -> [Value] -> [Double]
 shares p values = map (/ sum parts) parts
-  where parts = map (maybe 0 (\x -> fromRational (atLeast x) ** p)) values
+  where parts = map (maybe 0 (\x -> fromRational (atLeast x) ** realToFrac p)) values
 
 -- | The least level that every member meets together: the product of the values
 -- at exponent 0, and its generalisation to the other exponents.
-certified :: Double -> [Rational] -> Double
-certified p values
+certified :: Exponent -> [Rational] -> Double
+certified (Exponent p) values
   | p == 0 = product xs
   | otherwise = (sum (map (** p) xs) - fromIntegral (length xs - 1)) ** (1 / p)
   where xs = map (fromRational . atLeast) values
