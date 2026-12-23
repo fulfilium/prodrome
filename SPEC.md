@@ -1025,9 +1025,9 @@ since this grammar has tuples and no mapping.
   lacks, in the list's order. The list is in a causal order: each object
   comes after its parents, or the replica holds them. The linear order is
   one such list (`Lacking::lacking`), and the wanted order below is another.
-  The store library cuts the list (`store::pieces::cut`). The caller gives each object a group, for
-  example the thread of messages that the object belongs to, and a size in
-  bytes. A cut falls only at a place where every group lies wholly on one
+  The store library cuts the list (`store::pieces::cut`). The caller gives
+  each object a group, for example the thread of messages that the object
+  belongs to, and a size in bytes. A cut falls only at a place where every group lies wholly on one
   side, so a replica never holds only the oldest objects of a group. The
   objects between two such places form a block. A schedule gives the size
   of each piece: a first size, and then each size times a whole growth, up
