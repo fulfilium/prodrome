@@ -8,6 +8,16 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a new copy takes what it shows first
+
+- **`Lacking::wanted_first` gives the objects of a pull in the order that a
+  host wants them.** The host gives names, in order. The list is what the
+  first name rests on, then what each later name rests on less what is already
+  listed, and then every other object in the linear order. It is a permutation
+  of `Lacking::lacking`, and each prefix is closed under parents, so
+  `pieces::cut` divides it and `Lacking::record_with` records each piece (SPEC
+  laws 258 to 261).
+
 ### Added: a book on how much work matters
 
 - **`docs/book/` teaches a person to put numbers on their own work.** Its nine
@@ -39,7 +49,7 @@ constructor's fields never change, in any release.
   `Plan::level_series_with` takes the set of todos that are done now, so a
   reader can draw a goal with a todo done beside the same goal left alone. The
   two lines give the levels of `Plan::moved_with` and the price of the todo
-  (law 258).
+  (law 262).
 
 ### Added: a replica can be held twice
 

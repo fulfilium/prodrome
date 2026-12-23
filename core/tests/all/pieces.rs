@@ -24,11 +24,11 @@ use proptest::sample::Index;
 
 use common::{a_schedule, realise, Event};
 
-const STORE: &str = "notes";
+pub const STORE: &str = "notes";
 
 /// What the replica holds before the pull.
 #[derive(Debug, Clone)]
-enum From {
+pub enum From {
     /// Nothing.
     Nothing,
     /// The frontier of an earlier piece that sent a drawn number of the
@@ -36,7 +36,7 @@ enum From {
     Piece(Index),
 }
 
-fn a_start() -> impl Strategy<Value = From> {
+pub fn a_start() -> impl Strategy<Value = From> {
     prop_oneof![Just(From::Nothing), any::<Index>().prop_map(From::Piece)]
 }
 
@@ -68,12 +68,12 @@ fn a_grouping() -> impl Strategy<Value = Grouping> {
 }
 
 /// A first size, a growth and a ceiling, as numbers that a schedule takes.
-fn a_schedule_of_sizes() -> impl Strategy<Value = (usize, usize, usize)> {
+pub fn a_schedule_of_sizes() -> impl Strategy<Value = (usize, usize, usize)> {
     (1usize..3_000, 1usize..5, 1usize..20)
         .prop_map(|(first, growth, times)| (first, growth, first * times))
 }
 
-fn schedule(first: usize, growth: usize, ceiling: usize) -> Schedule {
+pub fn schedule(first: usize, growth: usize, ceiling: usize) -> Schedule {
     let size = |n: usize| NonZeroUsize::new(n).expect("the generator draws sizes from 1");
     Schedule::new(size(first), size(growth), size(ceiling))
         .expect("the generator draws a ceiling at least the first size")
@@ -81,7 +81,7 @@ fn schedule(first: usize, growth: usize, ceiling: usize) -> Schedule {
 
 /// The objects of a generated DAG: the events in order, each sealed over
 /// none, one or two of the objects before it.
-fn a_dag() -> impl Strategy<Value = Vec<(Hash, Envelope<Event>)>> {
+pub fn a_dag() -> impl Strategy<Value = Vec<(Hash, Envelope<Event>)>> {
     a_schedule(0..48)
         .prop_map(|drafts| realise(&drafts, 0))
         .prop_flat_map(|events| {
@@ -116,6 +116,20 @@ fn sizes(first: usize, growth: usize, ceiling: usize) -> impl Iterator<Item = us
     })
 }
 
+/// What a pull that starts at `start` names to the store of `dag`.
+pub fn since(frontiers: &Frontiers, dag: &Dag<Event>, start: &From) -> Since {
+    match start {
+        From::Nothing => Since::Nothing,
+        From::Piece(sent) => {
+            let all = frontiers
+                .answer(STORE, &Since::Nothing, dag)
+                .expect("a DAG of earlier parents has an order");
+            let count = sent.index(all.lacking().len() + 1);
+            Since::Frontier(all.record(count).expect("memory keeps").token)
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(common::cases::cases(256))]
 
@@ -134,14 +148,7 @@ proptest! {
     ) {
         let dag: Dag<Event> = objects.into_iter().collect();
         let frontiers = Frontiers::remembered(KEPT);
-        let since = match start {
-            From::Nothing => Since::Nothing,
-            From::Piece(sent) => {
-                let all = frontiers.answer(STORE, &Since::Nothing, &dag).expect("a DAG of earlier parents has an order");
-                let count = sent.index(all.lacking().len() + 1);
-                Since::Frontier(all.record(count).expect("memory keeps").token)
-            }
-        };
+        let since = since(&frontiers, &dag, &start);
         let lacking = frontiers.answer(STORE, &since, &dag).expect("a DAG of earlier parents has an order");
         let listed = lacking.lacking();
         let place: BTreeMap<&Hash, usize> = listed.iter().enumerate().map(|(at, (name, _))| (*name, at)).collect();

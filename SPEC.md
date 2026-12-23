@@ -1021,11 +1021,13 @@ since this grammar has tuples and no mapping.
   the token's tips, never reads the pull as unknown, and passes over each
   name that it does not hold (laws 155 and 156).
 - **A pull in pieces** is an answer that a store of record sends as
-  several pieces, each a part of the list of the objects that the replica
-  lacks, in the list's order. The store library cuts the list
-  (`store::pieces::cut`). The caller gives each object a group, for
-  example the thread of messages that the object belongs to, and a size in
-  bytes. A cut falls only at a place where every group lies wholly on one
+  several pieces, each a part of a list of the objects that the replica
+  lacks, in the list's order. The list is in a causal order: each object
+  comes after its parents, or the replica holds them. The linear order is
+  one such list (`Lacking::lacking`), and the wanted order below is another.
+  The store library cuts the list (`store::pieces::cut`). The caller gives
+  each object a group, for example the thread of messages that the object
+  belongs to, and a size in bytes. A cut falls only at a place where every group lies wholly on one
   side, so a replica never holds only the oldest objects of a group. The
   objects between two such places form a block. A schedule gives the size
   of each piece: a first size, and then each size times a whole growth, up
@@ -1034,6 +1036,16 @@ since this grammar has tuples and no mapping.
   ends the piece that it starts in. Groups whose objects come between each
   other's in the order form one block, so such groups make large pieces.
   The cut changes neither the answer nor what a piece records (law 127).
+- **The wanted order** puts first what a replica shows first
+  (`Lacking::wanted_first`). The host gives a list of wanted names of
+  objects, for example the key objects, then the tips of the open entities.
+  The list that the store gives holds the objects that the replica lacks:
+  what the first name rests on (the object and its ancestors), then what the
+  second name rests on less what is already listed, and so on. The objects
+  that no wanted name reaches come last. Each of these parts is in the linear
+  order. A wanted name that the replica does not lack adds nothing: the
+  replica holds the object, or the store does not have it. The order changes
+  no object, no name and no answer of `verify` (laws 258 to 261).
 - **A decision is the store of record's.** A question no monotone reading
   answers ("is it still standing, so I may perform?") is asked of a store on
   disk under its lock, and the record of its answer appended and synced
@@ -3321,10 +3333,10 @@ instant of the reading. With no todo in the set, the series is the level where
 nothing more is done. With todos in the set, it is the level where those todos
 are done now. Each uncertain move of those todos holds in the series. The
 series with no todo and the series with one todo say together what the todo
-does (law 258).
+does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250 and 256 to 258.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257 and 262.
 
 ## 8. Types an implementation must have
 
@@ -5422,8 +5434,8 @@ over sequences, so it runs at 20,000 cases before a change to the cut.
 
 127. **A pull in pieces is cut only between groups.** The cut of a list of
     lacking objects by a grouping and a schedule gives pieces with these
-    properties. (a) The pieces, joined in order, are the list that the
-    answer lacks, in its order, and no piece is empty. (b) No group has an
+    properties. (a) The pieces, joined in order, are the list that is cut, in
+    its order, and no piece is empty. (b) No group has an
     object on each side of a cut. (c) Each piece but the last holds at
     least its size of the schedule, and each piece without its last block
     holds less than its size. (d) A replica that applies the pieces in
@@ -6477,13 +6489,51 @@ events the verb `migrate-work` appends.
     reads for it, and neither has a level where the plan has none. The account
     of a group holds the account that each member has alone.
     `plan_groups.rs::law_257_an_account_ends_at_the_level`.
-258. **The lines of a level give the price.** Take the series of a goal with no
+
+Laws 258 to 261 are about the wanted order of §3, "The wanted order". The
+list of the objects that a pull lacks is in the linear order, and a host
+that sends it in pieces gives a list of wanted names first. Laws 258, 259
+and 261 run over the DAGs of law 127 and over drawn lists of wanted names,
+which hold names that the replica holds, names that the store does not have,
+and names that come twice. Law 260 runs over signed histories whose
+functions name other todos. Laws 258 and 261 run at 20,000 cases before a
+change to the wanted order.
+
+258. **A wanted order is a causal order of the lacking objects.** The list of
+    the wanted order is a permutation of the list that the answer lacks, and
+    each object comes after its parents, or the replica holds them. So each
+    prefix, joined to what the replica holds, is closed under parents.
+    `wanted.rs::law_258_a_wanted_order_is_a_causal_order_of_the_lacking_objects`.
+
+259. **Each wanted name adds what it rests on.** For each `k`, what the first
+    `k` wanted names rest on, less what the replica holds, is a prefix of the
+    list. The `k`-th name adds the part of it that is not yet listed, in the
+    linear order. After the last name come the objects that no name reaches,
+    in the linear order.
+    `wanted.rs::law_259_each_wanted_name_adds_what_it_rests_on`.
+
+260. **A todo that a prefix holds whole reads as in the store.** Take a prefix
+    of the list that a replica with no object gets. Say that it holds the key
+    objects (the signatures, and the keys that are added and revoked), each
+    object of a todo, and each object of the todos that the functions of this
+    todo name, and that these name in turn. Then the row of the todo that the
+    prefix reads, under the policy that requires signatures, is the row that
+    the store reads.
+    `wanted.rs::law_260_a_todo_that_a_prefix_holds_whole_reads_as_in_the_store`.
+
+261. **A pull that stops continues the wanted order.** A pull that records
+    the token of each piece, stops after any piece, and asks again with the
+    last token and the same wanted names, gets the rest of the first list. So
+    it ends with the objects of a pull that did not stop.
+    `wanted.rs::law_261_a_pull_that_stops_continues_the_wanted_order`.
+
+262. **The lines of a level give the price.** Take the series of a goal with no
     todo done, and the series with one todo done now (§7.6). At the instant of
     the reading they hold the levels `now` and `done` that `Plan::moved_with`
     gives for the goal. Take a root, and a todo whose effects have one candidate
     and only certain moves. The price of the todo is then the mean of the first
     series over the days of the plan, divided by the mean of the second.
-    `goal_work.rs::law_258_the_lines_of_a_level_give_the_price`.
+    `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
 
 ## 10. Non-goals
 

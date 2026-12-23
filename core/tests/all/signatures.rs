@@ -41,7 +41,7 @@ fn keys() -> [Secret; 3] {
     ['1', '2', '3'].map(|seed| Secret::new(&seed.to_string().repeat(64)).expect("a seed"))
 }
 
-fn root() -> Secret {
+pub fn root() -> Secret {
     Secret::new(&"9".repeat(64)).expect("a seed")
 }
 
@@ -74,7 +74,7 @@ pub enum Step {
     },
 }
 
-fn a_step() -> impl Strategy<Value = Step> {
+pub fn a_step() -> impl Strategy<Value = Step> {
     prop_oneof![
         2 => (0..2usize, 0..3usize, prop::bool::weighted(0.8))
             .prop_map(|(actor, key, rooted)| Step::Add { actor, key, rooted }),
@@ -361,7 +361,7 @@ proptest! {
 }
 
 /// The reference policy, with one actor on the roster.
-fn roster() -> Untrusted {
+pub fn roster() -> Untrusted {
     Untrusted::of([Actor::new("triage").expect("an actor")])
 }
 

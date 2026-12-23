@@ -89,20 +89,24 @@ impl<'d> Reach<'d> {
     }
 
     /// For this library's own code; no promise.
-    /// Put `seeds` in the set, and everything they rest on. A name that
+    /// Put `seeds` in the set, and everything they rest on, and give the
+    /// positions that the call put in, in no stated order. A name that
     /// the DAG does not hold is passed over.
     #[doc(hidden)]
-    pub fn close<'n>(&mut self, seeds: impl IntoIterator<Item = &'n Hash>) {
+    pub fn close<'n>(&mut self, seeds: impl IntoIterator<Item = &'n Hash>) -> Vec<usize> {
         let mut pending: Vec<usize> = seeds
             .into_iter()
             .filter_map(|name| self.index.position(self.order, name))
             .collect();
+        let mut added = Vec::new();
         while let Some(at) = pending.pop() {
             if !self.has(at) {
                 self.insert(at);
+                added.push(at);
                 pending.extend(self.index.parents(at));
             }
         }
+        added
     }
 
     /// For this library's own code; no promise.
