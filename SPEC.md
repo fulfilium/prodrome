@@ -1064,13 +1064,20 @@ since this grammar has tuples and no mapping.
     is always answered. A holder that heard no report owes a letter.
   - A letter carries the prints of the sendable part that the last report
     does not cover, parents first, up to a number of bytes that the caller
-    gives, and at least one where one is lacking. Before a report is heard,
-    the reached names stand in for it.
+    gives, and at least one where one is lacking. The number does not count
+    the report. Before a report is heard, the reached names stand in for it.
   - A report replaces the last one. The reached names only grow (law 268).
     So a holder that lost its store reports less and gets again what it
-    lacks (law 269). It sends its letter also where it owes none: a letter
-    from before the loss that arrives after it can look like an answer, and
-    then both owe nothing until one of them writes or starts again.
+    lacks (law 269).
+  - A program sends its letter when its transport connects, owed or not.
+    After it hears or writes, it sends the letter that it owes. A letter from
+    before a loss of a store can arrive after the loss and look like an
+    answer. Both holders then owe nothing until the next connection.
+  - An answer that is equal to the last letter that its writer sent is not
+    sent as an answer. The program sends it when its own clock says so. With
+    this rule the answers end also where each holder refuses objects of the
+    other (law 266). Without it, each would answer the other for ever,
+    because each keeps owing what the other does not take.
   - A report can be SIGNED by its writer for one reader. It then states its
     key, and only the reader that it was signed for can open it (law 270).
     The binding to a reader is needed because `both` is a statement about one
@@ -1083,8 +1090,9 @@ since this grammar has tuples and no mapping.
   - The exchange has no clock, counter or list of what was sent. The writer
     of the last letter owes it still, until it hears again. The caller
     decides when to send it again.
-  - Two programs that each refuse objects of the other do not end: each
-    keeps owing what the other does not take.
+  - A holder can refuse an object that arrives. No report states a refusal,
+    so the other offers the object again, with all that rests on it. Where
+    those prints fill a letter, the objects after them do not go.
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -6754,10 +6762,13 @@ change to the wanted order.
 266. **Letters that arrive again join the two sets.** Take two holders of
     parts of one history, husks and waiting objects included, and letters of
     any size limit that are lost, repeated and reordered while both write.
-    Let a holder that lost its store send its letter, owed or not (law 269).
-    Once each letter arrives, each holds what it held joined with the sendable
-    part of the other (§3, "An exchange"), and the exchange ends. The set is
-    the one that `sync` in both directions gives.
+    Let each holder refuse some of the objects, or all of them. Once the
+    transport of each connects and each letter arrives, the answers end (§3,
+    "An exchange"). Each then holds what it held joined with all that it takes
+    of the sendable part of the other. Where a holder refuses objects, the
+    limit must have room for these objects, for all that rests on them, and
+    for one print more. Where neither refuses, the set is the one that `sync`
+    in both directions gives.
     `exchange.rs::law_266_letters_that_arrive_again_join_the_two_sets`,
     `exchange.rs::law_266_two_clones_exchange_as_they_sync`.
 
@@ -6776,8 +6787,8 @@ change to the wanted order.
 269. **A lost store is sent again.** When a holder loses its store and
     starts empty, its next report says less. Once the letters arrive, it holds
     again each object that the other can send. An old letter that arrives
-    after the loss can leave both owing nothing. The letter of the holder that
-    lost its store, owed or not, then starts the exchange again.
+    after the loss can leave both owing nothing. The next connection of
+    either one starts the exchange again.
     `exchange.rs::law_269_a_lost_store_is_sent_again`,
     `exchange.rs::law_269_an_old_letter_can_hide_a_loss`.
 

@@ -80,11 +80,37 @@ report, and the second has nothing to tell.
 what it sent, because the other says it.
 
 Each letter is a report, a request and an answer. A letter that is lost leaves
-the same letter owed. A program calls `tell` after it hears, after it writes,
-and when its transport connects. The holder that writes the last letter still
-owes it until it hears again. It cannot be otherwise: over a transport that
-loses letters, no holder can know that its last letter arrived. The program
-decides when to send it again.
+the same letter owed. The holder that writes the last letter still owes
+it until it hears again. It cannot be otherwise: over a transport that loses
+letters, no holder can know that its last letter arrived.
+
+### When a program sends
+
+The library says what a letter holds, and the program says when it goes. The
+program keeps two rules:
+
+1. When the transport connects, it sends `letter`, owed or not. After it hears
+   or writes, it sends what `tell` gives.
+2. An answer that is equal to the last letter that it sent is not sent as an
+   answer. It waits for the clock of the program.
+
+The second rule makes the answers end where a reader refuses objects. Let each
+of two programs refuse an object of the other. Each then owes the other the
+same letter for ever, and each letter that arrives would cause the next. An
+equal letter tells the other nothing that the last one did not. It is of use
+only where the last one was lost, and a clock decides that. To sign one report
+twice gives the same signature, so a program can compare the texts that it
+sends.
+
+The five questions decide where the second rule lives. (1) The last letter that
+a program sent is a fact about its transport, and not about what the other
+holds. (2) A program already has the text, because it sends it. (3) `tell`
+stays a function of my set and of the last report, which law 266 needs. (4) A
+program that forgets the rule sends too many letters, and loses no object. (5)
+A value in the library would remove one field and one comparison from the
+example of the guide. It would add a call that changes a `Peer` beside `tell`,
+which does not. So the rule is a sentence in the guide and three lines of its
+example.
 
 ### Which laws come free
 
@@ -101,8 +127,8 @@ when the other loses its store, its next report says less, and it gets the
 objects again. A report replaces the one before it. If an old report arrives
 late, I send objects again, or I wait until the next report. While both keep
 their stores, the next report of the other comes, because my own report shows
-the other that I lack something or that I am behind. After a loss it may not
-come: see "An old letter that hides a loss".
+the other that I lack something or that I am behind. After a loss it can stay
+away until the transport connects again: see "An old letter that hides a loss".
 
 ## The types
 
@@ -138,6 +164,8 @@ reader keeps everything, and a store's `kept` is one for every schema.
 
 The limit counts the bytes of the texts. A letter that has something to send
 carries at least one object, so an object larger than the limit still arrives.
+The limit does not count the report. A transport with a largest message needs
+room for both.
 
 `new` takes the names that the other said before the program started. A program
 that keeps them shows "arrived" at once, and its first letter leaves out what
@@ -184,7 +212,7 @@ old one again. This is the case of an old report above, and it heals.
 | Its `Peer`s | One: the other person | The page has one. The server has one for each page | One for each other clone |
 | Transport | Loses, repeats, reorders, and a third can write | Loses. The connection says who writes | A file system or git |
 | Report | Signed | Not signed | Not signed |
-| Limit | The size of one message | The size of one request | None |
+| Limit | The size of one message, less the report | The size of one request, less the report | None |
 | "Settled" | The object is in `reached` | The object is in `reached` | The two sets are equal |
 
 **Two people.** The type was derived from an application of this kind, which
@@ -197,8 +225,9 @@ are a report by the server, so the settled objects are `reached`, and what the
 page has not sent is what the server lacks. One fact is missing: a server can
 *refuse* an object, by its own rule, and the page shows the reason. A refusal is
 no statement about what a holder has. It stays where it is, in `Dag::refuse`,
-and the transport carries it. A page must take a refused object out of what it
-offers, or the server gets it with each letter.
+and the transport carries it. A page takes a refused object out of what it
+offers. Otherwise each letter carries it, and refused objects that fill the
+limit stop the objects after them.
 
 **Two clones.** `prodrome sync` and `prodrome adopt` read both stores directly,
 or git moves the files. This is the exchange with no limit and with a
@@ -298,14 +327,17 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
 
 SPEC section 9 states them, with the test of each:
 
-- **266.** After any loss, repeat and order, when letters arrive again, each holds
-  the whole sendable part of the other, for any limit, and the exchange ends.
+- **266.** After any loss, repeat and order, and whatever each holder refuses,
+  the answers end once the transport connects and letters arrive again. Each
+  then holds all that it takes of the sendable part of the other. This holds for
+  any limit where nobody refuses, and otherwise for a limit with room for the
+  refused objects and what rests on them.
 - **267.** Two that hold the same whole set end after at most two letters.
 - **268.** What is reached only grows. It does not depend on whether a report or
   the objects that it names came first. To hear a letter twice is to hear it
   once.
 - **269.** The last report can shrink. When the other lost its store, it gets
-  again what it lacks. It sends its letter once, owed or not.
+  again what it lacks.
 - **270.** A signed report opens for its reader alone and names its writer. So a
   report by a third writer changes nothing that is known of the other.
 - **271.** A stranger's text is an object only in its canonical form, and the
@@ -325,19 +357,34 @@ No function of the set and the letters can tell this from two empty holders
 that are done, because bo has the same set and has heard the same letter in
 both cases. A name for each run of a program would tell them apart, but each
 report would then need two more fields, and each program a source of names.
-We chose a rule for the caller instead: a program that lost its store sends
-`Peer::letter`, owed or not, until one has arrived. Without the rule, the silence ends
-when one of the two writes an object or starts again.
+The first rule of "When a program sends" ends the silence instead. A program
+that lost its store has started again, so its transport connects, and it sends
+its letter. If the old letter arrives after that, the next connection of either
+program ends the silence.
 
 ## What it does not do
 
-- It does not stop two programs that each refuse objects of the other. Each
-  then owes a letter to the other, and an answer to each letter does not end.
-  Two programs with different schemas can be in this state. The program sees
-  that a text is no object and decides what to do.
-- It does not limit the names in a report. Each signed object is a tip, so a set
-  with many signatures has a long report. A snapshot (stage 2 of the other note)
-  makes it short.
+- It does not tell the other that an object was refused. The writer offers the
+  object again in each letter, with all that rests on it. The answers end, by
+  the second rule of "When a program sends". But where these prints fill the
+  limit, the objects after them do not go. The runs of law 266 found this at
+  once with a limit of one print and a reader that refuses one object. A program
+  whose reader refuses objects tells its writer so by its own means, and the
+  writer removes them from what it offers. Two programs with different schemas
+  can be in this state.
+- It does not limit the names in a report. A report has one name for each tip.
+  Take a history in which each change is signed. If each next change rests only
+  on the change before it, each signature stays a tip. We measured a letter
+  with no print: 68,048 bytes at 1,000 signed changes and 680,048 at 10,000. If
+  each next change rests on the signature, the letter has 117 bytes at both. A
+  store's `append` rests a change on all tips. So a long report lasts only until
+  the next write that rests on the tips. A snapshot (stage 2 of the other note)
+  also makes it short.
+- It keeps no index, so each call of `tell` walks the whole set, and its time
+  grows with the set. On a small ARM machine with two cores, in a release build,
+  a `tell` that owes nothing takes 2.5 ms at 2,001 generated objects and 41 ms
+  at 20,001. With one new object it takes 4 ms and 65 ms. This serves two people,
+  and a server that calls it once for each page that it answers.
 - It does not resend by itself, and it does not know whether the other is there.
 
 ## What replacing a hand-written exchange showed

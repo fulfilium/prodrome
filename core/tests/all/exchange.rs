@@ -5,7 +5,11 @@
 //! object rests on, sometimes with a hole, and a husk in place of some of
 //! the letters that have a sealed part. A script of steps writes, sends,
 //! loses, repeats and reorders letters, starts a program again, and empties
-//! a store.
+//! a store. Each holder can refuse some of the objects that arrive.
+//!
+//! The holders keep the two rules of a caller. When its transport connects,
+//! a program sends its letter, owed or not. After it hears, it sends the
+//! letter that it owes, except where that letter is the last one it sent.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -112,33 +116,68 @@ fn sendable(held: &Held) -> Held {
     names.into_iter().map(|n| (*n, held[n].clone())).collect()
 }
 
-/// `held` with `more`: a name that a holder has keeps its print.
-fn joined(held: &Held, more: Held) -> Held {
+/// `side` with what it takes of `more`: a name that it has keeps its print.
+fn joined(side: &Holder, more: Held) -> Held {
     let mut all = more;
-    all.extend(held.clone());
+    all.retain(|name, _| !side.refused.contains(name));
+    all.extend(side.held.clone());
     all
 }
 
-/// What each of two holders has once each has all that the other can send.
+/// What each of two holders has once each took all that the other can send.
 /// An object that arrives can complete an object that waited, so the join
 /// is taken until it adds nothing.
-fn settled(mut a: Held, mut b: Held) -> [Held; 2] {
+fn settled(sides: &[Holder; 2]) -> [Held; 2] {
+    let [mut a, mut b] = sides.clone();
     loop {
-        let next = [joined(&a, sendable(&b)), joined(&b, sendable(&a))];
-        if [a.len(), b.len()] == [next[0].len(), next[1].len()] {
+        let next = [joined(&a, sendable(&b.held)), joined(&b, sendable(&a.held))];
+        if [a.held.len(), b.held.len()] == [next[0].len(), next[1].len()] {
             return next;
         }
-        [a, b] = next;
+        [a.held, b.held] = next;
     }
 }
 
-/// One holder: its prints, what it knows of the other, and the reported
-/// names that its device keeps.
+/// The names that a holder refuses: none, some, or each one.
+fn a_refusal() -> impl Strategy<Value = u16> {
+    prop_oneof![
+        3 => Just(0),
+        1 => Just(1),
+        1 => (any::<u16>(), any::<u16>()).prop_map(|(a, b)| a & b),
+        1 => any::<u16>(),
+        1 => Just(u16::MAX),
+    ]
+}
+
+/// The bytes that a limit needs beside the refused objects: the prints of
+/// the objects that one of the two refuses, and of all that rests on them,
+/// and one print more. It is 0 where nobody refuses.
+fn room(objects: &[(Hash, Envelope<Said>)], sides: &[Holder; 2]) -> usize {
+    let whole: Dag<Said> = objects.iter().cloned().collect();
+    let refused = |name: &Hash| sides.iter().any(|side| side.refused.contains(name));
+    let bytes = |object: &Envelope<Said>| canonical_envelope(object).len();
+    let above = objects
+        .iter()
+        .filter(|(name, _)| whole.closure([*name]).iter().any(refused));
+    let above: usize = above.map(|(_, object)| bytes(object)).sum();
+    let largest = objects.iter().map(|(_, object)| bytes(object)).max();
+    if above == 0 {
+        0
+    } else {
+        above + largest.unwrap_or(0)
+    }
+}
+
+/// One holder: its prints, what it knows of the other, the reported names
+/// that its device keeps, the names that it refuses, and the last letter
+/// that its program sent.
 #[derive(Debug, Clone)]
 struct Holder {
     held: Held,
     peer: Peer,
     kept: BTreeSet<Hash>,
+    refused: BTreeSet<Hash>,
+    sent: Option<Letter>,
 }
 
 impl Holder {
@@ -147,7 +186,17 @@ impl Holder {
             held,
             peer: Peer::new([]),
             kept: BTreeSet::new(),
+            refused: BTreeSet::new(),
+            sent: None,
         }
+    }
+
+    /// This holder, which refuses the objects that `mask` names.
+    fn refusing(self, objects: &[(Hash, Envelope<Said>)], mask: u16) -> Holder {
+        let refused = objects.iter().enumerate();
+        let refused = refused.filter(|(at, _)| mask >> at & 1 == 1);
+        let refused = refused.map(|(_, (name, _))| *name).collect();
+        Holder { refused, ..self }
     }
 
     fn print_of(&self, name: &Hash) -> Option<Vec<u8>> {
@@ -169,8 +218,30 @@ impl Holder {
         for text in prints {
             let (name, read) = read_text::<Said>(&LetterVocabulary, text.as_bytes());
             read.expect("a letter carries the prints of objects");
-            self.held.entry(name).or_insert_with(|| text.clone());
+            if !self.refused.contains(&name) {
+                self.held.entry(name).or_insert_with(|| text.clone());
+            }
         }
+    }
+
+    /// The letter that goes when the transport connects.
+    fn connect(&mut self, limit: usize) -> Letter {
+        self.sent.insert(self.letter(limit)).clone()
+    }
+
+    /// The owed letter that goes when the clock of the program ticks.
+    fn tick(&mut self, limit: usize) -> Option<Letter> {
+        let letter = self.tell(limit)?;
+        Some(self.sent.insert(letter).clone())
+    }
+
+    /// The letter that goes after one was heard.
+    fn answer(&mut self, limit: usize) -> Option<Letter> {
+        let letter = self.tell(limit)?;
+        if self.sent.as_ref() == Some(&letter) {
+            return None;
+        }
+        Some(self.sent.insert(letter).clone())
     }
 
     fn hear(&mut self, letter: Letter) {
@@ -242,7 +313,7 @@ fn run(
     let mut mail: [Vec<Letter>; 2] = Default::default();
     for step in script {
         match step {
-            Step::Tell { who, limit } => mail[1 - who].extend(sides[*who].tell(*limit)),
+            Step::Tell { who, limit } => mail[1 - who].extend(sides[*who].tick(*limit)),
             Step::Arrive { who, which } if !mail[*who].is_empty() => {
                 let letter = which.get(&mail[*who]).clone();
                 let before = sides[*who].clone();
@@ -261,23 +332,51 @@ fn run(
                     held.or_insert_with(|| canonical_envelope(object));
                 }
             }
-            Step::Restart { who } => sides[*who].peer = Peer::new(sides[*who].kept.clone()),
-            Step::Wipe { who } => sides[*who] = Holder::new(Held::new()),
+            Step::Restart { who } => {
+                sides[*who].peer = Peer::new(sides[*who].kept.clone());
+                sides[*who].sent = None;
+            }
+            Step::Wipe { who } => {
+                let refused = sides[*who].refused.clone();
+                sides[*who] = Holder {
+                    refused,
+                    ..Holder::new(Held::new())
+                };
+            }
         }
     }
     Ok(())
 }
 
-/// Each letter arrives and is answered, from a letter of `sides[0]` on,
-/// until one of the two owes nothing: how many letters went.
-fn answer(sides: &mut [Holder; 2], limit: usize, most: usize) -> Result<usize, TestCaseError> {
-    let mut sent = 0;
-    while let Some(letter) = sides[sent % 2].tell(limit) {
+/// `letter` of `from` arrives and is answered, and so on until one of the
+/// two sends no answer: how many letters went.
+fn answers(
+    sides: &mut [Holder; 2],
+    from: usize,
+    letter: Letter,
+    limit: usize,
+    most: usize,
+) -> Result<usize, TestCaseError> {
+    let (mut next, mut to, mut sent) = (Some(letter), 1 - from, 0);
+    while let Some(letter) = next {
         prop_assert!(sent < most, "the exchange goes on after {} letters", most);
         sent += 1;
-        sides[sent % 2].hear(letter);
+        sides[to].hear(letter);
+        next = sides[to].answer(limit);
+        to = 1 - to;
     }
     Ok(sent)
+}
+
+/// The transport of `who` connects, and each letter is answered.
+fn connect(
+    sides: &mut [Holder; 2],
+    who: usize,
+    limit: usize,
+    most: usize,
+) -> Result<usize, TestCaseError> {
+    let letter = sides[who].connect(limit);
+    answers(sides, who, letter, limit, most)
 }
 
 fn names(held: &Held) -> BTreeSet<Hash> {
@@ -287,44 +386,33 @@ fn names(held: &Held) -> BTreeSet<Hash> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 266: after any script, once letters arrive again, the exchange
-    /// ends, and each holder has what it had and all that the other can
-    /// send, for any limit. A script that ends in a letter lost leaves the
-    /// same letter owed. A holder that lost its store first sends its letter,
-    /// owed or not (law 269).
+    /// Law 266: after any script, once the transport of each connects and
+    /// letters arrive again, the answers end, whatever each one refuses. Each
+    /// holder then has what it had and all that it takes of what the other
+    /// can send. This holds for any limit that has room for the refused
+    /// objects.
     #[test]
     fn law_266_letters_that_arrive_again_join_the_two_sets(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
+        refused in [a_refusal(), a_refusal()],
         script in a_script(),
         limit in a_limit(),
     ) {
-        let mut sides = [a, b].map(|masks| Holder::new(share(&objects, masks)));
+        let mut sides = [(a, refused[0]), (b, refused[1])].map(|(masks, refused)| {
+            Holder::new(share(&objects, masks)).refusing(&objects, refused)
+        });
+        let limit = limit.saturating_add(room(&objects, &sides));
         run(&objects, &mut sides, &script, |_, _, _| Ok(()))?;
-        let want = settled(sides[0].held.clone(), sides[1].held.clone());
+        let want = settled(&sides);
         // Each letter but the first two and the last two adds an object to
         // one holder, or to what the two know that both hold.
         let most = 3 * objects.len() + 4;
-        for who in 0..2 {
-            let lost = |step: &Step| matches!(step, Step::Wipe { who: of } if *of == who);
-            if script.iter().any(lost) {
-                let letter = sides[who].letter(limit);
-                sides[1 - who].hear(letter);
-            }
-        }
-        // A holder that owes nothing at first leaves the other to begin.
-        answer(&mut sides, limit, most)?;
-        sides.reverse();
-        answer(&mut sides, limit, most)?;
-        sides.reverse();
+        connect(&mut sides, 0, limit, most)?;
+        connect(&mut sides, 1, limit, most)?;
         prop_assert_eq!(&sides[0].held, &want[0]);
         prop_assert_eq!(&sides[1].held, &want[1]);
-        // What a holder can send and the other holds was reached.
-        for (mine, other) in [(0, 1), (1, 0)] {
-            let sent = names(&sendable(&sides[mine].held));
-            prop_assert!(sent.is_subset(&names(&sides[other].held)));
-        }
     }
 
     /// Law 267: two holders of one whole set end after at most two letters,
@@ -393,28 +481,29 @@ proptest! {
     ) {
         let mut sides = [a, b].map(|masks| Holder::new(share(&objects, masks)));
         let most = 3 * objects.len() + 4;
-        answer(&mut sides, limit, most)?;
+        connect(&mut sides, 0, limit, most)?;
         let reached = sides[0].reached();
         sides[1] = Holder::new(Held::new());
-        // The holder of the new store speaks first, as it knows nobody.
-        sides.reverse();
-        answer(&mut sides, limit, most)?;
-        sides.reverse();
+        connect(&mut sides, 1, limit, most)?;
+        if let Some(letter) = sides[0].tick(limit) {
+            answers(&mut sides, 0, letter, limit, most)?;
+        }
         prop_assert_eq!(names(&sides[1].held), names(&sendable(&sides[0].held)));
         prop_assert!(reached.is_subset(&sides[0].reached()));
     }
 
     /// Law 269: a letter that was sent before a holder lost its store, and
     /// arrives after it, can look like an answer, so that both owe nothing.
-    /// The letter of the holder that lost its store, owed or not, starts the
-    /// exchange again.
+    /// The next connection of either one ends the silence. The answer to it
+    /// can be the last letter that its writer sent, and then the clock of the
+    /// writer sends it.
     #[test]
-    fn law_269_an_old_letter_can_hide_a_loss(objects in a_history()) {
+    fn law_269_an_old_letter_can_hide_a_loss(objects in a_history(), who in 0..2_usize) {
         let whole = share(&objects, Masks { seeds: u16::MAX, holes: 0, husks: 0 });
         let mut sides = [Holder::new(Held::new()), Holder::new(Held::new())];
-        let old = sides[1].tell(usize::MAX).expect("no report was heard");
+        let old = sides[1].tick(usize::MAX).expect("no report was heard");
         sides[1].held = whole.clone();
-        answer(&mut sides, usize::MAX, 4)?;
+        connect(&mut sides, 0, usize::MAX, 5)?;
         prop_assert_eq!(&sides[0].held, &whole);
 
         sides[0] = Holder::new(Held::new());
@@ -422,11 +511,11 @@ proptest! {
         prop_assert_eq!(sides[0].tell(usize::MAX), None);
         prop_assert_eq!(sides[1].tell(usize::MAX), None);
 
-        let letter = sides[0].letter(usize::MAX);
-        sides[1].hear(letter);
-        sides.reverse();
-        answer(&mut sides, usize::MAX, 4)?;
-        prop_assert_eq!(&sides[1].held, &whole);
+        connect(&mut sides, who, usize::MAX, 5)?;
+        if let Some(letter) = sides[1].tick(usize::MAX) {
+            answers(&mut sides, 1, letter, usize::MAX, 5)?;
+        }
+        prop_assert_eq!(&sides[0].held, &whole);
     }
 
     /// Law 270: a signed report opens for its reader alone, and gives the key
@@ -595,7 +684,7 @@ proptest! {
         sync(&clones[0], &clones[1], Sender::Stranger).expect("syncs");
         sync(&clones[1], &clones[0], Sender::Stranger).expect("syncs");
         let mut sides = [a, b].map(Holder::new);
-        answer(&mut sides, limit, 3 * objects.len() + 4)?;
+        connect(&mut sides, 0, limit, 3 * objects.len() + 4)?;
         for (side, clone) in sides.iter().zip(&clones) {
             let synced = clone.held().expect("reads").dag;
             let exchanged = open(&side.held);

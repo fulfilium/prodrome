@@ -155,11 +155,15 @@ impl Peer {
     /// only on the arguments: a caller that asks again gets the same letter,
     /// and the caller decides when to send it again.
     ///
+    /// A caller keeps two rules (SPEC §3, "An exchange"). When the transport
+    /// connects, it sends [`Peer::letter`], owed or not. When it answers a
+    /// letter that it heard, it does not send a letter equal to the last one
+    /// that it sent. That one waits for the caller's clock. Without this
+    /// rule, two holders that each refuse an object of the other answer each
+    /// other for ever.
+    ///
     /// A holder of no object that has heard nothing owes a letter also, so
     /// that a program that starts with an empty store asks for the objects.
-    /// A letter from before a loss of the store can arrive after it, and can
-    /// look like an answer. So a program that lost its store sends
-    /// [`Peer::letter`], whatever `tell` gives, until one has arrived.
     ///
     /// # Errors
     ///
@@ -182,8 +186,9 @@ impl Peer {
     /// `print_of` gives the stored print of an object, as a store's `kept`
     /// and [`Dag::print`] do. The letter carries prints of up to `limit`
     /// bytes in total, and at least one where the other lacks an object. The
-    /// other's next report asks for the rest. A caller can remove prints
-    /// from the letter, and the report stays true.
+    /// other's next report asks for the rest. `limit` does not count the
+    /// report, which has a name of 64 characters for each tip of `mine`. A
+    /// caller can remove prints from the letter, and the report stays true.
     ///
     /// # Errors
     ///

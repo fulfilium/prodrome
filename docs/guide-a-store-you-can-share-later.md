@@ -867,14 +867,23 @@ the library uses no clock and keeps no list of what it sent.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
 
-Call `tell` after you hear a letter, after you write, and when the transport
-connects. The writer of the last letter cannot know that it arrived, so call
-`tell` again when you think that a letter was lost. It gives the same letter
-until you hear more.
+Your application decides when a letter goes:
 
-If your program lost its store, send `Peer::letter` in place of `tell` until
-one has arrived. A letter from before the loss can arrive after it and look
-like an answer.
+- When the transport connects, send `Peer::letter`. It is the letter as it
+  stands, also where you owe none.
+- After you write, send what `tell` gives.
+- After you hear a letter, send what `tell` gives, but not if it is equal to the
+  last letter that you sent. Two programs that each refuse an object of the
+  other would otherwise answer each other for ever.
+- The writer of the last letter cannot know that it arrived. So send what `tell`
+  gives again when your clock says that a letter was lost. It gives the same
+  letter until you hear more.
+
+Rest each change that you write on all of `Dag::tips`, as a store's `append`
+does, and not only on the last change. A report has one name for each tip. If
+you sign each change and rest the next one on the change alone, each signature
+stays a tip, and the report grows by 68 bytes with each one. The limit that you
+give to `tell` counts the prints and not the report.
 
 If another program can write to your transport, sign the report. The objects
 need no trust in the transport, because each name is the hash of its text. A
@@ -895,20 +904,37 @@ use prodrome::sign::{PublicKey, Secret};
 
 type Event = TodoEvent<Todo>;
 
-/// One program: its objects, its key, and what it knows of the other.
+/// One program: its objects, its key, what it knows of the other, and the
+/// last text that it sent.
 struct Side {
     held: Dag<Event>,
     secret: Secret,
     other: PublicKey,
     peer: Peer,
+    sent: String,
 }
 
+/// A letter carries up to 64 KiB of prints, and always at least one that the
+/// other lacks.
+const LIMIT: usize = 64 << 10;
+
 impl Side {
-    /// The text to send now, or none. A letter carries up to 64 KiB of
-    /// prints, and always at least one that the other lacks.
-    fn tell(&self) -> Result<Option<String>, ProdromeError> {
-        let letter = self.peer.tell(&self.held, |name| self.held.print(name), 64 << 10)?;
-        Ok(letter.map(|letter| letter.sign(&self.secret, &self.other).print()))
+    /// The text to send when the transport connects.
+    fn connect(&mut self) -> Result<String, ProdromeError> {
+        let letter = self.peer.letter(&self.held, |name| self.held.print(name), LIMIT)?;
+        self.sent = letter.sign(&self.secret, &self.other).print();
+        Ok(self.sent.clone())
+    }
+
+    /// The text to send after one was heard, or none.
+    fn answer(&mut self) -> Result<Option<String>, ProdromeError> {
+        let letter = self.peer.tell(&self.held, |name| self.held.print(name), LIMIT)?;
+        let text = letter.map(|letter| letter.sign(&self.secret, &self.other).print());
+        let new = text.filter(|text| *text != self.sent);
+        if let Some(text) = &new {
+            self.sent.clone_from(text);
+        }
+        Ok(new)
     }
 
     /// Takes a text that the transport delivered.
@@ -943,21 +969,24 @@ let mut sides = [
         other: bo.public(),
         secret: ada.clone(),
         peer: Peer::new([]),
+        sent: String::new(),
     },
     Side {
         held: copy_with(bread)?,
         other: ada.public(),
         secret: bo,
         peer: Peer::new([]),
+        sent: String::new(),
     },
 ];
 
-// `ada` sends a letter, and each side answers while it owes one.
-let mut to = 1;
-while let Some(letter) = sides[1 - to].tell()? {
-    sides[to].hear(&letter)?;
+// The transport of `ada` connects, and each side answers.
+let (mut next, mut to) = (Some(sides[0].connect()?), 1);
+while let Some(text) = next {
+    sides[to].hear(&text)?;
     // A letter that arrives twice changes nothing.
-    sides[to].hear(&letter)?;
+    sides[to].hear(&text)?;
+    next = sides[to].answer()?;
     to = 1 - to;
 }
 assert_eq!(sides[0].held.objects(), sides[1].held.objects());
