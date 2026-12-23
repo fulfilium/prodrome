@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('8a09cd10d695b8b56a0b037b397e7ba667ba6752a101a95c1950f784665688a0',), event=SpecRevised(todo='linkstep', at=datetime(2026, 12, 23, 1, 6, 10, 559291), actor='assistant', spec=Offset(delta=0.5, term=Flat(value=0.0)), note='moves +nohandmadestore'))
