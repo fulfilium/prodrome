@@ -93,14 +93,13 @@ pub(crate) fn least<E: Price>(draw: &Draw<E>) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-/// A moment of a history with nothing first written and no head is the
-/// reading itself.
+/// A moment of a history with nothing first written is the reading itself.
 pub(crate) fn historied<E: History>(draw: &Draw<E>) -> Result<(), TestCaseError> {
     let state = entities(draw);
     for (key, stream) in state.entities() {
         let registers = read(stream, None, &Everything);
         prop_assert_eq!(
-            E::moment(&registers, &E::Registers::default(), None).expect("valid terms"),
+            E::moment(&registers, &E::Registers::default()).expect("valid terms"),
             E::terms(&registers).expect("valid terms"),
             "{:?}",
             key
