@@ -8,7 +8,8 @@
 //! ONE MODULE, ANY SCHEMAS. `#[wasm_bindgen]` exports no generic item, so a module
 //! instantiates them with [`schema!`], once per schema, each as a JS class of
 //! its own name: `new Reviews(prints)` reads the objects once, and every
-//! method asks its question of what was read, or, `append`, writes into it.
+//! method asks its question of what was read, or writes into it (`append`,
+//! `sign`, `snapshot`).
 //!
 //! | method     | asks                                                         |
 //! | ---------- | ------------------------------------------------------------ |
@@ -21,6 +22,7 @@
 //! | `next_changes` | §7, `composed` only: when each todo's observed price next changes |
 //! | `append`   | §3: an event sealed into this replica, and the object to send |
 //! | `sign`     | §3: a held object signed by a device key the host passes, and the object to send |
+//! | `snapshot` | §3: one tip over a prodrome, and the object to send      |
 //! | `proven`   | §5: the objects a key registered to their actor signed       |
 //! | `public_key` | §3, static: the public key of a device key's seed          |
 //! | `declaration` | `declared` only: the schema it was admitted at          |
@@ -1034,7 +1036,6 @@ pub fn append<E: Schema>(
     })
 }
 
-
 /// A `Snapshot` of the prodrome `genesis` begins, sealed into `replica`
 /// (SPEC §3, "`snapshot()`"): the object that the store on disk writes over
 /// the same objects, by the core's [`MemoryStore::snapshot`]. `genesis` is
@@ -1056,6 +1057,7 @@ pub fn snapshot<E: Schema>(
         store.snapshot().map_err(|e| e.to_string())
     })
 }
+
 /// `secret`'s signature of the object `object` this replica holds, sealed
 /// into it as a `Signed` (SPEC §3). `secret` is a device key's seed, 64
 /// lowercase hex: the host keeps it where it decides (a phone in its own

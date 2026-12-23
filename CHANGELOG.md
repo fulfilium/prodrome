@@ -8,6 +8,14 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a page writes a snapshot
+
+- **Each class of a page has `snapshot(genesis)`.** It writes the stored
+  `Snapshot` that the store on disk writes, and answers `{hash, objects}`, as
+  `append` does. After it, `since` lists one name for the genesis in `hold`,
+  unless the genesis holds a husk (SPEC §9, law 265).
+- **`MemoryStore::snapshot` writes one in a replica in memory.**
+
 ### Changed: a page takes a stranger's texts without names
 
 - **Breaking: the constructors of a page for a stranger take a JSON list of

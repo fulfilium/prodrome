@@ -49,7 +49,6 @@ use prodrome_data::literal::ProdromeError;
 use prodrome_data::policy::Untrusted;
 use prodrome_data::schema::Schema;
 
-
 pub use admit::{Admission, Refused, Unit, Why};
 pub use decision::{Decision, Stopped};
 pub use doors::Doors;
