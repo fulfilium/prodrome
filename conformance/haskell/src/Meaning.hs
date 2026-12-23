@@ -4,7 +4,7 @@
 -- Numbers are exact, and an instant is a whole number of microseconds. A power
 -- mean and an 'Importance' take a root or a power, which no fraction holds:
 -- 'power' is the one place where a value goes through a floating number.
-module Meaning (Value, meaning, power, powerMean, atLeast, offset, samples, onAxis, axis, lastBy, cycleStart) where
+module Meaning (Value, meaning, power, powerMean, powerMeanFrom, atLeast, offset, samples, onAxis, axis, lastBy, cycleStart) where
 
 import Env
 import Literal (Span, Time, fromCivil)
@@ -74,7 +74,11 @@ least xs = case [x | Just x <- xs] of { [] -> Nothing; some -> Just (minimum som
 -- | The weighted power mean of the members that have a value: the geometric
 -- mean where the exponent is 0.
 powerMean :: Double -> [(Rational, Value)] -> Value
-powerMean p members = case [(fromRational w, fromRational (atLeast x)) | (w, Just x) <- members] of
+powerMean = powerMeanFrom 0.001
+
+-- | The power mean that reads each value as at least a floor.
+powerMeanFrom :: Rational -> Double -> [(Rational, Value)] -> Value
+powerMeanFrom low p members = case [(fromRational w, fromRational (max low x)) | (w, Just x) <- members] of
   [] -> Nothing
   some -> Just . toRational $
     if p == 0 then exp (sum [w * log x | (w, x) <- some] / total) else (sum [w * x ** p | (w, x) <- some] / total) ** (1 / p)

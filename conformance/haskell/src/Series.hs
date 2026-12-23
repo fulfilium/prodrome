@@ -1,6 +1,6 @@
 -- | SPEC §7: the breakpoints of a term, its series, and the next change of
 -- what a view shows.
-module Series (exact, breaks, Break (..), series, Rounding (..), Observation (..), observe, NextChange (..), nextChange) where
+module Series (exact, breaks, Break (..), instant, series, Rounding (..), Observation (..), observe, NextChange (..), nextChange) where
 
 import Data.List (tails)
 import qualified Data.Set as Set
@@ -14,8 +14,8 @@ import Term
 data Break = Bend Time | Jump Time
   deriving (Eq, Ord, Show)
 
-at :: Break -> Time
-at = \case { Bend t -> t; Jump t -> t }
+instant :: Break -> Time
+instant = \case { Bend t -> t; Jump t -> t }
 
 -- | The exact fragment: between two breakpoints the term is a line.
 exact :: Term -> Bool
@@ -53,7 +53,7 @@ breaks t
       Offset _ inner | exact inner -> breaks inner
       Shift d inner | exact inner -> map (moved (negate d)) (breaks inner)
       Piecewise h ps -> map (Jump . from) ps ++ concatMap breaks (h : map piece ps)
-      Least members | exact t -> let own = concatMap breaks members in own ++ crossings members (map at own)
+      Least members | exact t -> let own = concatMap breaks members in own ++ crossings members (map instant own)
       _ -> []
   where
     moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
@@ -103,7 +103,7 @@ data NextChange = ChangesAt Time | Never | Bounded
 nextChange :: Observation -> Term -> Time -> NextChange
 nextChange how t now
   | not (exact t) = Bounded
-  | otherwise = go (Set.toAscList (Set.fromList (snd axis + 1 : [at b | b <- breaks t, at b > now]))) (now + 1)
+  | otherwise = go (Set.toAscList (Set.fromList (snd axis + 1 : [instant b | b <- breaks t, instant b > now]))) (now + 1)
   where
     shown = observe how . meaning nothingBound t
     differs i = shown i /= shown now

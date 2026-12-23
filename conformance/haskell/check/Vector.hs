@@ -5,7 +5,7 @@
 -- cannot hold evidence that this program passes over.
 module Vector
   ( Row, row, get, may, Check, Outcome (..), expect, holds, check, failing
-  , listOf, optional, str, int, num, time, bool, raw, load
+  , prints, listOf, optional, str, int, num, time, bool, raw, load
   ) where
 
 import Control.Monad (ap, liftM)
@@ -88,6 +88,16 @@ check :: Text -> Either Why a -> (a -> Check) -> Check
 check what got next = case got of
   Left why -> [Outcome what (Just why)]
   Right a -> [o { place = what <> ": " <> place o } | o <- next a]
+
+-- | Each string of a file that is itself a literal is the print of its value.
+prints :: Literal -> Check
+prints file = [Outcome ("the print " <> T.take 80 s) (if render x == s then Nothing else Just ("prints as " <> render x)) | s <- strings file, T.any (== '(') s, Right x <- [parse s]]
+  where
+    strings = \case
+      Str s -> [s]
+      Tuple xs -> concatMap strings xs
+      Apply _ args -> concatMap (strings . snd) args
+      _ -> []
 
 failing :: Check -> [(Text, Why)]
 failing outcomes = [(place o, why) | o@(Outcome _ (Just why)) <- outcomes]

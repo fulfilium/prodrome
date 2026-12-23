@@ -27,8 +27,10 @@ import Folds
 import Husks
 import Json (json, termJson)
 import Links
+import Readme (examples)
 import Terms
 import Views
+import Windows (furthest)
 import Vector
 
 -- | Each vector file, and its check. The stores of @change.py@ start from those
@@ -75,9 +77,11 @@ main = getArgs >>= \case
     unless (printableDigest == "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595") $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
+    unless (null (failing examples)) $ fail ("the prices of README.md differ: " ++ show (failing examples))
+    putStrLn ("README.md: " ++ show (length examples) ++ " lists of prices agree")
     dagFile <- load parse (directory </> "dag.py")
     bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] $ \(path, run) -> do
-      outcomes <- either (\why -> check (T.pack path) (Left why) id) run <$> load (if takeExtension path == ".json" then json else parse) (directory </> path)
+      outcomes <- either (\why -> check (T.pack path) (Left why) id) (\file -> run file ++ prints file) <$> load (if takeExtension path == ".json" then json else parse) (directory </> path)
       let listed = concat (lookup path disagreements)
           (known, new) = partition ((`elem` listed) . fst) (failing outcomes)
           failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- listed, at `notElem` map fst known]
@@ -85,6 +89,7 @@ main = getArgs >>= \case
         ++ concat [", and " ++ show (length known) ++ " differ as DIFFERENCES.md lists" | not (null known)]))
       mapM_ (\(at, why) -> Utf8.putStrLn ("  " <> at <> "\n      the file " <> why)) (take 12 failures)
       pure (length failures)
+    load parse (directory </> "fpl.py") >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
     unless (sum bad == 0) exitFailure
   _ -> fail "usage: prodrome-conformance <the directory conformance/>"
 

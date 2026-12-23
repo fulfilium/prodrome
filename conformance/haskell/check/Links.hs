@@ -11,7 +11,7 @@ import qualified Data.Text as T
 
 import Body
 import Dag
-import Definition (Defined, bodiesIn, definitions)
+import Definition (Defined, bodiesIn, bodyHash, definitions)
 import Env (nothingBound)
 import Event (Event (..))
 import Fold
@@ -23,7 +23,7 @@ import Meaning
 import Object
 import Standing
 import Store hiding (snapshot)
-import Term (hashOfLiteral, term)
+import Term (term)
 import Terms (envRow, near, sampleRow)
 import Todo (todos)
 import Vector
@@ -134,7 +134,7 @@ defineFile = \file -> check "define.py" (row "Defines" (do
   where
     one who (why, wrote, reads'', names') = check (T.take 60 why) (replicas wrote) $ \dag ->
       let defined = sideOf definitions dag
-          under p x = sort (map (hashOfLiteral . write bodyForm) (bodiesIn defined p (nameOf root, x)))
+          under p x = sort (map bodyHash (bodiesIn defined p (nameOf root, x)))
        in concatMap (priced who dag) reads''
           ++ expect "the names" names' [(x, under who x, under everything x) | (_, x) <- M.keys (streams defined)]
 

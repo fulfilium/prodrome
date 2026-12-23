@@ -4,7 +4,7 @@
 -- canonical print, and 'parse' reads each expression of the grammar.
 module Literal
   ( Literal (..), Arg, Time, Span, Why, constructorOf, mentions
-  , render, renderFloat, parse, nests, nesting
+  , render, renderWith, renderFloat, parse, nests, nesting
   , printable, printableDigest, sha256
   , fromCivil, civil, second, hour, day, hex
   ) where
@@ -14,7 +14,7 @@ import qualified Crypto.Hash.SHA256 as SHA256
 import qualified Data.ByteString as B
 import Data.Char
 import Data.List (dropWhileEnd)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ratio ((%))
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -64,7 +64,11 @@ day = 24 * hour
 -- * Printing
 
 render :: Literal -> Text
-render literal = case literal of
+render = renderWith (const Nothing)
+
+-- | The print, where some literals have words of their own.
+renderWith :: (Literal -> Maybe Text) -> Literal -> Text
+renderWith ownWords literal = fromMaybe (case literal of
   None -> "None"
   Bool b -> T.pack (show b)
   Int n -> T.pack (show n)
@@ -72,10 +76,11 @@ render literal = case literal of
   Str s -> renderText s
   DateTime t -> call "datetime" (map (T.pack . show) (civil t))
   TimeDelta s -> call "timedelta" [T.pack (name ++ "=" ++ show n) | (name, n) <- parts s, n /= 0]
-  Tuple [x] -> T.concat ["(", render x, ",)"]
-  Tuple xs -> call "" (map render xs)
-  Apply name args -> call (T.unpack name) [maybe T.empty (`T.snoc` '=') key <> render x | (key, x) <- args]
+  Tuple [x] -> T.concat ["(", again x, ",)"]
+  Tuple xs -> call "" (map again xs)
+  Apply name args -> call (T.unpack name) [maybe T.empty (`T.snoc` '=') key <> again x | (key, x) <- args]) (ownWords literal)
   where
+    again = renderWith ownWords
     call name args = T.pack name <> "(" <> T.intercalate ", " args <> ")"
     parts s =
       let (days, rest) = s `divMod` day

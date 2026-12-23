@@ -2,7 +2,7 @@
 --
 -- A view composes the folds with the links. Each field of an entry is one of
 -- them at one entity.
-module View (Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, kindOf) where
+module View (Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf, kindOf) where
 
 import Data.List (nub, sort, sortOn)
 import Data.Map (Map)
@@ -88,6 +88,11 @@ valueAt stores x@(g, _) s = case standingAt (link stores x) s of
   Closed t -> Reads (meaning (envIn stores g) t s) Nothing
   OnLoop -> Reads Nothing (loopPath stores x s)
   Unknown missing -> Unlinked missing
+
+-- | The references in force of a node's function at an instant: the first steps
+-- of its walk, or what the set lacks.
+inForceOf :: Stores -> Node -> Time -> [Either Lack Node]
+inForceOf stores (g, x) s = nub [to <$> r | Just p <- [M.lookup g (prodromes stores)], Just f <- [M.lookup x (functions p)], r <- steps stores g s f]
 
 -- | The word for a state.
 kindOf :: Binding -> Text

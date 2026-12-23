@@ -1,5 +1,5 @@
 -- | @fpl.py@, @axis.py@ and @recur.py@ (SPEC §7 and §7.3): what a term means.
-module Terms (fpl, axisFile, recurs, seriesFile, near, agree, sampleRow, envRow) where
+module Terms (fpl, fplSamples, axisFile, recurs, seriesFile, near, agree, sampleRow, envRow) where
 
 import qualified Data.Map as M
 import Data.Text (Text)
@@ -34,6 +34,12 @@ fplCase = row "FplCase" $ do
     ++ values (name <> ": value") given (meaning env t)
     ++ values (name <> ": value of the normal form") given (meaning env normal)
     ++ agree (name <> ": explain") explained (explain env at t)
+
+-- | Each term of the file, with the instants of its samples.
+fplSamples :: Literal -> Either Why [(Term, [Time])]
+fplSamples = row "Fpl" (get "terms" (listOf (row "FplCase" (do
+  _ <- (,,,,) <$> get "seed" raw <*> get "normalized" raw <*> get "env" raw <*> get "explain_at" raw <*> get "explain" raw
+  (,) <$> get "term" (as termAsStored) <*> (map fst <$> get "samples" (listOf sampleRow))))))
 
 -- | The environment of a list of candidates.
 envRow :: [(Text, Binding)] -> Env

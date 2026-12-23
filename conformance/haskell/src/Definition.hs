@@ -1,6 +1,6 @@
 -- | SPEC §4, "The schema of definitions", and §6, "The registers of a name": a
 -- definition gives a name to a body.
-module Definition (Defined (..), definitions, bodiesIn, bodyOf, bodiesOf) where
+module Definition (Defined (..), definitions, bodiesIn, bodyHash, bodiesOf) where
 
 import Data.Char (isAlpha, isAlphaNum, isAscii)
 import Data.List (nub)
@@ -42,8 +42,8 @@ bodiesIn l who x = nub (map body (candidates l (Moment (fromCivil (10000, 1, 1))
 -- | The bodies of a prodrome: each that some 'Defined' gives, whoever wrote it
 -- and whenever.
 bodiesOf :: Log Defined () -> Name -> Bodies
-bodiesOf l g = M.fromList [(bodyOf d, body d) | ((g', _), ds) <- M.toList (streams l), g' == g, (_, d) <- ds]
+bodiesOf l g = M.fromList [(bodyHash (body d), body d) | ((g', _), ds) <- M.toList (streams l), g' == g, (_, d) <- ds]
 
--- | The hash of the body that a definition gives.
-bodyOf :: Defined -> Name
-bodyOf = hashOfLiteral . write bodyForm . body
+-- | The name of a body, by which a call names it.
+bodyHash :: Body -> Name
+bodyHash = hashOfLiteral . write bodyForm
