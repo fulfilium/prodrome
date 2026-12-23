@@ -350,7 +350,9 @@ parameter = \case
   Apply "Arg" [(Just "index", Int i), (Just "sort", Str s)] -> Just (fromInteger i, s)
   _ -> Nothing
 
--- | The own bytes of the outermost layer, and the children it names.
+-- | The own bytes of the outermost layer, and the children it names. It reads
+-- the literal and not the form of each field: a body has holes in place of
+-- numbers and instants, and no form of a field reads a hole.
 own :: Literal -> (B.ByteString, [Literal])
 own literal = case literal of
   _ | Just p <- parameter literal -> (nameBytes "Arg" <> sorted p, [])

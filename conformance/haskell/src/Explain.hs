@@ -4,7 +4,7 @@ module Explain (Explained (..), Note (..), explain, isoText) where
 
 import Data.Foldable (toList)
 import Data.List (maximumBy, minimumBy, sortOn)
-import Data.Maybe (catMaybes, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isNothing)
 import Data.Ord (comparing)
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
@@ -43,6 +43,10 @@ class (Means f, Foldable f, Typeable f) => Explains f where
 
   shown :: Env -> f (Time -> Explained) -> Time -> [Explained]
   shown _ shape now = ($ now) <$> toList shape
+
+-- | The child that a shape reads, at the instant at which it reads it.
+moved :: Moves f => Env -> f (Time -> Explained) -> Time -> [Explained]
+moved env shape now = [move env shape now]
 
 -- | The name of a shape, with a small first letter.
 kindOf :: forall f a. Typeable f => f a -> Text
@@ -83,7 +87,7 @@ instance Explains Conj where
 
 instance Explains Shift where
   noted _ (Shift (Reach d) _) _ = [("deltaHours", hours d)]
-  shown _ (Shift (Reach d) t) now = [t (onAxis (now + d))]
+  shown = moved
 
 -- | The sample with the greatest share is the peak. A window without a value
 -- has none.
@@ -132,21 +136,19 @@ instance Explains Recur where
     [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
       Nothing -> [("bound", One (Str "pending"))]
       Just s -> [("bound", One (Str "tended")), ("tended", instantOf s), ("agoHours", hours (now - s))]
-  shown env (Recur (TodoId x) anchor t pending) now =
-    [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
-    where tended s = t (onAxis (now - (s - anchor)))
+  shown env shape@(Recur _ _ t pending) now = [t (fromMaybe now (sinceTended env shape now)), pending now]
 
 instance Explains Periodic where
   noted _ (Periodic period@(Length width) anchor _) now =
     [ ("periodHours", hours width), ("anchor", instantOf anchor)
     , ("cycleStart", instantOf (cycleStart period anchor now)) ]
-  shown _ (Periodic period anchor t) now = [t (onAxis (anchor + now - cycleStart period anchor now))]
+  shown = moved
 
 instance Explains Piecewise where
   noted _ (Piecewise _ (Rising ps)) now =
     [ ("pieces", One (Int (toInteger (length ps))))
     , ("since", maybe (One (Str "")) (instantOf . (.at)) (lastBy (.at) now ps))]
-  shown _ (Piecewise h (Rising ps)) now = [maybe h (.term) (lastBy (.at) now ps) now]
+  shown = moved
 
 number :: Real a => a -> Note
 number = One . Float . realToFrac
