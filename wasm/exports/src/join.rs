@@ -145,9 +145,9 @@ fn part_labels<E>(grouped: &Grouped<E>, labels: &[Label]) -> Vec<String> {
 }
 
 /// §6.8: the one list of the stores at `addresses`, `[{label, pin,
-/// objects}]`, where `objects` is a stranger's list of texts, at `at` under `untrusted`, as [`crate::entries`] reads one
-/// store. The answer is `{at, entries, parts, addresses, notices, prices,
-/// definitions}`:
+/// objects}]`, where `objects` is a stranger's list of texts, at `at` under
+/// `untrusted`, as [`crate::entries`] reads one store. The answer is `{at,
+/// entries, parts, addresses, notices, prices, definitions}`:
 ///
 /// - `entries`: the rows in the list order of SPEC §6.7, each the row of
 ///   [`prodrome_wire::json_entry`], which the command line's `list --json`
