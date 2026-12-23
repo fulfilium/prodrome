@@ -990,7 +990,7 @@ pub fn declaration(replica: &Replica<Declared>) -> Result<String, Refusal> {
 /// never named, the only one.
 ///
 /// Answers `{hash, objects}`: the object's name, and the objects to send
-/// the host, `[{hash, text}]` as [`Replica::of`] takes them, which a store
+/// the host, `[{hash, text}]` as [`Opening::keeper`] takes them, which a store
 /// adopts verified (`EventStore::adopt_objects`, or `receive`): the new
 /// object, or nothing for a twin. Every reading after it reads it.
 ///
