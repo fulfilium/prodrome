@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use super::twins::Twins;
+use crate::snapshot::{attest, Attestation};
 use crate::store::{Form, HuskObject, Sender};
 use prodrome_dag::dag::{decode, Dag, Frontier, Group, Heads, Prints, Rests, Unmet, Unread};
 use prodrome_dag::registers::{deps_for, fold, Folded, Genesis};
@@ -79,6 +80,13 @@ pub struct Verified<E> {
     name: Hash,
     object: Envelope<E>,
     form: Form,
+}
+
+/// A new object of the writer's own: its name, and the object sealed with
+/// its print ([`Verified::sealed`]).
+fn to_write<E: Schema>(object: Envelope<E>) -> Result<(Hash, Option<Printed<E>>), ProdromeError> {
+    let (verified, print) = Verified::sealed(object)?;
+    Ok((verified.name, Some((verified, print))))
 }
 
 impl<E: Schema> Verified<E> {
@@ -278,9 +286,25 @@ impl<E: Schema> Memory<E> {
             }
         }
         let deps = deps_for(self.folded()?, &prodrome, &event)?;
-        let (verified, print) =
-            Verified::sealed(Envelope::Change(mk_change(genesis, deps, event)?))?;
-        Ok((verified.name, Some((verified, print))))
+        to_write(Envelope::Change(mk_change(genesis, deps, event)?))
+    }
+
+    /// WHAT A SNAPSHOT WRITES, decided on what is held and the same for
+    /// every replica (SPEC §3, "`snapshot()`"): its name, and the object
+    /// sealed with its print, or no object where nothing is new since the
+    /// last snapshot, whose name it is.
+    ///
+    /// # Errors
+    ///
+    /// [`Memory::writer`]'s and [`attest`]'s.
+    pub fn snapshot(
+        &self,
+        writer: Option<&Hash>,
+    ) -> Result<(Hash, Option<Printed<E>>), ProdromeError> {
+        match attest(&self.dag, self.writer(writer)?)? {
+            Attestation::Standing(previous) => Ok((previous, None)),
+            Attestation::Fresh(snapshot) => to_write(Envelope::Snapshot(snapshot)),
+        }
     }
 
     /// The fold of the history: taken from memory the first time, and

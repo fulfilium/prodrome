@@ -49,8 +49,6 @@ use prodrome_data::literal::ProdromeError;
 use prodrome_data::policy::Untrusted;
 use prodrome_data::schema::Schema;
 
-use crate::snapshot::{attest, Attestation};
-
 pub use admit::{Admission, Refused, Unit, Why};
 pub use decision::{Decision, Stopped};
 pub use doors::Doors;
@@ -666,12 +664,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// where nothing is new since it (SPEC §3, "`snapshot()`").
     pub fn snapshot(&self) -> Result<Hash, ProdromeError> {
         let mut decision = self.decision()?;
-        let genesis = decision.memory.writer(self.genesis.as_ref())?;
-        let snapshot = match attest(decision.memory.dag(), genesis)? {
-            Attestation::Standing(previous) => return Ok(previous),
-            Attestation::Fresh(snapshot) => snapshot,
-        };
-        decision.write(Verified::sealed(Envelope::Snapshot(snapshot))?)
+        match decision.memory.snapshot(self.genesis.as_ref())? {
+            (_, Some(sealed)) => decision.write(sealed),
+            (standing, None) => Ok(standing),
+        }
     }
 
     /// Join two or more tips into one `Woven`: a legacy store's merge (SPEC

@@ -13,11 +13,19 @@ constructor's fields never change, in any release.
 - **Breaking: `Plan::moved_with` takes the todos to read and answers for each
   of them, by candidate of its effects.** A caller that lists many todos
   built the groups and the state of the set again for each todo. It now builds
-  them once (SPEC §7.6, law 265). A caller with one todo passes `[entry]`.
+  them once (SPEC §7.6, law 266). A caller with one todo passes `[entry]`.
   Where two writers revised the effects, the answer holds both candidates. See
   `docs/UPGRADING.md`, entry 14.
 - **Breaking: `Moved` has the new field `left`,** the level that a goal reads
   just after the deadline where nothing more is done.
+
+### Added: a page writes a snapshot
+
+- **Each class of a page has `snapshot(genesis)`.** It writes the stored
+  `Snapshot` that the store on disk writes, and answers `{hash, objects}`, as
+  `append` does. After it, `since` lists one name for the genesis in `hold`,
+  unless the genesis holds a husk (SPEC §9, law 265).
+- **`MemoryStore::snapshot` writes one in a replica in memory.**
 
 ### Changed: the SPEC answers the questions of a second author
 

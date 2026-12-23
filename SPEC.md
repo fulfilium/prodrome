@@ -677,6 +677,19 @@ since this grammar has tuples and no mapping.
   it attests the same down-set. No fold reads a snapshot, and no change
   depends on one. When to write one is
   the host's call.
+  - A replica in a page writes one by `snapshot(genesis)`, which names the
+    genesis as `append` does and answers `{hash, objects}` as `append` does.
+    It is the object that the store on disk writes over the same objects.
+  - After it, the genesis has one tip over all that the writer holds of it, so
+    a side that lists what it holds (`hold`, below) names one object for that
+    genesis (law 265).
+  - A snapshot rests on everything that it is above. Where that holds a husk,
+    the snapshot is unsendable, and `hold` is not shorter.
+  - Where a reader lacks an object beneath a snapshot, the snapshot waits. No
+    change waits with it, since none depends on a snapshot. Only an object
+    whose writer named the snapshot, such as a signature of it, rests on it.
+  - Two writers that were apart and snapshot different sets write two
+    snapshots, and both are tips. The next snapshot rests on both.
 - **`rewrite(store, plan, map, sign)`** moves the objects of a store once, in
   place. An application uses it to move an old stored form to a new form, and
   then deletes the reader of the old form. It names no application type. It
@@ -3384,7 +3397,7 @@ moved set that has no effects have no price.
 and reads the store once. For each todo it gives one answer for each
 candidate of its effects, in the order of the register. The other actions read
 their first candidate. For an open todo, the answer of a candidate is the
-answer where the todo holds that candidate alone (law 265).
+answer where the todo holds that candidate alone (law 266).
 For each goal that the candidate moves, it gives the level of the goal now,
 the level with the todo done now, and the missed level of the candidate. Where
 the deadline of the candidate is ahead, it also gives the level of the goal
@@ -3461,7 +3474,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 265.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 266.
 
 ## 8. Types an implementation must have
 
@@ -6488,7 +6501,7 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 250, 253, 254 and 265 are the goals of a store and the work on them (§7.6), over
+Laws 244 to 250, 253, 254 and 266 are the goals of a store and the work on them (§7.6), over
 goals with several linked todos, judgments, completions, cancellations and
 deadlines. The mean of a group reads each member at 0.001 or above, and the
 laws compare the levels up to that bound and up to `1e-9`.
@@ -6680,13 +6693,24 @@ change to the wanted order.
     `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
     `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
 
-265. **Todos read at once are the todos read alone.** Read what the todos of
+265. **A snapshot is one tip.** Take a replica in a page, with husks and
+    missing parents, and a genesis `g` that it holds. After `snapshot(g)` the
+    objects of `g` have one tip, whose name `snapshot` answers, and no reading
+    changes. A second `snapshot(g)` writes nothing. With no husk in the history
+    of `g`, `hold` has one name for `g` and `unsendable` has none. With a husk
+    there, `hold` does not change, and `unsendable` holds the snapshot. Two
+    sides that take turns as in law 264, and write a snapshot at some of their
+    turns, stop.
+    `wasm/exports/src/exchange.rs::law_265_a_snapshot_is_one_tip_and_changes_no_reading`,
+    `wasm/exports/src/exchange.rs::law_265_two_sides_that_write_snapshots_still_end`.
+
+266. **Todos read at once are the todos read alone.** Read what the todos of
     a set do for their goals in one call (§7.6). For each candidate of the
     effects of an open todo, the answer is the answer of a reading where the
     todo holds that candidate alone. The level just after a deadline is the
     level that the series of the goal with no todo done has at that instant
     (law 256).
-    `goal_work.rs::law_265_todos_read_at_once_are_the_todos_read_alone`.
+    `goal_work.rs::law_266_todos_read_at_once_are_the_todos_read_alone`.
 
 ## 10. Non-goals
 

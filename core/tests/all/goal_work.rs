@@ -618,12 +618,12 @@ proptest! {
         })?;
     }
 
-    /// Law 265: what many todos do for their goals, read at once, is what each
+    /// Law 266: what many todos do for their goals, read at once, is what each
     /// candidate of each todo does where the todo holds that candidate alone.
     /// The level just after a deadline is the one that the line of the goal
     /// has there.
     #[test]
-    fn law_265_todos_read_at_once_are_the_todos_read_alone(
+    fn law_266_todos_read_at_once_are_the_todos_read_alone(
         first in 0.0f64..0.99,
         judgments in some_judgments(),
         works in prop::collection::vec(a_work_of_any_pull(), 1..=TODOS.len()),
