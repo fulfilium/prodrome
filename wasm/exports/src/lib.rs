@@ -105,6 +105,8 @@ mod lossy;
 mod refused;
 #[cfg(test)]
 mod review;
+#[cfg(test)]
+mod stranger;
 mod tags;
 #[cfg(test)]
 mod unread;
