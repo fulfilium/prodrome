@@ -37,7 +37,7 @@ for nothing here.
 
 ## Contents
 
-1. **A number for how well something is.** Ada has a balcony with tomatoes, and
+1. **[A number for how well something is](01-a-number-for-how-well.md).** Ada has a balcony with tomatoes, and
    says how they are doing with one number from 0 to 1. The chapter says what
    the number means, why it belongs to a day, and why a low number comes first
    in the list. You make your own store and rate three things.

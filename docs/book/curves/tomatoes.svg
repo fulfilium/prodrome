@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" width="640" height="230" role="img" font-family="system-ui, sans-serif" font-size="12">
+<title>The value of tomatoes from 8 Jun 2026 to 20 Jun 2026</title>
+<rect width="640" height="230" fill="#ffffff"/>
+<text x="48" y="22" fill="#191919" font-size="14" font-weight="600">tomatoes</text>
+<path d="M48 190.0H616" stroke="#999999"/>
+<text x="40.0" y="194.0" fill="#666666" text-anchor="end">0</text>
+<path d="M48 153.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="157.0" fill="#666666" text-anchor="end">0.25</text>
+<path d="M48 116.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="120.0" fill="#666666" text-anchor="end">0.5</text>
+<path d="M48 79.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="83.0" fill="#666666" text-anchor="end">0.75</text>
+<path d="M48 42.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="46.0" fill="#666666" text-anchor="end">1</text>
+<text x="48.0" y="210.0" fill="#666666" text-anchor="middle">8 Jun</text>
+<text x="190.0" y="210.0" fill="#666666" text-anchor="middle">11 Jun</text>
+<text x="332.0" y="210.0" fill="#666666" text-anchor="middle">14 Jun</text>
+<text x="474.0" y="210.0" fill="#666666" text-anchor="middle">17 Jun</text>
+<text x="616.0" y="210.0" fill="#666666" text-anchor="middle">20 Jun</text>
+<path d="M48.0 71.6L284.7 71.6L284.7 145.6L616.0 145.6" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
