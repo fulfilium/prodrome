@@ -275,5 +275,5 @@ $ prodrome show bicycle --at 2027-03-31
 $ cd ..
 ```
 
-The third line asks for a day in the future. Under `price` it shows the level
-of the bicycle on that day. Is this the level that you drew?
+The command `show` asks here for a day in the future. Under `price` it shows
+the level of the bicycle on that day. Is this the level that you drew?

@@ -15,7 +15,7 @@ that you do with your own work.
 ## Before you start
 
 The book uses one program, `prodrome`. The
-[README of the project](../../README.md#installation) says how to install it.
+[README of the project](../../README.md#installation) describes how to install it.
 
 Make an empty directory for the book, and start each chapter there. A chapter
 makes its own directories inside it. Then tell the program your name. It
@@ -38,9 +38,9 @@ for nothing here.
 ## Contents
 
 1. **[A number for how well something is](01-a-number-for-how-well.md).** Ada has a balcony with tomatoes, and
-   says how they are doing with one number from 0 to 1. The chapter says what
-   the number means, why it belongs to a day, and why a low number comes first
-   in the list. You make your own store and rate three things.
+   says how they are doing with one number from 0 to 1. The chapter explains
+   what the number means, why it belongs to a day, and why a low number comes
+   first in the list. You make your own store and rate three things.
 2. **[What a piece of work does for a goal](02-what-a-todo-does-for-a-goal.md).** Two repairs in a shared kitchen
    each promise to close half of what is missing. Together they do not close
    all of it. The chapter shows why a piece of work closes a *share* of what
@@ -59,8 +59,8 @@ for nothing here.
    what the price of a piece of work means. You read your list for three days.
 6. **[Finding the number](06-finding-the-number.md).** Ada moves to another
    flat, and then helps with a school play. She starts with a blank page, gets
-   the numbers wrong, notices, and repairs them. The chapter gives four
-   questions to ask yourself, and says what to do when two answers do not
+   the numbers wrong, notices, and repairs them. The chapter describes
+   four questions to ask yourself, and what to do when two answers do not
    agree. You price five things of your own.
 7. **[When the number was wrong](07-when-the-number-was-wrong.md).** A month later, one of Ada's numbers turns
    out to be false. She corrects it, and the old list stays what it was. You

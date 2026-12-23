@@ -165,7 +165,7 @@ $ prodrome list --store ../flat-2-if --at 2026-09-08
 $ cd ..
 ```
 
-With the van booked, the list says that packing the kitchen changes almost
+With the van booked, the list shows that packing the kitchen changes almost
 nothing, and that `moved` is at 0.90. No box is packed. A van would come on
 the 26th and leave empty.
 
@@ -252,7 +252,7 @@ Two things in this list need a word. The goals stand under the work, with
 their level and not a price, as chapter 5 explains. And `carried` is at 0.95
 now, but it stands among the todos with a price of 1.000. No open work is
 left for it, so the list treats it as a thing that somebody could do
-directly, and the price says that doing it would add almost nothing.
+directly, and the price shows that doing it would add almost nothing.
 
 ## The second example: a school play
 
@@ -293,7 +293,7 @@ $ prodrome list --at 2026-10-12
 
 The order looks sensible, and that is a danger: a list can be right for today
 by luck. Ada has learned to look at a second day. The town hall lends its
-lamps to somebody else from the 7th of November. What does the list say on
+lamps to somebody else from the 7th of November. What does the list show on
 that day?
 
 ```console
@@ -310,7 +310,7 @@ $ prodrome list --at 2026-11-07
 0.400  stage       The stage looks like a ship
 ```
 
-It says the same as today. The lamps are gone, and the list still tells her
+It shows the same as today. The lamps are gone, and the list still tells her
 to borrow them, with no more haste than before. She reads her answers again.
 
 **Question 4 was answered with the date of the event.** Every deadline is the
@@ -363,14 +363,14 @@ $ prodrome list --at 2026-10-12T10:00:00
 
 Now the posters are first, and the programmes come before the run-through.
 Ada makes the check: posters, or a run-through with the actors? She would be
-sorrier to leave the run-through. The count says one thing, and the
-comparison says another. Which one does she believe?
+sorrier to leave the run-through. The count leads to one order, and
+the comparison to another. Which one does she believe?
 
 Neither, at first. When two answers disagree, they often answer two different
-questions, so she writes down in words what each one says:
+questions, so she writes down in words what each one means:
 
-- The count says: "a quarter of the seats are taken".
-- The comparison says: "I would rather have good actors before 30 people than
+- The count means: "a quarter of the seats are taken".
+- The comparison means: "I would rather have good actors before 30 people than
   a full hall that watches them forget the second act".
 
 Both are true. The mistake is between them. "A quarter of the seats" is a
@@ -478,8 +478,12 @@ before you type.
    this is done, and nothing else, then ... is at ...".
 4. For each one, find the last day on which it helps. If you wrote the date of
    the event, ask what has to happen between the work and the event.
-5. Type it in, as Ada did in the third try. Read the list for today and for
-   one day a week before the end.
+5. Type it in, as Ada did in the third try, into your own store. Put the new
+   goals under one group, for example `trip`, and put that group under the one
+   from chapter 3 with `prodrome revise life --all-of trip`. A store with two
+   groups at the top has no prices, because the program does not know which of
+   the two to serve. Then read the list for today and for one day a week
+   before the end.
 6. Make the check with the first two lines. If you disagree with the list,
    use the table above to find the question, and correct its answer.
 

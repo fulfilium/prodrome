@@ -111,7 +111,7 @@ past, the list would show a person who saw the problem and baked cakes.
 
 The second is that she can learn from it. Once we know how a thing ended, we
 soon believe that we knew it all along. A month from now, Ada would say that
-she never expected much from that evening. The list says that she expected a
+she never expected much from that evening. The list shows that she expected a
 jump from 0.40 to 0.70, which is half of all that was missing, and that she got
 from 0.40 to 0.45. That is a fact about how Ada judges, and she can use it
 today.

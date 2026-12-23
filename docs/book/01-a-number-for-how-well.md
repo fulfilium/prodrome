@@ -84,11 +84,11 @@ $ prodrome list --at 2026-06-13
 0.900  lights    The lights look nice
 ```
 
-The list says 0.800 for the tomatoes. The tomatoes say something else: half the
-leaves are brown. The program did not make an error. On Monday, Ada wrote one
-number and nothing about what happens later. So the list holds the last thing
-that it was told. She tells it what she sees now. The command `revise` gives a
-todo a new level from that moment on:
+The list still shows 0.800 for the tomatoes, but half the leaves are brown. The
+program did not make an error. On Monday, Ada wrote one number and nothing
+about what happens later. So the list holds the last thing that it was told.
+She tells it what she sees now. The command `revise` gives a todo a new level
+from that moment on:
 
 ```console
 $ prodrome revise tomatoes --priority 30 --at 2026-06-13

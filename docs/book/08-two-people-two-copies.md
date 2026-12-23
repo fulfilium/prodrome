@@ -142,12 +142,34 @@ cannot know that you never looked.
 
 ## The same thing twice
 
-What if both had written "Buy salt" on the train and at home? If both chose the
-name `salt`, it is one todo, with two writers. If the text differs, `show`
-prints `conflict:content`, and the command `restate` settles it, as `revise`
-settles two numbers. If one of them chose the name `buy-salt`, there are two
-todos, and the program cannot know that they mean the same. Somebody closes one
-of them with `cancel`.
+What if both had written "Buy salt", one on the train and one at home? If both
+chose the name `salt`, it is one todo, with two writers. If one of them chose
+the name `buy-salt`, there are two todos, and the program cannot know that they
+mean the same. Somebody closes one of them with `cancel`.
+
+Under one name, the two texts can differ. If each of them also wrote a longer
+text with `--detail`, the program reports the difference, as it does for two
+numbers:
+
+```console
+$ prodrome init soap-ada
+$ cp -r soap-ada soap-ben
+$ prodrome add soap --body "Buy soap" --detail "The green one" --store soap-ada --actor ada --at 2026-05-16
+$ prodrome add soap --body "Buy soap" --detail "Any, but no scent" --store soap-ben --actor ben --at 2026-05-16
+$ cp soap-ben/objects/* soap-ada/objects/
+$ prodrome show soap --store soap-ada
+```
+
+This prints a line that begins with `conflict:content`. The command `restate`
+settles it, as `revise` settles two numbers:
+
+```console
+$ prodrome restate soap --body "Buy soap" --detail "The green one, it has no scent" --store soap-ada --actor ada --at 2026-05-17
+```
+
+If they wrote only the short text with `--body`, the list shows one of the two
+texts, and `show` reports no conflict. Both texts are still in the files. So if
+a difference in the words matters, write it with `--detail`.
 
 ## Whom do you believe?
 
@@ -183,7 +205,7 @@ bring the copies together:
 
 ```console
 $ cp -r mine mine-too
-$ prodrome revise bicycle --store mine --priority 45
+$ prodrome revise bicycle --store mine --priority 40
 $ prodrome revise bicycle --store mine-too --priority 55 --actor ben
 $ cp mine-too/objects/* mine/objects/
 $ prodrome show bicycle --store mine

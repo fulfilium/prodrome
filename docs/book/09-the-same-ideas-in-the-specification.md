@@ -5,7 +5,7 @@ from. She could say that the program computes them. But a number that nobody
 can check by hand is a number that you have to believe. So she takes a sheet of
 paper, and the two of them compute one row of the list themselves.
 
-There is a text in this project that says exactly how each number is computed:
+This project has a text that describes exactly how each number is computed:
 [SPEC.md](../../SPEC.md), the specification. It is written for people who build
 programs, and it uses other words than this book. You know the ideas already.
 In this chapter you meet the words.
@@ -125,16 +125,18 @@ puts in the numbers.
 
 ## What to read next
 
-- If you want to know what a rule says exactly, read SPEC.md. Start with
+- If you want to know the exact words of a rule, read SPEC.md. Start with
   section 7.6, because it holds most of this book. Then read section 7 for the
   shapes, and section 6 for how a list comes out of what was written.
 - If you want a shape that this book does not have, read [the list of all the
   forms](../kernel.md). It has a few that we left out, because most lists never
   need them. For example, `Within` does not look at one moment, but takes the
-  mean of a shape over the days ahead.
+  mean of a shape over the days ahead. `Recur` starts a shape again each time
+  that somebody takes care of a thing. Only a program can record that event,
+  because no command writes it.
 - If you want to know why the rules are as they are, read [the comparison of
   the plan model with the literature](../plan-model-sources.md). It names the
-  books and papers that have the same ideas, and says where the plan model
+  books and papers that have the same ideas, and shows where the plan model
   differs.
 - If you want to share a store, read [A store you can share
   later](../guide-a-store-you-can-share-later.md).
@@ -144,7 +146,7 @@ puts in the numbers.
 | What your program needs | The function | What to know |
 |---|---|---|
 | the value of a shape at a moment | `fulfillment` in the crate `prodrome-fpl` | it gives no value for `Absent` |
-| the reason for that value | `explain`, on a term that `chain::compile` has compiled | it names each part and its value |
+| the reason for that value | `explain`, on a term that `chain::compile` has compiled | it names each part and its value, and it reports a wait for a todo that was cancelled |
 | a curve to draw | `Objective::reading_series` | it finds the corners itself, so a jump is drawn as a jump |
 | the next moment at which a value changes | `observe::next_change` | a program can sleep until then |
 | the rows of the store, in the order of `prodrome list` | `view::entries`, then sort with `view::list_order` | crate `prodrome-reading` |
@@ -162,10 +164,11 @@ $ prodrome list --store mine
 ```
 
 Take a sheet of paper. Compute the share from the two numbers in the line
-`works for`. Compute the group without the work, and with it. Divide. If your
-result is near the one in the list, you know now how the program thinks. If it
-is not, look for a decay or a deadline in the group, because the later days
-count too.
+`works for`. Under `waits on`, the group has the levels of its members. Compute
+the group without the work, and with it. A member with an offset of 0.5 counts
+as 0.5 plus half of its level. Divide. If your result is near the one in the
+list, you know now how the program thinks. If it is not, look for a decay or a
+deadline in the group, because the later days count too.
 
 Then close the book, and look at the first thing in your list. You wrote the
 numbers that put it there, and you can say why each one is what it is. Do that

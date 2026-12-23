@@ -44,7 +44,7 @@ for some rolls. That is 0.85, nearly nothing. It is tempting to write a low
 number there, because Wednesday is so close. But how close Wednesday is stands
 in `--deadline` already. The end level answers only the second question.
 
-## What the price says
+## What the price means
 
 The four things are in one group, so the list shows prices. This is the Monday:
 
@@ -72,11 +72,11 @@ about them, and because a good thing that comes sooner lasts longer. This is
 why a price sees a deadline before it comes. The bill is not late today, but
 tomorrow evening is in the price already.
 
-Now look at Chidi: 0.980. That is nearly nothing. Does the list say that a
-friend does not matter? No. It says that a letter to Chidi *today, with the
-bill unpaid*, changes little. While one member is about to fall to 0.05, the
-whole goes down with it, letter or no letter. You know this from chapter 3: the
-worst member decides.
+Now look at Chidi: 0.980. That is nearly nothing. Does this mean that a friend
+does not matter? No. It means that a letter to Chidi *today, with the bill
+unpaid*, changes little. While one member is about to fall to 0.05, the whole
+goes down with it, letter or no letter. You know this from chapter 3: the worst
+member decides.
 
 ## Read the list for three days
 

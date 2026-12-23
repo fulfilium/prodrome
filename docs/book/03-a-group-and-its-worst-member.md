@@ -216,8 +216,16 @@ $ cd ..
 
 Then ask for each member: if this one were at 0, would the whole be near 0? For
 at least one of the three, the answer is probably no. Say how bad the whole
-would be, and give that member this number with `--offset`.
+would be, and give that member this number with `--offset`. If the unanswered
+letters could never bring the whole below 0.50, it looks like this:
 
-Read the list again. Which piece of work from chapter 2 comes first, and which
-member pulls the group down? They should belong together. If they do not, find
-out which number makes the difference.
+```console
+$ cd mine
+$ prodrome revise life --all-of letters --offset 0.5
+$ prodrome list
+$ cd ..
+```
+
+Which piece of work from chapter 2 comes first, and which member pulls the
+group down? They should belong together. If they do not, find out which number
+makes the difference.
