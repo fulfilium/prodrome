@@ -1004,7 +1004,6 @@ fn named(genesis: Option<String>) -> Result<Option<Hash>, Refusal> {
     genesis
         .map(|genesis| Hash::new(genesis).map_err(|e| format!("genesis: {e}")))
         .transpose()
-        .map_err(Into::into)
 }
 
 /// `event`, its §2 print at the schema `E`, sealed into `replica` as a
