@@ -1,0 +1,27 @@
+cabal-version:      2.4
+name:               prodrome-conformance
+version:            0
+synopsis:           An executable definition of Prodrome, written from SPEC.md
+license:            MIT OR Apache-2.0
+build-type:         Simple
+
+common shared
+  default-language:   Haskell2010
+  default-extensions: LambdaCase, OverloadedStrings
+  ghc-options:        -O1 -Wall -Wno-x-partial -Wno-name-shadowing
+  build-depends:      base, bytestring, containers, cryptohash-sha256, cryptohash-sha512, filepath, text
+
+executable prodrome-conformance
+  import:         shared
+  hs-source-dirs: src, check
+  main-is:        Main.hs
+  other-modules:  Bodies, Body, Book, Chain, Changes, Context, Dag, Dags, Declared, Declareds, Definition, Ed25519, Env, Event, Explain, Findings, Fold, Folds, Form, Goals, Hashes, Husk, Husks, Join, Json, Link, Links, Literal, Meaning, Object, Plan, Series, Standing, Store, Term, Terms, Todo, Vector, Verify, View, Views, Window, Windows, Words
+
+-- `compare` comes first in the list, because `check` holds a `Main.hs` too.
+executable prodrome-compare
+  import:         shared
+  hs-source-dirs: compare, src, check
+  main-is:        Main.hs
+  other-modules:  Body, Chain, Compare, Dag, Definition, Ed25519, Env, Event, Explain, Fold, Folds, Form, Generate, Goals, Join, Json, Laws, Link, Literal, Meaning, Object, Plan, Series, Standing, Store, Term, Terms, Todo, Vector, Verify, View, Words
+  build-depends:  QuickCheck, directory, process
+  ghc-options:    -threaded "-with-rtsopts=-N4 -A16m"

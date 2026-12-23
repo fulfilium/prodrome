@@ -22,12 +22,16 @@ by hand, and the edit follows these rules:
 
 The project took most vectors from an earlier reference implementation.
 Two sets are different. A person drew them once from this crate's own random
-generators under a fixed seed, because no reference implementation exists for
+generators under a fixed seed, because no other implementation existed for
 them:
 
 - `view/*.py` (SPEC section 6.7), from `a_log` in `core/tests/common/mod.rs`.
 - `absent/*.py` (SPEC law 18), from the generators in
   `core/tests/common/terms.rs` and from `a_log_with_absence`.
+
+The second implementation, described below, checks these rows from outside. It
+differs from them only for one todo of `absent/view.py`, which its
+`DIFFERENCES.md` describes.
 
 The generators have changed since then, so a draw from them today gives
 different rows. The files do not depend on the generators, and a change to a
@@ -50,3 +54,10 @@ outside this crate.
 once from the SPEC alone, with a second implementation of the hash, the
 substitution and the evaluator that does not use this crate. That
 implementation is not kept, so no program generates the rows.
+
+## The second implementation
+
+`haskell/` holds a second implementation of the library, which its author
+wrote from `SPEC.md` without reading the Rust code. It checks the vector
+files too, and it never writes them. Its
+[README](haskell/README.md) says how to run it.

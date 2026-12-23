@@ -8,6 +8,15 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a second implementation, in Haskell
+
+- **`conformance/haskell/` holds an executable definition of the library.** Its
+  author wrote it from `SPEC.md` without reading the Rust code. It checks every
+  vector file, and it compares its answers with those of the `prodrome` binary
+  on random stores. Its `QUESTIONS.md` lists what the SPEC leaves open, and its
+  `DIFFERENCES.md` lists where the two programs disagree. No stored byte and no
+  answer of the library changes.
+
 ### Added: a new copy takes what it shows first
 
 - **`Lacking::wanted_first` gives the objects of a pull in the order that a

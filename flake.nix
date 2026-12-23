@@ -265,10 +265,30 @@
           cd $src
           python3 scripts/catalogue.py > $out
         '';
+
+        # The Rust tests read every file of `conformance/` but the Haskell
+        # program, so an edit to that program does not rebuild them.
+        vectors = lib.fileset.difference ./conformance ./conformance/haskell;
+
+        # THE SECOND IMPLEMENTATION (`nix build .#prodrome-conformance`), as
+        # conformance/haskell/README.md describes. The compiler is GHC 9.12,
+        # because its `base` has the Unicode 16.0.0 data that SPEC section 2
+        # fixes. It is a package and not a check: its own CI job builds it, so
+        # it does not slow `nix flake check`.
+        haskell = pkgs.haskell.packages.ghc912;
+        prodrome-conformance = haskell.mkDerivation {
+          pname = "prodrome-conformance";
+          version = "0";
+          src = ./conformance/haskell;
+          isLibrary = false;
+          isExecutable = true;
+          executableHaskellDepends = with haskell; [ QuickCheck base bytestring containers cryptohash-sha256 cryptohash-sha512 directory filepath process text ];
+          license = with lib.licenses; [ mit asl20 ];
+        };
       in
       {
         packages = {
-          inherit prodrome-cli prodrome-github prodrome-wasm catalogue;
+          inherit prodrome-cli prodrome-github prodrome-wasm catalogue prodrome-conformance;
           default = prodrome-cli;
         };
 
@@ -282,7 +302,7 @@
           # and they run no slower.
           prodrome-workspace = craneLib.mkCargoDerivation (common // {
             pname = "prodrome-workspace";
-            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm ./conformance ./README.md ./docs/guide-a-store-you-can-share-later.md ./docs/kernel.md ./docs/UPGRADING.md ./docs/book ./.github/scripts/verify-roadmap.sh ];
+            src = rustSrc [ ./cli ./core ./dag ./data ./declared ./derive ./digest ./json ./memo ./nest ./slot ./store ./tags ./term ./fpl ./todo ./reading ./wire ./github ./wasm vectors ./README.md ./docs/guide-a-store-you-can-share-later.md ./docs/kernel.md ./docs/UPGRADING.md ./docs/book ./.github/scripts/verify-roadmap.sh ];
             inherit cargoArtifacts;
             nativeBuildInputs = [ pkgs.rustfmt pkgs.clippy ];
             buildPhaseCargoCommand = ''

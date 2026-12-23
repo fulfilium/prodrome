@@ -32,6 +32,8 @@ specification.
   rules for written English.
 - [`development.md`](development.md) describes the tests, the CI, the
   conformance vectors, and the layout of the repository.
+- [`../conformance/haskell/README.md`](../conformance/haskell/README.md)
+  describes the second implementation, an executable definition in Haskell.
 - [`roadmap.md`](roadmap.md) describes the roadmap branch, how issues become
   roadmap items, and how to add items.
 - [`viewer.md`](viewer.md) describes how GitHub Pages publishes the Prosopon store viewer with the roadmap.
