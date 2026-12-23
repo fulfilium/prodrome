@@ -3,9 +3,10 @@
 --
 -- Usage: prodrome-compare <prodrome> <directory> <first seed> <count>
 --
--- It checks the laws of 'Laws' first. Then each seed gives one store. The program prints the smallest store that it finds
--- for each answer that differs, where no entry of DIFFERENCES.md explains it. It
--- then checks that each entry still shows at its own seed.
+-- It checks the laws of 'Laws' first. Then each seed gives one store, and the
+-- program prints the smallest store that it finds for each answer that differs,
+-- where no entry of DIFFERENCES.md explains the difference. Last, it checks that
+-- each entry with a seed still shows at that seed.
 module Main (main) where
 
 import Control.Concurrent

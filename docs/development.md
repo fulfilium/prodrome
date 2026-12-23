@@ -21,10 +21,19 @@ each law to that number of cases. Every law still runs, with fewer cases.
 One function, in `core/tests/common/cases.rs`, applies this limit, and the
 configuration of every law calls it.
 
+A test runs every command of the book in `docs/book/`, and draws each curve of
+the book again with the library. The test fails if a curve differs from the
+image in `docs/book/curves/`. If a change alters a curve on purpose, write
+the images again with this command, and look at each image that changed:
+
+```console
+$ PRODROME_DRAW_BOOK=1 cargo test --locked -p prodrome-cli --test book
+```
+
 ## CI
 
-The workflow `.github/workflows/ci.yml` runs two jobs. Both use the flake's
-toolchain.
+The workflow `.github/workflows/ci.yml` runs three jobs. The first two use the
+flake's Rust toolchain.
 
 - The `cargo` job is the fast loop. It runs two checks in parallel, with
   `scripts/check.sh`, which also runs on a contributor's machine:
@@ -46,6 +55,9 @@ toolchain.
   builds the wasm and the release binaries.
   The job runs on pull requests and on main, and it uploads its results to
   the public `bmabsout` Cachix cache.
+- The `second` job builds the second implementation, `conformance/haskell/`. It
+  checks every vector file, and it compares 1000 random stores with the
+  `prodrome` binary. It does not run in the nightly run.
 
 The limit of 32 cases comes from a measurement. Each law ran with limits
 from 2 to 128, and the results were compared with two runs at the full
@@ -95,6 +107,14 @@ A row of these files changes by hand. `conformance/README.md` gives the rules.
 The directory `wasm/conformance/` holds the vectors for the JSON interface:
 the output of `to_json` and `explain` for the same 150 terms. These files
 were fixed when the JSON code moved to that crate.
+
+## The second implementation
+
+The directory [`conformance/haskell/`](../conformance/haskell/README.md) holds
+an executable definition of the library in Haskell. Its author wrote it from
+`SPEC.md` without reading the Rust code. It checks every vector file, and it
+compares its answers with those of the `prodrome` binary on random stores. If
+your change alters a value that the SPEC defines, change this program too.
 
 ## Repository layout
 
@@ -161,7 +181,8 @@ cli/          prodrome-cli, the `prodrome` binary. It gives the commands, with
 wasm/         prodrome-wasm, the core compiled for the browser with the
               reference payload. `wasm/exports/` holds the exports, which work
               for any schema, and `json`, the JSON format of terms.
-conformance/  the vectors, in the grammar of SPEC section 2
+conformance/  the vectors, in the grammar of SPEC section 2, and in
+              `conformance/haskell/` a second implementation, in Haskell
 docs/         the guide, the design notes, and these pages
 .github/      the CI, the workflows that mirror and price issues, and the
               workflow that publishes the Prosopon viewer with the roadmap

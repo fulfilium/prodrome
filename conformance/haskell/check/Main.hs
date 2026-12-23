@@ -27,7 +27,7 @@ import Folds
 import Husks
 import Json (json, termJson)
 import Links
-import Readme (examples)
+import Book (examples)
 import Terms
 import Views
 import Windows (furthest)
@@ -77,8 +77,8 @@ main = getArgs >>= \case
     unless (printableDigest == "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595") $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
-    unless (null (failing examples)) $ fail ("the prices of README.md differ: " ++ show (failing examples))
-    putStrLn ("README.md: " ++ show (length examples) ++ " lists of prices agree")
+    unless (null (failing examples)) $ fail ("the lists of docs/book differ: " ++ show (failing examples))
+    putStrLn ("docs/book: " ++ show (length examples) ++ " lists agree")
     dagFile <- load parse (directory </> "dag.py")
     bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] $ \(path, run) -> do
       outcomes <- either (\why -> check (T.pack path) (Left why) id) (\file -> run file ++ prints file) <$> load (if takeExtension path == ".json" then json else parse) (directory </> path)

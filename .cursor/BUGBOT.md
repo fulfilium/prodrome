@@ -12,8 +12,10 @@ on a rule, cite the rule by its number.
 - [AGENTS.md](../AGENTS.md): what a change must do before it is pushed, what
   a change must never do, and the twelve style rules with their listed
   exceptions.
-- [docs/guide.md](../docs/guide.md): the model of a store, an event, a fold
-  and a price.
+- [docs/guide.md](../docs/guide.md): the model of a store, an event and a
+  fold.
+- [docs/book](../docs/book/README.md): what a price means, for a reader who
+  has never seen the project.
 
 `SPEC.md` is the contract. Its section 9 lists the laws by number. A change
 of what a program can observe (a value, a stored byte, a result of `verify`)

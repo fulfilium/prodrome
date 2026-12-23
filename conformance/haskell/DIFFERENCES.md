@@ -22,6 +22,10 @@ fails when another row disagrees or when a listed row agrees.
 - **Judgement:** the text is unclear, and the vector is probably wrong. Under
   "no piece" the row shows a demand that no record in force states, and a store
   that holds the second record alone reads `∅` for the same record in force.
+- **Two records that did not see each other** show it too: one has an item and
+  no spec, and the other has neither. The least of the two candidates is
+  `Least(Absent, …)` here, and the checklist alone in the command line. Both
+  have the same value.
 
 The entries below come from the comparison with the command line on random
 stores (`compare/`). Entry 1 shows there too, at seed 4674. An event in an
@@ -38,7 +42,8 @@ input is written without the fields that have no effect.
   `Conj` and `Mean`, and none of these.
 - **Judgement:** the text is unclear. It must state each bound, because the bound
   decides whether a stored object is an object. The generator stays inside the
-  bounds, so no seed shows this entry.
+  bounds, so no seed shows this entry. An argument of a call can reach such a
+  field, so the generator keeps the arguments inside the bounds too.
 
 ## 3. The price of a todo on a loop
 

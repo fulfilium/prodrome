@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" width="640" height="230" role="img" font-family="system-ui, sans-serif" font-size="12">
+<title>The value of stage from 12 Oct 2026 to 24 Nov 2026</title>
+<rect width="640" height="230" fill="#ffffff"/>
+<text x="48" y="22" fill="#191919" font-size="14" font-weight="600">stage</text>
+<path d="M48 190.0H616" stroke="#999999"/>
+<text x="40.0" y="194.0" fill="#666666" text-anchor="end">0</text>
+<path d="M48 153.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="157.0" fill="#666666" text-anchor="end">0.25</text>
+<path d="M48 116.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="120.0" fill="#666666" text-anchor="end">0.5</text>
+<path d="M48 79.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="83.0" fill="#666666" text-anchor="end">0.75</text>
+<path d="M48 42.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="46.0" fill="#666666" text-anchor="end">1</text>
+<text x="48.0" y="210.0" fill="#666666" text-anchor="middle">12 Oct</text>
+<text x="153.7" y="210.0" fill="#666666" text-anchor="middle">20 Oct</text>
+<text x="259.3" y="210.0" fill="#666666" text-anchor="middle">28 Oct</text>
+<text x="365.0" y="210.0" fill="#666666" text-anchor="middle">5 Nov</text>
+<text x="470.7" y="210.0" fill="#666666" text-anchor="middle">13 Nov</text>
+<text x="576.4" y="210.0" fill="#666666" text-anchor="middle">21 Nov</text>
+<path d="M48.0 130.8L387.6 130.8L387.6 160.4L616.0 160.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,12 +1,17 @@
 # Documentation
 
-Start with the [guide](guide.md). [`SPEC.md`](../SPEC.md) is the
+If you want to use the program for your own work, start with the
+[book](book/README.md). If you write a program that uses the library, start
+with the [guide](guide.md). [`SPEC.md`](../SPEC.md) is the
 specification.
 
 ## For users
 
-- [`guide.md`](guide.md) describes the model, how to price work, the Rust
-  API, the files on disk, and WebAssembly.
+- [`book/`](book/README.md), "How much does it matter?", teaches in nine
+  chapters how to price work: what a number means, what a todo does for a
+  goal, and how to find a number and correct it.
+- [`guide.md`](guide.md) describes the model, the Rust API, the files on
+  disk, and WebAssembly.
 - [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
   describes the choices that cannot change after a store's first object,
   for a program that keeps a store alone today and may share it later.
@@ -27,6 +32,8 @@ specification.
   rules for written English.
 - [`development.md`](development.md) describes the tests, the CI, the
   conformance vectors, and the layout of the repository.
+- [`../conformance/haskell/README.md`](../conformance/haskell/README.md)
+  describes the second implementation, an executable definition in Haskell.
 - [`roadmap.md`](roadmap.md) describes the roadmap branch, how issues become
   roadmap items, and how to add items.
 - [`viewer.md`](viewer.md) describes how GitHub Pages publishes the Prosopon store viewer with the roadmap.
@@ -101,6 +108,12 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-sealed-slots.md`](design-sealed-slots.md): a design for content
   sealed under a key of its own, the key's lifetime, a reseal under a new
   key, and an erasure that destroys the key and leaves a husk.
+- [`design-two-owners.md`](design-two-owners.md): a design for how two
+  people's programs send each other objects, for whose word binds in a store
+  of two, for how the two people meet, and for what carries the objects.
+- [`design-shape-first.md`](design-shape-first.md): a design, with
+  measurements, for what a new copy of a store takes first, and an answer to
+  whether a text that is not fetched yet is a dropped text.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.

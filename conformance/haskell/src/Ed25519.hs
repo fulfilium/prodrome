@@ -1,5 +1,5 @@
 -- | SPEC §3: when a signature verifies. This is Ed25519 as RFC 8032 defines
--- it, over integers. It accepts no key of a small order, and no scalar that is
+-- it, over integers. It accepts no point of a small order, and no scalar that is
 -- not reduced.
 module Ed25519 (isPoint, verifies) where
 

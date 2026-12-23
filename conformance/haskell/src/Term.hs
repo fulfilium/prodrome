@@ -3,7 +3,7 @@
 module Term
   ( TermF (..), Term (..), CurvePoint (..), Piece (..), Member (..), Argument (..), Finding (..)
   , cata, layerOf, term, termAsStored, piecewise, leastOf, normalize, depth, deepest
-  , termAsStored, hashOf, hashOfLiteral, own, layers, children, findingsIn
+  , hashOf, hashOfLiteral, own, layers, children, findingsIn
   , flat, absent
   ) where
 

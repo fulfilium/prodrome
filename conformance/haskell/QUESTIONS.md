@@ -47,10 +47,11 @@ run for the comparison after the choice was made.
    shows the latest instant among all ancestors, as the vectors do.
 9. **The order of the findings.** The text gives none. The vectors list them in
    the linear order of the objects.
-10. **Signatures.** The text names Ed25519 and no edition of its check. The
-    editions differ for a public key of small order and for a point with a second
-    encoding. No vector holds such a key. This program follows RFC 8032 without
-    the cofactor.
+10. **Signatures.** The text asks for a strict check, with no key of small order
+    and a canonical scalar. It does not say whether a small order of the point in
+    the signature, or a point with a second encoding, fails the check, nor whether
+    the equation has the cofactor. No vector shows one. This program refuses a
+    small order in both points, reads the second encoding, and uses no cofactor.
 11. **The rule of a `TodoId`.** Four places name the rule, and no place states
     it. This program refuses the empty text only.
 12. **The fields of `Source` and `Note`.** The text gives no types for them, and

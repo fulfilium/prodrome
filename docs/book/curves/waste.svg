@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" width="640" height="230" role="img" font-family="system-ui, sans-serif" font-size="12">
+<title>The value of waste from 6 Apr 2026 to 10 May 2026</title>
+<rect width="640" height="230" fill="#ffffff"/>
+<text x="48" y="22" fill="#191919" font-size="14" font-weight="600">waste</text>
+<path d="M48 190.0H616" stroke="#999999"/>
+<text x="40.0" y="194.0" fill="#666666" text-anchor="end">0</text>
+<path d="M48 153.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="157.0" fill="#666666" text-anchor="end">0.25</text>
+<path d="M48 116.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="120.0" fill="#666666" text-anchor="end">0.5</text>
+<path d="M48 79.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="83.0" fill="#666666" text-anchor="end">0.75</text>
+<path d="M48 42.0H616" stroke="#e5e5e5"/>
+<text x="40.0" y="46.0" fill="#666666" text-anchor="end">1</text>
+<text x="48.0" y="210.0" fill="#666666" text-anchor="middle">6 Apr</text>
+<text x="148.2" y="210.0" fill="#666666" text-anchor="middle">12 Apr</text>
+<text x="248.5" y="210.0" fill="#666666" text-anchor="middle">18 Apr</text>
+<text x="348.7" y="210.0" fill="#666666" text-anchor="middle">24 Apr</text>
+<text x="448.9" y="210.0" fill="#666666" text-anchor="middle">30 Apr</text>
+<text x="549.2" y="210.0" fill="#666666" text-anchor="middle">6 May</text>
+<path d="M48.0 131.7L69.4 160.2L69.6 45.0L269.9 45.0L270.0 116.0L303.3 160.2L303.5 45.0L503.8 45.0L503.9 116.0L537.2 160.2L537.3 45.0L616.0 45.0" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

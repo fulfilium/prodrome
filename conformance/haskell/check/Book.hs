@@ -1,0 +1,100 @@
+-- | The worked examples of @docs/book/@, chapters 2, 3 and 5: the numbers of
+-- the lists that a reader sees there (SPEC §7.6). No vector file holds a price
+-- or the level of a plan, so these are the numbers that a text of the
+-- repository states.
+module Book (examples) where
+
+import Data.Function ((&))
+import qualified Data.Map as M
+import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Text.Printf (printf)
+
+import Body (limitByDefault)
+import Dag (Dag)
+import Event (Bound (..), Effects (Open), Event (Completed, Created, EffectsRevised, SpecRevised), Move (Move))
+import Fold (Moment (..))
+import Goals
+import Literal
+import Object (Object (Genesis), nameOf)
+import Plan (Objective (tree), level)
+import Standing (everything)
+import Store
+import Term (CurvePoint (..), Member (..), Term (..), TermF (..))
+import Todo (todos)
+import Vector (Check, expect)
+
+examples :: Check
+examples = concat
+  [ list "chapter 2, 2 March" kitchen (clock 3 2 0) [("cooking", "0.400")]
+  , list "chapter 2, 3 March" lampDone (clock 3 3 0) [("cooking", "0.700")]
+  , list "chapter 2, 4 March" (lampDone & finish "tap" (clock 3 4 0)) (clock 3 4 0) [("cooking", "0.850")]
+  , list "chapter 3, three members" recipes may4 [("ready", "0.197"), ("manual", "0.213"), ("code", "1.000"), ("tests", "1.000")]
+  , list "chapter 3, with links" linked may4
+      [("write", "0.246"), ("tests", "1.000"), ("polish", "1.000"), ("code", "0.900"), ("manual", "0.150"), ("ready", "0.197")]
+  , list "chapter 3, 5 May" written (clock 5 5 0)
+      [("manual", "0.866"), ("tests", "0.981"), ("polish", "0.986"), ("code", "0.900"), ("ready", "0.803")]
+  , list "chapter 3, a fourth member" (icon id) (clock 5 5 10)
+      [("ready", "0.071"), ("icon", "0.085"), ("manual", "1.000"), ("tests", "1.000"), ("code", "0.900"), ("polish", "1.000")]
+  , list "chapter 3, an offset" (icon (term' . Offset 0.7)) (clock 5 5 10)
+      [("ready", "0.776"), ("manual", "0.919"), ("icon", "0.929"), ("tests", "0.988"), ("code", "0.900"), ("polish", "0.991")]
+  , list "chapter 5, 16 February" march (clock 2 16 0)
+      [("chidi", "0.559"), ("bill", "0.893"), ("shelf", "0.990"), ("coupon", "1.000"), ("home", "0.473")]
+  , list "chapter 5, 2 March" march (clock 3 2 0)
+      [("bill", "0.289"), ("chidi", "0.980"), ("shelf", "0.999"), ("coupon", "1.000"), ("home", "0.316")]
+  , list "chapter 5, 3 March" (march & finish "bill" (clock 3 2 10)) (clock 3 3 0)
+      [("chidi", "0.544"), ("shelf", "0.991"), ("coupon", "0.998"), ("home", "0.461")]
+  ]
+  where
+    kitchen = genesis & spec "cooking" monday (term' (Flat 0.4)) & closes "lamp" monday "cooking" 0.5 & closes "tap" monday "cooking" 0.5
+    monday = clock 3 2 0
+    lampDone = kitchen & finish "lamp" (clock 3 3 0)
+    may4 = clock 5 4 0
+    recipes = genesis & spec "code" may4 (term' (Flat 0.9)) & spec "tests" may4 (term' (Flat 0.9)) & spec "manual" may4 (term' (Flat 0.15))
+      & spec "ready" may4 (allOf three)
+    three = map bare ["code", "tests", "manual"]
+    linked = recipes & closes "write" may4 "manual" ((0.7 - 0.15) / (1 - 0.15)) & closes "polish" may4 "code" ((0.97 - 0.9) / (1 - 0.9))
+    written = linked & finish "write" (clock 5 5 0)
+    icon change = written & spec "icon" (clock 5 5 10) (term' (Flat 0.05)) & write (SpecRevised "ready" (clock 5 5 10) "ada" (allOf (three ++ [change (bare "icon")])) "")
+    february = clock 2 2 0
+    march = genesis & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5) & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
+      & spec "chidi" february (term' (Curve [CurvePoint february 0.35 "", CurvePoint (clock 12 31 0) 0.15 ""])) & spec "shelf" february (term' (Flat 0.7))
+      & spec "home" february (allOf (map bare ["bill", "coupon", "chidi", "shelf"]))
+    decay start' end' ends days = term' (Decay start' end' ends (days * day) Nothing)
+    allOf ms = term' (Mean [Member 1 m | m <- ms] (-4))
+    bare = term' . Ref
+    term' = Term
+
+clock :: Integer -> Integer -> Integer -> Time
+clock m d h = fromCivil (2026, m, d) + h * hour
+
+genesis :: Dag
+genesis = M.singleton (nameOf root) root
+
+root :: Object
+root = Genesis "book" ""
+
+write :: Event -> Dag -> Dag
+write e dag = case append todos (nameOf root) e dag of
+  Right (name, Just o) -> M.insert name o dag
+  _ -> dag
+
+spec :: Text -> Time -> Term -> Dag -> Dag
+spec x t f = write (Created x t "ada" x "") . write (SpecRevised x t "ada" f "")
+
+-- | A todo that closes a share of the missing part of another.
+closes :: Text -> Time -> Text -> Double -> Dag -> Dag
+closes x t y share = write (Created x t "ada" x "") . write (EffectsRevised x t "ada" (Open [(y, Move (Closes share) 1)]) "")
+
+finish :: Text -> Time -> Dag -> Dag
+finish x t = write (Completed x t "ada" "")
+
+-- | A list of the book: the price of each todo in it, or its level where it has
+-- no price.
+list :: Text -> Dag -> Time -> [(Text, String)] -> Check
+list what dag now want = expect what (M.fromList want) (M.fromList (mapMaybe number want))
+  where
+    plan = goals limitByDefault M.empty dag (Moment now everything)
+    prices = M.mapKeys snd (pricesByRoot 0.5 plan now)
+    number (x, _) = (\n -> (x, printf "%.3f" (fromRational n :: Double))) <$> maybe (levelOf (nameOf root, x)) Just (M.lookup x prices)
+    levelOf n = let o = objective plan n in tree o (level o now M.empty (\_ _ -> 1)) now

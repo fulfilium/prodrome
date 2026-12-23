@@ -2,8 +2,9 @@
 
 This guide describes Prodrome in the order that a new reader needs it. Part I
 describes the model: what a store contains, and how Prodrome computes an
-answer from it. Part II describes how to give a todo a price. Part III
-describes the Rust API, the files on disk, and WebAssembly.
+answer from it. Part II describes the Rust API, the files on disk, and
+WebAssembly. The book [How much does it matter?](book/README.md) teaches how
+to give a todo a price.
 [`SPEC.md`](../SPEC.md) is the specification. If this guide and the SPEC
 disagree, the SPEC is correct. Each section of this guide names the SPEC
 section that it follows.
@@ -167,140 +168,12 @@ The seventh event kind belongs to your program. A record has the form
 After you release a payload, do not change the fields of its stored form.
 The same rule applies to the database's own event kinds.
 
-## Part II. Pricing work
+## Part II. Using the library
 
-### 6. FPL terms
-
-*SPEC section 7.*
-
-You build a spec from these terms:
-
-| Term | Meaning |
-|---|---|
-| `Flat` | the same value at every time |
-| `Decay` | a value that falls toward a deadline |
-| `Conj` | a power mean of its members, so the weakest member has the most effect |
-| `Within` | a term sampled over a window of days ahead |
-| `After` | a term that starts when another todo is completed |
-| `Recur` | a term that restarts each time a todo is tended |
-| `Periodic` | a term that repeats on the calendar |
-| `Piecewise` | a different term from each given time on |
-| `Ref` | the fulfillment of another todo, for subtodos and groups |
-| `Absent` | no value, `∅`; it does not raise or lower the value of a term that contains it |
-
-A term that contains a `Ref` is OPEN, because its value depends on another
-todo. The function `link` replaces each `Ref` with the function of the todo
-that it names. If that todo has no spec, `link` uses `Absent`. The result is
-a `Closed` term. `link` returns an error if a `Ref` names a todo that the
-store does not know, or if the references form a loop.
-
-Four functions read a closed term:
-
-- `fulfillment` computes its value at one time.
-- `explain` does the same computation, and returns the value at every node
-  of the term.
-- `series_knots` gives the points of its curve over a window of time.
-  It reads the term alone. The level of a goal, which also counts the work
-  linked to it, has its own curve: `Objective::reading_series`.
-- `observe::next_change` gives the next time at which the displayed value
-  changes, at the precision of a view (for example, whole percent). A
-  client can redraw at that time, so it does not need a timer that ticks.
-
-### 7. Pricing your own work
-
-A price is a fulfillment. It answers the question "how well do things go if
-this stays as it is?". It does not answer "how important is this?". A low
-price means that the todo is urgent. The command-line tool gives a todo a
-price in one of these ways:
-
-- `--priority N` sets a constant value from 0 to 100. Use 10 for a critical
-  problem, 35 to 45 for a real consequence within weeks, 70 to 85 for a
-  nice-to-have, and 90 or more for work that is parked.
-- `--deadline YYYY-MM-DD` sets a `Decay`. The value falls from `--start`
-  (default 55) to `--end` (default 5). The fall starts `--lead-up-days`
-  (default 3) before 17:00 on the deadline day.
-- `--as TODO` sets a `Ref` to another todo of the same store. At every
-  time, the todo reads the price of `TODO`. A repeated `--as` sets a
-  `Least` of the references, so the todo reads the most urgent of those
-  todos. The tool refuses a todo that the store does not hold, the todo
-  itself, a todo named twice, and a price that puts the todo on a loop of
-  references at the time of the write. `show` prints the words of the price
-  (`stated`), the todos that the todo reads (`waits on`) and the todos that
-  read it (`waited on by`).
-- `--as DIR/TODO` sets a `RefIn` to the todo `TODO` of the store in the
-  directory `DIR`, and `--as GENESIS/TODO` sets the same `RefIn` by the
-  store's genesis, all 64 characters. The tool stores the genesis and never
-  the directory. `list` and `show` read the other store only where
-  `--with DIR` gives it; without it, the reference reads `∅`, and the row
-  is marked `[waits on a store not read]`. The sharing guide, section 3,
-  shows the commands.
-- `--snapshot-of TODO` or `--snapshot-of DIR/TODO` takes the price of
-  another todo as it stands: the tool reads its price over all of time at
-  the time of the write, and stores it as one term with no reference and no
-  call. A later write to that todo changes nothing. `--with DIR` gives the
-  stores that the other todo reads. `--term TERM` sets a term in the
-  grammar of SPEC §2 that holds no reference and no call, and `show` gives
-  these words for a snapshot. The sharing guide, section 3, shows the
-  commands.
-
-Some guidelines:
-
-- For a deadline, use a decay toward the date, not a constant low value.
-  Then the todo becomes urgent at the right time, and not before.
-- If a todo waits on another todo, make its spec a `Ref` to that todo
-  (`--as`). Then it is exactly as urgent as the todo that it waits on.
-- For a group of todos, use a `Conj` of `Ref`s. The weakest member of the
-  group has the most effect on the group's value.
-- For a recurring chore, use a `Recur`. Its term restarts at each `Tended`
-  event, so its value falls with the time since the last pass.
-- The command `revise` writes a new spec that applies from its time on. The
-  old spec still gives the value at every earlier time.
-
-The roadmap's
-[`PRICING.md`](https://github.com/fulfilium/prodrome/blob/roadmap-data/PRICING.md)
-is one example of a price scale, with reference points from 10% to 90%.
-
-### 8. The chain compiler
-
-*SPEC section 7.1.*
-
-`After` and `Recur` are the terms that read the history. The function
-`chain::compile(term, env)` looks up each of these terms in a snapshot of
-the history. It returns a term that gives the same values and does no
-lookups:
-
-- each link becomes one offset;
-- a chain becomes one schedule;
-- a recurrence becomes one piece for each pass.
-
-If a todo upstream in a chain is cancelled, its link compiles to the value
-1.0. The value alone does not show the cancellation, so the compiler also
-reports it. The compiler is an optimisation, not a second definition of
-the semantics. A law (law 13) states that the compiled term and the
-original term give the same values. The original path still works, and a
-program compiles a term only if it asks to.
-
-### 9. The view
-
-*SPEC section 6.7.*
-
-The function `entries` combines the folds into one row for each todo. A row
-contains:
-
-- the todo's outcome and its claim;
-- its function of time;
-- its value: a number, `absent`, or the unknown todos that its function
-  reads, where the function does not link at that time;
-- where the todo is on a loop of references at that time, the path of the
-  loop (the todo then reads `absent`);
-- its current content;
-- its conflicts;
-- the objects that mention it.
-
-The function `list_order` gives the order of a list: the most urgent todo
-first, then every row that has no number.
-
-## Part III. Using the library
+The sections of this part begin with number 10, because other documents name
+them by their numbers. The book [How much does it matter?](book/README.md)
+describes the subject of the numbers 6 to 9: how to give a todo a price, and
+how the list computes its order.
 
 ### 10. Your program: a payload and a policy
 
@@ -668,9 +541,11 @@ its `unlinked`.
 
 ## Topics that this guide does not cover yet
 
-- Worked FPL examples with plotted curves: `Within`, `After`, `Recur` and
-  `Periodic`, each with its curve over one month.
-- Sync between replicas, the overlay, and a `Decision` (design note section
+- Worked examples of the FPL terms `Within` and `Recur`. The book
+  [draws the curves](book/04-shapes-over-time.md) of a deadline, a decay, a
+  chore that repeats on the calendar, a wait, and a thing that is good for a
+  while.
+- Sync between replicas as a program does it, the overlay, and a `Decision` (design note section
   6.1).
 - Signatures and keys (SPEC sections 3 and 5).
 - A schema that is written as text (SPEC section 6).

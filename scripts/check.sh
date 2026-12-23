@@ -39,7 +39,7 @@ lint() {
   python3 scripts/test_law_numbers.py
   python3 scripts/test_check.py
   # Each file path and each directory path in backticks in AGENTS.md,
-  # CONTRIBUTING.md, README.md and docs/*.md names a file or a directory of
+  # CONTRIBUTING.md, README.md and docs/ names a file or a directory of
   # the repository.
   python3 scripts/doc_paths.py
   # SPEC section 9 holds each law number once, in order, and each "law N"

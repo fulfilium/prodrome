@@ -48,9 +48,9 @@ So the library needed no new rule. Two findings follow:
 
 **The rule for a wait.** A todo that waits on another todo has a spec that
 refers to it: `Ref(x)` in its own store, or `RefIn(g, x)` in the store
-whose genesis is `g` (docs/guide.md, section 7). The waiting todo's price
-is computed from the price of `x`. With a bare reference, the two prices
-are equal, so the waiting todo is exactly as urgent as `x`. The library
+whose genesis is `g` (docs/guide-a-store-you-can-share-later.md, section
+3). The waiting todo's price is computed from the price of `x`. With a bare
+reference, the two prices are equal, so the waiting todo is exactly as urgent as `x`. The library
 has no rule that changes the price of `x` because something waits on it.
 The viewer applies the same rule across stores, because the core computes
 every price, a wait across stores included. The page sorts nothing and

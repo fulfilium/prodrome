@@ -852,17 +852,24 @@ $ prodrome restate --store shared --actor ada plan-the-picnic \
 ```
 
 **What does not exist yet.** Two parts of sharing between two owners are
-open, and this repository has no design for them yet:
+open. [`design-two-owners.md`](design-two-owners.md) is the design for both,
+and it lists the changes that we have not made:
 
 - **A transport between two owners' programs.** The library reads and
   writes directories and replicas in memory, and it can take prints from
   any source. It has no protocol to send objects from one owner's program
   to another's. Today, the owners use a shared directory, a git
-  repository, or a page that reads public stores.
+  repository, or a page that reads public stores. In the design, the
+  library defines the prints to send, and the application chooses what
+  carries them.
 - **A policy for a store with two owners.** The reference policy is one
   reader's set of untrusted names, and `Proven` uses one reader's root
   keys. No object of a store records who owns it, or whose word binds for
-  each owner.
+  each owner. The design needs no new policy: a program reads the same
+  objects once for each person, each time with that person's root key
+  alone. Do not put the root keys of two people in one `Proven`. Each root
+  key can register and revoke the keys of every actor, so each person could
+  then write in the other's name.
 
 ## 8. Stability
 
