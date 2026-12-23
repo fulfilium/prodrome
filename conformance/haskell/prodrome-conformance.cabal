@@ -15,4 +15,4 @@ executable prodrome-conformance
   import:         shared
   hs-source-dirs: src, check
   main-is:        Main.hs
-  other-modules: Changes, Dag, Dags, Declared, Declareds, Ed25519, Env, Event, Explain, Findings, Fold, Folds, Form, Hashes, Husk, Husks, Literal, Meaning, Object, Series, Standing, Store, Term, Terms, Todo, Vector, Verify
+  other-modules: Bodies, Body, Chain, Changes, Dag, Dags, Declared, Declareds, Definition, Ed25519, Env, Event, Explain, Findings, Fold, Folds, Form, Hashes, Husk, Husks, Json, Link, Links, Literal, Meaning, Object, Series, Standing, Store, Term, Terms, Todo, Vector, Verify, View, Views

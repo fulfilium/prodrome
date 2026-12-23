@@ -77,7 +77,7 @@ data Outcome = Outcome { place :: Text, failure :: Maybe Why }
 type Check = [Outcome]
 
 expect :: (Eq a, Show a) => Text -> a -> a -> Check
-expect what want got = [Outcome what (if want == got then Nothing else Just (T.pack (cut (show want) ++ "\n      but this program gives " ++ cut (show got))))]
+expect what want got = [Outcome what (if want == got then Nothing else Just (T.pack ("has " ++ cut (show want) ++ "\n      but this program gives " ++ cut (show got))))]
   where cut s = if length s > 1200 then take 1200 s ++ "…" else s
 
 holds :: Text -> Bool -> Check
@@ -92,5 +92,5 @@ check what got next = case got of
 failing :: Check -> [(Text, Why)]
 failing outcomes = [(place o, why) | o@(Outcome _ (Just why)) <- outcomes]
 
-load :: FilePath -> IO (Either Why Literal)
-load path = parse <$> Utf8.readFile path
+load :: (Text -> Either Why Literal) -> FilePath -> IO (Either Why Literal)
+load reader path = reader <$> Utf8.readFile path

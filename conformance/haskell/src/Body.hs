@@ -1,0 +1,219 @@
+-- | SPEC §7.5: bodies, calls and expansion.
+--
+-- A body is a function of its arguments to a term, and a call is that function
+-- at some arguments. 'Plain' is the meaning of a node of a plain expansion:
+-- the count of its nodes, the body that it lacks, its height, and the term
+-- that it builds. Each part of it follows from the same part of the children,
+-- so a parameter reads as the meaning of its argument, and no node is walked
+-- once for each place that names it.
+module Body (Body, Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, limitByDefault, says) where
+
+import Control.Applicative ((<|>))
+import Control.Monad (unless, when, zipWithM_)
+import Data.Bits (bit)
+import Data.Foldable (toList)
+import Data.Map (Map)
+import qualified Data.Map as M
+import Data.Maybe (isJust)
+import qualified Data.Set as S
+import Data.Text (Text)
+import qualified Data.Text as T
+
+import Form
+import Literal
+import Object (Name)
+import Term
+
+-- | An admitted body: its literal, and the sort of each parameter.
+data Body = Body { sorts :: [Text], syntax :: Literal } deriving (Eq, Ord, Show)
+
+-- | The bodies that a reader holds, each under its hash.
+type Bodies = Map Name Body
+
+-- * What a body must keep
+
+-- | A body is admitted by three rules, and refused by the first that fails.
+admitBody :: Literal -> Either Why Body
+admitBody literal = do
+  sorts' <- parametersOf (map snd places)
+  mapM_ standing places
+  mapM_ entityField places
+  pure (Body sorts' literal)
+  where places = placesOf literal
+
+bodyForm :: Form Body
+bodyForm = Form syntax (const admitBody)
+
+-- | A field of a layer: its constructor and its name. The arguments of a call
+-- are one field, which takes any sort.
+type Place = (Text, Text)
+
+-- | Each field of a body that is not a child or a row, with its place.
+placesOf :: Literal -> [(Place, Literal)]
+placesOf = layerAt ("a body", "body")
+  where
+    layerAt place = \case
+      x@(Apply "Arg" _) -> [(place, x)]
+      Apply constructor fields -> (("constructor", constructor), None) : concat [at (constructor, name) x | (key, x) <- fields, let name = maybe "" id key]
+      x -> [(place, x)]
+    at place = \case
+      Tuple xs -> concatMap (at place) xs
+      x -> layerAt place x
+
+parameter :: Literal -> Maybe (Int, Text)
+parameter = \case
+  Apply "Arg" fields | [(Just "index", Int i), (Just "sort", Str s)] <- fields -> Just (fromInteger i, s)
+  _ -> Nothing
+
+parametersOf :: [Literal] -> Either Why [Text]
+parametersOf literals = do
+  unless (map fst used == [0 .. length used - 1]) $ Left "the indices of the parameters must be 0 to n - 1, each with one sort"
+  mapM_ (\s -> unless (s `elem` ["term", "unit", "real", "instant", "span", "entity"]) (Left ("no sort " <> s))) (map snd used)
+  pure (map snd used)
+  where used = S.toAscList (S.fromList [q | Just q <- map parameter literals])
+
+-- | A parameter stands at a field of its sort.
+standing :: (Place, Literal) -> Either Why ()
+standing (place@(constructor, name), x) = case parameter x of
+  Just (_, s) | constructor /= "Call", s `notElem` taken place -> Left (T.concat [constructor, ".", name, " takes no parameter of sort ", s])
+  _ -> Right ()
+
+taken :: Place -> [Text]
+taken place@(_, name)
+  | name == "label" = []
+  | place `elem` [("Offset", "delta")] || name `elem` ["value", "start", "end", "p", "w", "weight"] = ["unit", "real"]
+  | name `elem` ["end_date", "start_date", "anchor", "at"] = ["instant"]
+  | place == ("Shift", "delta") || name `elem` ["lead_up", "window", "needs", "period"] = ["span"]
+  | isEntity place = ["entity"]
+  | otherwise = ["term"]
+
+isEntity :: Place -> Bool
+isEntity place = place `elem` [("After", "event"), ("Recur", "todo"), ("Ref", "todo")]
+
+-- | An entity field holds a parameter, and a body holds no 'RefIn'.
+entityField :: (Place, Literal) -> Either Why ()
+entityField (place, x) = do
+  when (place == ("constructor", "RefIn")) $ Left "a body holds no RefIn"
+  when (isEntity place || fst place == "Call" && isName x) $ unless (isJust (parameter x)) $
+    Left (T.concat [fst place, ".", snd place, " must be a parameter, and never a name"])
+  where isName = \case Str _ | snd place == "args" -> True; _ -> False
+
+-- * The plain expansion
+
+-- | The meaning of a node of a plain expansion.
+data Plain = Plain
+  { gas :: Integer             -- ^ how many nodes it has
+  , missing :: Maybe Name      -- ^ the first body that it calls and nobody holds
+  , tall :: Int                -- ^ the levels below it, where a call is a level
+  , built :: Either Why Term   -- ^ the term that the smart constructors build
+  }
+
+node :: [Plain] -> Either Why Term -> Plain
+node below = Plain (1 + sum (map gas below)) (foldr ((<|>) . missing) Nothing below) (if null below then 0 else 1 + maximum (map tall below))
+
+leaf :: Finding -> Plain
+leaf finding = (node [] (Right (Term (Leaf finding)))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
+
+-- | The meaning of a term. Each call in it is a call of the term, which has a
+-- leaf of its own where the smart constructors refuse it.
+plainOf :: Bodies -> Term -> Plain
+plainOf bodies = cata $ \case
+  Call h args' -> case called bodies h args' of
+    Left finding -> leaf finding
+    Right p -> p { built = either (Right . Term . Leaf . Unfit h) Right (built p) }
+  l -> node (toList l) (rebuild =<< traverse built l)
+
+-- | A layer from its children, through the smart constructor.
+rebuild :: TermF Term -> Either Why Term
+rebuild = \case
+  Piecewise h ps -> Right (piecewise h ps)
+  l -> Right (Term l)
+
+-- | A call at some arguments: the finding that its own text gives, or the
+-- meaning of its body. A call is one level above its body, and no node.
+called :: Bodies -> Name -> [Argument Plain] -> Either Finding Plain
+called bodies h args' = do
+  Body sorts' literal <- maybe (Left (Undefined h)) Right (M.lookup h bodies)
+  either (Left . Unfit h) Right $ fits sorts' args' >> zipWithM_ admits [0 :: Int ..] (zip sorts' args')
+  let p = instantiate bodies args' literal
+  pure p { tall = 1 + tall p }
+
+-- | The count and the sorts of the arguments.
+fits :: [Text] -> [Argument a] -> Either Why ()
+fits sorts' args'
+  | length sorts' /= length args' = Left (T.concat [showT (length args'), " arguments for ", showT (length sorts'), " parameters"])
+  | otherwise = zipWithM_ sorted [0 :: Int ..] (zip sorts' args')
+  where
+    sorted i (s, a) = unless (s `elem` kind a) $ Left (T.concat ["argument ", showT i, " is not of sort ", s])
+    kind = \case
+      ATerm _ -> ["term"]
+      ANumber _ -> ["unit", "real"]
+      AnInstant _ -> ["instant"]
+      ASpan _ -> ["span"]
+      AnEntity _ -> ["entity"]
+
+-- | The values that a sort holds.
+admits :: Int -> (Text, Argument a) -> Either Why ()
+admits i (s, a) = case a of
+  ANumber x | s == "unit" && not (0 <= x && x <= 1) -> no ("a unit must be in [0, 1], got " <> T.pack (renderFloat x))
+  ASpan d | abs d >= bit 63 -> no "a span must fit in 64 bits of microseconds"
+  AnEntity "" -> no "a todo id must not be empty"
+  _ -> Right ()
+  where no why = Left (T.concat ["argument ", showT i, ": ", why])
+
+-- | A body at some arguments. Each layer of the body is read with its scalar
+-- arguments in place, so the form of a layer is its smart constructor.
+instantiate :: Bodies -> [Argument Plain] -> Literal -> Plain
+instantiate bodies args' = go . scalars
+  where
+    scalars x = case x of
+      Apply "Arg" _ | Just (i, s) <- parameter x, s /= "term" -> write scalarForm (args' !! i)
+      Apply name fields -> Apply name (map (fmap scalars) fields)
+      Tuple xs -> Tuple (map scalars xs)
+      _ -> x
+    go x
+      | Just (i, _) <- parameter x, ATerm p <- args' !! i = p
+      | Right (Call h given) <- layer' = inside h (map (fmap go) given)
+      | otherwise = node (map go (snd (own x))) (rebuild =<< traverse (built . go) =<< layer')
+      where layer' = readAt (layerOf raw) "" x
+    -- A value that a sort refuses here depends on the arguments of the call of
+    -- the term, so it refuses that call.
+    inside h given = case called bodies h given of
+      Right p -> p
+      Left finding@(Unfit _ why) | Right () <- maybe (Right ()) (\b -> fits (sorts b) given) (M.lookup h bodies) -> (leaf finding) { built = Left why }
+      Left finding -> leaf finding
+    raw = Form id (const Right)
+    scalarForm = Form (\case
+      ANumber x -> Float x; AnInstant t -> DateTime t; ASpan d -> TimeDelta d; AnEntity e -> Str e; ATerm _ -> None) (\_ _ -> Left "")
+
+-- * Expansion
+
+limitByDefault :: Integer
+limitByDefault = 49150
+
+-- | A term with no call. The leaf of a call that does not expand holds the
+-- finding, and each other layer is rebuilt by its smart constructor.
+expand :: Bodies -> Integer -> Term -> Term
+expand bodies limit = go 0
+  where
+    go :: Int -> Term -> Term
+    go d t = case layer t of
+      Call h args' -> either (Term . Leaf) id $ do
+        p <- called bodies h (map (fmap (plainOf bodies)) args')
+        mapM_ (Left . Undefined) (missing p)
+        when (gas p > limit) $ Left (TooLarge h (gas p))
+        when (d + 1 + tall p > deepest) $ Left (TooDeep h)
+        either (Left . Unfit h) Right (built p)
+      Piecewise h ps -> piecewise (go d h) (map (fmap (go d)) ps)
+      l -> Term (fmap (go (d + 1)) l)
+
+-- | The sentence of a finding.
+says :: Finding -> Text
+says = \case
+  Undefined h -> "definition not held: " <> h
+  Unfit h why -> T.concat ["the call does not fit definition ", h, ": ", why]
+  TooLarge h n -> T.concat ["the call of definition ", h, " costs ", showT n, " nodes, more than the limit"]
+  TooDeep h -> T.concat ["the call of definition ", h, " nests deeper than 192 levels"]
+
+showT :: Show a => a -> Text
+showT = T.pack . show

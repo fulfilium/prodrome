@@ -22,9 +22,9 @@ type Written = Either Why (Name, Maybe Object)
 -- of its entity: what the writer saw of it.
 append :: Eq r => Schema e r -> Name -> e -> Dag -> Written
 append s g e dag = do
-  l <- readLog s held
   order' <- linear held
-  let mine = M.findWithDefault [] (g, entity s e) (streams l)
+  let l = sideOf s held
+      mine = M.findWithDefault [] (g, entity s e) (streams l)
       twins = [name | (name, e') <- mine, printed (events s) e' == printed (events s) e]
       heads = S.toAscList (S.fromList (frontier (ancestry l) (map fst mine)))
   case filter (`elem` twins) order' of

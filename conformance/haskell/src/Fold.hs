@@ -4,7 +4,7 @@
 -- joined it by an instant under a policy, which stand? 'reading' answers it,
 -- and the rest are projections of it.
 module Fold
-  ( Schema (..), Order (..), Citation, Entity, Log (..), logOf, readLog
+  ( Schema (..), Order (..), Citation, Entity, Log (..), logOf, readLog, sideOf, readBoth
   , Moment (..), joined, reading, candidates, conflicts, registersIn, firstRead, overTime, orElse, below
   ) where
 
@@ -55,6 +55,17 @@ logOf s dag written = Log s (above dag) $
 
 readLog :: Schema e r -> Dag -> Either Why (Log e r)
 readLog s dag = logOf s dag <$> traverse (traverse (readAt (events s) "")) (eventsOf dag)
+
+-- | The events of one schema in a graph that holds the events of several. An
+-- event of another schema is no event of this one, and it is still part of the
+-- order between them.
+sideOf :: Schema e r -> Dag -> Log e r
+sideOf s dag = logOf s dag [(name, e) | (name, x) <- eventsOf dag, Right e <- [readAt (events s) "" x]]
+
+-- | §4, "Two schemas over one graph": each event is an event of one of the two.
+readBoth :: Schema e r -> Schema d q -> Dag -> Either Why (Log e r, Log d q)
+readBoth a b dag = (sideOf a dag, sideOf b dag) <$ mapM_ one (eventsOf dag)
+  where one (_, x) = either (const (() <$ readAt (events b) "" x)) (const (Right ())) (readAt (events a) "" x)
 
 -- | A reading is taken at an instant, under a policy.
 data Moment = Moment { time :: Time, policy :: Policy }

@@ -3,7 +3,7 @@
 module Term
   ( TermF (..), Term (..), CurvePoint (..), Piece (..), Member (..), Argument (..), Finding (..)
   , cata, layerOf, term, termAsStored, piecewise, leastOf, normalize, depth, deepest
-  , hashOf, own, layers, children
+  , hashOf, hashOfLiteral, own, layers, children, findingsIn
   , flat, absent
   ) where
 
@@ -14,7 +14,7 @@ import qualified Data.ByteString.Char8 as C
 import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Foldable (toList)
 import Data.List (nub, sort)
-import Data.Bits (shiftR)
+import Data.Bits (bit, shiftR)
 import Data.Char (isHexDigit, isUpper)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -100,11 +100,11 @@ layerOf child = variants
   , ("Conj", Conj <$> field "terms" (tupleOf child) terms <*> field "p" exponents p)
   , ("Offset", Offset <$> field "delta" (realIn (-1) 1) shift <*> field "term" child inner)
   , ("Gate", Gate <$> field "gate" child gate <*> field "body" child body)
-  , ("Shift", Shift <$> field "delta" timespan delta <*> field "term" child inner)
+  , ("Shift", Shift <$> field "delta" span64 delta <*> field "term" child inner)
   , ("Within", Within <$> field "window" (atLeast 0) window <*> field "p" real p <*> field "term" child inner)
   , ("Importance", Importance <$> field "w" real w <*> field "term" child inner)
   , ("After", After <$> field "event" text event <*> field "anchor" instant anchor <*> field "term" child inner
-      <*> field "pending" child pending <*> optionalField Nothing "needs" (orNone timespan) needs)
+      <*> field "pending" child pending <*> optionalField Nothing "needs" (orNone span64) needs)
   , ("Recur", Recur <$> field "todo" text todo <*> field "anchor" instant anchor <*> field "term" child inner
       <*> field "pending" child pending)
   , ("Periodic", Periodic <$> field "period" (atLeast 1) period <*> field "anchor" instant anchor <*> field "term" child inner)
@@ -122,7 +122,7 @@ layerOf child = variants
     unit = realIn 0 1
     exponents = realIn (-32) 0
     row = only "Piece" (Piece <$> field "at" instant from <*> field "term" child piece)
-    weighed = only "Member" (Member <$> field "weight" real weight <*> field "term" child member)
+    weighed = only "Member" (Member <$> field "weight" (refine real (\x -> if x > 0 then Nothing else Just "must be more than 0")) weight <*> field "term" child member)
     point = only "CurvePoint" (CurvePoint <$> field "at" instant pointAt <*> field "value" unit pointValue <*> optionalField "" "label" text label)
     argument = Form
       (\case ATerm a -> write child a; ANumber x -> Float x; AnInstant t -> DateTime t; ASpan s -> TimeDelta s; AnEntity s -> Str s)
@@ -133,9 +133,8 @@ layerOf child = variants
         TimeDelta s -> Right (ASpan s)
         Str s -> Right (AnEntity s)
         x -> ATerm <$> readAt child place x)
-    atLeast low = Form (write timespan) $ \place x -> do
-      s <- readAt timespan place x
-      if s >= low then Right s else Left (place <> " must be at least " <> render (TimeDelta low))
+    atLeast low = refine span64 (\s -> if s >= low then Nothing else Just ("must be at least " <> render (TimeDelta low)))
+    span64 = refine timespan (\s -> if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
     some name get x = if null (get x) then Just (name <> " needs a member") else Nothing
     increasing name get x = let ts = get x in if and (zipWith (<) ts (drop 1 ts)) then Nothing else Just (name <> " must have increasing instants")
     hashText = Form Str $ \place x -> do
@@ -170,7 +169,11 @@ piecewise h ps
     safeHead xs = case xs of { x : _ -> Just x; [] -> Nothing }
 
 stuck :: Term -> Bool
-stuck = cata (\case Leaf _ -> True; other -> or other)
+stuck = not . null . findingsIn
+
+-- | The findings of the calls that did not expand, in the order of the fields.
+findingsIn :: Term -> [Finding]
+findingsIn = cata (\case Leaf finding -> [finding]; other -> concat other)
 
 -- | Push each pointwise layer under the schedules of its children, and move
 -- the instants of a schedule under a 'Shift'. The meaning stays.
@@ -216,7 +219,11 @@ children :: Term -> [Term]
 children = toList . layer
 
 hashOf :: Term -> Text
-hashOf = snd . last . layers . write termAsStored
+hashOf = hashOfLiteral . write termAsStored
+
+-- | The hash of the literal of a term or of a body.
+hashOfLiteral :: Literal -> Text
+hashOfLiteral = snd . last . layers
 
 -- | Each layer of the literal of a term or of a body, children first: its own
 -- bytes and its hash. The print has the fields in declared order, and the tag

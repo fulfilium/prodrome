@@ -4,7 +4,7 @@
 -- canonical print, and 'parse' reads each expression of the grammar.
 module Literal
   ( Literal (..), Arg, Time, Span, Why, constructorOf, mentions
-  , render, renderFloat, parse, nesting
+  , render, renderFloat, parse, nests, nesting
   , printable, printableDigest, sha256
   , fromCivil, civil, second, hour, day, hex
   ) where
@@ -192,6 +192,14 @@ parse :: Text -> Either Why Literal
 parse text = do
   (literal, rest) <- runParser (token (pure ()) *> expression 0) text
   if T.null rest then Right literal else Left ("text after the expression: " <> T.take 24 rest)
+
+-- | How many levels a literal has below its outermost expression.
+nests :: Literal -> Int
+nests = \case
+  Tuple xs -> under xs
+  Apply _ args -> under (map snd args)
+  _ -> 0
+  where under xs = maximum (0 : [1 + nests x | x <- xs])
 
 -- | The deepest level that the parser reads.
 nesting :: Int

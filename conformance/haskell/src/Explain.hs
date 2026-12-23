@@ -1,6 +1,6 @@
 -- | SPEC §7, "Explain": the value of each node of a term at the instant at
 -- which its parent reads it, with notes.
-module Explain (Explained (..), Note (..), explain) where
+module Explain (Explained (..), Note (..), explain, isoText) where
 
 import Data.List (maximumBy, sortOn)
 import Data.Ord (comparing)
@@ -88,7 +88,10 @@ certified p values
   where xs = map (fromRational . atLeast) values
 
 iso :: Time -> Literal
-iso t = Str (T.concat [pad 4 y, "-", pad 2 m, "-", pad 2 d, "T", pad 2 h, ":", pad 2 mi, ":", pad 2 s, if rest == [] then "" else "." <> pad 6 (sum rest)])
+iso = Str . isoText
+
+isoText :: Time -> Text
+isoText t = T.concat [pad 4 y, "-", pad 2 m, "-", pad 2 d, "T", pad 2 h, ":", pad 2 mi, ":", pad 2 s, if rest == [] then "" else "." <> pad 6 (sum rest)]
   where
     (y, m, d, h, mi, s, rest) = case civil t of
       a : b : c : e : f : g : more -> (a, b, c, e, f, g, more)

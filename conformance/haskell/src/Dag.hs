@@ -1,7 +1,7 @@
 -- | SPEC §3: the graph of objects. It is a set of objects under their names,
 -- with the order "rests on", and union is the merge of two stores.
 module Dag
-  ( Dag, history, historyWith, tipsOf, linear, above, Above, frontier, rootOf, eventsOf
+  ( Dag, history, historyWith, tipsOf, linear, causal, above, Above, frontier, rootOf, eventsOf
   ) where
 
 import Data.Map (Map)
@@ -53,6 +53,15 @@ type Above = Map Name (Set Name)
 above :: Dag -> Above
 above dag = whole
   where whole = M.map (\o -> S.unions [S.insert p (M.findWithDefault S.empty p whole) | p <- parentsOf o]) dag
+
+-- | Kahn's algorithm over a set of objects alone: of the members that rest on no
+-- member still to be placed, the least name comes next.
+causal :: Above -> [Name] -> [Name]
+causal up = go . S.fromList
+  where
+    go left = case [n | n <- S.toAscList left, S.disjoint left (M.findWithDefault S.empty n up)] of
+      n : _ -> n : go (S.delete n left)
+      [] -> []
 
 -- | The members that no other member descends from. This is the one merge: a
 -- register's writes, the heads of an entity and the deps of a write are each

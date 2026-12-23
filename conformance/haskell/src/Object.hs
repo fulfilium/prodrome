@@ -49,13 +49,7 @@ admitted :: Object -> Either Why Object
 admitted o
   | deep > nesting = Left (T.concat ["the print of the object nests ", T.pack (show deep), " levels deep, and a reader parses an object to 128 levels: write a value that nests less deep"])
   | otherwise = Right o
-  where
-    deep = levels (write object o)
-    levels = \case
-      Tuple xs -> under xs
-      Apply _ args -> under (map snd args)
-      _ -> 0
-    under xs = maximum (0 : map ((+ 1) . levels) xs)
+  where deep = nests (write object o)
 
 nameForm :: Form Name
 nameForm = hexadecimal 64

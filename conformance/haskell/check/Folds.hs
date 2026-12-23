@@ -1,12 +1,13 @@
 -- | @folds.py@ (SPEC §6.1 to §6.5), and the readings of the effects and of
 -- the entries: @effects.py@ and @entries.py@.
-module Folds (folds, effectsFile, entriesFile, group, chain, boundRow, as) where
+module Folds (folds, effectsFile, entriesFile, group, chain, sealed, boundRow, as) where
 
 import qualified Data.Map as M
 import Data.List (nub, sort)
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Dag (Dag)
 import Env
 import Event hiding (bound)
 import Fold
@@ -20,10 +21,14 @@ import Vector
 
 -- | The log of a chain of legacy objects, each on the one before.
 chain :: [Text] -> Either Why Todos
-chain prints = do
+chain prints = sealed prints >>= readLog todos
+
+-- | A legacy chain, with one object for each event.
+sealed :: [Text] -> Either Why Dag
+sealed prints = do
   literals <- traverse parse prints
   let objects = drop 1 (scanl (\(before, _) e -> let o = Sealed before e in (Just (nameOf o), o)) (Nothing, undefined) literals)
-  readLog todos (M.fromList [(name, o) | (Just name, o) <- objects])
+  pure (M.fromList [(name, o) | (Just name, o) <- objects])
 
 folds :: Literal -> Check
 folds file = check "folds.py" (row "Folds" (get "logs" (listOf foldCase)) file) concat

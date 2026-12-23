@@ -1,5 +1,5 @@
 -- | @fpl.py@, @axis.py@ and @recur.py@ (SPEC §7 and §7.3): what a term means.
-module Terms (fpl, axisFile, recurs, seriesFile, near, sampleRow, envRow) where
+module Terms (fpl, axisFile, recurs, seriesFile, near, agree, sampleRow, envRow) where
 
 import qualified Data.Map as M
 import Data.Text (Text)
