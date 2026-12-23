@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('099f817bc9461d7d4ba0518e95664f76143a9e5b35757f59dcb8d1778bc40ecb',), event=SpecRevised(todo='lawsgreen', at=datetime(2026, 12, 23, 10, 59, 6, 50505), actor='assistant', spec=Flat(value=0.9631260160000001), note='move the links to the todos'))

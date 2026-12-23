@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('9d70eff8693fdffca846fb75c1f763346a7459c3ab456aff7c2f3a3a09f2962a',), event=SpecRevised(todo='a-book-style-guide', at=datetime(2026, 12, 23, 10, 59, 6, 50505), actor='assistant', spec=Absent(), note='move the links to the todos'))

@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('c33d43a481274d3dd0d7e49962b4b21590a9517c54bce06deda9ce5c19ffe03c',), event=SpecRevised(todo='nohandmadestore', at=datetime(2026, 12, 23, 10, 59, 6, 50505), actor='assistant', spec=Flat(value=0.8072727272727274), note='move the links to the todos'))

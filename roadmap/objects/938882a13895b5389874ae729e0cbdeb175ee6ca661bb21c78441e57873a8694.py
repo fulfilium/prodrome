@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('fe239e3ff57b2a222efce5266672f13df274fd9c4105e19613ff9055e22163db',), event=SpecRevised(todo='property-test-the-cli-verbs', at=datetime(2026, 12, 23, 10, 59, 6, 50505), actor='assistant', spec=Absent(), note='move the links to the todos'))

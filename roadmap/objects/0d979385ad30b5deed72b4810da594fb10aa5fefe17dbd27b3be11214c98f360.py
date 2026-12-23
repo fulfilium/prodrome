@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('dfda18f47ed613b5136317b84e9d552aad7ee654f22edd9ef600e1a911c2b96e',), event=SpecRevised(todo='peerchat', at=datetime(2026, 12, 23, 10, 59, 6, 50505), actor='assistant', spec=Absent(), note='move the links to the todos'))
