@@ -3,6 +3,7 @@
 module Series (exact, breaks, Break (..), instant, series, Rounding (..), Observation (..), observe, NextChange (..), nextChange) where
 
 import Data.List (tails)
+import Data.Maybe (isJust)
 import qualified Data.Set as Set
 
 import Env (nothingBound)
@@ -24,9 +25,18 @@ exact t = steady t || case layer t of
   Curve _ -> True
   Offset _ inner -> exact inner
   Shift _ inner -> exact inner
+  OffsetBy d inner -> isJust (moving d inner)
   Least members -> all exact members
   Piecewise h ps -> all exact (h : map piece ps)
   _ -> False
+
+-- | The part of an 'OffsetBy' that moves, where the other part is constant and
+-- this one is exact.
+moving :: Term -> Term -> Maybe Term
+moving d inner
+  | steady d, exact inner = Just inner
+  | steady inner, exact d = Just d
+  | otherwise = Nothing
 
 -- | A composite of constants, read at the instant of the reading alone.
 steady :: Term -> Bool
@@ -51,6 +61,7 @@ breaks t
       Decay _ _ ends lead starts -> Jump (onAxis (ends - lead)) : Bend ends : maybe [] (pure . Jump) starts
       Curve ps -> map (Bend . pointAt) ps
       Offset _ inner | exact inner -> breaks inner
+      OffsetBy d inner -> maybe [] breaks (moving d inner)
       Shift d inner | exact inner -> map (moved (negate d)) (breaks inner)
       Piecewise h ps -> map (Jump . from) ps ++ concatMap breaks (h : map piece ps)
       Least members | exact t -> let own = concatMap breaks members in own ++ crossings members (map instant own)
@@ -58,11 +69,11 @@ breaks t
   where
     moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
 
--- | The first whole microsecond at or after each instant where the lines of
--- two members cross, inside each stretch between two breakpoints.
+-- | The whole microsecond nearest to each instant where the lines of two
+-- members cross, inside each stretch between two breakpoints.
 crossings :: [Term] -> [Time] -> [Break]
 crossings members own =
-  [ Bend (a + ceiling x)
+  [ Bend (a + floor (x + 1 / 2))
   | (a, b) <- zip edges (drop 1 edges), b - a > 1
   , f : others <- tails [meaning nothingBound m | m <- members], g <- others
   , Just d0 <- [(-) <$> f a <*> g a], Just d1 <- [(-) <$> f (b - 1) <*> g (b - 1)], d0 /= d1
@@ -77,8 +88,8 @@ series value t start end = [(i, value i) | i <- Set.toAscList (Set.filter inside
   where
     inside i = start <= i && i <= end
     instants = Set.fromList ([start, end] ++ concatMap knots (breaks t) ++ [i | not (exact t), i <- grid])
-    knots = \case { Bend i -> [i]; Jump i -> [i - second, i] }
-    grid = [start + (end - start) * k `div` 96 | k <- [0 .. 96]]
+    knots = \case { Bend i -> [i]; Jump i -> i : [i - second | i <= end] }
+    grid = [start + k * equal 96 (end - start) | k <- [0 .. 96]]
 
 -- * What a view shows
 

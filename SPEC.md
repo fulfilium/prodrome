@@ -33,8 +33,9 @@ equal values print byte-identically.
 
 - `None`, `True`, `False`.
 - Integers: decimal, optional leading `-`.
-- Floats: Python `repr`, the shortest string that round-trips; integral values
-  carry `.0`; exponent form when the decimal exponent is `< -4` or `>= 16`;
+- Floats: Python `repr`, the shortest string that round-trips, and of the
+  shortest ones the nearest to the number; integral values carry `.0`;
+  exponent form when the decimal exponent is `< -4` or `>= 16`;
   `inf` and `nan` are not storable.
 - Strings: Python `repr`: single quotes unless the text contains `'` and no
   `"`; escapes `\\`, the delimiter, `\n`, `\r`, `\t`; other non-printable
@@ -58,18 +59,17 @@ its category is not Cc, Cf, Cs, Co, Cn, Zl, Zp or Zs, and SPACE (U+0020) is
 printable too. These are the categories that CPython's `str.isprintable`
 refuses. The Unicode version is part of this specification, and it never
 changes. So the print of a string is a function of the text alone, in every
-implementation and every build, and an object keeps its name. An
-implementation must not take the set from the Unicode data that it links,
-or from its language's own `isprintable`, because that data follows a
-different Unicode version. A character that a later version of Unicode
-assigns is unassigned (Cn) in 16.0.0, so it prints as an escape. The parser
+implementation and every build, and an object keeps its name. A
+character that a later version of Unicode assigns is unassigned (Cn) in
+16.0.0, so it prints as an escape. The parser
 reads the escape back to the same character, so the print loses nothing.
 The set holds 154,810 characters in 736 ranges. Write each range as one
 line, `FIRST..LAST` and a newline, with each code point in uppercase hex
 of at least four digits, as in `0020..007E`. The SHA-256 of these lines,
 in order, is
 `b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595`. An
-implementation can compare this digest with the one of its own table.
+implementation can take the set from any source, such as the Unicode data
+that it links, if it checks that the set has this digest.
 
 This rule is a clarification, and it changes the name of no valid object.
 Before the rule, the reference implementation took the set from the crate
@@ -78,7 +78,13 @@ the only ones published, hold the data of Unicode 16.0.0, and law 67 checks
 that the set above is the set of that data for every character.
 
 Parsing admits exactly this grammar: no names, operators, comprehensions or
-attribute access. A call dispatches to its smart constructor, whose error is
+attribute access. The arguments of a call can come in more ways than the
+print writes them. Arguments without a name come first and fill the
+declared fields in order, and named arguments come in any order. A field
+given twice, a field that the constructor does not have, and a field left
+out are refused, but a field with a default (§4, §7) can be left out.
+An integer is read as a float in a float field of a term, and in no other
+float field. A call dispatches to its smart constructor, whose error is
 the parse error. Anything else is a refusal, never a crash; the parser is
 fuzzed.
 
@@ -142,8 +148,11 @@ since this grammar has tuples and no mapping.
     followed by `object`, so a signature covers an object's name and through
     it every byte of the object, its genesis and deps included, and the
     signed object's bytes and name never change: an object gains signatures
-    at any time, from any number of keys. A signature VERIFIES when Ed25519's
-    strict verification (no small-order key, a canonical scalar) accepts it.
+    at any time, from any number of keys. A signature `R ‖ s` VERIFIES under
+    the key `A` when `s` is below the group order, neither point has a small
+    order, and the bytes `R` are the encoding of `sB − SHA-512(R ‖ A ‖
+    message)·A`, with no cofactor. So a second encoding of the point `R` is
+    refused, and one of `A` is not.
     Signing is deterministic, so one key signing one object writes one
     `Signed`, byte for byte, however often it signs. Its prodrome is its
     object's, which is why it names no genesis.
@@ -180,15 +189,16 @@ since this grammar has tuples and no mapping.
   is never stored.
 - **Every object has exactly one genesis.** A `Change`, a `Snapshot`, a
   `KeyAdded` or a `KeyRevoked` names it; a `Genesis` is its own; a `Signed`'s
-  is its object's; a legacy object's is the `Sealed("", …)` root
-  it rests on, or, where a legacy store already joined two roots, the least
-  such root by name, whose one prodrome every legacy object is in. No `deps`
+  is its object's. A `Sealed("", …)` is a legacy root and serves as a genesis:
+  every legacy object, and every object that names a legacy root, is in one
+  prodrome, whose genesis is the least legacy root by name. No `deps`
   or snapshot edge crosses geneses. So a store may hold several prodromes, a
   union of two stores of different geneses is DISJOINT, and every fold,
   register and entry factors into per-genesis ones, a todo keyed by
-  `(genesis, todo)` (§6). A `Change` may depend on legacy writes, whose
-  global ancestry overstates what it depends on; that is safe, since a
-  later write can only settle more than the chain says, never less.
+  `(genesis, todo)` (§6). A `Change` that names a legacy root may depend
+  on legacy writes, whose global ancestry overstates what it depends on;
+  that is safe, since a later write can only settle more than the chain
+  says, never less.
 - **A write is durable.** Every file the store writes goes to a randomly
   named temp file in the directory it is written to, created exclusively
   (never a fixed `<name>.tmp`, which two writers of one object would
@@ -656,9 +666,10 @@ since this grammar has tuples and no mapping.
   superseding only what its own deps reach, and a register reads them as
   one candidate (§6).
 - **`snapshot()`** writes `Snapshot(genesis, tips, previous)`: the genesis's
-  tips (never the genesis, once anything rests on it), and as `previous`
-  the last snapshot among them; with nothing written
-  since that one, it is the answer and nothing is written. Its closure is
+  tips (never the genesis, once anything rests on it), and as `previous`,
+  apart from `tips`, the last snapshot among them in the linear order; where
+  no other tip is left, that one is the answer and nothing is written. Its
+  closure is
   exactly what it attests: an object is in it iff it existed when the
   snapshot was written, because a name cannot be computed before what it
   hashes, and on a `previous` chain each closure contains the one before. A
@@ -758,18 +769,21 @@ since this grammar has tuples and no mapping.
   and `objects/` does not hold (`unheld`), and nothing of a store with no
   `index.json` — a receipt for
   each file in `quarantine/`, which stands in for the missing parent that
-  object would otherwise be reported as, and an event the
+  object would otherwise be reported as, and an event of the history that the
   policy does not `confirm` (§5) dated before any of its ancestors — a writer
   whose stamp the host forces cannot legitimately be dated behind what it was
   written on top of, where a backfill can; a change's ancestors are what its
   deps rest on, so it cannot be dated behind what it was written OVER. It
   also reports an object naming a genesis the store does not hold as a
-  genesis (an edge to it is that finding, never also an edge between
+  `Genesis` or a legacy root (an edge to it is that finding, never also an
+  edge between
   geneses), an edge between geneses, a dep another dep of the same change rests on, a dep that
-  is not a write to its change's entity, an object a snapshot attests
-  that the store lacks, a `Signed` that does not verify, an object
+  is not a write to its change's entity, each name in the closure of a
+  snapshot, its genesis included, that the store does not hold, a `Signed`
+  that does not verify, an object
   whose actor has a key in its prodrome and which no key of that actor's
-  proves (§5's proof, every key object counted), and a write to an
+  proves (§5's proof, every key object counted), and a write of the history to
+  an
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
@@ -782,11 +796,15 @@ since this grammar has tuples and no mapping.
   object, also of another store (a `Reference()`), is never a finding.
   There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
-  another.
+  another. Only the two rules that compare an event with everything it rests
+  on, `dated` and `below`, are limited to the history. The other rules apply
+  to every object the store holds, so a person who repairs a store reads what
+  is wrong with an object before its missing ancestor arrives.
 - **A finding is a value.** Each finding of `verify` and of `verify_prints`
   (below) has a KIND, the
   NAMES of what it is about, and a DETAIL apart from those names
-  (`Finding`). A name is the name of an object, or the path within the
+  (`Finding`). The findings of a store are a set: their order means nothing.
+  A name is the name of an object, or the path within the
   store of a file. The kinds, and what each finding names:
 
   | kind | the finding names | the detail |
@@ -803,7 +821,7 @@ since this grammar has tuples and no mapping.
   | `unignored` | `.heads` or `.writes` | nothing |
   | `broken` | the parent, or the member of a group, that no object is | why the name is unread, which can quote a field's value |
   | `cycle` | nothing | the refusal of the order, which names an object |
-  | `dated` | the object | the two instants |
+  | `dated` | the object | its instant, and the latest instant among its ancestors |
   | `stranger` | the object and the genesis that it names | nothing |
   | `crossing` | the object and its parent | nothing |
   | `foreign` | the change and its dep | nothing |
@@ -1099,6 +1117,11 @@ is parsed against the envelopes' vocabulary (§3) and then the schema's, and
 an event the schema does not name is refused at that boundary. Every event
 records what it is about, when its writer thought it happened (data, §1), and who wrote it.
 
+The texts that name something have one rule each, and the parse refuses a
+text outside it: a todo id is `[a-z0-9_-]+`, an actor is `[a-z][a-z0-9_-]*`,
+a name is `[A-Za-z][A-Za-z0-9_]*`, and a hash is 64 lowercase hex digits. A
+text is *blank* when it holds nothing but white space.
+
 The REFERENCE schema is the **todo schema**, below: every conformance vector
 was taken at it, and every legacy envelope (`Sealed`, `Woven`) belongs to
 it. Kinds and fields, in order; all shipped; `""` means absent.
@@ -1136,14 +1159,14 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   the body of a record is, and the parse refuses blank words. The field
   `state` is the word `in_force` or `retired`. A todo has any number of
   entries. A later `EntryRevised` with the same `todo` and `entry` revises
-  the entry, and retires it where its `state` is `retired`. The print always
-  holds every field, and the parse refuses a missing `state`.
+  the entry, and retires it where its `state` is `retired`.
 - **The record kind**: `KIND(todo, at, actor, <the host's fields>)`.
 
 The eight kinds above are the TODO SCHEMA's: their fields are its semantics,
-and they are frozen here. Each is about the todo it names. A record is a
-todo's CONTENT, and content is a deployment's — so a host **payload**
-supplies
+and they are frozen here. Each is about the todo it names. A text can leave
+out the field `note` of each, and no other field: the note is then `''`, and
+the print holds it. A record is a todo's CONTENT, and content is a
+deployment's — so a host **payload** supplies
 
 - `KIND`, the constructor name, and the record's fields and their declared
   order, which together are the stored bytes and are frozen the same way;
@@ -1156,15 +1179,25 @@ supplies
 
 Nothing else about a record is read anywhere in this document. The REFERENCE
 PAYLOAD — the one `conformance/*.py` was taken with, and the one every
-`Authored(...)` in those vectors round-trips under — is `Authored(todo, at,
-actor, kind, created, body, spec, rationale, category, waiting_on, detail,
-source, subtodos, notes, note)`: `body` and `detail` are `MarkupSource`,
-`waiting_on` is `StringSource`, `rationale` a tuple of strings, `source` a
-`Source(sender, subject, date, hash, thread_id, message_id)` or `None`,
-`subtodos` a tuple of `SubTodo(body, done)`, `notes` a tuple of `Note(on,
-lines)` with `on` a site literal. `MarkupSource` and `StringSource` are opaque
-text in that host's two rendering languages; the database stores and prints
-them and never interprets them.
+`Authored(...)` in those vectors round-trips under — has these fields, where
+`:= v` gives the value of a field that a text leaves out:
+
+```
+Authored(todo, at, actor, kind, created, body, spec, rationale := (), category := '',
+         waiting_on := '', detail := '', source := None, subtodos := (), notes := (), note := '')
+Source(sender, subject, date, hash := '', thread_id := '', message_id := '')
+SubTodo(body, done)
+Note(on, lines)
+```
+
+`kind` is a name, and `category` is a name or `''`. `created` and `date` are
+instants, `done` is a boolean, `spec` is a term or `None`, `source` is a
+`Source` or `None`, and `subtodos` and `notes` are tuples of the rows above.
+`rationale` and `lines` are tuples of texts, and `lines` is not empty. `on` is
+one of `block`, `tail`, `todo`, `created`, `category`, `waiting_on`,
+`source`, `detail` and `subtodos`. Every other field is a text, and neither
+`body` is blank. The database stores and prints these texts and never
+interprets them.
 
 **A composed schema.** A store can hold the events of two schemas `A` and
 `B` over one DAG. It is then opened at the composed schema `Both<A, B>`,
@@ -1459,7 +1492,8 @@ order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
 an envelope's or the grammar's own, nor, where a field is a term, the name of
-a constructor of §7; every event has the key field, a text;
+a constructor of §7, no event writes one register twice, and no pair of
+`covers` repeats; every event has the key field, a text;
 every event has `at`, an instant, and `actor`, a text; every
 `Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
@@ -1602,7 +1636,8 @@ entity's.
 which a write supersedes in, and its tendings. An `EffectsRevised` writes the
 effects register, and no other kind does. The orders of the first four are
 discrete, a value being the event that wrote it, so a reading is its
-CANDIDATES, the distinct events of its frontier, exactly as before, and
+CANDIDATES, the distinct events of its frontier, exactly as before, in the
+order of the names of the objects that hold them, and
 twins (§3) are one candidate; the tendings are a grow-only set, ordered by
 inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
@@ -1665,7 +1700,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    write either half.
 2. `specs(t, policy)`: the candidate specs of each todo's spec register,
    written by a record's payload (whoever wrote it) or a `SpecRevised` the
-   policy binds.
+   policy binds. A record with no spec does not write the register.
 3. `content(t)`: the candidate records of each todo's content register,
    whoever wrote them — no policy parameter: content renders, and §6.7 marks
    the row instead.
@@ -1693,7 +1728,10 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    registers; its log is the log less the other candidates of those
    registers. The term in each piece is `Least` (§7) over the worlds in force
    at that piece's instant, each world's term as above, so one world is the
-   term above byte for byte. Low is urgent, so a conflict rises and never
+   term above byte for byte. The worlds where `x` is open come before those
+   where it is resolved, then they are in the order of the specs, and then of
+   the content records. Of equal terms the first stays. Low is urgent, so a
+   conflict rises and never
    sinks, and nothing picks a winner. Taking the most urgent spec and the
    most urgent state separately could build a combination no writer wrote; a
    world is always a reading some writer's view contains. The worlds are the
@@ -1731,7 +1769,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    `confirmed` the registers under the policy: `outcome` is the todo's
    candidate bindings, one member where nothing conflicts; `claim` is the
    candidate bindings under everything-binds, where their kinds differ from
-   `outcome`'s, absent where they agree; `spec = flatten(…)[todo]`, `Absent`
+   `outcome`'s, absent where they agree, and a row prints a claim of "open"
+   alone as no claim; `spec = flatten(…)[todo]`, `Absent`
    (§7) where the todo has none, and `value` the standing at `t` of
    `link(node, stores)` (§7.2) under `confirmed`'s environment, where the
    node is the todo's prodrome and key and `stores` holds `flatten(…)` over
@@ -1759,12 +1798,17 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    todo that content records alone make, with no `Created`, exists from its
    first record. A list of what exists at `t` (an open list, a closed list)
    keeps exactly the rows that exist at `t`, so a list and a todo's own row
-   name one set of todos (law 87). A row whose outcome binds at `t` exists
+   name one set of todos (law 87). The open list holds a row whose one
+   candidate is "open", and no row in conflict with an outcome. A row whose
+   outcome binds at `t` exists
    at `t`. A
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
    or not linking, by `(genesis, id)`. A reader may give a tie key: it
-   compares after the number and before `(genesis, id)`.
+   compares after the number and before `(genesis, id)`. The key `order` of a
+   JSON row is this order. The table of the command line is in the same order
+   of the number that it prints first, the price where there is one root
+   (§7.6).
    THE WORDS OF A ROW name each call of its `spec` (§7.5) by the names of
    its own prodrome (§6, "The registers of a name"), read under the policy
    over every write; they change no value, and a name of another prodrome
@@ -1980,16 +2024,36 @@ file's length, and about 100 bytes of index for each key.
 `Term` is the fixed point of `TermF a`:
 
 ```
-Flat(value) | Decay(start, end, end_date, lead_up, start_date?) | Curve(points)
-| Conj(terms, p) | Offset(delta, a) | Gate(gate, body) | Shift(delta, a)
-| Within(window, p, a) | Importance(w, a) | After(event, anchor, term, pending, needs?)
-| Recur(todo, anchor, term, pending) | Periodic(period, anchor, term)
-| Piecewise(head, pieces) | OffsetBy(delta, term) | Least(terms)
-| Mean(members, p) | Ref(todo) | RefIn(store, entity) | Absent
-| Call(definition, args)
+Flat(value ∈ [0, 1])
+Decay(start ∈ [0, 0.98], end ∈ [0, 1], end_date, lead_up > 0 := 7 days, start_date?)
+Curve(points)             rows CurvePoint(at, value ∈ [0, 1], label := ''), at least one
+Conj(terms, p ∈ [-32, 0] := -4)
+Least(terms)              at least one
+Mean(members, p ∈ [-32, 0])   rows Member(weight > 0, term), at least one
+Offset(delta ∈ [-1, 1], term)
+OffsetBy(delta, term)     delta is a term
+Gate(gate, body)
+Shift(delta, term)
+Within(window > 0, p ∈ [-32, 32], term)
+Importance(w > 0, term)
+After(event ≠ '', anchor, term, pending, needs? > 0)
+Recur(todo, anchor, term, pending)
+Periodic(period > 0, anchor, term)
+Piecewise(head, pieces)   rows Piece(at, term)
+Ref(todo)
+RefIn(store, entity)      entity is not empty and holds no `/`
+Call(definition, args)
+Absent()
 ```
 
-A member of a `Mean` is the row `Member(weight, term)`. In the reference,
+The fields stand in their declared order. Each bound decides whether a
+stored text is an object: the parse refuses a term outside a bound. A field
+that `?` marks can be absent, and prints as `None`. A field with `:= v` has
+the value `v` when a text leaves it out or writes `None`. The instants of
+the rows of a `Curve` or a `Piecewise` strictly increase. `Ref.todo`,
+`Recur.todo` and `RefIn.store` obey the rule of a todo id (§4). A span fits
+in 64 bits of microseconds, and the year of an instant is in 1..=9999.
+In the reference,
 `TermF a` is `Kernel(KernelF a) | Ref | Call`: `KernelF a` holds the 17
 constructors that are not references and not calls, `Ref`
 holds both `Ref` and `RefIn`, and `Call` is the call of a body (§7.5). A
@@ -1997,11 +2061,12 @@ closed term (§7.2) is the fixed point of `KernelF` alone. The split is a
 property of the reference's types and changes no print, byte, hash or
 reading.
 
-Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`. `∅` is NO VALUE: a note, a
-reference, a proposal nobody has priced has no claim on attention, and `∅` is
-not a number — an implementation's value type keeps it apart (the reference's
-is `Option<f64>`). It is the identity of composition: it neither raises nor
-lowers anything it is composed with.
+Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`, over the real numbers. A program can
+round at any step, where its result is within the bound of law 8. `∅` is NO
+VALUE: a note, a reference, a proposal nobody has priced has no claim on
+attention, and `∅` is not a number — an implementation's value type keeps it
+apart (the reference's is `Option<f64>`). It is the identity of composition:
+it neither raises nor lowers anything it is composed with.
 
 - `Absent`: `∅` at every instant. It has no field; it prints `Absent()`.
 
@@ -2015,11 +2080,12 @@ lowers anything it is composed with.
   `Offset`: `x(1 − |δ|) + max(0, δ)`. `Gate`: `max(1 − ⟦gate⟧, ⟦body⟧)`; an
   absent gate is no gate, `⟦body⟧`, and an absent body is `∅`.
   `Shift`: `⟦a⟧(now + δ)`. `Within`: the power mean of those of the 65
-  samples over `[now, now + window]` that have a value, `∅` when none does.
+  samples `⟦a⟧(now + i·step)`, `i = 0 … 64`, that have a value, `∅` when none
+  does; `step` is `window / 64` to the nearest microsecond, a half to even.
   `Importance`: `⟦a⟧^w`. `Offset`, `Shift` and `Importance` take `∅` to `∅`.
 - `Least`: the minimum of the members that have a value, `∅` when none does,
-  so `Absent` is its identity, as for `Conj`. It has at least one member,
-  and `Least([t])` is `t`. It is commutative, associative and idempotent: a
+  so `Absent` is its identity, as for `Conj`. `Least([t])` is `t`. It is
+  commutative, associative and idempotent: a
   semilattice. It is how a conflict prices (§6.4), since min cannot be
   written with the other constructors — `Conj`'s `p → −∞` limit is min, but
   `inf` is not storable, and `Gate` is a max.
@@ -2027,9 +2093,7 @@ lowers anything it is composed with.
   have a value, each value clamped to at least 0.001:
   `(Σ wᵢ·xᵢᵖ / Σ wᵢ)^(1/p)`, and `exp(Σ wᵢ·ln xᵢ / Σ wᵢ)` at `p = 0`, where
   `wᵢ` is the weight of the member. It is `∅` when no member has a value.
-  It has at least one member, each weight is finite and greater than 0, and
-  `p` lies in `[-32, 0]`, as `Conj`'s does; `mk_mean` refuses the rest. With
-  every weight 1 it reads as `Conj` reads (law 152), and scaling every
+  With every weight 1 it reads as `Conj` reads (law 152), and scaling every
   weight by one factor greater than 0 does not change its reading (law
   153). A weight of 2 counts a member twice.
 - `After`: unbound, `⟦pending⟧(now)`; `Completed(done)`, `⟦term⟧(now − (done
@@ -2063,22 +2127,40 @@ lowers anything it is composed with.
   partition.
 - **Explain** is a decoration, `Cofree KernelF (value, notes)`: the term's shape
   with each node's fulfillment at the moment its parent used it — `∅` where
-  the node has none — plus notes (`Conj`: certifies, and shares over the
-  members that have a value, an absent member's 0, both omitted where the
-  conjunction is `∅`; `Within`: peak instant and share over the samples that
-  have a value, omitted where none does, the subterm then explained at `now`;
-  `Mean`: none, its members explained at `now`; `After`:
-  bound; `Recur`: bound — `pending` or `tended` — and, when tended, the last
-  tending and the hours since it; `Periodic`: the start of the cycle in
-  force; `Piecewise`: since, pieces). A serialization of one is the term's own
+  the node has none — plus notes. The SHARE of a member in a power mean of
+  clamped values `xᵢ` is `xᵢᵖ / Σ xⱼᵖ`, and 0 for an absent member.
+  - `Conj`: `shares`, and `certifies`, the least value that its worst member
+    can have, given the value of the conjunction and its count `n` of members
+    with a value: `(Σ xᵢᵖ − (n − 1))^(1/p)`, and `Π xᵢ` at `p = 0`. Both are
+    omitted where the conjunction is `∅`.
+  - `Within`: `peakAt` and `peakShare`, the sample with the largest share, the
+    first of equals. The subterm is explained there, and at `now` where no
+    sample has a value, without the notes.
+  - `After`: `bound`, one of `pending`, `completed`, `cancelled`. `term` is
+    explained at the slid instant where it is `completed`, else at `now`. Of
+    several candidate bindings, the note is of the one with the least reading,
+    the first of equals.
+  - `Recur`: `bound`, `pending` or `tended`, and when tended `tended`, the last
+    tending, and `agoHours`, the hours since it.
+  - `Periodic`: `cycleStart`, the start of the cycle in force.
+  - `Piecewise`: `pieces`, their count without the head, and `since`, the
+    instant of the piece in force, empty for the head.
+
+  A serialization of one is the term's own
   shape carrying those two at every node.
 - **Breakpoints**: the slope changes and jumps of the exact fragment (`Flat`,
-  `Decay`, `Curve`, `Absent`, `Piecewise` of exact parts, `Offset`, `Shift`,
-  `Least` of exact parts, constant composites). `Absent` is exact and has
-  none; a `Least`'s include the instants where two of its members cross. A series with a knot
-  at each and a second knot before each jump is the curve; a knot is `∅`
-  where the term has no value, and no line is drawn to or from one. Other
-  terms are sampled and say so.
+  `Decay`, `Curve`, `Absent`; `Piecewise`, `Least`, `Offset` and `Shift` of
+  exact parts; `OffsetBy` of one constant and one exact part; and `Conj`,
+  `Mean`, `Gate` and `Importance` of constants). They are those of the normal
+  form. `Absent` is exact and has none; a `Least`'s include the instants
+  where two of its members cross, each to the nearest microsecond, a half
+  up. A series over `[from, to]` with a knot at `from`, at `to` and at each
+  breakpoint
+  between, and one a second before each jump, is the curve; a knot is `∅`
+  where the term has no value, and no line is drawn to or from one. The
+  series of any other term says that it is sampled: it has the knots of the
+  exact parts of its `Piecewise`s, and one at `from + i·step`, `i = 0 … 96`,
+  where `step` is `(to − from) / 96`, rounded as for `Within`.
 - **Next change** (`observe::next_change(term, now, env, observation)`): a
   view shows a value at a precision, so what it draws is a function of the
   OBSERVED value. An `Observation` is a quantisation: `[0, 1]` in `n ≥ 1`
@@ -2408,19 +2490,22 @@ of a term, built with the profile of the reference module for
 `wasm32-unknown-unknown`, returns at 725 levels, about 3.8 times the
 bound.
 
-**The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
-defines what a node reads at an instant `s`, and the link is a schedule
-that reads that definition at every instant (law 94). The definition walks
-the function of the node from its piece in force at `s`. A reference beneath
-`Shift`, `Within`, `Periodic`, or the `term` branch of `After` or `Recur`, is
-a MOVED read: the walk takes every piece of its target, and of everything
-the target reaches. Any other reference is a SAME-INSTANT read: the walk
-takes only the target's piece in force at `s`. A node is `OnLoop` at `s`
-where its walk returns to it. Otherwise it is `Unknown` with the nodes that
+**The standing at an instant.** The STANDING of a node at an instant `s` is
+what it reads there, and the link is a schedule that reads the standing at
+every instant (law 94). The WALK of a node at `s` follows the references of
+its function. It takes only the piece in force at `s` of each `Piecewise`,
+and a reference that it meets there is a SAME-INSTANT read: the walk goes on
+in the target's function in the same way. Beneath `Shift`, `Within`,
+`Periodic`, or the `term` branch of `After` or `Recur`, it takes every piece
+of each `Piecewise`, and a reference is a MOVED read: the walk takes every
+piece of its target, and of everything the target reaches. A node is
+`OnLoop` at `s` where its walk returns to it, by a read of either kind.
+Otherwise it is `Unknown` with the nodes that
 its walk meets and that `stores` does not hold, where there are any; the walk
 does not enter, by a same-instant read, a node that is on a loop at `s`.
 Otherwise the node reads the evaluation of its piece in force at `s`, with
 each reference to a node on a loop at the instant of the read reading `∅`.
+So a node that reads a loop, and is on none, keeps a value of its own.
 `loop_path(stores, node, s)` is the path of one loop through the node: the
 active chain of its walk when the walk first returns, each step marked
 same-instant or moved. `steps(stores, term, prodrome, s)` gives the first
@@ -2840,6 +2925,16 @@ does not expand where:
   refuses a value that the expansion gives it: `Unfit(hash, why)`;
 - its gas is more than `limit`: `TooLarge(hash, gas)`.
 
+Where several of these hold, or the call nests too deep (below), the finding
+is the first of: `Undefined` of the call; `Unfit` of its arguments, by their
+count, then a sort, then a value; `Undefined` of a callee that it reaches;
+`TooLarge`; and what the build of the expansion meets first, in declaration
+order with the children of a layer before the layer, of a node that is too
+deep and a refused value. `why` is `<a> arguments for <p> parameters`,
+`argument <i> is not of sort <sort>`, `argument <i>: a unit must be in [0, 1],
+got <x>`, or, for another refused value and for the refusal of a body, words
+of the program's own.
+
 A leaf with the finding takes the call's place. Only `link` reads it
 (§7.2), so a row whose walk reaches the leaf does not link, with the
 finding. A call whose PLAIN EXPANSION REACHES a callee that `bodies` does
@@ -2902,30 +2997,30 @@ or does not link (law 101).
 which each call stays a node above the expansion of its body. Each
 constructor, each reference and each call is one level, and a parameter
 takes the level of the place where it stands. A call of the term stands one
-level below its place: a call at depth `d` of the term is level `d + 1`. A
-call written in a term argument of another call continues the levels of
-that call. A call whose expansion has a node below level 192, the bound of
-§7 "Depth", does not expand: `TooDeep(hash)`, shown as `the call of
-definition <hash> nests deeper than 192 levels`, takes the place of the
-call of the term, outside every other call, whose expansion holds the node,
-and names its body. So an expanded term is no deeper than the bound. The
-nesting counts the calls, because a chain of calls that writes no layer is
-still a chain of steps for a program that expands it, and it counts each
-`Piecewise`, because a body can nest one `Piecewise` directly in another
-before the smart constructor splices them. The gas of a call (below) is
-computed from the bottom of the chain of bodies up, each body once, so a
-chain of any length costs it no depth of the call stack; a call whose
-chain reaches a body that the reading does not hold names that body
-(`Undefined`) at any depth, and a body that arrives turns such a call into
-a number or into the finding `TooLarge` or `TooDeep`, and never one number
-into another.
-`mk_call` refuses a call whose expansion holds a finding, and a call that
-is deeper than the bound as a term. `expand` checks the level of each node
-before it builds the node, so it builds nothing below the bound. A row
-whose walk reaches the leaf does not link, as for any other finding. **The default limit is 49,150 nodes**: the
-largest expansion of nested complements, 14 deep, that a reader built
-through the smart constructors and evaluated once within the time of one
-`prodrome list` of 1,000 todos, as the design note's section 3 measured.
+level below its place: a call at depth `d` of the term (§7, "Depth": a
+`Piecewise` above it adds none) is level `d + 1`. A call written in a term
+argument of another call continues the levels of that call. A call whose
+expansion has a node below level 192, the bound of §7 "Depth", does not
+expand: `TooDeep(hash)`, shown as `the call of definition <hash> nests deeper
+than 192 levels`, takes the place of the call of the term, outside every
+other call, whose expansion holds the node, and names its body. So an
+expanded term is no deeper than the bound. The nesting counts the calls,
+because a chain of calls that writes no layer is still a chain of steps for a
+program that expands it, and it counts each `Piecewise`, because a body can
+nest one `Piecewise` directly in another before the smart constructor splices
+them. The gas of a call (below) is computed from the bottom of the chain of
+bodies up, each body once, so a chain of any length costs it no depth of the
+call stack; a call whose chain reaches a body that the reading does not hold
+names that body (`Undefined`) at any depth, and a body that arrives turns
+such a call into a number or into the finding `TooLarge` or `TooDeep`, and
+never one number into another. `mk_call` refuses a call whose expansion holds
+a finding, and a call that is deeper than the bound as a term. `expand`
+checks the level of each node before it builds the node, so it builds nothing
+below the bound. A row whose walk reaches the leaf does not link, as for any
+other finding. **The default limit is 49,150 nodes**: the largest expansion
+of nested complements, 14 deep, that a reader built through the smart
+constructors and evaluated once within the time of one `prodrome list` of
+1,000 todos, as the design note's section 3 measured.
 
 **Where the limit lives.** The limit is a part of the reading's POLICY
 (§5): a policy gives it beside the standing of each event, and every policy
@@ -3049,10 +3144,12 @@ gives no event:
 An event at the instant of the judgment is before the judgment, except an
 event of the plan, which always counts. At one instant, the floors of
 `AtLeast` come first, then the shares, and then the costs and the missed
-levels. A deadline passes right after its instant.
+levels. A deadline passes right after its instant, and a deadline at the
+instant of the judgment does not count.
 
 An action that recurs gives its links a state at the instant `t`, and not an
-event. Let `f(t)` be the fulfillment of `a` under the plan. The judgment
+event. Its other moves have an event for a pass of the plan alone. Let `f(t)`
+be the fulfillment of `a` under the plan. The judgment
 already counts what was done of `a` at its instant, so let `φ` be the
 fulfillment of `a` at `J(s)`, read without the plan, or 0 where the program
 gives no judgment. The FACTOR of the link is
@@ -3218,7 +3315,8 @@ action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
-todos, its members. A member is a `Ref` to a todo of the store of the group,
+distinct todos, its members. A member is a `Ref` to a todo of the store of the
+group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
 under an `Offset` with `δ` in `[0, 1]`. The members of
 a group are its PARTS. A group holds no level of its own: a level that
@@ -3229,12 +3327,14 @@ a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
 its own member, at any depth, also across stores, reads `∅` in its own place.
 The ROOT of a store is the one group of the store that no group of the store
-names as a member. A group of another store does not count: only the groups
-of the store decide its root. A store has no root where it has no group,
-where each group is named, or where two or more groups are not named. The exponent −4 is the rule "all of", and the exponent 0 is the
-rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
-(`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root.
+names as a member. Where a directory holds several prodromes, the command line
+takes the root of the one with the least genesis for every row. A group of
+another store does not count: only the groups of the store decide its root. A
+store has no root where it has no group, where each group is named, or where
+two or more groups are not named. The exponent −4 is the rule "all of", and
+the exponent 0 is the rule "most of". The crates `prodrome-todo` (`group`)
+and `prodrome-reading` (`groups`) build the term of a group, read it back,
+and give the price of each open todo against the root.
 
 **The facts of a store.** Four facts give the state of the plan, and each has
 one register (§4).
@@ -3249,9 +3349,11 @@ one register (§4).
 So a judgment and a link write registers of different entities, and they
 commute (law 246).
 
-Each todo that is not a group is a situation. An open todo has its function
-as its course, and it is not counted in the tree where that function does not
-link. A todo that is not open reads 1 at every instant of a plan. The moves of
+Each todo that an event names and that is not a group is a situation, also
+before it exists (§6). An open todo has its function
+as its course. Where that function does not link, the todo is no situation
+and does not raise itself, and its moves of other todos stay. A todo that is
+not open reads 1 at every instant of a plan. The moves of
 an action that name such a todo are left out of the state that the plan
 values, so no work, no missed deadline and no cost moves a completed or a
 cancelled goal, and no action gains through it (law 248). The other moves of
@@ -3266,9 +3368,10 @@ written (law 253).
 A todo is an action where its effects in force move a todo, and its moves are
 those effects. The set of the MOVED todos holds the todos that the effects in
 force of the open todos move, or it is a set that the program chooses. An
-open todo outside that set also raises itself to 1, beside its effects. The
-deadline of the action is the instant of the deadline of its effects, and
-where it has no effects, it is the deadline of its course. So a store with no
+open todo outside that set also raises itself to 1, beside its effects, and
+its own missed level is 1. The deadline of the action is the deadline of its
+effects, or none for an `Open`. Where its effects move no todo, it is the
+deadline of its course. So a store with no
 effects is the tree of todos above. The settlement of a todo decides the
 fulfillment of its action:
 
@@ -3282,7 +3385,8 @@ fulfillment of its action:
 - a todo that was cancelled at or before its deadline, or that had none, is no
   action.
 
-Each open todo that is an action has a price. A todo whose effects register
+Each open todo that exists at `t` and is an action has a price. A todo whose
+effects register
 holds several candidates is in conflict, and its price is the least price
 over its candidates. The other actions read their first candidate while a
 candidate is priced. An action whose moves the tree does not name has the
@@ -3345,9 +3449,9 @@ and the courses that the objective holds. Between two changes that the level
 counts, the course is a line where its term is exact, and each change maps
 it by a monotone piecewise linear function. So the level bends only where a
 change falls, where the course bends, and where the course reaches a bend of
-one of the maps: the level `c` of `AtLeast c`, the level `d` of
-`AtMost d`, and `1 − 1/k` of `Times k` with `k > 1`, each taken back through
-the changes before it. The series is EXACT where each term that the reading
+one of the maps: the level of an `AtLeast`, an `AtMost` or a missed deadline,
+and `1 − 1/k` of a factor `k > 1`, each taken back through the changes before
+it. The series is EXACT where each term that the reading
 reads is exact and no action that recurs closes a share of a situation.
 Otherwise the series holds the samples of a sampled term too, and it says so.
 A jump of a situation's level has a knot on each side in both cases (law
@@ -4770,7 +4874,7 @@ instants and not at others.
 94. **The schedule is the definition.** For every generated set of stores
     whose links build no term deeper than the bound (§7.2, "Depth"),
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
-    standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
+    standing of `x` at `s` (§7.2): the
     same case, the same set of unknown nodes and of the findings of the
     calls that did not expand (§7.5), and, for a value, the same number to
     1e-9 or `∅`. The instants fall on the knots of the generator's
