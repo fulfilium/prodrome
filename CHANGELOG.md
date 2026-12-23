@@ -19,6 +19,15 @@ constructor's fields never change, in any release.
 - **Breaking: `Moved` has the new field `left`,** the level that a goal reads
   just after the deadline where nothing more is done.
 
+### Changed: the SPEC answers the questions of a second author
+
+- **`SPEC.md` states the rules that a second author had to guess.** Among them
+  are the bounds and the defaults of each field, the rules of `verify` outside
+  the history, the definition of a loop at an instant, and the instants at which
+  a window is sampled. The members of a group are distinct todos.
+  `conformance/haskell/QUESTIONS.md` holds the seven questions that stay open.
+  No stored byte and no answer of the library changes.
+
 ### Changed: a page takes a stranger's texts without names
 
 - **Breaking: the constructors of a page for a stranger take a JSON list of

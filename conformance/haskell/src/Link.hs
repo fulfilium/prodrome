@@ -8,7 +8,7 @@
 module Link
   ( Stores (..), Prodrome (..), prodrome, Node, Standing (..), Missing (..), Linked
   , Step (..), How (..), Lack (..), Snapshot (..), Unsnapped (..)
-  , link, linkTerm, standingAt, envIn, steps, loopPath, lacks, nodeName, snapshot
+  , link, linkTerm, standingAt, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
   ) where
 
 import Data.List (nub, sort)
