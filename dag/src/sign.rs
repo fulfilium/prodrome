@@ -216,7 +216,7 @@ impl Proof {
     /// objects of `taken` and the objects whose answer they change, and no
     /// other object.
     ///
-    /// Law 273: the result equals [`Proof::of`] the grown history. A history
+    /// Law 274: the result equals [`Proof::of`] the grown history. A history
     /// that lost an object, or that holds one as a husk that was whole,
     /// needs a new proof.
     pub fn grow<E: Schema>(&mut self, dag: &Dag<E>, taken: &[Hash]) {
