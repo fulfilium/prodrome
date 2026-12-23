@@ -677,6 +677,19 @@ since this grammar has tuples and no mapping.
   it attests the same down-set. No fold reads a snapshot, and no change
   depends on one. When to write one is
   the host's call.
+  - A replica in a page writes one by `snapshot(genesis)`, which names the
+    genesis as `append` does and answers `{hash, objects}` as `append` does.
+    It is the object that the store on disk writes over the same objects.
+  - After it, the genesis has one tip over all that the writer holds of it, so
+    a side that lists what it holds (`hold`, below) names one object for that
+    genesis (law 265).
+  - A snapshot rests on everything that it is above. Where that holds a husk,
+    the snapshot is unsendable, and `hold` is not shorter.
+  - Where a reader lacks an object beneath a snapshot, the snapshot waits. No
+    change waits with it, since none depends on a snapshot. Only an object
+    whose writer named the snapshot, such as a signature of it, rests on it.
+  - Two writers that were apart and snapshot different sets write two
+    snapshots, and both are tips. The next snapshot rests on both.
 - **`rewrite(store, plan, map, sign)`** moves the objects of a store once, in
   place. An application uses it to move an old stored form to a new form, and
   then deletes the reader of the old form. It names no application type. It
@@ -6675,6 +6688,17 @@ change to the wanted order.
     stop.
     `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
     `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
+
+265. **A snapshot is one tip.** Take a replica in a page, with husks and
+    missing parents, and a genesis `g` that it holds. After `snapshot(g)` the
+    objects of `g` have one tip, whose name `snapshot` answers, and no reading
+    changes. A second `snapshot(g)` writes nothing. With no husk in the history
+    of `g`, `hold` has one name for `g` and `unsendable` has none. With a husk
+    there, `hold` does not change, and `unsendable` holds the snapshot. Two
+    sides that take turns as in law 264, and write a snapshot at some of their
+    turns, stop.
+    `wasm/exports/src/exchange.rs::law_265_a_snapshot_is_one_tip_and_changes_no_reading`,
+    `wasm/exports/src/exchange.rs::law_265_two_sides_that_write_snapshots_still_end`.
 
 ## 10. Non-goals
 
