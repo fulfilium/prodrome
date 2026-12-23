@@ -1,8 +1,10 @@
 # Design: a new copy takes what it shows first
 
-This note was written before any change was made. It proposes stages, and it
-changes no library code. The program `core/examples/shape_first.rs` produces
-each measured figure.
+This note was written before any change was made. It proposes stages. Stage 1
+of section 6 is built: `Lacking::wanted_first` and SPEC laws 258 to 261.
+Stages 2 and 3 are not built. The program `core/examples/shape_first.rs`
+produces each measured figure. Sections 2 to 5 describe the library before
+stage 1.
 
 ## The problem
 
@@ -30,7 +32,8 @@ person wrote.
    the open list faster.
 4. We build a constructor that holds a text by its hash only if stage 1 leaves
    the open list of the generated store of 50,000 objects slower than 10
-   seconds (section 6). The figures of this note predict that it does not.
+   seconds (section 6). Stage 1's measurement is 4.2 and 5.0 seconds, so we do
+   not build it.
 
 ## 1. Is a text that is not fetched yet a dropped text?
 
@@ -578,6 +581,44 @@ as the set `D` of section 2, with law 73 stated for it.
    reference, so a page cannot forget the absent case.
 5. *What goes.* In a program that adopts it, any rule for which texts to send
    to a new device.
+
+### What stage 1's measurement showed
+
+`shape_first` makes a real pull of each generated store of 50,000 objects. The
+host orders the objects with `wanted_first`, cuts them between histories with
+the schedule of 64 KiB doubling to 1 MiB, and writes each piece with
+`gzip -6`. The device takes the pieces one by one into a `MemoryStore`. The
+times add the model of the network to the measured work of the device, and
+each is the median of five new processes on a machine of 4 cores.
+
+The host gave two lists of wanted names. "Newest" names the tip of each
+history, the newest history first. "Open first" names the tips of the open
+histories and of the history of the last page before the others, each part
+newest first.
+
+| Store and list | Pieces | Last page, s | Open list, s | Every object, s | Open list, MB | All pieces, MB |
+|---|---|---|---|---|---|---|
+| long, newest | 25 | 0.85 | 14.0 | 16.1 | 15.1 | 17.9 |
+| long, open first | 25 | 0.86 | 4.2 | 16.1 | 4.36 | 17.9 |
+| short, newest | 51 | 0.19 | 14.5 | 14.5 | 15.6 | 15.6 |
+| short, open first | 51 | 0.19 | 5.0 | 14.0 | 5.28 | 15.6 |
+
+In the linear order, the same cut gives one piece for each store. The open
+rows and the row of the last page are the rows of the full store. Ordering the
+50,001 objects takes less than 11 ms.
+
+The answers to the two conditions:
+
+1. **No.** A program that opens on its list puts the open entities first, and
+   then the open list is complete after 4.2 seconds in the long store and
+   after 5.0 seconds in the short store. Both are under 10 seconds. With the
+   newest entity first, it takes 14.0 and 14.5 seconds, so the order of the
+   list matters.
+2. **Yes, by the model of section 4.** The shapes of the open entities take
+   1.5 and 1.8 seconds there, about 36% of 4.2 and 5.0 seconds. This figure is
+   not a measurement of a pull, because no store holds a text by its hash.
+
+Only the second condition is true, so we do not build stage 2.
 
 ## 7. What is not known
 

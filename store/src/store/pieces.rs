@@ -90,11 +90,13 @@ impl Schedule {
 /// piece's size is a piece of its own, or ends the piece that it starts
 /// in.
 ///
-/// When `objects` is the list of [`Lacking::lacking`], a replica that
-/// applies the pieces in order holds each object's parents before the
-/// object, because each prefix of the list is closed under parents.
+/// Each prefix of the list of [`Lacking::lacking`], and of the list of
+/// [`Lacking::wanted_first`], is closed under parents, joined to what the
+/// replica holds. So when `objects` is one of them, a replica that applies
+/// the pieces in order holds each object's parents before the object.
 ///
 /// [`Lacking::lacking`]: super::frontier::Lacking::lacking
+/// [`Lacking::wanted_first`]: super::frontier::Lacking::wanted_first
 pub fn cut<'o, T, K: Ord>(
     objects: &'o [T],
     schedule: &Schedule,

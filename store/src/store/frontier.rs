@@ -333,6 +333,44 @@ impl<E: Schema> Lacking<'_, E> {
         &self.outside
     }
 
+    /// [`Lacking::lacking`], with what each name of `wanted` rests on first.
+    ///
+    /// The list starts with the first name and what it rests on. Then come
+    /// the second name and what it rests on, less what is already listed,
+    /// and so on. The objects that no wanted name reaches come last. Each
+    /// of these blocks is in the store's linear order. A name that the pull
+    /// does not lack adds nothing: the replica holds it, or the store does
+    /// not.
+    ///
+    /// The list holds the objects of [`Lacking::lacking`], each one time.
+    /// Each prefix of it, joined to what [`Lacking::reached`] reaches, is
+    /// closed under parents, so [`cut`](super::pieces::cut) and
+    /// [`Lacking::record_with`] take it. [`Lacking::record`] counts in the
+    /// order of [`Lacking::lacking`], so it does not take a count from
+    /// this list.
+    #[must_use]
+    pub fn wanted_first(
+        &self,
+        wanted: impl IntoIterator<Item = Hash>,
+    ) -> Vec<(&Hash, &Envelope<E>)> {
+        let mut listed = match &self.held {
+            Held::Everything => return Vec::new(),
+            Held::Known(reach) | Held::Unknown(reach) => reach.clone(),
+        };
+        let mut order = Vec::with_capacity(self.places.len());
+        for name in wanted {
+            let mut block = listed.close([&name]);
+            block.sort_unstable();
+            order.append(&mut block);
+        }
+        order.extend(listed.outside().map(|(at, _)| at));
+        // Each position of `order` is outside `held`, so `places` holds it.
+        order
+            .into_iter()
+            .map(|at| self.outside[self.places.partition_point(|&place| place < at)])
+            .collect()
+    }
+
     /// Record the frontier of a piece that sends the first `sent` objects
     /// of [`Lacking::lacking`], all of them when `sent` is larger.
     ///
