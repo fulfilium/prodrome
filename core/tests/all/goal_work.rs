@@ -7,14 +7,17 @@
 //! reading of the group is the level of the goal. Every event and every
 //! deadline is before the instant of the reading, so the level is the same on
 //! each day that the plan reads.
+//!
+//! The last tests are the laws of the parts that `work::link` is made of, and
+//! of the two edits of effects that remove moves and a deadline.
 
-use crate::common::{self, cases::cases, chain_of, terms::TODOS};
+use crate::common::{self, cases::cases, chain_of, effects::an_effects, terms::TODOS};
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, mk_sealed, mk_spec_revised,
     seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, Share, TodoEvent, TodoId,
 };
-use prodrome::fpl::{self, mk_flat, Prodrome, Stores};
+use prodrome::fpl::{self, mk_decay, mk_flat, Prodrome, Stores};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::groups::{Located, Moves, Plan};
 use prodrome::literal::Datetime;
@@ -445,6 +448,61 @@ fn apart(opening: &[Event], lists: Vec<Vec<Event>>) -> Vec<Node<Event>> {
     dag.nodes().expect("closed under parents")
 }
 
+/// The function of a todo that has the deadline `day`: a fall at that instant.
+fn falling(day: u32) -> Term {
+    let end = fpl::instant_of(deadline(day));
+    mk_decay(0.98, 0.0, end, chrono::Duration::days(3), None).expect("a decay")
+}
+
+/// The writes of a store with the goals [`GOAL`] and [`OTHER`], the group
+/// [`ROOT`] and the todo `alpha` with the function `spec`.
+fn two_goals(levels: (f64, f64), spec: Term) -> Vec<Event> {
+    vec![
+        authored(GOAL, flat(levels.0)),
+        authored(OTHER, flat(levels.1)),
+        authored(ROOT, group(&[GOAL, OTHER], ALL_OF)),
+        authored(TODOS[0], spec),
+    ]
+}
+
+/// The events that [`work::link`] is to give: the step, then
+/// [`work::linked`], then the check of the deadline, then the events.
+/// `function` is the deadline that the function of the todo states.
+fn composed(
+    rows: &[Entry<Event>],
+    stores: &Stores,
+    when: Datetime,
+    todo: &TodoId,
+    link: Link<Level>,
+    function: Option<Datetime>,
+) -> Result<Vec<Event>, Refused> {
+    let now = fpl::instant_of(when);
+    let link = work::checked_share(rows, stores, now, todo, link)?;
+    let (entry, effects) = work::open_todo(rows, now, todo)?;
+    let spent = work::spent(rows, entry, now);
+    let deadline = match effects {
+        Effects::Open { .. } => function,
+        Effects::Due { .. } => function.filter(|_| spent),
+    };
+    let effects = work::linked(todo, effects.clone(), deadline, vec![link])?;
+    if let Effects::Due { deadline, .. } = &effects {
+        if fpl::instant_of(*deadline) < now {
+            return Err(Refused::Passed(todo.clone()));
+        }
+    }
+    let mut events = vec![mk_effects_revised(todo.as_str(), when, "ada", effects, "")?];
+    if spent {
+        events.extend(work::ended(entry, when, "ada", "")?);
+    }
+    Ok(events)
+}
+
+/// Some of the situations of [`an_effects`].
+fn some_goals() -> impl Strategy<Value = Vec<TodoId>> {
+    prop::sample::subsequence(common::TODOS.to_vec(), 0..=common::TODOS.len())
+        .prop_map(|goals| goals.into_iter().map(id).collect())
+}
+
 /// Whether two levels of a goal are equal, up to the rounding of the mean.
 fn close(read: f64, level: f64) -> bool {
     (read - level.max(0.001)).abs() < 1e-9
@@ -732,6 +790,181 @@ proptest! {
         for todo in &TODOS[..works.len()] {
             let prices = [&before, &after].map(|plan| plan.price(&located(todo)));
             prop_assert!(near(prices[0], prices[1]), "{todo}: {prices:?}, judged {now}");
+        }
+    }
+
+    /// `work::link` is the step from a level to a share, then `linked`, then
+    /// the check of the deadline, then the events, and it gives each refusal
+    /// of these parts.
+    #[test]
+    fn a_link_is_its_step_then_linked_then_the_events(
+        (first, second) in (0.0f64..0.99, 0.0f64..0.99),
+        rise in prop_oneof![8 => a_share(), 1 => -1.0f64..=0.0],
+        missed in prop::option::of(0.0f64..=1.1),
+        function in prop::option::of(2..NOW),
+        stated in prop::option::of((2..NOW, any::<bool>())),
+        done in prop::option::weighted(0.1, 2..10u32),
+        read_by_root in any::<bool>(),
+        today in 10..NOW,
+        todo in prop_oneof![14 => Just(TODOS[0]), 1 => Just(ROOT), 1 => Just("nobody")],
+        goal in prop_oneof![
+            10 => Just(GOAL),
+            2 => Just(OTHER),
+            1 => Just(ROOT),
+            1 => Just(TODOS[0]),
+            1 => Just("nobody"),
+        ],
+    ) {
+        let mut log = two_goals((first, second), function.map_or(flat(0.0), falling));
+        // A todo that the function of the group reads keeps its own function.
+        if read_by_root {
+            log.push(authored(ROOT, group(&[GOAL, OTHER, TODOS[0]], ALL_OF)));
+        }
+        if let Some((day, moving)) = stated {
+            let other = Work { due: Some((day, 0.0)), ..Work::once(Done::Closes(0.5)) };
+            let goals: &[&str] = if moving { &[OTHER] } else { &[] };
+            let effects = other.effects(goals);
+            let at = common::at(FIRST, 1, 0);
+            log.push(mk_effects_revised(TODOS[0], at, "ada", effects, "").expect("valid"));
+        }
+        if let Some(day) = done {
+            let at = common::at(day, 9, 0);
+            log.push(mk_completed(TODOS[0], at, "ada", "").expect("valid"));
+        }
+        let to = (first + rise * (1.0 - first)).clamp(0.0, 1.0);
+        let link = Link {
+            goal: id(goal),
+            done: a_level(to),
+            missed: missed.map(|share| a_level((share * to).min(1.0))),
+        };
+        let when = common::at(today, 12, 0);
+        let (written, parts) = reading_on(today, &chain_of(&log), |rows, stores| {
+            let written = work::link(rows, stores, when, "ada", "", &id(todo), link.clone());
+            let function = function.map(deadline);
+            (written, composed(rows, stores, when, &id(todo), link.clone(), function))
+        });
+        prop_assert_eq!(written, parts);
+    }
+
+    /// The share of a link does not depend on the other links of its todo: a
+    /// writer takes the shares of two goals from the same rows, writes both in
+    /// one event, and each goal reads its level with the todo done.
+    #[test]
+    fn links_that_are_written_in_one_event_reach_their_levels(
+        (first, second) in (0.0f64..0.99, 0.0f64..0.99),
+        (one, two) in (0.001f64..=1.0, 0.001f64..=1.0),
+        today in 2..NOW,
+    ) {
+        let goals = [(GOAL, first, one), (OTHER, second, two)];
+        let todo = id(TODOS[0]);
+        let mut log = two_goals((first, second), flat(0.0));
+        let when = common::at(today, 12, 0);
+        let levels: Vec<f64> = goals
+            .iter()
+            .map(|(_, from, rise)| from + (1.0 - from) * rise)
+            .collect();
+        let effects = reading_on(today, &chain_of(&log), |rows, stores| {
+            let now = fpl::instant_of(when);
+            let (_, effects) = work::open_todo(rows, now, &todo)?;
+            let links = goals
+                .iter()
+                .zip(&levels)
+                .map(|((goal, ..), level)| {
+                    let link = Link { goal: id(goal), done: a_level(*level), missed: None };
+                    work::checked_share(rows, stores, now, &todo, link)
+                })
+                .collect::<Result<_, _>>()?;
+            work::linked(&todo, effects.clone(), None, links)
+        });
+        let effects = effects.map_err(|refused| TestCaseError::fail(refused.to_string()))?;
+        log.push(mk_effects_revised(TODOS[0], when, "ada", effects, "").expect("valid"));
+        log.push(mk_completed(TODOS[0], when, "ada", "").expect("valid"));
+        let plan = plan_on(today, &chain_of(&log));
+        for ((goal, ..), level) in goals.iter().zip(levels) {
+            let read = plan.level(&located(goal)).expect("the goal counts");
+            prop_assert!((read - level).abs() < 1e-9, "{goal}: {read} != {level}");
+        }
+    }
+
+    /// The removal of the moves of some goals commutes with a link of another
+    /// goal. Where the effects with all their moves refuse the link because a
+    /// removed goal has no missed level, the two sides can differ.
+    #[test]
+    fn removing_goals_commutes_with_a_link_of_another_goal(
+        effects in an_effects(),
+        removed in some_goals(),
+        share in a_share(),
+        missed in prop::option::of(0.0f64..=1.0),
+        stated in prop::option::of(1..NOW),
+    ) {
+        // No generator of effects moves `ledger`, so it is never removed.
+        let link = Link {
+            goal: id(GOAL),
+            done: Share::new(share).expect("a share in (0, 1]"),
+            missed: missed.map(a_level),
+        };
+        let todo = id("todo");
+        let link_into = |effects| {
+            work::linked(&todo, effects, stated.map(deadline), vec![link.clone()])
+        };
+        let linked_first = link_into(effects.clone()).map(|linked| linked.without_goals(&removed));
+        let removed_first = link_into(effects.without_goals(&removed));
+        match linked_first {
+            Err(Refused::NoMissed { goal, .. }) if removed.contains(&goal) => {}
+            linked_first => prop_assert_eq!(removed_first, linked_first),
+        }
+    }
+
+    /// The effects without their moves of some goals move the other goals as
+    /// before, and they keep their deadline.
+    #[test]
+    fn effects_without_goals_move_the_other_goals(
+        effects in an_effects(),
+        removed in some_goals(),
+    ) {
+        let without = effects.clone().without_goals(&removed);
+        let kept: Vec<&TodoId> = effects
+            .situations()
+            .into_iter()
+            .filter(|goal| !removed.contains(goal))
+            .collect();
+        prop_assert_eq!(without.situations(), kept);
+        match (&effects, &without) {
+            (Effects::Open { moves }, Effects::Open { moves: left }) => {
+                prop_assert!(left.iter().all(|(goal, kept)| moves.get(goal) == Some(kept)));
+            }
+            (
+                Effects::Due { deadline, moves },
+                Effects::Due { deadline: kept, moves: left },
+            ) => {
+                prop_assert_eq!(deadline, kept);
+                prop_assert!(left.iter().all(|(goal, kept)| moves.get(goal) == Some(kept)));
+            }
+            (Effects::Open { .. }, Effects::Due { .. })
+            | (Effects::Due { .. }, Effects::Open { .. }) => {
+                prop_assert!(false, "{effects:?} became {without:?}");
+            }
+        }
+    }
+
+    /// The effects without a deadline keep, for each goal, what the todo does
+    /// for it once it is done. Effects that have no deadline do not change,
+    /// so the edit twice is the edit once.
+    #[test]
+    fn effects_without_a_deadline_keep_what_the_todo_does_once_done(effects in an_effects()) {
+        let without = effects.clone().without_deadline();
+        prop_assert_eq!(without.situations(), effects.situations());
+        prop_assert_eq!(&without.clone().without_deadline(), &without);
+        match (effects, without) {
+            (effects @ Effects::Open { .. }, without) => prop_assert_eq!(effects, without),
+            (Effects::Due { moves, .. }, Effects::Open { moves: left }) => {
+                for (goal, outcome) in moves {
+                    prop_assert_eq!(left.get(&goal), Some(&outcome.done()));
+                }
+            }
+            (Effects::Due { .. }, without @ Effects::Due { .. }) => {
+                prop_assert!(false, "{without:?} has a deadline");
+            }
         }
     }
 }

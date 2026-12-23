@@ -8,6 +8,17 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the parts of a link
+
+- **A writer of several links can use the checks of one link.**
+  `work::checked_share` gives a link with its level as a share, with each
+  refusal that concerns one link. `work::open_todo` gives an open todo with
+  its one value of effects. `work::link` is built from the two, and its
+  behaviour does not change.
+- **Two edits of effects.** `Effects::without_goals` removes the moves of
+  some goals. `Effects::without_deadline` removes the deadline, and each goal
+  keeps what the todo does for it once it is done.
+
 ## [0.14.0] - 2026-12-22
 
 This release holds the changes of the pull requests #223 to #254. A plan

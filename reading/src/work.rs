@@ -217,54 +217,70 @@ pub fn linked(
     })
 }
 
-/// The events that write the link `link` of the todo `todo`, read at `at`:
-/// the effects of the todo with the link, and the end of the todo's function
-/// where it is [`spent`]. The effects then hold the deadline of the todo. The
-/// goal reads the level of the link when the todo is done at `at`.
+/// The row of the todo `key`.
+fn row<'a, P: Payload>(
+    rows: &'a [Entry<TodoEvent<P>>],
+    key: &TodoId,
+) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
+    rows.iter()
+        .find(|entry| entry.key == *key)
+        .ok_or_else(|| Refused::NoSuchTodo(key.clone()))
+}
+
+/// Refuses the todo of `entry` where it is a group at `now`.
+fn not_a_group<P: Payload>(entry: &Entry<TodoEvent<P>>, now: Instant) -> Result<(), Refused> {
+    match Function::of(entry.spec(), now) {
+        Function::Parts => Err(Refused::Parts(entry.key.clone())),
+        Function::Open | Function::Due(_) | Function::More => Ok(()),
+    }
+}
+
+/// The open todo `todo` of `rows`, with the effects that are in force for it.
 ///
 /// # Errors
 ///
-/// A todo or a goal that `rows` do not hold, a link from a todo to itself, a
-/// link from a group or to one, a todo that is not open or whose deadline
-/// passed, two effects in force, a level that no share gives, a missed level
-/// above the done level, and each refusal of [`linked`].
-pub fn link<P: Payload>(
-    rows: &[Entry<TodoEvent<P>>],
-    against: &Stores,
-    at: Datetime,
-    actor: &str,
-    note: &str,
+/// A todo that `rows` do not hold, a group, a todo that is not open, and two
+/// effects in force.
+pub fn open_todo<'a, P: Payload>(
+    rows: &'a [Entry<TodoEvent<P>>],
+    now: Instant,
     todo: &TodoId,
-    link: Link<Level>,
-) -> Result<Vec<TodoEvent<P>>, Refused> {
-    let now = instant_of(at);
-    let find = |key: &TodoId| {
-        rows.iter()
-            .find(|entry| entry.key == *key)
-            .ok_or_else(|| Refused::NoSuchTodo(key.clone()))
-    };
-    let (entry, goal) = (find(todo)?, find(&link.goal)?);
-    if entry.key == goal.key {
-        return Err(Refused::Itself(todo.clone()));
-    }
-    for end in [entry, goal] {
-        if Function::of(end.spec(), now) == Function::Parts {
-            return Err(Refused::Parts(end.key.clone()));
-        }
-    }
+) -> Result<(&'a Entry<TodoEvent<P>>, &'a Effects), Refused> {
+    let entry = row(rows, todo)?;
+    not_a_group(entry, now)?;
     if !entry.is_open() {
         return Err(Refused::NotOpen(todo.clone()));
     }
     let [effects] = &entry.reading.effects[..] else {
         return Err(Refused::Conflict(todo.clone()));
     };
-    let spent = spent(rows, entry, now);
-    let deadline = match (Function::of(entry.spec(), now), effects) {
-        (Function::Due(end), Effects::Open { .. }) => Some(datetime_of(end)?),
-        (Function::Due(end), Effects::Due { .. }) if spent => Some(datetime_of(end)?),
-        (Function::Due(_), Effects::Due { .. })
-        | (Function::Open | Function::Parts | Function::More, _) => None,
-    };
+    Ok((entry, effects))
+}
+
+/// The link `link` of the todo `todo` at `now`, with its level as the share
+/// that gives that level when the todo is done at `now`. The share does not
+/// depend on the other links of the todo, so a writer of several links takes
+/// each share from the same `rows`, and gives all of them to [`linked`].
+///
+/// # Errors
+///
+/// A todo or a goal that `rows` do not hold, a link from a todo to itself, a
+/// link from a group or to one, a todo that is not open, two effects in force,
+/// a missed level above the done level, and a level that no share gives.
+pub fn checked_share<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    against: &Stores,
+    now: Instant,
+    todo: &TodoId,
+    link: Link<Level>,
+) -> Result<Link<Share>, Refused> {
+    let (entry, goal) = (row(rows, todo)?, row(rows, &link.goal)?);
+    if entry.key == goal.key {
+        return Err(Refused::Itself(todo.clone()));
+    }
+    not_a_group(entry, now)?;
+    not_a_group(goal, now)?;
+    open_todo(rows, now, todo)?;
     let done = link.done;
     if let Some(missed) = link.missed.filter(|missed| *missed > done) {
         let goal = link.goal;
@@ -283,10 +299,40 @@ pub fn link<P: Payload>(
             },
             Unshared::Refused(error) => Refused::Fpl(error),
         })?;
-    let link = Link {
+    Ok(Link {
         goal: link.goal,
         done: share,
         missed: link.missed,
+    })
+}
+
+/// The events that write the link `link` of the todo `todo`, read at `at`:
+/// the effects of the todo with the link, and the end of the todo's function
+/// where it is [`spent`]. The effects then hold the deadline of the todo. The
+/// goal reads the level of the link when the todo is done at `at`.
+///
+/// # Errors
+///
+/// Each refusal of [`checked_share`] and of [`linked`], and a todo whose
+/// deadline passed.
+pub fn link<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    against: &Stores,
+    at: Datetime,
+    actor: &str,
+    note: &str,
+    todo: &TodoId,
+    link: Link<Level>,
+) -> Result<Vec<TodoEvent<P>>, Refused> {
+    let now = instant_of(at);
+    let link = checked_share(rows, against, now, todo, link)?;
+    let (entry, effects) = open_todo(rows, now, todo)?;
+    let spent = spent(rows, entry, now);
+    let deadline = match (Function::of(entry.spec(), now), effects) {
+        (Function::Due(end), Effects::Open { .. }) => Some(datetime_of(end)?),
+        (Function::Due(end), Effects::Due { .. }) if spent => Some(datetime_of(end)?),
+        (Function::Due(_), Effects::Due { .. })
+        | (Function::Open | Function::Parts | Function::More, _) => None,
     };
     let effects = linked(todo, effects.clone(), deadline, vec![link])?;
     match effects {
