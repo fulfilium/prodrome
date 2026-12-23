@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 and 13 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 15 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -39,6 +39,7 @@ todo.
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 | Any of these, with an entry that two copies revised apart | 14 |
+| Any of these, with a todo without a spec whose later record dropped every item | 15 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -52,6 +53,7 @@ A program that links the library also reads these entries:
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
+| Any version that calls `History::moment` | 15 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entry 13.
@@ -667,6 +669,47 @@ calls:
 | `kind.as_str()` | `kind.to_string()` |
 | `Json::register` gives a `&str` | it gives a `Cow<str>` |
 | a `match` on `Kind` with four arms | a fifth arm, `Kind::Entry(id)` |
+
+## 15. A checklist that was taken away stops counting
+
+**What changed.** Take a todo that has no spec of its own. One of its records
+holds a checklist, and a later record holds no item. From that record on, no
+record in force states a demand. An earlier build priced the todo by the
+items of its first checklist. The new build prices it `∅`, and the function of
+the todo has a piece `Absent()` there. No stored byte changes, so no store
+needs a move.
+
+**What an old store reads as.** Take a todo `docs` with three open items,
+which a later record replaced with no item. An earlier build lists it at
+`0.500`. The new build lists it at `∅`:
+
+```console
+$ prodrome list --at 2026-12-04T00:00:00
+1 open at 2026-12-04T00:00:00 — standing behind every writer
+  ∅    docs  Write the docs
+```
+
+When two copies each wrote a record of one todo, and neither saw the other,
+and only one of the two records holds an item, the function is a `Least` over
+both, with `Absent()` among its terms. Its price is the price of the
+checklist, as before.
+
+**What you decide.** If the todo asks for nothing, you have nothing to do. If
+it must have a price again, state one. The command line writes no checklist,
+so give it a priority:
+
+```console
+$ prodrome revise docs --priority 40 --actor ada --at 2026-12-05T09:00:00
+$ prodrome list --at 2026-12-06T00:00:00
+1 open at 2026-12-06T00:00:00 — standing behind every writer
+0.400  docs  Write the docs
+```
+
+A program that writes records can write a record with the items again instead.
+
+**What a program changes.** `History::moment(now, first, head)` of
+`prodrome-reading` is `History::moment(now, first)`. Remove the third
+argument.
 
 ## What did not break
 
