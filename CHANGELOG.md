@@ -8,13 +8,25 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Fixed: a missing object no longer hides a wrong date
+
+- **`verify` reports `dated` over the history, whatever else is damaged.**
+  Before, one missing or damaged parent anywhere in the store hid every
+  `dated` finding. A store with such a parent can now show `dated` findings
+  that it did not show before. `below` reads the same history, so neither
+  rule reports a member of a group that the store does not hold whole. No
+  stored byte changes.
+- **`SPEC.md` names the characters of white space** (§4): the 25 characters
+  with the Unicode property `White_Space`. The Rust reads this set already.
+  The Haskell program in `conformance/haskell/` now reads it too.
+
 ### Changed: the SPEC answers the questions of a second author
 
 - **`SPEC.md` states the rules that a second author had to guess.** Among them
   are the bounds and the defaults of each field, the rules of `verify` outside
   the history, the definition of a loop at an instant, and the instants at which
   a window is sampled. The members of a group are distinct todos.
-  `conformance/haskell/QUESTIONS.md` holds the seven questions that stay open.
+  `conformance/haskell/QUESTIONS.md` holds the questions that stay open.
   No stored byte and no answer of the library changes.
 
 ### Changed: a page takes a stranger's texts without names

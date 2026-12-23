@@ -50,7 +50,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (3, 50), (5, 5768), (6, 5093), (7, 2065), (9, 7179)]
+seeds = [(1, 4674), (3, 50), (5, 5768), (7, 2065), (9, 7179)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -96,7 +96,6 @@ against prodrome directory s = do
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
       , (3, ["price", "level"], loops (asked s))
       , (5, ["conflicts"], any (any (isEntry . fst) . conflicting) rows)
-      , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
       , (7, ["price", "level"], any loops (0 : instants))
       , (9, ["price", "level"], or [decays [] n | e <- rows, let n = node e, not (isDecay (functionOf stores n))]) ]
     -- Whether the function of a todo reads as a decay that ended: a reference

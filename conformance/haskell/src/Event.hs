@@ -116,7 +116,10 @@ noteOn = only "Note" (Note <$> field "on" (word [(site, site) | site <- sites]) 
 
 -- | A text that holds more than white space.
 unblank :: Form Text
-unblank = refine text (\s -> if T.null (T.strip s) then Just "must not be blank" else Nothing)
+unblank = refine text (\s -> if T.all (`elem` whiteSpace) s then Just "must not be blank" else Nothing)
+  -- The characters of the Unicode property White_Space (SPEC §4).
+  where whiteSpace = ['\x9' .. '\xD'] ++ ['\x20', '\x85', '\xA0', '\x1680'] ++ ['\x2000' .. '\x200A']
+          ++ ['\x2028', '\x2029', '\x202F', '\x205F', '\x3000']
 
 -- | The empty text, or a text that the form admits.
 blankOr :: Form Text -> Form Text
