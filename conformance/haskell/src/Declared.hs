@@ -149,8 +149,6 @@ declared d = Schema
       b : _ -> Just ("must be at least " <> render b <> ", got " <> render x))
     textsIn = \case Str s -> [s]; Tuple xs -> concatMap textsIn xs; _ -> []
 
-constructorOf :: Literal -> Text
-constructorOf = \case Apply name _ -> name; _ -> ""
 
 valueAt :: Text -> Literal -> Literal
 valueAt f = \case Apply _ args -> fromMaybe None (lookup (Just f) args); _ -> None

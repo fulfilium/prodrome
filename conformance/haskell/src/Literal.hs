@@ -3,7 +3,7 @@
 -- A 'Literal' is the abstract value of one expression. 'render' is its
 -- canonical print, and 'parse' reads each expression of the grammar.
 module Literal
-  ( Literal (..), Arg, Time, Span, Why
+  ( Literal (..), Arg, Time, Span, Why, constructorOf, mentions
   , render, renderFloat, parse, nesting
   , printable, printableDigest, sha256
   , fromCivil, civil, second, hour, day, hex
@@ -44,6 +44,17 @@ data Literal
 
 -- | An argument, with its keyword when it has one. A print has every keyword.
 type Arg = (Maybe Text, Literal)
+
+-- | The name of the constructor of a literal, empty where it has none.
+constructorOf :: Literal -> Text
+constructorOf = \case Apply name _ -> name; _ -> ""
+
+-- | Whether a literal holds a constructor.
+mentions :: Text -> Literal -> Bool
+mentions name = \case
+  Apply name' args -> name == name' || any (mentions name . snd) args
+  Tuple xs -> any (mentions name) xs
+  _ -> False
 
 second, hour, day :: Span
 second = 1000000

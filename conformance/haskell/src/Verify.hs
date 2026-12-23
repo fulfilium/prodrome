@@ -112,9 +112,10 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
       KeyAdded g _ _ -> strange n g
       KeyRevoked g ds _ _ -> strange n g ++ concatMap (crossing n g) ds
       _ -> []
-    strange n g = case M.lookup g dag of
-      Just (Genesis {}) -> []
-      _ -> [finding "stranger" [n, g] ["object ", n, " names genesis ", g, ", which the store does not hold as a genesis (SPEC §3)"]]
+    -- The first root of the legacy envelopes is the genesis of their prodrome.
+    strange n g =
+      [ finding "stranger" [n, g] ["object ", n, " names genesis ", g, ", which the store does not hold as a genesis (SPEC §3)"]
+      | root g /= Just g ]
     crossing n g p =
       [ finding "crossing" [n, p] ["object ", n, " rests on ", p, ", of another genesis (SPEC §3)"]
       | Just o <- [M.lookup p dag], not (legacy o), root p /= Just g ]

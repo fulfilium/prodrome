@@ -1,6 +1,6 @@
 -- | @folds.py@ (SPEC §6.1 to §6.5), and the readings of the effects and of
 -- the entries: @effects.py@ and @entries.py@.
-module Folds (folds, effectsFile, entriesFile, group, chain, boundRow) where
+module Folds (folds, effectsFile, entriesFile, group, chain, boundRow, as) where
 
 import qualified Data.Map as M
 import Data.List (nub, sort)

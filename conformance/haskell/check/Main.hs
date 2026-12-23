@@ -15,24 +15,36 @@ import System.FilePath ((</>))
 
 import Hashes
 import Literal
+import Changes
 import Dags
 import Ed25519 (verifies)
 import Object (asHex)
 import Declareds
 import Findings
 import Folds
+import Husks
+import Terms
 import Vector
 
--- | Each vector file, and its check.
-files :: [(FilePath, Literal -> Check)]
-files =
+-- | Each vector file, and its check. The stores of @change.py@ start from those
+-- of @dag.py@.
+files :: Either Why Literal -> [(FilePath, Literal -> Check)]
+files dagFile =
   [ ("hash.py", hashes)
   , ("dag.py", dags)
+  , ("change.py", \file -> check "dag.py" dagFile (`changes` file))
+  , ("husk.py", huskFile)
   , ("folds.py", folds)
   , ("effects.py", effectsFile)
   , ("entries.py", entriesFile)
   , ("declared_term.py", declaredTerms)
   , ("finding.py", findings)
+  , ("fpl.py", fpl)
+  , ("absent/fpl.py", fpl)
+  , ("axis.py", axisFile)
+  , ("recur.py", recurs)
+  , ("series.py", seriesFile)
+  , ("absent/series.py", seriesFile)
   ]
 
 main :: IO ()
@@ -41,7 +53,8 @@ main = getArgs >>= \case
     unless (printableDigest == "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595") $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
-    bad <- forM [f | f <- files, null chosen || fst f `elem` chosen] $ \(path, run) -> do
+    dagFile <- load (directory </> "dag.py")
+    bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] $ \(path, run) -> do
       outcomes <- either (\why -> check (T.pack path) (Left why) id) run <$> load (directory </> path)
       let failures = failing outcomes
       Utf8.putStrLn (T.pack (path ++ ": " ++ show (length outcomes) ++ " comparisons, " ++ show (length failures) ++ " differ"))
