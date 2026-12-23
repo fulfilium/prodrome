@@ -3032,6 +3032,18 @@ recur apply after all the events: with `R` the product of
 `factor(c, φ, f(t))` over the links whose action recurs, the level is
 `max(0, 1 − (1 − L) · R)`.
 
+The ACCOUNT of the level of a situation at `t`, under the empty plan, is
+this fold with its intermediate values. It holds the instant `J(s)`, the
+reading `b(t)`, and each step that changed the level, in the order in which
+the fold applies them. A step names its action, its cause and the level after
+it. The causes are three: the action was done at an instant, the deadline of
+the action passed at an instant, or the action recurs and its factor applies.
+The factors of the actions that recur apply as their running product, so the
+last of their levels is the level with `R`. The level of the account is the
+level after its last step, or `b(t)` where it has no step, and it is the level
+of `s` at `t` (law 257). The account of a group holds the level of the group
+and the account of each member that has one.
+
 A person says a link as a LEVEL and not as a share. The writer of the link turns
 the level `D` into the share once, at the write. With `L` the level that `s`
 has now without the action `a`, and `φ` as above, the share is
@@ -3307,7 +3319,7 @@ A jump of a situation's level has a knot on each side in both cases (law
 objective that `Plan::level` reads.
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250 and 256.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256 and 257.
 
 ## 8. Types an implementation must have
 
@@ -6454,6 +6466,12 @@ events the verb `migrate-work` appends.
     situation that the tree reads at the instant of the reading has a knot on
     each side, also where the series is sampled.
     `plan_laws.rs::law_256_the_knots_of_a_reading_are_the_reading`.
+
+257. **An account ends at the level.** For each todo and each group of a set,
+    the level of its account (§7.6) is the level that the plan of the set
+    reads for it, and neither has a level where the plan has none. The account
+    of a group holds the account that each member has alone.
+    `plan_groups.rs::law_257_an_account_ends_at_the_level`.
 
 ## 10. Non-goals
 

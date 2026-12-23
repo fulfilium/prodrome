@@ -810,3 +810,26 @@ with the likelihood 0.3.
   which is inside `[0.62526, 1 / 0.60642]`.
 
 The test `plan_laws::the_worked_example_of_a_cost` pins these numbers.
+
+## 13. The account of a level
+
+A program can ask why the level of a todo is what it is.
+`Plan::account_with` answers with the reading of the course of a situation,
+and then each action that was done, was missed or recurs and changed the
+level, with the level after it. The account of a group holds the account of
+each member.
+
+1. **Meaning.** The level is the last value of a fold over the events since
+   the judgment. The account is the same fold with its intermediate values.
+2. **Already there.** The fold has the order of the events. The branch that
+   makes an event knows its action and its cause, so the event carries both.
+3. **Law.** For each todo and each group, the level of the account is the
+   level that the plan reads (law 257).
+4. **By construction.** One function, `after` in `fpl/src/timeline.rs`, applies
+   the events and the factors. The level passes it an observer that does
+   nothing and allocates no list of steps. The account passes it an observer
+   that keeps the steps that change the level. A change to the order or to a
+   step changes both.
+5. **What goes.** The second copy of the last step of the level, the
+   `match recurring(&gifts)` after the call of `after` in `Timeline::level`.
+   The history before now has no factors, so `Timeline::new` passes none.
