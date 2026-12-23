@@ -28,7 +28,7 @@ use prodrome_data::instant::FplError;
 use prodrome_fpl::breaks::Series;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
-pub use prodrome_fpl::plan::{Gap, Step, Unshared};
+pub use prodrome_fpl::plan::{Account, Cause, Gap, Happened, Step, Unshared};
 use prodrome_term::fpl::mk_absent;
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{Effects, Level, Share, TodoEvent, TodoId};
@@ -65,6 +65,40 @@ pub enum Root {
     /// Two or more groups that no group names, sorted. A plan needs one of
     /// them to name the others.
     Several(Vec<TodoId>),
+}
+
+/// How the plan came to the level of one todo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Accounted<K> {
+    /// The todo is not a group: the reading of its function, and then each
+    /// todo that changed the level.
+    Todo(Account<K>),
+    /// The todo is a group: its level, and the account of each member that
+    /// counts, in the order of the edges.
+    Group {
+        level: Option<f64>,
+        members: Vec<(K, Accounted<K>)>,
+    },
+}
+
+impl<K> Accounted<K> {
+    /// The level that the account is of.
+    #[must_use]
+    pub fn level(&self) -> Option<f64> {
+        match self {
+            Accounted::Todo(account) => account.level(),
+            Accounted::Group { level, .. } => *level,
+        }
+    }
+
+    /// Whether a todo changed the level of this todo, or of a member.
+    #[must_use]
+    pub fn moved(&self) -> bool {
+        match self {
+            Accounted::Todo(account) => !account.steps.is_empty(),
+            Accounted::Group { members, .. } => members.iter().any(|(_, member)| member.moved()),
+        }
+    }
 }
 
 /// A group, with each member below it: a todo that is not a group, or a
@@ -350,6 +384,25 @@ impl Plan {
         World::of(set, now, moves, against)?.into_plan(BTreeMap::new())
     }
 
+    /// The account of the level of the todo `at` of `set`: its level is
+    /// [`Plan::level`]. The level of a group is the mean over [`Plan::shape`]
+    /// of the levels of its members, so its account holds theirs. `None`
+    /// where `set` holds no todo at `at` that counts.
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`].
+    pub fn account_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        at: &Located,
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+    ) -> Result<Option<Accounted<Located>>, FplError> {
+        let world = World::of(set, now, moves, against)?;
+        world.account(&shape(&world.groups, at, &mut Vec::new()))
+    }
+
     /// The group of `store` that no group of `store` names.
     #[must_use]
     pub fn root(&self, store: &Prodrome) -> Root {
@@ -498,15 +551,49 @@ impl<'a> World<'a> {
         Ok(self.state.situated.values().cloned().zip(gaps).collect())
     }
 
+    /// The level of the todo `at` at the instant of the plan: the reading of
+    /// the tree below it.
+    fn level(&self, at: &Located) -> Result<Option<f64>, FplError> {
+        let tree = self.tree_of(at)?;
+        let none = kernel::Plan::new();
+        Ok(self
+            .objective(&tree, &self.state.actions)
+            .reading(&none, self.now))
+    }
+
+    /// The account of the level of the top of `shape`, `None` where that does
+    /// not count. It accounts for the todos of `shape` alone.
+    fn account(&self, shape: &Shape) -> Result<Option<Accounted<Located>>, FplError> {
+        Ok(match shape {
+            Shape::Leaf(at) => {
+                let tree = self.tree_of(at)?;
+                self.objective(&tree, &self.state.actions)
+                    .account(&key_of(at), self.now)
+                    .map(|account| account.try_map(located_of))
+                    .transpose()?
+                    .map(Accounted::Todo)
+            }
+            Shape::Group { at, members, .. } => {
+                let mut counted = Vec::new();
+                for member in members {
+                    if let (Some(at), Some(account)) = (member.at(), self.account(member)?) {
+                        counted.push((at.clone(), account));
+                    }
+                }
+                Some(Accounted::Group {
+                    level: self.level(at)?,
+                    members: counted,
+                })
+            }
+            Shape::Loop(_) | Shape::Lacking(_) => None,
+        })
+    }
+
     fn into_plan(self, prices: BTreeMap<Located, f64>) -> Result<Plan, FplError> {
         let none = kernel::Plan::new();
         let mut levels = BTreeMap::new();
         for at in self.state.situated.values().chain(self.groups.nodes()) {
-            let tree = self.tree_of(at)?;
-            let level = self
-                .objective(&tree, &self.state.actions)
-                .reading(&none, self.now);
-            levels.extend(level.map(|level| (at.clone(), level)));
+            levels.extend(self.level(at)?.map(|level| (at.clone(), level)));
         }
         let mut readings = BTreeMap::new();
         for at in self.groups.nodes() {
@@ -551,4 +638,9 @@ fn shape(groups: &Groups, at: &Located, path: &mut Vec<Located>) -> Shape {
 /// The key that the kernel names the todo `at` by.
 fn key_of(at: &Located) -> kernel::Key {
     kernel::Key::new(at.0.clone(), at.1.as_str())
+}
+
+/// The todo that the kernel names `key`: the inverse of [`key_of`].
+fn located_of(key: kernel::Key) -> Result<Located, FplError> {
+    Ok((key.prodrome, TodoId::new(key.key)?))
 }

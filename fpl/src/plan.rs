@@ -32,6 +32,7 @@ use crate::node::{Node, Prodrome};
 pub use crate::share::Unshared;
 pub use crate::shortfall::{factor, level as linked_level, share};
 use crate::timeline::Timeline;
+pub use crate::timeline::{Account, Cause, Happened};
 pub use crate::translate::translate;
 pub use crate::world::{Holds, World};
 pub use prodrome_data::level::{Level, Likelihood, Share};
@@ -275,6 +276,13 @@ impl Objective<'_> {
             let holds = world.holds(mover.key, mover.done.likelihood);
             timeline.gift(mover, plan.get(mover.key).copied().filter(|_| holds))
         })
+    }
+
+    /// How [`Objective::level`] at `at` came about, under the empty plan.
+    /// `None` where `situation` is not one of `self.situations`.
+    #[must_use]
+    pub fn account(&self, situation: &Key, at: Instant) -> Option<Account<Key>> {
+        Some(Timeline::new(self, situation, at)?.account())
     }
 
     /// The environment that the course of the todo `key` reads against.

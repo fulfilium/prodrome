@@ -76,28 +76,114 @@ impl Change {
 /// An event of the history or of a plan.
 pub(crate) type Event = (Instant, Change);
 
-/// The order of time, and of the changes of one instant.
-fn in_order(events: &mut [Event]) {
+/// The order of time, and of the changes of one instant. Events that are equal
+/// keep the order in which they are given.
+fn in_order<T>(events: &mut [(Event, T)]) {
     // Each number of a change is finite, so each two events have an order.
-    events.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
 }
 
-/// The level after `events` from the level `before`, in the order of time.
-fn after(before: Option<f64>, mut events: Vec<Event>) -> Option<f64> {
+/// The one fold of the level. It starts from `before` and applies `events` in
+/// the order of time. It then applies `states`, the factors of the actions that
+/// recur, to the result as one product. `see` gets the tag of each item and the
+/// level after it, and the last of those levels is the result.
+fn after<T>(
+    before: Option<f64>,
+    mut events: Vec<(Event, T)>,
+    states: impl Iterator<Item = (f64, T)>,
+    mut see: impl FnMut(T, Option<f64>),
+) -> Option<f64> {
     in_order(&mut events);
-    events
+    let once = events
         .into_iter()
-        .fold(before, |level, (_, change)| change.apply(level))
+        .fold(before, |level, ((_, change), tag)| {
+            let level = change.apply(level);
+            see(tag, level);
+            level
+        });
+    let mut product = 1.0;
+    states.fold(once, |_, (factor, tag)| {
+        product *= factor;
+        let level = Change::Times(product).apply(once);
+        see(tag, level);
+        level
+    })
 }
 
-/// An event, and the first instant at which the level counts it: the instant
-/// of the event, or the instant after a deadline that passes.
-pub(crate) struct Happening {
+/// How the level of a situation came about: the reading of its course, and then
+/// each step that changed the level, in the order of [`Objective::level`]. `K`
+/// names the action of a step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Account<K> {
+    /// The instant of the latest judgment ([`Anchors`](crate::plan::Anchors)).
+    pub judged: Option<Instant>,
+    /// The reading of the course at the instant of the account. It is not the
+    /// reading at the judgment: a function that falls has moved since then.
+    /// The steps start from this reading.
+    pub from: Option<f64>,
+    pub steps: Vec<Happened<K>>,
+}
+
+/// One change of the level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Happened<K> {
+    /// The action that changed the level.
+    pub by: K,
+    pub cause: Cause,
+    /// The level after the step.
+    pub level: Option<f64>,
+}
+
+/// What made a step of an [`Account`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// The action was done at the instant.
+    Done(Instant),
+    /// The deadline passed at the instant, and the action was not done.
+    Missed(Instant),
+    /// The action recurs: its factor is a state at the instant of the account.
+    Recurs,
+}
+
+impl<K> Account<K> {
+    /// The level that the account explains.
+    #[must_use]
+    pub fn level(&self) -> Option<f64> {
+        self.steps.last().map_or(self.from, |step| step.level)
+    }
+
+    /// The account with each action named by `name`. No step is left out.
+    ///
+    /// # Errors
+    ///
+    /// The first refusal of `name`.
+    pub fn try_map<L, E>(self, mut name: impl FnMut(K) -> Result<L, E>) -> Result<Account<L>, E> {
+        let steps = self.steps.into_iter().map(|step| {
+            Ok(Happened {
+                by: name(step.by)?,
+                cause: step.cause,
+                level: step.level,
+            })
+        });
+        Ok(Account {
+            judged: self.judged,
+            from: self.from,
+            steps: steps.collect::<Result<_, E>>()?,
+        })
+    }
+}
+
+/// An event of the action `by`, its cause, and the first instant at which the
+/// level counts it: the instant of the event, or the instant after a deadline
+/// that passes.
+pub(crate) struct Happening<'o> {
     pub event: Event,
     pub from: Instant,
+    cause: Cause,
+    by: &'o Key,
 }
 
-impl Happening {
+impl Happening<'_> {
     pub fn instant(&self) -> Instant {
         self.event.0
     }
@@ -191,6 +277,8 @@ pub(crate) struct Timeline<'o> {
     now: Instant,
     at: Instant,
     judged: Option<Instant>,
+    /// The reading of the course at `at`.
+    course: Option<f64>,
     /// The level at `at` where nothing happens from now on, without the
     /// factors of the actions that recur.
     past: Option<f64>,
@@ -208,7 +296,8 @@ impl<'o> Timeline<'o> {
             now: objective.now,
             at,
             judged: anchors.judged.get(situation).copied(),
-            past: course.answer(at, objective.env_of(situation)).reading(),
+            course: course.answer(at, objective.env_of(situation)).reading(),
+            past: None,
             movers: objective
                 .actions
                 .moving(situation)
@@ -231,14 +320,15 @@ impl<'o> Timeline<'o> {
             .iter()
             .filter_map(|mover| timeline.event(mover, None))
             .filter(|(instant, _)| *instant < timeline.now)
+            .map(|event| (event, ()))
             .collect();
-        timeline.past = after(timeline.past, history);
+        timeline.past = after(timeline.course, history, std::iter::empty(), |(), _| {});
         Some(timeline)
     }
 
     /// What `mover` does once, where a plan does it `day` days after now.
     /// What the history holds counts only after the judgment.
-    fn happening(&self, mover: &Mover, day: Option<u32>) -> Option<Happening> {
+    fn happening(&self, mover: &Mover<'o>, day: Option<u32>) -> Option<Happening<'o>> {
         let since = |instant: Instant| self.judged.is_none_or(|judged| judged < instant);
         let Some(done) = mover.action.done_at(mover.fulfillment, self.now, day) else {
             let (deadline, missed) = mover.missed?;
@@ -246,6 +336,8 @@ impl<'o> Timeline<'o> {
                 event: (deadline, Change::AtMost(missed)),
                 // The deadline passes: the level counts it after the deadline.
                 from: advance(deadline, Duration::microseconds(1)),
+                cause: Cause::Missed(deadline),
+                by: mover.key,
             });
         };
         let counts = match mover.fulfillment {
@@ -256,20 +348,34 @@ impl<'o> Timeline<'o> {
         counts.then_some(Happening {
             event: (done, change),
             from: done,
+            cause: Cause::Done(done),
+            by: mover.key,
         })
+    }
+
+    /// What `mover` has done once by `at`, where a plan does it `day` days
+    /// after now.
+    fn counted(&self, mover: &Mover<'o>, day: Option<u32>) -> Option<Happening<'o>> {
+        self.happening(mover, day)
+            .filter(|happening| happening.from <= self.at)
     }
 
     /// What `mover` does once by `at`, and when, where a plan does it `day`
     /// days after now.
-    fn event(&self, mover: &Mover, day: Option<u32>) -> Option<Event> {
-        self.happening(mover, day)
-            .filter(|happening| happening.from <= self.at)
-            .map(|happening| happening.event)
+    fn event(&self, mover: &Mover<'o>, day: Option<u32>) -> Option<Event> {
+        self.counted(mover, day).map(|happening| happening.event)
+    }
+
+    /// The factor of `mover` at `at` where its action recurs, and a plan does
+    /// it `day` days after now.
+    fn factor_of(&self, mover: &Mover, day: Option<u32>) -> Option<f64> {
+        let done = mover.action.done_at(mover.fulfillment, self.now, day);
+        mover.state(self.at, done)
     }
 
     /// What each action that moves the situation does once under `plan`, at
     /// any instant.
-    pub fn happenings<'s>(&'s self, plan: &'s Plan) -> impl Iterator<Item = Happening> + 's {
+    pub fn happenings<'s>(&'s self, plan: &'s Plan) -> impl Iterator<Item = Happening<'o>> + 's {
         self.movers
             .iter()
             .filter_map(|mover| self.happening(mover, plan.get(mover.key).copied()))
@@ -298,30 +404,33 @@ impl<'o> Timeline<'o> {
     /// bends, as a function of that reading: the bends of each change that the
     /// level counts, taken back through the changes before it.
     pub fn bends(&self, plan: &Plan) -> Vec<f64> {
-        let mut events: Vec<Event> = self
+        let mut events: Vec<(Event, ())> = self
             .movers
             .iter()
             .filter_map(|mover| self.event(mover, plan.get(mover.key).copied()))
+            .map(|event| (event, ()))
             .collect();
         in_order(&mut events);
-        events.iter().rev().fold(Vec::new(), |bends, (_, change)| {
-            bends
-                .into_iter()
-                .filter_map(|bend| change.pull(bend))
-                .chain(change.bend())
-                .collect()
-        })
+        events
+            .iter()
+            .rev()
+            .fold(Vec::new(), |bends, ((_, change), ())| {
+                bends
+                    .into_iter()
+                    .filter_map(|bend| change.pull(bend))
+                    .chain(change.bend())
+                    .collect()
+            })
     }
 
     /// What `mover` gives from now on, where a plan does it `day` days after
     /// now.
-    pub fn gift(&self, mover: &Mover, day: Option<u32>) -> Gift {
-        let done = mover.action.done_at(mover.fulfillment, self.now, day);
+    pub fn gift(&self, mover: &Mover<'o>, day: Option<u32>) -> Gift {
         Gift {
             event: self
                 .event(mover, day)
                 .filter(|(instant, _)| *instant >= self.now),
-            state: mover.state(self.at, done),
+            state: self.factor_of(mover, day),
         }
     }
 
@@ -336,13 +445,44 @@ impl<'o> Timeline<'o> {
     /// in the order of time, and then the factors of the actions that recur.
     pub fn level(&self, gift: impl Fn(&Mover<'o>) -> Gift) -> Option<f64> {
         let gifts: Vec<Gift> = self.movers.iter().map(gift).collect();
-        let level = after(
+        let events = gifts.iter().filter_map(|gift| gift.event);
+        after(
             self.past,
-            gifts.iter().filter_map(|gift| gift.event).collect(),
-        );
-        match recurring(&gifts) {
-            None => level,
-            Some(factor) => Change::Times(factor).apply(level),
+            events.map(|event| (event, ())).collect(),
+            gifts.iter().filter_map(|gift| Some((gift.state?, ()))),
+            |(), _| {},
+        )
+    }
+
+    /// The account of the level at `at` where no plan does an action. It folds
+    /// the events of the history and the later ones in one pass.
+    pub fn account(&self) -> Account<Key> {
+        let events = self
+            .movers
+            .iter()
+            .filter_map(|mover| self.counted(mover, None))
+            .map(|happening| (happening.event, (happening.by, happening.cause)))
+            .collect();
+        let states = self.movers.iter().filter_map(|mover| {
+            let factor = self.factor_of(mover, None)?;
+            Some((factor, (mover.key, Cause::Recurs)))
+        });
+        let mut level = self.course;
+        let mut steps = Vec::new();
+        after(self.course, events, states, |(by, cause), next| {
+            if next != level {
+                level = next;
+                steps.push(Happened {
+                    by: by.clone(),
+                    cause,
+                    level,
+                });
+            }
+        });
+        Account {
+            judged: self.judged,
+            from: self.course,
+            steps,
         }
     }
 }
