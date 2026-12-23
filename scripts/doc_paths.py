@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DOCS = ("AGENTS.md", "CONTRIBUTING.md", "README.md", *sorted(map(str, Path("docs").glob("*.md"))))
+DOCS = ("AGENTS.md", "CONTRIBUTING.md", "README.md", *sorted(map(str, Path("docs").glob("**/*.md"))))
 FILE = re.compile(r"[A-Za-z0-9_.\-/]+\.(rs|md|py|toml|nix|yml|yaml|json|sh|lock|typ|html|js)")
 DIRECTORY = re.compile(r"[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*/")
 
