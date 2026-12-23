@@ -15,12 +15,28 @@ constructor's fields never change, in any release.
   the days of the plan, so a loop of references that starts later had no
   effect on a price. A todo that was on a loop at the instant of the plan had
   no price. The todo now reads `∅` at each instant where it is on a loop, it
-  stays in the plan, and it has a price (SPEC §7.6, law 263). The term of a
+  stays in the plan, and it has a price (SPEC §7.6, law 265). The term of a
   todo that recurs is its whole function too. Only the answers of a store
   where a loop or an unknown node exists at some instant change. No stored
-  byte and no vector changes. `docs/UPGRADING.md`, entry 13, shows an example.
+  byte and no vector changes. `docs/UPGRADING.md`, entry 14, shows an example.
 - **`Linked::whole` gives a link as one term.** The term reads at each instant
   what the standing of the link reads there.
+
+### Changed: a page takes a stranger's texts without names
+
+- **Breaking: the constructors of a page for a stranger take a JSON list of
+  texts.** The module computes the name of each text (SPEC §9, law 263). A
+  text that is no object changes no reading. `fromKeeper` takes its rows as
+  before. See `docs/UPGRADING.md`, entry 13.
+- **Breaking: `since` of a page answers `{hold, unsendable, since, excluded}`**,
+  and `since` holds each object as `{hash, text}` (law 264). A page that holds
+  husks can send its sendable part to a stranger.
+- **`Dag::lack` computes what a history tells a side that lists names**, with
+  the new type `Lack`.
+- **Breaking: `Replica::of`, `at`, `composed` and `declared` take an
+  `Opening`.** `of` and `at` cannot fail.
+- **Fixed: one row with an invalid name made every reading of a page refuse,
+  and a false row that came first under a name hid the true row.**
 
 ### Added: a second implementation, in Haskell
 

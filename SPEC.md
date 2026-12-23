@@ -280,7 +280,8 @@ since this grammar has tuples and no mapping.
     name is tampered, as at a schema without husks, and the receipt takes
     nothing. An overlay's flush gives its base its own objects as their
     keeper. A replica in a page reads the objects that the page sends it
-    as a stranger's, unless the page names itself their keeper
+    as a stranger's texts, and computes the name of each (law 263),
+    unless the page names itself their keeper
     (`fromKeeper`): the module cannot know where the page got the bytes,
     and the page can. It reads its own history, when it writes, as its
     keeper's, and a husk's row in its `verify` says `husk: true`. Its
@@ -985,13 +986,22 @@ since this grammar has tuples and no mapping.
 - **A refused object** is an object that a replica holds and that the
   remote it writes to refused. The replica keeps the object, so the person
   who wrote it does not lose it, and it does not believe the object. A
-  replica in a page reads the rows `{hash, text, refused}` that the page
-  sends it, where `refused` holds the remote's words, and a row without it
+  replica in a page whose caller is the keeper of record reads the rows
+  `{hash, text, refused}` that the page sends it, where `refused` holds the remote's words, and a row without it
   is believed. Every reading leaves out each refused object and each object
   that rests on one, as it leaves out a print that is no object (law 44),
   and it names each refused object once, with the remote's words and the
   objects that rest on it (law 201). The page decides which objects the
   remote refused. The replica does not ask the remote.
+- **The sendable part** of a replica is each object of its history that is
+  whole and rests, through parents and deps, only on whole objects. A
+  stranger can check that part and no more. `Dag::lack(theirs)` gives what a
+  replica tells a side that lists the names `theirs`: `hold`, the tips of
+  the sendable part; `unsendable`, each husk and each object that rests on
+  one; and the objects of the sendable part that no listed name is or rests
+  on, parents first. A name that the replica does not hold is passed over.
+  The `since` of a replica in a page answers with these three, and each
+  object as `{hash, text}` (law 264).
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -1825,7 +1835,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    depends on the order of the addresses, except that a store lists its
    addresses in that order (law 136). The WebAssembly class of todos reads
    the list in one call, `Todos.join(addresses, at, untrusted)`, with
-   `addresses` as `[{label, pin, objects}]`. A row's `waits` lists each
+   `addresses` as `[{label, pin, objects}]`, where `objects` is the list of
+   texts that the page fetched from the address. A row's `waits` lists each
    wait of the row as `loaded`, `unheld` (a todo that another listed store
    does not hold) or `elsewhere`. It omits a wait on a missing key of the
    row's own store, because the row's `unlinked` field already reports
@@ -3227,7 +3238,7 @@ commute (law 246).
 
 Each todo that is not a group is a situation. An open todo has its function
 as its course: the course is the link of the todo (§7.2) over the whole time
-axis, and not only the term in force at the instant of the plan (law 263). An
+axis, and not only the term in force at the instant of the plan (law 265). An
 open todo that is on a loop at the instant of the plan is a situation that
 reads `∅` there, so it stays in the plan and it has a price. At any other
 instant of the plan where the todo does not link, its course reads `∅` too. An
@@ -6542,13 +6553,33 @@ change to the wanted order.
     series over the days of the plan, divided by the mean of the second.
     `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
 
-263. **A plan reads the link of a todo at every instant.** Take an open todo
+263. **A stranger's texts are a set.** Take any list of texts, and a replica
+    in a page opened on it as a stranger's. It answers as a replica opened on
+    any reordering of the list with repeats. A text that is no object changes
+    no answer about the history: only `verify` and `excluded` name it, under
+    the hash of its bytes. A lone half of a surrogate pair is one such text.
+    `wasm/exports/src/exchange.rs::law_263_a_strangers_texts_are_a_set`.
+
+264. **An answer brings the sendable part.** Take two replicas `A` and `B`
+    of a history, husks included, and the names that `B` lists: its `hold`
+    and `unsendable` together. What `A`'s `since` answers to these names,
+    joined to `B`, holds what `B` joined with the sendable part of `A`
+    holds (§3). A name that `B` holds keeps its print. The answer of `A` to
+    more names has no more objects. When each side holds the sendable part
+    of the other, neither answer has an object. With no husk, `hold` is the
+    tips and `unsendable` is empty. Two sides that take turns, each of which
+    answers while a message brought an object or it has one for the other,
+    stop.
+    `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
+    `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
+
+265. **A plan reads the link of a todo at every instant.** Take an open todo
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
     value of the term, and `∅` on a loop or where the todo does not link. A
     course with a deadline reads its value at the deadline from then on.
-    `course_laws.rs::law_263_a_plan_reads_the_link_of_a_todo_at_every_instant`,
-    `link_laws.rs::law_263_the_whole_link_reads_the_standing_at_every_instant`.
+    `course_laws.rs::law_265_a_plan_reads_the_link_of_a_todo_at_every_instant`,
+    `link_laws.rs::law_265_the_whole_link_reads_the_standing_at_every_instant`.
 
 ## 10. Non-goals
 

@@ -15,6 +15,7 @@ use prodrome::literal::Datetime;
 use prodrome::store::{HuskObject, MemoryStore, Replica as _, Sender};
 use serde_json::{json, Value};
 
+use crate::Opening;
 use letter::{Field, Id, Letter, LetterVocabulary, Part, Says};
 
 impl crate::Json for Letter {
@@ -81,8 +82,9 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     ])
     .to_string();
 
-    let stranger = crate::Replica::<Letter>::at(LetterVocabulary, &objects, Sender::Stranger)
-        .expect("the shape");
+    let texts = json!([genesis_print, husk]).to_string();
+    let opening = Opening::stranger(&texts).expect("the shape");
+    let stranger = crate::Replica::<Letter>::at(LetterVocabulary, opening);
     let read = stranger.read().expect("reads");
     assert!(
         read.dag.get(&name).is_none(),
@@ -90,8 +92,8 @@ fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     );
     assert!(read.dag.husks().is_empty());
 
-    let mut replica = crate::Replica::<Letter>::at(LetterVocabulary, &objects, Sender::Keeper)
-        .expect("the shape");
+    let opening = Opening::keeper(&objects).expect("the shape");
+    let mut replica = crate::Replica::<Letter>::at(LetterVocabulary, opening);
     let read = replica.read().expect("reads");
     assert!(
         read.dag.husks().contains(&name),

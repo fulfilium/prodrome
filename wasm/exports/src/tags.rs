@@ -119,7 +119,7 @@ mod tests {
     }
 
     fn sent(object: &Envelope<Labelled>) -> Value {
-        json!({ "hash": seal_hash(object).to_hex(), "text": canonical_envelope(object) })
+        json!(canonical_envelope(object))
     }
 
     /// A genesis; on `pr-1`, the label `bug` put on and taken off; and on

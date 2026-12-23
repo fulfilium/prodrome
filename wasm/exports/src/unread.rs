@@ -74,14 +74,11 @@ pub(crate) fn objects(draw: &Draw<Proposal>) -> Vec<(Hash, Envelope<Declared>)> 
 fn replica(objects: &[&(Hash, Envelope<Declared>)]) -> Replica<Declared> {
     let sent: Vec<Value> = objects
         .iter()
-        .map(|(name, object)| json!({ "hash": name.to_hex(), "text": canonical_envelope(object) }))
+        .map(|(_, object)| json!(canonical_envelope(object)))
         .collect();
-    Replica::at(
-        migrated().clone(),
-        &Value::Array(sent).to_string(),
-        crate::Sender::Stranger,
-    )
-    .expect("the shape is right")
+    let opening =
+        crate::Opening::stranger(&Value::Array(sent).to_string()).expect("the shape is right");
+    Replica::at(migrated().clone(), opening)
 }
 
 pub(crate) fn answer(text: Result<String, String>) -> Value {

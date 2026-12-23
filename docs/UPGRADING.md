@@ -7,9 +7,8 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0, and entries 12 and 13 are changes after 0.14.0.
-Where an entry says `main`, read 0.14.0 or a later
-commit.
+are changes after 0.13.0. Entries 12 to 14 are changes after 0.14.0. Where an
+entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
 what a program computes from a store at an instant, such as the price of a
@@ -39,7 +38,7 @@ todo.
 | A commit of `main` from #200 to #212, with a group | 1 to 4, and 11 |
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
-| Any version before entry 13, with a group or effects, where a loop of references or an unknown node exists at some instant | 13, beside the entries of its version |
+| Any version before entry 14, with a group or effects, where a loop of references or an unknown node exists at some instant | 14, beside the entries of its version |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -52,7 +51,10 @@ A program that links the library also reads these entries:
 | A commit of `main` before 0.13.0 | 5 to 9, and 11 |
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
-| Any version before entry 13, and the program prints the prices of a plan | 13, for the stores that entry 13 names |
+| Any version before entry 14, and the program prints the prices of a plan | 14, for the stores that entry 14 names |
+
+A program that calls the WebAssembly module of 0.14.0 or earlier, or
+`prodrome_wasm_exports`, also reads entry 13.
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -595,7 +597,44 @@ call drew.
 |---|---|
 | `Plan::level_series_with(set, at, …)` | `Plan::level_series_with(set, (at, &BTreeSet::new()), …)` |
 
-## 13. A plan reads the whole function of a todo
+## 13. A page takes a stranger's texts without names
+
+**What changed.** A page opens a replica on a stranger's objects with a JSON
+list of texts, and the module computes the name of each text. Before, the page
+sent rows `{hash, text}`. One row with an invalid name made each reading
+refuse, and a false row that came first under a name hid the true row.
+
+No stored byte changes, and no store needs a move. A program changes its calls:
+
+| Before | After |
+|---|---|
+| `new Todos(JSON.stringify(rows))`, and each typed class | `new Todos(JSON.stringify(rows.map(row => row.text)))` |
+| `new Declared(schema, JSON.stringify(rows))` | `new Declared(schema, JSON.stringify(rows.map(row => row.text)))` |
+| `replica.since(tips)` answers `{since: [name], excluded}` | it answers `{hold, unsendable, since: [{hash, text}], excluded}` |
+| `Todos.join([{label, pin, objects: rows}], at, untrusted)` | `objects` is the list of texts |
+| `addresses[i].kept` of `join` can be `null` | it is a list of names |
+| `verify_objects`, `fold`, `registers`, `entries` of `prodrome-wasm` take rows | they take the list of texts |
+| `Replica::of(rows, Sender::Stranger)?` | `Replica::of(Opening::stranger(texts)?)` |
+| `Replica::of(rows, Sender::Keeper)?` | `Replica::of(Opening::keeper(rows)?)` |
+| `Replica::at`, `Replica::composed`, `Replica::declared` | each takes an `Opening` in place of the rows and the sender |
+
+**The answer of `since`.** The argument is the list of names that the other
+side holds, as before. `since` holds the objects to send, each with its text,
+so the caller needs no map from names to texts. `hold` and `unsendable`
+together are the names to send to the other side. The answer holds no husk and
+no object that rests on one.
+
+**Rows with `refused`, and husks.** Only `fromKeeper` reads the rows
+`{hash, text, refused}`. A page that marks what its remote refused, or that
+holds husks, uses `fromKeeper`.
+
+**Do not send the text of a husk to a stranger constructor.** The name of a
+husk is not the hash of its text. A stranger constructor computes another
+name, and reads the text as another object. Before, it left such a row out. A
+program that opens a replica on rows of its own keeper uses `fromKeeper`. A
+program that sends objects to another side sends what `since` answers.
+
+## 14. A plan reads the whole function of a todo
 
 **What changed.** The course of an open todo in a plan is its function at every
 instant. Before, a plan took the term in force at the instant of the reading,

@@ -1,8 +1,8 @@
-//! The commands of entries 10, 11 and 13 of `docs/UPGRADING.md`. Entry 10 runs on a
+//! The commands of entries 10, 11 and 14 of `docs/UPGRADING.md`. Entry 10 runs on a
 //! store that `migrate-links` of an earlier build moved
 //! (`fixtures/links-form/`), entry 11 on a store that the build of release
-//! 0.13.0 wrote with effects (`fixtures/effects-form/`), and entry 13 on a store
-//! with a loop that starts at an instant, which the build before entry 13 wrote
+//! 0.13.0 wrote with effects (`fixtures/effects-form/`), and entry 14 on a store
+//! with a loop that starts at an instant, which the build before entry 14 wrote
 //! (`fixtures/loops-form/`).
 //!
 //! This file holds one test, because the test changes the process's working
@@ -16,10 +16,10 @@ use std::process::Command;
 const PAGE: &str = include_str!("../../docs/UPGRADING.md");
 
 #[test]
-fn every_command_of_entries_10_11_and_13_prints_what_the_page_shows() {
+fn every_command_of_entries_10_11_and_14_prints_what_the_page_shows() {
     check_entry("10", "11. ", "links-form");
     check_entry("11", "12. ", "effects-form");
-    check_entry("13", "What did not break", "loops-form");
+    check_entry("14", "What did not break", "loops-form");
 }
 
 /// Run the commands of the entry `number`, which ends before the heading

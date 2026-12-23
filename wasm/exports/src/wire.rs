@@ -27,6 +27,7 @@
 //! since §6.7 it is `Entry::at`, in the core — one spelling, in one place.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::num::NonZeroU32;
 
 use prodrome::dag::Dag;
@@ -39,6 +40,7 @@ use prodrome::schedule::Schedule;
 use prodrome::schema::Schema;
 use prodrome::sign::PublicKey;
 use prodrome::term::{Bodies, Term};
+use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -75,6 +77,35 @@ impl<'de> Deserialize<'de> for Belief {
 /// never branch on the reason, and an enum whose only observation is its
 /// `Display` is a ceremony with no reader.
 pub type Refusal = String;
+
+/// A text that a stranger sends: the bytes of one JSON string. They are not
+/// UTF-8 where the string holds half of a surrogate pair, which makes it one
+/// more text that is no object.
+pub struct Print(pub(crate) Vec<u8>);
+
+impl<'de> Deserialize<'de> for Print {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Print, D::Error> {
+        struct Bytes;
+        impl Visitor<'_> for Bytes {
+            type Value = Print;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a text")
+            }
+
+            fn visit_bytes<E: de::Error>(self, bytes: &[u8]) -> Result<Print, E> {
+                Ok(Print(bytes.to_vec()))
+            }
+        }
+        // Read as bytes, `serde_json` takes half of a surrogate pair, which
+        // it refuses in a `String`.
+        deserializer.deserialize_bytes(Bytes)
+    }
+}
+
+pub fn parse_prints(json_text: &str) -> Result<Vec<Print>, Refusal> {
+    serde_json::from_str(json_text).map_err(|e| format!("prints: expected a list of texts ({e})"))
+}
 
 pub fn parse_objects(json_text: &str) -> Result<Vec<ObjectIn>, Refusal> {
     serde_json::from_str(json_text).map_err(|e| format!("objects: expected [{{hash, text}}] ({e})"))

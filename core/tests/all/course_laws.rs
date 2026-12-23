@@ -1,5 +1,5 @@
 //! The course of an open todo in a plan is the link of the todo over the
-//! whole time axis (SPEC §7.6, law 263).
+//! whole time axis (SPEC §7.6, law 265).
 //!
 //! The law draws two stores whose todos read each other, with loops and
 //! unknown nodes that exist at some instants only. The todos of the first
@@ -86,13 +86,13 @@ fn instants(drawn: &Drawn, row: &Entry<Event>, now: Instant) -> BTreeSet<Instant
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 263, in a plan: the level that a plan gives an open todo at an
+    /// Law 265, in a plan: the level that a plan gives an open todo at an
     /// instant, with nothing done, is the reading of the link of the todo at
     /// that instant, also where the todo is on a loop or does not link at some
     /// instants only. A todo has a price where it links or is on a loop at the
     /// instant of the plan, and none where it does not link there.
     #[test]
-    fn law_263_a_plan_reads_the_link_of_a_todo_at_every_instant(drawn in a_set_with_loops()) {
+    fn law_265_a_plan_reads_the_link_of_a_todo_at_every_instant(drawn in a_set_with_loops()) {
         let (now, rows, stores) = drawn_rows(&drawn);
         let env = &drawn.member(0).env;
         let moves = Moves::of(&rows);
@@ -143,7 +143,7 @@ enum Shape {
     UnknownThatStarts,
 }
 
-/// The generator of law 263 draws plans in which a todo is on a loop at the
+/// The generator of law 265 draws plans in which a todo is on a loop at the
 /// instant of the plan only, is on a loop at a later instant only, and does
 /// not link at a later instant only. Over 256 draws from a fixed seed, each
 /// occurs at least 20 times.
@@ -224,7 +224,7 @@ fn price(functions: &[(&str, Term)], members: &[&str], key: &str) -> Option<f64>
     plan(functions, members).price(&located(key))
 }
 
-/// Law 263: a loop that starts tomorrow reads `∅` from tomorrow on, so the
+/// Law 265: a loop that starts tomorrow reads `∅` from tomorrow on, so the
 /// prices are those of the store that writes `Absent` in its place.
 #[test]
 fn a_loop_that_starts_tomorrow_reads_no_value_from_tomorrow_on() {
@@ -240,7 +240,7 @@ fn a_loop_that_starts_tomorrow_reads_no_value_from_tomorrow_on() {
     );
 }
 
-/// Law 263: a todo on a loop at the instant of the plan stays in the plan and
+/// Law 265: a todo on a loop at the instant of the plan stays in the plan and
 /// has a price. Once the loop ends, the plan reads its function.
 #[test]
 fn a_todo_on_a_loop_now_has_a_price() {
@@ -255,7 +255,7 @@ fn a_todo_on_a_loop_now_has_a_price() {
     assert!(price < 0.5, "the days after the loop count: {price}");
 }
 
-/// Law 263, for a todo that recurs: the term that a pass renews is the link
+/// Law 265, for a todo that recurs: the term that a pass renews is the link
 /// over the whole time axis, so a loop that starts tomorrow and `Absent` from
 /// tomorrow on give the same prices.
 #[test]
