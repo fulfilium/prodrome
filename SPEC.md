@@ -677,6 +677,19 @@ since this grammar has tuples and no mapping.
   it attests the same down-set. No fold reads a snapshot, and no change
   depends on one. When to write one is
   the host's call.
+  - A replica in a page writes one by `snapshot(genesis)`, which names the
+    genesis as `append` does and answers `{hash, objects}` as `append` does.
+    It is the object that the store on disk writes over the same objects.
+  - After it, the genesis has one tip over all that the writer holds of it, so
+    a side that lists what it holds (`hold`, below) names one object for that
+    genesis (law 265).
+  - A snapshot rests on everything that it is above. Where that holds a husk,
+    the snapshot is unsendable, and `hold` is not shorter.
+  - Where a reader lacks an object beneath a snapshot, the snapshot waits. No
+    change waits with it, since none depends on a snapshot. Only an object
+    whose writer named the snapshot, such as a signature of it, rests on it.
+  - Two writers that were apart and snapshot different sets write two
+    snapshots, and both are tips. The next snapshot rests on both.
 - **`rewrite(store, plan, map, sign)`** moves the objects of a store once, in
   place. An application uses it to move an old stored form to a new form, and
   then deletes the reader of the old form. It names no application type. It
@@ -1636,16 +1649,20 @@ FPL, below. A content record joins whoever wrote it.
 revision of one entry never replaces another entry, even where the writer
 held the other entry. The order of an entry register is discrete, as for the
 registers above, and its reading is its candidates. One candidate is the
-entry as it stands. Two or more candidates are a conflict, which a row shows
-whole. The ENTRIES IN FORCE of a todo are the candidates of its entry
-registers whose `state` is `in_force`, in the order of the ids of the
-entries. A candidate whose `state` is `retired` gives no entry. A retirement
-and a revision of one entry that two writers write over the same heads are
-a conflict: the revision stays in force, and the register names both
-writes. None of the folds of this section reads an entry register, so the
-environment, the specs and the function of a todo do not depend on it. A
-writer that the policy does not bind is a claim, as for the other registers
-(§5).
+entry as it stands. Two or more candidates are a conflict. A row shows
+such a register whole, and its `conflicts` names the register with its
+writes, as for the other registers of a todo. The name of an entry
+register is `entry:` followed by the id of the entry in lowercase hex.
+The names of the other registers are `state`, `spec`, `content` and
+`effects`. The ENTRIES IN FORCE of a todo are the candidates of its
+entry registers whose `state` is `in_force`, in the order of the ids of
+the entries. A candidate whose `state` is `retired` gives no entry. A
+retirement and a revision of one entry that two writers write over the
+same heads are a conflict: the revision stays in force, and the register
+names both writes. None of the folds of this section reads an entry
+register, so the environment, the specs and the function of a todo do
+not depend on it. A writer that the policy does not bind is a claim, as
+for the other registers (§5).
 
 **The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
 over references to the todos of its store, and a todo is NAMED by each group
@@ -3558,7 +3575,8 @@ Against `conformance/*.py` and on generated inputs:
    `fpl_laws.rs::normalize_is_idempotent`.
 6. The folds are the register projections (§6), so there are not two
    implementations to compare; conflicts are exactly the registers both
-   branches wrote; a merge settles nothing; a descending write settles.
+   branches wrote, an entry register among them; a merge settles nothing; a
+   descending write settles.
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or
@@ -6669,6 +6687,17 @@ change to the wanted order.
     stop.
     `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
     `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
+
+265. **A snapshot is one tip.** Take a replica in a page, with husks and
+    missing parents, and a genesis `g` that it holds. After `snapshot(g)` the
+    objects of `g` have one tip, whose name `snapshot` answers, and no reading
+    changes. A second `snapshot(g)` writes nothing. With no husk in the history
+    of `g`, `hold` has one name for `g` and `unsendable` has none. With a husk
+    there, `hold` does not change, and `unsendable` holds the snapshot. Two
+    sides that take turns as in law 264, and write a snapshot at some of their
+    turns, stop.
+    `wasm/exports/src/exchange.rs::law_265_a_snapshot_is_one_tip_and_changes_no_reading`,
+    `wasm/exports/src/exchange.rs::law_265_two_sides_that_write_snapshots_still_end`.
 
 ## 10. Non-goals
 

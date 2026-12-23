@@ -302,7 +302,6 @@ fn named<'e>(field: &'e str, ty: &'e Type, datum: &'e Datum, found: &mut Vec<Ref
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Registers<'a> {
     held: Vec<Held<'a>>,
-    unwritten: Frontier<'a, Declared>,
 }
 
 /// One declared register: a [`Frontier`] where the declaration lets it go
@@ -377,7 +376,7 @@ impl<'a> Product<'a> for Registers<'a> {
         match self.held.get(slot.index()) {
             Some(Held::Frontier(frontier)) => frontier,
             Some(Held::Climb(climb)) => climb.frontier(),
-            None => &self.unwritten,
+            None => const { &Frontier::UNWRITTEN },
         }
     }
 

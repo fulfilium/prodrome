@@ -8,7 +8,8 @@
 //! ONE MODULE, ANY SCHEMAS. `#[wasm_bindgen]` exports no generic item, so a module
 //! instantiates them with [`schema!`], once per schema, each as a JS class of
 //! its own name: `new Reviews(prints)` reads the objects once, and every
-//! method asks its question of what was read, or, `append`, writes into it.
+//! method asks its question of what was read, or writes into it (`append`,
+//! `sign`, `snapshot`).
 //!
 //! | method     | asks                                                         |
 //! | ---------- | ------------------------------------------------------------ |
@@ -21,6 +22,7 @@
 //! | `next_changes` | §7, `composed` only: when each todo's observed price next changes |
 //! | `append`   | §3: an event sealed into this replica, and the object to send |
 //! | `sign`     | §3: a held object signed by a device key the host passes, and the object to send |
+//! | `snapshot` | §3: one tip over a prodrome, and the object to send      |
 //! | `proven`   | §5: the objects a key registered to their actor signed       |
 //! | `public_key` | §3, static: the public key of a device key's seed          |
 //! | `declaration` | `declared` only: the schema it was admitted at          |
@@ -115,6 +117,7 @@ mod tags;
 mod unread;
 pub mod wire;
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -184,7 +187,7 @@ pub trait Json: Schema {
     fn key_values(key: &Self::Key) -> Vec<Value>;
 
     /// A register's name, the key its reading is under.
-    fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str;
+    fn register(schema: &Self::Vocabulary, register: Self::Register) -> Cow<'_, str>;
 
     /// The registers of the entity `key`, which its row reads. The default
     /// is [`Schema::registers`], for a schema whose every entity has every
@@ -223,8 +226,8 @@ impl<P: Payload> Json for TodoEvent<P> {
         vec![json!(key.as_str())]
     }
 
-    fn register(_: &TodoVocabulary<P>, kind: Kind) -> &str {
-        kind.as_str()
+    fn register(_: &TodoVocabulary<P>, kind: Kind) -> Cow<'_, str> {
+        Cow::Owned(kind.to_string())
     }
 
     /// A todo register's value is the whole event that wrote it
@@ -251,8 +254,8 @@ impl Json for Declared {
         vec![json!(key.as_ref())]
     }
 
-    fn register(schema: &Declaration, slot: Slot) -> &str {
-        schema.register_name(slot)
+    fn register(schema: &Declaration, slot: Slot) -> Cow<'_, str> {
+        schema.register_name(slot).into()
     }
 
     fn value(&self, slot: Slot) -> Value {
@@ -274,8 +277,8 @@ impl Json for Definitions {
         vec![json!(key.as_str())]
     }
 
-    fn register(_: &DefinitionsVocabulary, _: Only) -> &str {
-        "definition"
+    fn register(_: &DefinitionsVocabulary, _: Only) -> Cow<'_, str> {
+        "definition".into()
     }
 
     fn value(&self, _: Only) -> Value {
@@ -312,7 +315,7 @@ where
         }
     }
 
-    fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str {
+    fn register(schema: &Self::Vocabulary, register: Self::Register) -> Cow<'_, str> {
         match register {
             Side::Left(register) => A::register(schema.left(), register),
             Side::Right(register) => B::register(schema.right(), register),
@@ -529,6 +532,22 @@ macro_rules! schema {
                     $crate::Holds::written(&mut self.0),
                     secret,
                     object,
+                ))
+            }
+
+            /// §3: a `Snapshot` of the prodrome `genesis` names, sealed
+            /// into this replica: one tip over all that the prodrome
+            /// holds, so that `since` lists one name for it. `genesis` is
+            /// named as `append` names it. Answers `{hash, objects}`, as
+            /// `append` does; `objects` is empty where nothing is new
+            /// since the last snapshot.
+            pub fn snapshot(
+                &mut self,
+                genesis: Option<String>,
+            ) -> Result<String, wasm_bindgen::JsError> {
+                $crate::thrown($crate::snapshot(
+                    $crate::Holds::written(&mut self.0),
+                    genesis,
                 ))
             }
 
@@ -981,6 +1000,13 @@ pub fn declaration(replica: &Replica<Declared>) -> Result<String, Refusal> {
 
 // --- §3: append ------------------------------------------------------------------
 
+/// The prodrome that a write names.
+fn named(genesis: Option<String>) -> Result<Option<Hash>, Refusal> {
+    genesis
+        .map(|genesis| Hash::new(genesis).map_err(|e| format!("genesis: {e}")))
+        .transpose()
+}
+
 /// `event`, its §2 print at the schema `E`, sealed into `replica` as a
 /// `Change` (SPEC §3): its deps from the replica's own fold, a twin of an
 /// event it holds answered and nothing written, by the core's
@@ -1005,11 +1031,30 @@ pub fn append<E: Schema>(
 ) -> Result<String, Refusal> {
     replica.read()?;
     let event: E = parse_event(&replica.schema, event).map_err(|e| format!("event: {e}"))?;
-    let genesis = genesis
-        .map(|genesis| Hash::new(genesis).map_err(|e| format!("genesis: {e}")))
-        .transpose()?;
-    write(replica, genesis, |store| {
+    write(replica, named(genesis)?, |store| {
         store.append(event).map_err(|e| e.to_string())
+    })
+}
+
+/// A `Snapshot` of the prodrome `genesis` begins, sealed into `replica`
+/// (SPEC §3, "`snapshot()`"): the object that the store on disk writes over
+/// the same objects, by the core's [`MemoryStore::snapshot`]. `genesis` is
+/// named as [`append`] names it.
+///
+/// Answers `{hash, objects}`, as [`append`] does. Where nothing is new since
+/// the last snapshot, `hash` is its name and `objects` is empty.
+///
+/// # Errors
+///
+/// Objects with no honest reading; a genesis that does not parse, that the
+/// replica does not hold, or that must be named and is not.
+pub fn snapshot<E: Schema>(
+    replica: &mut Replica<E>,
+    genesis: Option<String>,
+) -> Result<String, Refusal> {
+    replica.read()?;
+    write(replica, named(genesis)?, |store| {
+        store.snapshot().map_err(|e| e.to_string())
     })
 }
 
@@ -1589,7 +1634,13 @@ pub fn readings<E: Json>(
     for (genesis, prodrome) in state.prodromes() {
         for (key, stream) in prodrome {
             let registers = prodrome::fold::read(stream, at, &policy);
-            let readings = E::registers_of(&replica.schema, key)
+            // The registers that the entity's schema gives it, and those
+            // that its writes made, such as a todo's entry registers.
+            let held: BTreeSet<E::Register> = E::registers_of(&replica.schema, key)
+                .into_iter()
+                .chain(registers.registers())
+                .collect();
+            let readings = held
                 .into_iter()
                 .map(|register| {
                     let reading = registers
@@ -1603,7 +1654,7 @@ pub fn readings<E: Json>(
                         })
                         .collect();
                     (
-                        E::register(&replica.schema, register).to_owned(),
+                        E::register(&replica.schema, register).into_owned(),
                         Value::Array(reading),
                     )
                 })
@@ -1670,7 +1721,7 @@ fn json_entry<E: RowJson>(
                             .conflicts
                             .iter()
                             .map(|(register, writes)| {
-                                (E::register(schema, *register).to_owned(), names(writes))
+                                (E::register(schema, *register).into_owned(), names(writes))
                             })
                             .collect(),
                     ),
