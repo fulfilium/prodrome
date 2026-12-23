@@ -101,6 +101,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-sealed-slots.md`](design-sealed-slots.md): a design for content
   sealed under a key of its own, the key's lifetime, a reseal under a new
   key, and an erasure that destroys the key and leaves a husk.
+- [`design-shape-first.md`](design-shape-first.md): a design, with
+  measurements, for what a new copy of a store takes first, and an answer to
+  whether a text that is not fetched yet is a dropped text.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
