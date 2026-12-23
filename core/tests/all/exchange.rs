@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use prodrome::dag::{read_text, Dag};
 use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
 use prodrome::exchange::{Letter, Peer, Report, SignedReport};
-use prodrome::sign::{PublicKey, Secret};
+use prodrome::sign::{PublicKey, Secret, Signature, Signed};
 use prodrome::store::{sync, HuskObject, MemoryStore, Replica, Sender};
 use proptest::prelude::*;
 
@@ -389,7 +389,8 @@ proptest! {
 
     /// Law 269: a signed report opens for its reader alone, and gives the key
     /// that signed it: a report with another key or other names opens for
-    /// nobody. So a letter by a third writer changes no other `Peer`. A letter reads back from its print.
+    /// nobody. So a letter by a third writer changes no other `Peer`. A letter
+    /// reads back from its print.
     #[test]
     fn law_269_a_report_opens_for_its_reader_and_names_its_writer(
         objects in a_history(),
@@ -440,6 +441,55 @@ proptest! {
             let changed = sent.print().replacen(&inner(&report), &inner(&other), 1);
             let changed = Letter::<SignedReport>::parse(&changed).expect("a letter");
             prop_assert_eq!(opens(&changed, &bo_key), None);
+        }
+    }
+
+    /// Law 271: a signature under one word verifies under no other word: an
+    /// object, a report and the bytes of an application, also where the
+    /// bytes are those that the signature of an object or a report covers.
+    #[test]
+    fn law_271_a_signature_under_one_word_verifies_under_no_other(
+        objects in a_history(),
+        masks in a_masks(),
+        bytes in prop::collection::vec(any::<u8>(), 0..80),
+    ) {
+        let [ada, bo] = ["1", "2"].map(|seed| Secret::new(&seed.repeat(64)).expect("a seed"));
+        let (key, reader) = (ada.public(), bo.public());
+        let letter = Holder::new(share(&objects, masks)).tell(0).expect("no report was heard");
+        let letter = letter.sign(&ada, &reader).print();
+        // The signature of the letter's report, and the same letter with
+        // another signature in its place.
+        let start = letter.find("signature='").expect("a signature") + "signature='".len();
+        let of_report = Signature::new(&letter[start..start + 128]).expect("a signature");
+        let opens = |signature: &Signature| {
+            let text = format!("{}{signature}{}", &letter[..start], &letter[start + 128..]);
+            let letter = Letter::<SignedReport>::parse(&text).expect("a letter");
+            letter.report.open(&reader).is_ok()
+        };
+        let object = objects[0].0;
+        let of_object = ada.sign(&object);
+        let signs_object = |signature: &Signature| {
+            Signed { signature: signature.clone(), ..of_object.clone() }.verifies()
+        };
+        prop_assert!(opens(&of_report));
+        prop_assert!(of_object.verifies());
+        prop_assert!(!opens(&of_object.signature));
+        prop_assert!(!signs_object(&of_report));
+
+        let from = letter.find("report=Report(").expect("a report") + "report=".len();
+        let report = &letter[from..letter.find(", key=").expect("a key")];
+        for bytes in [
+            bytes,
+            object.to_hex().into_bytes(),
+            format!("prodrome object {object}").into_bytes(),
+            format!("prodrome report {reader} {report}").into_bytes(),
+        ] {
+            let of_bytes = ada.sign_bytes(&bytes);
+            prop_assert!(key.verifies(&bytes, &of_bytes));
+            prop_assert!(!opens(&of_bytes));
+            prop_assert!(!signs_object(&of_bytes));
+            prop_assert!(!key.verifies(&bytes, &of_report));
+            prop_assert!(!key.verifies(&bytes, &of_object.signature));
         }
     }
 

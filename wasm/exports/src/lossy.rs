@@ -11,7 +11,9 @@
 
 use std::convert::Infallible;
 
+use prodrome::dag::Dag;
 use prodrome::event::{canonical, canonical_envelope, seal_hash, Actor, Envelope, Hash};
+use prodrome::exchange::Peer;
 use prodrome::fold::sole::{One, Only, Whole};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::codec::{Constructor, Fields, Literal};
@@ -178,6 +180,27 @@ fn a_write_rests_on_the_name_that_the_replica_admitted() {
 
     let signed = answer(crate::sign(&mut replica, &"1".repeat(64), &glad.to_hex()));
     assert_eq!(signed["objects"].as_array().map(Vec::len), Some(1));
+}
+
+/// Law 270: a holder whose schema's reader is lossy takes a stranger's
+/// text, and sends the same bytes to a third holder. The DAG has no print
+/// of the object, so the letter takes the print that the holder keeps.
+#[test]
+fn an_exchange_sends_the_text_that_a_lossy_reader_took() {
+    let (store, _) = a_kept_store();
+    let note = Event::of("n1".to_owned(), at(0), ada(), Mood("glad".to_owned()));
+    let glad = store.append(note).expect("appends");
+    let held = store.held().expect("reads").dag;
+    let texts = held.held().filter_map(|(name, _)| store.kept(name));
+    let dag = Dag::<Lossy>::from_texts(&Default::default(), texts);
+    assert!(dag.holds(&glad));
+    assert_eq!(dag.print(&glad), None);
+    let letter = Peer::new([])
+        .tell(&dag, |name| store.kept(name), usize::MAX)
+        .expect("each object has its print")
+        .expect("no report was heard");
+    let sent = Dag::<Kept>::from_texts(&Default::default(), letter.prints);
+    assert_eq!(sent.objects(), held.objects());
 }
 
 /// The notes of a history: which note each one is about, and its mood.

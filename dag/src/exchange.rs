@@ -176,8 +176,9 @@ impl Peer {
 
     /// The letter for the other holder as it stands, owed or not.
     ///
-    /// `print_of` gives the stored print of an object, or [`Dag::print`]. The
-    /// letter carries prints of up to `limit` bytes in total, and at least one where the other lacks an object. The
+    /// `print_of` gives the stored print of an object, as a store's `kept`
+    /// and [`Dag::print`] do. The letter carries prints of up to `limit`
+    /// bytes in total, and at least one where the other lacks an object. The
     /// other's next report asks for the rest. A caller can remove prints
     /// from the letter, and the report stays true.
     ///
