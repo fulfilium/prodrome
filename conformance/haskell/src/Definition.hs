@@ -22,7 +22,7 @@ data Defined = Defined { name :: Text, at :: Time, actor :: Text, body :: Body, 
 -- | A word has one register, which is discrete.
 definitions :: Schema Defined ()
 definitions = Schema
-  { events = only "Defined" (Defined <$> field "name" word name <*> field "at" instant at <*> field "actor" text actor
+  { events = only "Defined" (Defined <$> field "name" word name <*> field "at" instant at <*> field "actor" actorName actor
       <*> field "body" bodyForm body <*> field "note" text note)
   , entity = name, stamped = \d -> (at d, actor d), asks = const True
   , writing = const [()], order = const Discrete, called = const "definition", cites = const [] }
