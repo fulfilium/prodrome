@@ -37,7 +37,8 @@ impl Objective<'_> {
     /// `env_at` gives the history of a prodrome as it was believed at an
     /// instant. The knots are exact where each term that the reading reads is
     /// exact and no action that recurs closes a share of a situation.
-    /// Otherwise they hold the samples of [`breaks::series_knots`] too.
+    /// Otherwise they hold the samples of [`breaks::series_knots`] too. A
+    /// jump of a situation's level has a knot on each side in both cases.
     ///
     /// For a tree that is one situation, the knots and their values follow
     /// the same rules as [`breaks::series_knots`] on the term of its course,
@@ -77,17 +78,29 @@ impl Objective<'_> {
     /// The breakpoints of the reading of `tree` under `plan`.
     fn breaks(&self, tree: &Expanded, plan: &Plan, from: Instant, to: Instant) -> Breaks {
         match tree.out() {
-            ExpandedF::Kernel(layer) => breaks::local(
-                layer.map(|child| (child, self.breaks(child, plan, from, to))),
+            ExpandedF::Kernel(layer) => {
+                let mut jumps = Vec::new();
+                let layer = layer.map(|child| {
+                    let breaks = self.breaks(child, plan, from, to);
+                    jumps.extend_from_slice(&breaks.jumps);
+                    (child, breaks)
+                });
                 // Only exact children are read, and they read no history.
-                &|child, at| {
+                let mut whole = breaks::local(layer, &|child, at| {
                     Objective {
                         tree: *child,
                         ..*self
                     }
                     .reading(plan, at)
-                },
-            ),
+                });
+                // A layer that is sampled, such as a mean of members that
+                // move, has no breakpoints of its own. It can jump where a
+                // member jumps, so those instants get their knots.
+                if !whole.exact {
+                    whole.jumps.extend(jumps);
+                }
+                whole
+            }
             ExpandedF::Ref { store, entity } => key_of_leaf(store.as_deref(), entity)
                 .map_or_else(Breaks::default, |key| {
                     self.level_breaks(&key, plan, from, to)

@@ -15,7 +15,7 @@ use crate::common;
 
 mod link_reading;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Duration;
 use common::terms::{
@@ -43,6 +43,21 @@ fn closed(term: &Term) -> Closed {
 
 fn expanded(term: &Term) -> Expanded {
     expand(term, &Bodies::default(), LIMIT)
+}
+
+/// The todos that `tree` reads at the instant at which it is read: those that
+/// its references name outside every `Shift`.
+fn refs_of(tree: &Expanded) -> Vec<&str> {
+    match tree.out() {
+        ExpandedF::Kernel(KernelF::Shift { .. }) => Vec::new(),
+        ExpandedF::Kernel(layer) => layer
+            .children()
+            .into_iter()
+            .flat_map(|child| refs_of(child))
+            .collect(),
+        ExpandedF::Ref { entity, .. } => vec![entity.as_str()],
+        ExpandedF::Unexpanded(_) => Vec::new(),
+    }
 }
 
 /// A course whose term reads a number at every instant: open, or missable
@@ -1792,7 +1807,8 @@ proptest! {
     /// Law 256: the knots of a reading over an interval are the reading. Each
     /// knot holds the reading at its instant. Where the knots are exact, the
     /// line between two knots that are more than a second apart is the reading
-    /// too, and no line joins a number and `∅`.
+    /// too, and no line joins a number and `∅`. A jump of a situation that
+    /// the tree reads at the same instant has a knot on each side, also where the tree is sampled.
     #[test]
     fn law_256_the_knots_of_a_reading_are_the_reading(
         tree in prop_oneof![4 => a_group_tree(false), 1 => a_group_tree(true), 1 => a_tree(false)],
@@ -1824,6 +1840,22 @@ proptest! {
         prop_assert_eq!(series.knots.last().map(|knot| knot.at), Some(to));
         for knot in &series.knots {
             prop_assert_eq!(knot.value, at.reading(&plan, knot.at), "at {}", knot.at);
+        }
+        let instants: BTreeSet<_> = series.knots.iter().map(|knot| knot.at).collect();
+        for todo in refs_of(&tree) {
+            let reference = expanded(&common::terms::ok(fpl::mk_ref(todo.to_owned())));
+            let alone = objective(&reference, &leaves, &env, moment(now), exponent)
+                .reading_series(&plan, from, to, |_, _| env.clone());
+            // Only the knot before a jump is one second before the next one:
+            // the generated instants are whole hours.
+            for pair in alone.knots.windows(2) {
+                if alone.exact && pair[1].at - pair[0].at == Duration::seconds(1) {
+                    prop_assert!(
+                        instants.contains(&pair[0].at) && instants.contains(&pair[1].at),
+                        "the jump of {todo} at {}", pair[1].at,
+                    );
+                }
+            }
         }
         if series.exact {
             for pair in series.knots.windows(2) {

@@ -3288,8 +3288,26 @@ A reading of one store through other stores writes nothing in them. The
 functions of this section take rows and a set of stores, and no handle that
 can append, so the types hold this property, and no test checks it.
 
+**The reading over an interval.** The reading of an objective under a plan
+is a function of time. `Objective::reading_series` gives it over `[from, to]`
+as the knots of §7: each knot holds the reading at its instant, and a second
+knot comes before each jump. The tree of one situation gives its level. A
+knot reads the history of each prodrome as it was believed at the instant,
+and the courses that the objective holds. Between two changes that the level
+counts, the course is a line where its term is exact, and each change maps
+it by a monotone piecewise linear function. So the level bends only where a
+change falls, where the course bends, and where the course reaches a bend of
+one of the maps: the level `c` of `AtLeast c`, the level `d` of
+`AtMost d`, and `1 − 1/k` of `Times k` with `k > 1`, each taken back through
+the changes before it. The series is EXACT where each term that the reading
+reads is exact and no action that recurs closes a share of a situation.
+Otherwise the series holds the samples of a sampled term too, and it says so.
+A jump of a situation's level has a knot on each side in both cases (law
+256). `Plan::level_series_with` gives this series for a group, over the
+objective that `Plan::level` reads.
+
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220 and 244 to 250.
+198, 199, 202 to 206, 210 to 220, 244 to 250 and 256.
 
 ## 8. Types an implementation must have
 
@@ -6427,6 +6445,15 @@ events the verb `migrate-work` appends.
     genesis or none, so the genesis that an earlier write named is part of
     what a copy holds.
     `held_twice.rs::a_clone_is_the_replica_it_was_and_shares_no_write`.
+
+256. **The knots of a reading are the reading.** Take the series of an
+    objective under a plan over `[from, to]` (§7.6). It has a knot at `from`
+    and at `to`, and each knot holds the reading at its instant. Where the
+    series is exact, the line between two knots that are more than a second
+    apart is the reading too, and no line joins a number and `∅`. A jump of a
+    situation that the tree reads at the instant of the reading has a knot on
+    each side, also where the series is sampled.
+    `plan_laws.rs::law_256_the_knots_of_a_reading_are_the_reading`.
 
 ## 10. Non-goals
 

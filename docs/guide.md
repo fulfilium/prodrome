@@ -200,6 +200,8 @@ Four functions read a closed term:
 - `explain` does the same computation, and returns the value at every node
   of the term.
 - `series_knots` gives the points of its curve over a window of time.
+  It reads the term alone. The level of a goal, which also counts the work
+  linked to it, has its own curve: `Objective::reading_series`.
 - `observe::next_change` gives the next time at which the displayed value
   changes, at the precision of a view (for example, whole percent). A
   client can redraw at that time, so it does not need a timer that ticks.
