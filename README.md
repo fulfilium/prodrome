@@ -195,156 +195,18 @@ fn main() -> Result<(), ProdromeError> {
 }
 ```
 
-### Plan with groups
+### Say how much your work matters
 
-A group is a todo that is made of other todos, its members. A group reads
-well only when its members read well: by default its rule is "all of", so
-the weakest member counts most. The root is the one group that no other
-group names. If the store has a root, `prodrome list` gives each open todo a
-price against the root. The price is the value of the root if every other
-todo were done, divided by the value of the root if every todo were done. The
-value looks at the next 32 days, and it gives less weight to the days that are
-further away. A low price means that the todo is urgent. A todo that no group
-names has the price 1, because it does not change the root. A todo that is a
-group has no price against the root. Its line shows the value of its own spec,
-and `list` puts it after the todos that have a price.
+A todo can do something for a goal, and goals can form a group. If one group
+stands above all others, `prodrome list` gives each open todo a price against
+it: the price is low where the todo does much for the group. The book
+[How much does it matter?](docs/book/README.md) teaches how to choose the
+numbers, from a blank page to a list in the right order. It needs only the
+command line.
 
-This example uses three todos, and one of them has a deadline. It makes two
-groups, `work` and `week`. The option `--all-of` names the members of a
-group. On `revise`, it adds members to the group. The option `--offset`
-sets the least value that a member gives to its group, so the member cannot
-pull the group below that value. The option `--weight` sets how much a
-member counts beside the other members. Both options apply to each todo that
-the same `--all-of` names.
-
-```console
-$ prodrome init plan && cd plan
-$ prodrome add write-the-report --body "write the report" \
-    --deadline 2026-09-15 --at 2026-09-08T09:00:00
-$ prodrome add book-the-hotel --body "book the hotel" \
-    --priority 60 --at 2026-09-08T09:00:00
-$ prodrome add water-the-plants --body "water the plants" \
-    --priority 80 --at 2026-09-08T09:00:00
-$ prodrome add work --body "work" \
-    --all-of write-the-report,book-the-hotel --at 2026-09-08T09:00:00
-$ prodrome add week --body "the week" \
-    --all-of work --at 2026-09-08T09:00:00
-$ prodrome revise week --all-of water-the-plants --offset 0.5 \
-    --at 2026-09-08T09:00:00
-$ prodrome list --at 2026-09-14
-5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week
-0.212  write-the-report  write the report
-0.992  book-the-hotel    book the hotel
-0.999  water-the-plants  water the plants
-0.459  week              the week
-0.389  work              work
-```
-
-The header of the list names the root. The report is urgent because its
-deadline is near, and it is a member of `work`, which is a member of the
-root. The plants have the highest price, because the group `week` reads the
-plants at 0.5 or more. The lines of `week` and `work` are groups, so they
-come last and show the value of their own specs.
-
-`prodrome list --groups` follows the tree. Each group has one line with its
-rule, and with its reading in brackets. The reading is the value of the
-tree below the group. Under each group, its members that are not groups come
-first, in the order of their prices, and its member groups come after them.
-`prodrome show write-the-report` prints the line `plan price`, and
-`prodrome show work` prints the line `rule`.
-
-```console
-$ prodrome list --groups --at 2026-09-14
-5 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root week — each group by its rule
-0.459  week  all of work, water-the-plants (offset 0.5)  [reads 0.162]
-0.999    water-the-plants  water the plants
-0.389    work  all of write-the-report, book-the-hotel  [reads 0.137]
-0.212      write-the-report  write the report
-0.992      book-the-hotel  book the hotel
-```
-
-When a todo is done, it reads 1, and the prices of the other todos change.
-After the report is done, the hotel is the most urgent todo of `work`:
-
-```console
-$ prodrome done write-the-report --at 2026-09-14T10:00:00
-$ prodrome list --groups --at 2026-09-14T12:00:00
-4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
-0.764  week  all of work, water-the-plants (offset 0.5)  [reads 0.764]
-0.977    water-the-plants  water the plants
-0.692    work  all of write-the-report, book-the-hotel  [reads 0.692]
-0.809      book-the-hotel  book the hotel
-```
-
-A group has the rule "all of" by default: the weakest member counts most.
-The option `--exponent` gives the group another exponent, from -32 to 0. At
-0 the rule is "most of", and a member that reads high makes up for a member
-that reads low. On `revise`, `--exponent` goes with `--all-of`, and without
-it a group keeps its exponent. The option `--without` takes members out of a
-group, and the members that stay keep their weights and offsets. The
-command refuses a todo that is not a group and a member that the group does
-not hold.
-
-```console
-$ prodrome revise work --all-of write-the-report,book-the-hotel --exponent 0 \
-    --at 2026-09-14T11:00:00
-$ prodrome revise work --without write-the-report --at 2026-09-14T11:30:00
-$ prodrome list --groups --at 2026-09-14T12:00:00
-4 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root week — each group by its rule
-0.682  week  all of work, water-the-plants (offset 0.5)  [reads 0.682]
-0.986    water-the-plants  water the plants
-0.600    work  most of book-the-hotel  [reads 0.600]
-0.723      book-the-hotel  book the hotel
-```
-
-### Say what a todo does for a goal
-
-A goal that is not a group keeps its own reading: the level that a person
-gives it, or a term that measures it. The command `prodrome link` writes what
-a todo does for a goal: the level of the goal once the todo is done, and,
-where the todo has a deadline, the level once the deadline passed with the
-todo not done. The first level must be above the level that the goal has now.
-The command stores the link with the todo, as the share of what is missing from
-the goal to 1 that the todo closes. So a new level of the goal does not remove
-a link, and it does not change the share.
-
-```console
-$ prodrome init goals && cd goals
-$ prodrome add release --body "the release is ready" \
-    --priority 40 --at 2026-09-08T09:00:00
-$ prodrome add docs --body "write the docs" --at 2026-09-08T09:00:00
-$ prodrome add tests --body "write the tests" \
-    --deadline 2026-09-20 --at 2026-09-08T09:00:00
-$ prodrome add app --body "the application" \
-    --all-of release --at 2026-09-08T09:00:00
-$ prodrome link docs release --done 0.6 --at 2026-09-08T09:00:00
-$ prodrome link tests release --done 0.9 --missed 0.2 --at 2026-09-08T09:00:00
-$ prodrome list --at 2026-09-14
-4 open at 2026-09-14T00:00:00 — standing behind every writer — priced against the root app
-0.390  tests    write the tests
-0.708  docs     write the docs
-0.400  app      the application
-0.400  release  the release is ready
-```
-
-When a todo is done, the plan computes the new level of the goal, and nobody
-writes it. When a person gives the goal a level again, that level counts the
-work that was finished before it:
-
-```console
-$ prodrome done tests --at 2026-09-14T10:00:00
-$ prodrome list --at 2026-09-14T12:00:00
-3 open at 2026-09-14T12:00:00 — standing behind every writer — priced against the root app
-0.964  docs     write the docs
-0.900  app      the application
-0.900  release  the release is ready
-$ prodrome revise release --priority 70 --at 2026-09-14T13:00:00
-```
-
-The command `prodrome list` without a root prints the list of the first
-example, and `--json` does not change. A program that uses the library reads
-the same groups with `prodrome::groups::Plan::read_with`, and it builds a group
-with `prodrome::group::Group`.
+A program that uses the library reads the same groups with
+`prodrome::groups::Plan::read_with`, and it builds a group with
+`prodrome::group::Group`.
 
 ### Reading the store from a program
 
@@ -399,6 +261,9 @@ documentation lists the forms and the options.
 
 ## Where to go next
 
+- [How much does it matter?](docs/book/README.md) is a short book for a person
+  who has never seen this project. It teaches how to say how much a piece of
+  work matters, so that the list puts the right thing first.
 - [The guide](docs/guide.md) describes the model first. Then it describes the
   Rust API, the files on disk, and WebAssembly.
 - [The term kernel](docs/kernel.md) lists the forms of a term on one page,
