@@ -68,7 +68,7 @@ for nothing here.
 8. **[Two people, two copies](08-two-people-two-copies.md).** Two people who share a kitchen write on two
    computers while neither is connected. The chapter shows what each one sees
    when the copies meet. You try it with a copy of your own store.
-9. **The same ideas in the words of the specification.** Each idea of the book
+9. **[The same ideas in the words of the specification](09-the-same-ideas-in-the-specification.md).** Each idea of the book
    has a name and an exact rule in `SPEC.md`. The chapter shows them side by
    side, so that you can read on there.
 
