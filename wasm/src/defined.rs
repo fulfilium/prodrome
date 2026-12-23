@@ -86,12 +86,7 @@ fn objects_of(fixture: &Fixture) -> String {
             })
             .collect();
     sent.sort();
-    Value::Array(
-        sent.into_iter()
-            .map(|(_, text)| json!(text))
-            .collect(),
-    )
-    .to_string()
+    Value::Array(sent.into_iter().map(|(_, text)| json!(text)).collect()).to_string()
 }
 
 /// The command line's answer to `list --json` that the file `name` records.

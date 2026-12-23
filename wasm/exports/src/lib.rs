@@ -90,6 +90,8 @@
 mod cases;
 #[cfg(test)]
 mod declared;
+#[cfg(test)]
+mod exchange;
 pub mod findings;
 #[cfg(test)]
 mod held_twice;
