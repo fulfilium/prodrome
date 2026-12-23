@@ -2,7 +2,7 @@
 -- which its parent reads it, with notes.
 module Explain (Explained (..), Note (..), explain, isoText) where
 
-import Data.List (maximumBy, sortOn)
+import Data.List (maximumBy, minimumBy, sortOn)
 import Data.Ord (comparing)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -45,13 +45,13 @@ explain env now t = case layer t of
         else node "within" (given ++ [("peakAt", instantOf peak), ("peakShare", number share)]) [at' peak u]
   After x anchor' u pending' _ ->
     let slid s = [at' (now - (s - anchor')) u, here pending']
-     in case filter begun (bindings env x) of
-          Done s : _ -> node "after" (after "completed" x anchor') (slid s)
-          Dropped _ : _ -> node "after" (after "cancelled" x anchor') [here u, here pending']
+     in case binding x of
+          Done s | s <= now -> node "after" (after "completed" x anchor') (slid s)
+          Dropped s | s <= now -> node "after" (after "cancelled" x anchor') [here u, here pending']
           _ -> node "after" (after "pending" x anchor') [here u, here pending']
   Recur x anchor' u pending' -> case lastBy id now (tendings env x) of
     Nothing -> node "recur" (recur "pending" x anchor') [here u, here pending']
-    Just s -> node "recur" (recur "tended" x anchor' ++ [("lastTended", instantOf s), ("hoursSince", hours (now - s))])
+    Just s -> node "recur" (recur "tended" x anchor' ++ [("tended", instantOf s), ("agoHours", hours (now - s))])
       [at' (now - (s - anchor')) u, here pending']
   Periodic width anchor' u -> let start' = cycleStart width anchor' now in
     node "periodic" [("periodHours", hours width), ("anchor", instantOf anchor'), ("cycleStart", instantOf start')] [at' (anchor' + now - start') u]
@@ -67,7 +67,10 @@ explain env now t = case layer t of
     node name given = Explained name (meaning env t now) (sortOn fst given)
     here = explain env now
     at' i = explain env (onAxis i)
-    begun = \case Done s -> s <= now; Dropped s -> s <= now; StillOpen -> False
+    -- The binding with the least reading. ∅ is no reading, so it is last.
+    binding x = case bindings env x of
+      [] -> StillOpen
+      several -> minimumBy (comparing (\b -> maybe (1, 0) ((,) (0 :: Int)) (meaning env { bindings = const [b] } t now))) several
     after bound x anchor' = [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor')]
     recur bound x anchor' = [("todo", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor')]
     number = One . Float
@@ -79,8 +82,8 @@ shares :: Double -> [Value] -> [Double]
 shares p values = map (/ sum parts) parts
   where parts = map (maybe 0 (\x -> fromRational (atLeast x) ** p)) values
 
--- | The least level that every member meets together: the product of the values
--- at exponent 0, and its generalisation to the other exponents.
+-- | The least value that the worst member can have, given the value of the mean
+-- and the count of its members: the case where every other member has 1.
 certified :: Double -> [Rational] -> Double
 certified p values
   | p == 0 = product xs

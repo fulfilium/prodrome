@@ -2,7 +2,7 @@
 -- todos of some prodromes state.
 module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
 
-import Data.List (insertBy)
+import Data.List (insertBy, nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -108,10 +108,14 @@ raising x own' = \case
 
 -- * Groups
 
--- | A mean over references, each bare or under an offset in [0, 1].
+-- | A mean over references to distinct todos, each bare or under an offset in
+-- [0, 1].
 groupIn :: Stores -> Name -> Term -> Maybe Group
 groupIn stores home t = case layer t of
-  Mean ms p | not (null ms) -> (`Group` p) <$> traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) ms
+  Mean ms p | not (null ms) -> do
+    found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) ms
+    let nodes = [n | (_, _, n) <- found]
+    if nub nodes == nodes then Just (Group found p) else Nothing
   _ -> Nothing
   where
     part u = case layer u of

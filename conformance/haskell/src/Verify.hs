@@ -69,7 +69,7 @@ verifyPrints files = bad ++
   where (bad, held) = readObjects (\source -> (,) source <$> parse source) files
 
 verify :: Eq r => Schema e r -> Policy -> Files -> [Finding]
-verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort absentNames)) ++ concatMap judge (order' ++ filter (`notElem` order') (M.keys dag)) ++ local
+verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort absentNames)) ++ concatMap judge (M.keys dag) ++ concatMap ordered order' ++ local
   where
     (bad, held) = readObjects (\source -> parsed object source >>= \o -> (,) o <$> traverse (readAt (events s) "") (eventOf o)) files
     dag = M.fromList [(n, o) | (n, (o, _)) <- held]
@@ -100,7 +100,9 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
       [ finding "quarantined" ["quarantine/" <> f] ["quarantine/", f, " failed its hash and was set aside (SPEC §3): restore the object from a replica, then delete this file"]
       | f <- quarantined ]
 
-    judge n = concatMap ($ (n, dag M.! n)) [edges, signed, proof, dated, falls, unmet]
+    judge n = concatMap ($ (n, dag M.! n)) [edges, signed, proof, unmet]
+    -- The two rules that compare a write with all that it rests on.
+    ordered n = concatMap ($ (n, dag M.! n)) [dated, falls]
 
     edges (n, o) = case o of
       Change g ds _ ->
@@ -115,14 +117,13 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
       KeyAdded g _ _ -> strange n g
       KeyRevoked g ds _ _ -> strange n g ++ concatMap (crossing n g) ds
       _ -> []
-    -- The first root of the legacy envelopes is the genesis of their prodrome.
     strange n g =
       [ finding "stranger" [n, g] ["object ", n, " names genesis ", g, ", which the store does not hold as a genesis (SPEC §3)"]
-      | root g /= Just g ]
+      | not (isGenesis (M.lookup g dag)) ]
+    isGenesis = \case Just (Genesis {}) -> True; Just (Sealed Nothing _) -> True; _ -> False
     crossing n g p =
       [ finding "crossing" [n, p] ["object ", n, " rests on ", p, ", of another genesis (SPEC §3)"]
-      | Just o <- [M.lookup p dag], not (legacy o), root p /= Just g ]
-    legacy = \case Sealed {} -> True; Woven {} -> True; _ -> False
+      | M.member p dag, p /= g, root p /= root n ]
 
     verifiesAt (Signed o k sig) = verifies (asHex k) (signedBytes o) (asHex sig)
     verifiesAt _ = False
@@ -131,9 +132,9 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
       _ -> []
 
     -- §5, a proof with every key object counted.
-    keysOf g who = [k | KeyAdded g' who' k <- M.elems dag, Just g' == g, who' == who]
+    keysOf g who = [k | (r, KeyAdded _ who' k) <- M.toList dag, root r == g, who' == who]
     proves n who (sn, Signed o k sig) = o == n && k `elem` keysOf (root n) who && verifiesAt (Signed o k sig)
-      && and [sn `S.member` M.findWithDefault S.empty r over | (r, KeyRevoked g' _ who' k') <- M.toList dag, Just g' == root n, who' == who, k' == k]
+      && and [sn `S.member` M.findWithDefault S.empty r over | (r, KeyRevoked _ _ who' k') <- M.toList dag, root r == root n, who' == who, k' == k]
     proves _ _ _ = False
     proof (n, _) =
       [ finding "unsigned" [n] ["object ", n, " is ", who, "'s, who has a key, and no signature by a key of ", who, "'s proves it (SPEC §5)"]
