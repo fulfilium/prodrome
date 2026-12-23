@@ -34,7 +34,8 @@ equal values print byte-identically.
 - `None`, `True`, `False`.
 - Integers: decimal, optional leading `-`.
 - Floats: Python `repr`, the shortest string that round-trips, and of the
-  shortest ones the nearest to the number; integral values carry `.0`; exponent form when the decimal exponent is `< -4` or `>= 16`;
+  shortest ones the nearest to the number; integral values carry `.0`;
+  exponent form when the decimal exponent is `< -4` or `>= 16`;
   `inf` and `nan` are not storable.
 - Strings: Python `repr`: single quotes unless the text contains `'` and no
   `"`; escapes `\\`, the delimiter, `\n`, `\r`, `\t`; other non-printable
@@ -59,7 +60,8 @@ printable too. These are the categories that CPython's `str.isprintable`
 refuses. The Unicode version is part of this specification, and it never
 changes. So the print of a string is a function of the text alone, in every
 implementation and every build, and an object keeps its name. A
-character that a later version of Unicode assigns is unassigned (Cn) in 16.0.0, so it prints as an escape. The parser
+character that a later version of Unicode assigns is unassigned (Cn) in
+16.0.0, so it prints as an escape. The parser
 reads the escape back to the same character, so the print loses nothing.
 The set holds 154,810 characters in 736 ranges. Write each range as one
 line, `FIRST..LAST` and a newline, with each code point in uppercase hex
@@ -665,7 +667,8 @@ since this grammar has tuples and no mapping.
 - **`snapshot()`** writes `Snapshot(genesis, tips, previous)`: the genesis's
   tips (never the genesis, once anything rests on it), and as `previous`,
   apart from `tips`, the last snapshot among them in the linear order; where
-  no other tip is left, that one is the answer and nothing is written. Its closure is
+  no other tip is left, that one is the answer and nothing is written. Its
+  closure is
   exactly what it attests: an object is in it iff it existed when the
   snapshot was written, because a name cannot be computed before what it
   hashes, and on a `previous` chain each closure contains the one before. A
@@ -758,12 +761,15 @@ since this grammar has tuples and no mapping.
   written on top of, where a backfill can; a change's ancestors are what its
   deps rest on, so it cannot be dated behind what it was written OVER. It
   also reports an object naming a genesis the store does not hold as a
-  `Genesis` or a legacy root (an edge to it is that finding, never also an edge between
+  `Genesis` or a legacy root (an edge to it is that finding, never also an
+  edge between
   geneses), an edge between geneses, a dep another dep of the same change rests on, a dep that
   is not a write to its change's entity, each name in the closure of a
-  snapshot, its genesis included, that the store does not hold, a `Signed` that does not verify, an object
+  snapshot, its genesis included, that the store does not hold, a `Signed`
+  that does not verify, an object
   whose actor has a key in its prodrome and which no key of that actor's
-  proves (§5's proof, every key object counted), and a write of the history to an
+  proves (§5's proof, every key object counted), and a write of the history to
+  an
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
@@ -1701,7 +1707,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    at that piece's instant, each world's term as above, so one world is the
    term above byte for byte. The worlds where `x` is open come before those
    where it is resolved, then they are in the order of the specs, and then of
-   the content records. Of equal terms the first stays. Low is urgent, so a conflict rises and never
+   the content records. Of equal terms the first stays. Low is urgent, so a
+   conflict rises and never
    sinks, and nothing picks a winner. Taking the most urgent spec and the
    most urgent state separately could build a combination no writer wrote; a
    world is always a reading some writer's view contains. The worlds are the
@@ -1769,7 +1776,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    first record. A list of what exists at `t` (an open list, a closed list)
    keeps exactly the rows that exist at `t`, so a list and a todo's own row
    name one set of todos (law 87). The open list holds a row whose one
-   candidate is "open", and no row in conflict with an outcome. A row whose outcome binds at `t` exists
+   candidate is "open", and no row in conflict with an outcome. A row whose
+   outcome binds at `t` exists
    at `t`. A
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
@@ -2052,7 +2060,8 @@ it neither raises nor lowers anything it is composed with.
   does; `step` is `window / 64` to the nearest microsecond, a half to even.
   `Importance`: `⟦a⟧^w`. `Offset`, `Shift` and `Importance` take `∅` to `∅`.
 - `Least`: the minimum of the members that have a value, `∅` when none does,
-  so `Absent` is its identity, as for `Conj`. `Least([t])` is `t`. It is commutative, associative and idempotent: a
+  so `Absent` is its identity, as for `Conj`. `Least([t])` is `t`. It is
+  commutative, associative and idempotent: a
   semilattice. It is how a conflict prices (§6.4), since min cannot be
   written with the other constructors — `Conj`'s `p → −∞` limit is min, but
   `inf` is not storable, and `Gate` is a max.
@@ -2121,7 +2130,8 @@ it neither raises nor lowers anything it is composed with.
   `Mean`, `Gate` and `Importance` of constants). They are those of the normal
   form. `Absent` is exact and has none; a `Least`'s include the instants
   where two of its members cross, each to the nearest microsecond, a half
-  up. A series over `[from, to]` with a knot at `from`, at `to` and at each breakpoint
+  up. A series over `[from, to]` with a knot at `from`, at `to` and at each
+  breakpoint
   between, and one a second before each jump, is the curve; a knot is `∅`
   where the term has no value, and no line is drawn to or from one. The
   series of any other term says that it is sampled: it has the knots of the
@@ -3114,7 +3124,8 @@ levels. A deadline passes right after its instant, and a deadline at the
 instant of the judgment does not count.
 
 An action that recurs gives its links a state at the instant `t`, and not an
-event. Its other moves have an event for a pass of the plan alone. Let `f(t)` be the fulfillment of `a` under the plan. The judgment
+event. Its other moves have an event for a pass of the plan alone. Let `f(t)`
+be the fulfillment of `a` under the plan. The judgment
 already counts what was done of `a` at its instant, so let `φ` be the
 fulfillment of `a` at `J(s)`, read without the plan, or 0 where the program
 gives no judgment. The FACTOR of the link is
@@ -3280,7 +3291,8 @@ action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
-distinct todos, its members. A member is a `Ref` to a todo of the store of the group,
+distinct todos, its members. A member is a `Ref` to a todo of the store of the
+group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
 under an `Offset` with `δ` in `[0, 1]`. The members of
 a group are its PARTS. A group holds no level of its own: a level that
@@ -3316,7 +3328,8 @@ commute (law 246).
 Each todo that an event names and that is not a group is a situation, also
 before it exists (§6). An open todo has its function
 as its course. Where that function does not link, the todo is no situation
-and does not raise itself, and its moves of other todos stay. A todo that is not open reads 1 at every instant of a plan. The moves of
+and does not raise itself, and its moves of other todos stay. A todo that is
+not open reads 1 at every instant of a plan. The moves of
 an action that name such a todo are left out of the state that the plan
 values, so no work, no missed deadline and no cost moves a completed or a
 cancelled goal, and no action gains through it (law 248). The other moves of
@@ -3348,7 +3361,8 @@ fulfillment of its action:
 - a todo that was cancelled at or before its deadline, or that had none, is no
   action.
 
-Each open todo that exists at `t` and is an action has a price. A todo whose effects register
+Each open todo that exists at `t` and is an action has a price. A todo whose
+effects register
 holds several candidates is in conflict, and its price is the least price
 over its candidates. The other actions read their first candidate while a
 candidate is priced. An action whose moves the tree does not name has the
@@ -4836,61 +4850,62 @@ instants and not at others.
 94. **The schedule is the definition.** For every generated set of stores
     whose links build no term deeper than the bound (§7.2, "Depth"),
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
-    standing of `x` at `s` (§7.2): the same case, the same set of unknown
-    nodes and of the findings of the calls that did not expand (§7.5), and,
-    for a value, the same number to 1e-9 or `∅`. The instants fall on the
-    knots of the generator's grid, between them, and at each knot of the
-    schedule and the microsecond before it. Each named input of the note,
-    sections 1 to 4, is a case.
+    standing of `x` at `s` (§7.2): the
+    same case, the same set of unknown nodes and of the findings of the
+    calls that did not expand (§7.5), and, for a value, the same number to
+    1e-9 or `∅`. The instants fall on the knots of the generator's
+    grid, between them, and at each knot of the schedule and the microsecond
+    before it. Each named input of the note, sections 1 to 4, is a case.
     `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
     `common::standing::a_set_with_loops()`, which draws moved reads on the
     scale of the grid of knots, and every test of `standing_cases.rs` and
-    `loop_vectors.rs`.
-    `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link` counts,
-    over fixed draws, loops through a moved read and across the two stores,
-    two loops that share a node, a moved read that lands in an interior
-    stretch of its target, and a same-instant read of a node that does not
-    link on some stretches only. The stores hold bodies, and their functions
-    hold calls (`common::calls`): calls that link, a call of each finding, a
-    finding that spreads through a reference, a call on a node on a loop, and
-    a call of a body that only the other store holds, read through a `RefIn`;
-    the census counts each. The generator draws whole histories, so the law
-    runs at 20,000 cases before a change to the link is ready. 95. **A loop
-    heals by a revise.** (i) Let a write at `r` give a todo `y` a spec that
-    holds no reference, and descend from every spec write of `y` that the
-    store holds. Then `y` is not `OnLoop` at any instant `s ≥ r` before the
-    next write that changes `y`'s spec. (ii) A todo that is not `OnLoop` at
-    `s` reads the evaluation of its piece in force at `s`: with a checklist,
-    a completion or a conflict, it reads what those give, and it does not
-    link where its walk meets an unknown node. On
+    `loop_vectors.rs`. `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link`
+    counts, over fixed draws, loops through a moved read and across the two
+    stores, two loops that share a node, a moved read that lands in an
+    interior stretch of its target, and a same-instant read of a node that
+    does not link on some stretches only. The stores hold bodies, and their
+    functions hold calls (`common::calls`): calls that link, a call of each
+    finding, a finding that spreads through a reference, a call on a node
+    on a loop, and a call of a body that only the other store holds, read
+    through a `RefIn`; the census counts each. The generator draws whole
+    histories, so the law runs at 20,000 cases before a change to the link
+    is ready.
+95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a
+    spec that holds no reference, and descend from every spec write of `y`
+    that the store holds. Then `y` is not `OnLoop` at any instant `s ≥ r`
+    before the next write that changes `y`'s spec. (ii) A todo that is not
+    `OnLoop` at `s` reads the evaluation of its piece in force at `s`: with
+    a checklist, a completion or a conflict, it reads what those give, and it
+    does not link where its walk meets an unknown node. On
     `common::a_log_with_loops()` and on `common::two_writers_with_loops()`,
     synced, each then repaired by `common::a_repair()`.
     `fold_laws.rs::a_revise_with_no_reference_leaves_no_loop`. The law is
-    over sequences, so it runs at 20,000 cases before a change is ready. 96.
-    **A reading is local in time.** Replace a piece of a node's function,
+    over sequences, so it runs at 20,000 cases before a change is ready.
+96. **A reading is local in time.** Replace a piece of a node's function,
     where the walk of a row at `t` does not reach that piece (neither at `t`
-    by same-instant reads nor behind a moved read): the row's standing at `t`
-    stays the same.
+    by same-instant reads nor behind a moved read): the row's standing at
+    `t` stays the same.
     `link_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`, which
     replaces every piece not in force at `t` of every function of a set with
     no moved read by a loop and an unknown todo, and
-    `fold_laws.rs::an_earlier_piece_decides_nothing`. 97. **Readers agree.**
-    Two readers who hold the same objects read, under the same policy and at
-    the same instant, the same standings and the same loop paths, whatever
-    the order in which the objects arrived: two writers synced in either
-    order, the union of two clones as files, and any linear extension of the
-    DAG (law 25). `fold_laws.rs::readers_of_one_object_set_read_one_loop`.
-    The law is over sequences, so it runs at 20,000 cases before a change is
-    ready. The command line and the WebAssembly module, two readers of the
-    directory `core/tests/fixtures/todos-defined`, read each row alike, calls
-    and the findings of calls that do not expand included:
+    `fold_laws.rs::an_earlier_piece_decides_nothing`.
+97. **Readers agree.** Two readers who hold the same objects read, under the
+    same policy and at the same instant, the same standings and the same
+    loop paths, whatever the order in which the objects arrived: two
+    writers synced in either order, the union of two clones as files, and
+    any linear extension of the DAG (law 25).
+    `fold_laws.rs::readers_of_one_object_set_read_one_loop`. The law is over
+    sequences, so it runs at 20,000 cases before a change is ready. The
+    command line and the WebAssembly module, two readers of the directory
+    `core/tests/fixtures/todos-defined`, read each row alike, calls and the
+    findings of calls that do not expand included:
     `wasm/src/defined.rs::the_module_reads_each_row_as_the_command_line`,
-    `verbs.rs::a_store_with_definitions_lists_as_recorded`. 98. **A store
-    with no loop reads as before.** Where the link of release 0.10 links a
-    term (no loop and no unknown todo in any piece of any function that it
-    reaches), `link` gives one `Term` stretch with the same closed term, byte
-    for byte, and every row reads as in 0.10. The tests keep the substitution
-    of 0.10 as their oracle (`common::standing::link_010`).
+    `verbs.rs::a_store_with_definitions_lists_as_recorded`.
+98. **A store with no loop reads as before.** Where the link of release 0.10
+    links a term (no loop and no unknown todo in any piece of any function
+    that it reaches), `link` gives one `Term` stretch with the same closed
+    term, byte for byte, and every row reads as in 0.10. The tests keep the
+    substitution of 0.10 as their oracle (`common::standing::link_010`).
     `link_laws.rs::a_set_with_no_loop_links_as_before`,
     `fold_laws.rs::a_store_with_no_loop_reads_as_before`.
 
