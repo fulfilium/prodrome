@@ -60,10 +60,21 @@ the letter that I owe, or none. It has no clock, counter or list of sent
 letters.
 
 - If I have heard nothing, I owe a letter. It says what I hold.
-- If the other's `both` covers what I can send and what I know both hold, then
-  the other knows all that I could tell it. I owe nothing.
+- If the other's report names objects and has an empty `both`, it is the first
+  letter of its writer, who has not heard me. I owe a letter.
+- If the other's `both` covers what I can send and what I know both hold, and I
+  hold each object that it names, then the other knows all that I could tell
+  it. I owe nothing.
 - Otherwise I owe a letter: my report, and the objects that I can send and that
   the other's report does not cover, in causal order, up to the limit.
+
+The second rule is needed because a program that starts again leaves out the
+objects that an earlier run saw reported. If I lost my store in the meantime, I
+must say so, or neither of us sends anything. The third rule asks whether I
+hold what `both` names for the same reason.
+
+Two holders that hold nothing end after one letter: the first sends an empty
+report, and the second has nothing to tell.
 
 `both` answers "did my objects arrive?". The writer does not need to remember
 what it sent, because the other says it.
@@ -96,10 +107,10 @@ something or that I am behind.
 
 ```rust
 /// What one holder says about what it holds.
-pub struct Report { both: BTreeSet<Hash>, more: BTreeSet<Hash> }
+pub struct Report { pub both: BTreeSet<Hash>, pub more: BTreeSet<Hash> }
 
 /// A report, and the objects that its reader lacks, each as its text.
-pub struct Letter { pub report: Report, pub prints: Vec<String> }
+pub struct Letter<R = Report> { pub report: R, pub prints: Vec<String> }
 
 /// What one other holder said.
 pub struct Peer { last: Last, reached: BTreeSet<Hash> }
@@ -108,14 +119,21 @@ enum Last { Unheard, Said(Report) }
 impl Peer {
     pub fn new(reached: impl IntoIterator<Item = Hash>) -> Peer;
     pub fn tell(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Option<Letter>, _>;
+    pub fn letter(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Letter, _>;
     pub fn hear(&mut self, report: Report) -> BTreeSet<Hash>;   // the names that are new
-    pub fn reached(&self, mine: &Dag<E>) -> Result<BTreeSet<Hash>, _>;
+    pub fn reached(&self, mine: &Dag<E>) -> Result<Reach, _>;
 }
+impl Extend<Hash> for Peer { … }   // names that another run of the program heard
 ```
+
+`letter` is the letter as it stands, and `tell` is that letter where it is owed.
+A program that wrote a new object can take `letter` and keep only the new print
+in it: the report stays true.
 
 `tell` takes a function that gives the text of an object. A program must not
 print an object again that it read (law 209), because the reader of a schema
-may keep less than the text holds.
+may keep less than the text holds. `Dag::print` is that function where the
+reader keeps everything, and a store's `kept` is one for every schema.
 
 The limit counts the bytes of the texts. A letter that has something to send
 carries at least one object, so an object larger than the limit still arrives.
@@ -132,15 +150,26 @@ content, and its author signs it. A false *report* does harm: a holder that
 believes it does not send what the other lacks, and shows "arrived" for an
 object that did not arrive.
 
-So a report can be signed. The signature covers the report and the key of its
-reader, because `both` is a statement about one reader. `SignedReport` keeps
-its report private, and `open(writer, reader)` is the only way to it. A program
-that receives a letter with a false signature gives the texts to its set and
-gives nothing to its `Peer`.
+So a report can be signed. `Letter::sign` signs the report of a whole letter.
+The `SignedReport` states the key of its writer, keeps its report private, and
+gives it only through `open(reader)`, which answers the key that signed and the
+report. The program has one `Peer` for each key that it knows, and gives the
+report to that one. A program that receives a letter with a false signature
+gives the texts to its set and gives nothing to a `Peer`.
+
+The signature covers the key of the reader, because `both` is a statement about
+one reader. Let three programs read one line. If bo hears ada's answer to a
+third program, its `both` is not about bo, so bo owes ada a letter. Each of the
+three then answers a letter that was not for it, and they do not end. With the
+binding, bo ignores that report, and the objects of the letter still join.
+
+A program can answer a writer that it does not know. It hears the report with a
+new `Peer`, tells once, and drops the `Peer`. It believes nothing about the
+other person from it.
 
 The signature is over the word `prodrome report `, the key of the reader and the
 text of the report. The signature of an object is over `prodrome object ` and
-its name. No text begins with both, so no signature serves as the other. The
+its name. No text begins with both words, so no signature serves as the other. The
 same function signs bytes of the application, under the word `prodrome bytes `.
 
 A signed report has no protection against a repeat: a third program can send an
@@ -205,7 +234,7 @@ follows from the proof of a part and the objects that joined:
 
 The objects to decide again are few: each new object, the object of each new
 signature, and, when a key object starts to count, each object that the key
-signed. `Proof::of` is the empty proof grown by the whole set, so there is one
+signed. The proof keeps these facts, and so it can grow in any order. `Proof::of` is the empty proof grown by the whole set, so there is one
 function that decides, and no cache. The names in `T` come from
 `Dag::grow`, which answers the objects that joined. A set that loses objects, or
 in which an object becomes a husk, needs a new proof.
@@ -266,20 +295,22 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
 
 ## The laws
 
-1. After any loss, repeat and order, when letters arrive again, both hold the
-   whole sendable part of the other, for any limit.
-2. When letters arrive, the exchange ends. Two that hold the same whole set end
-   after at most two letters.
-3. What is reached only grows. It does not depend on whether a report or the
-   objects that it names came first.
-4. The last report can shrink. When the other lost its store, it gets again what
-   it lacks.
-5. To hear a letter twice is to hear it once.
-6. A report by a third writer, or for another reader, opens for nobody.
-7. A stranger's text is an object only in its canonical form, and the page and
-   Rust agree.
-8. The proof of a set grown is the proof of the whole set.
-9. A signature under one word verifies under no other.
+SPEC section 9 states them, with the test of each:
+
+- **265.** After any loss, repeat and order, when letters arrive again, each holds
+  the whole sendable part of the other, for any limit, and the exchange ends.
+- **266.** Two that hold the same whole set end after at most two letters.
+- **267.** What is reached only grows. It does not depend on whether a report or
+  the objects that it names came first. To hear a letter twice is to hear it
+  once.
+- **268.** The last report can shrink. When the other lost its store, it gets
+  again what it lacks.
+- **269.** A signed report opens for its reader alone and names its writer. So a
+  report by a third writer changes nothing that is known of the other.
+- **270.** A stranger's text is an object only in its canonical form, and the
+  page and Rust agree.
+- **271.** A signature under one word verifies under no other.
+- **272.** The proof of a set grown is the proof of the whole set.
 
 ## What it does not do
 
@@ -291,3 +322,26 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
   with many signatures has a long report. A snapshot (stage 2 of the other note)
   makes it short.
 - It does not resend by itself, and it does not know whether the other is there.
+
+## What replacing a hand-written exchange showed
+
+An application had written its exchange by hand, in Rust. We replaced it with
+this one in a copy of that program, and its 40 tests pass unchanged.
+
+| Lines of code, without comments and blank lines | Before | After |
+|---|---|---|
+| The file that holds the conversation | 331 | 314 |
+| Of these, the nine functions that exchange | 97 | 77 |
+| The file that holds the form of a letter | 97 | 37 |
+
+The two files together are 77 lines shorter, of 428. What went is the part with
+rules that are easy to get wrong: the function that computed what the other
+lacks, the check of each text and its name, the signature of a report and its
+form as text, and the cost of a new proof for each letter. The rest of the first
+file is about a conversation, and an exchange does not make it shorter. The
+function that hears letters grew from 28 lines to 32: it answers each writer
+from what that writer said, where it had one answer for all.
+
+The replacement also changed this design. The function `letter` beside `tell`,
+the signature on a whole letter, and the key inside the signed report came from
+the lines that the program still had to write without them.

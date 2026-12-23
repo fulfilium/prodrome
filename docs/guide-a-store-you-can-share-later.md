@@ -851,17 +851,134 @@ $ prodrome restate --store shared --actor ada plan-the-picnic \
     --note "settles the two bodies"
 ```
 
-**What does not exist yet.** Two parts of sharing between two owners are
-open. [`design-two-owners.md`](design-two-owners.md) is the design for both,
-and it lists the changes that we have not made:
+### Exchange a store with another program
 
-- **A transport between two owners' programs.** The library reads and
-  writes directories and replicas in memory, and it can take prints from
-  any source. It has no protocol to send objects from one owner's program
-  to another's. Today, the owners use a shared directory, a git
-  repository, or a page that reads public stores. In the design, the
-  library defines the prints to send, and the application chooses what
-  carries them.
+Two programs that each hold a copy of one store can send each other what the
+other lacks. The module `exchange` says what to send. Your application carries
+it, over any transport: the letters can be lost, repeated and reordered, and
+the library uses no clock and keeps no list of what it sent.
+
+- A `Letter` is a report of what its writer holds, and the prints of objects
+  that its reader lacks.
+- A `Peer` is what you know of one other holder. `hear` takes a report from
+  it. `tell` gives the letter that you owe it, or none.
+- `Dag::from_texts` reads the prints of a letter. It computes the name of each
+  text, so a letter states none.
+- `Dag::grow` adds the objects to yours. Its answer is the names that joined,
+  and `Proof::grow` takes them, so you do not make the proof again.
+
+Call `tell` after you hear a letter, after you write, and when the transport
+connects. The writer of the last letter cannot know that it arrived, so call
+`tell` again when you think that a letter was lost. It gives the same letter
+until you hear more.
+
+If another program can write to your transport, sign the report. The objects
+need no trust in the transport, because each name is the hash of its text. A
+false report does harm: you would not send what the other lacks. `open` gives a
+signed report only to the reader that it was written for, and names the key
+that signed it. Compare that key with the one that you hold for the other
+person.
+
+```rust
+use prodrome::change::mk_change;
+use prodrome::dag::Dag;
+use prodrome::event::{canonical_envelope, mk_created, seal_hash, Envelope, TodoEvent};
+use prodrome::exchange::{Letter, Peer, SignedReport};
+use prodrome::genesis::mk_genesis;
+use prodrome::literal::{Datetime, ProdromeError};
+use prodrome::reference::Todo;
+use prodrome::sign::{PublicKey, Secret};
+
+type Event = TodoEvent<Todo>;
+
+/// One program: its objects, its key, and what it knows of the other.
+struct Side {
+    held: Dag<Event>,
+    secret: Secret,
+    other: PublicKey,
+    peer: Peer,
+}
+
+impl Side {
+    /// The text to send now, or none. A letter carries up to 64 KiB of
+    /// prints, and always at least one that the other lacks.
+    fn tell(&self) -> Result<Option<String>, ProdromeError> {
+        let letter = self.peer.tell(&self.held, |name| self.held.print(name), 64 << 10)?;
+        Ok(letter.map(|letter| letter.sign(&self.secret, &self.other).print()))
+    }
+
+    /// Takes a text that the transport delivered.
+    fn hear(&mut self, text: &str) -> Result<(), ProdromeError> {
+        let letter = Letter::<SignedReport>::parse(text)?;
+        let arrived = Dag::<Event>::from_texts(&Default::default(), letter.prints);
+        self.held.grow(arrived.objects().clone());
+        let (writer, report) = letter.report.open(&self.secret.public())?;
+        if writer == self.other {
+            // A program keeps the names that `hear` gives, and passes them
+            // to `Peer::new` when it starts again.
+            self.peer.hear(report);
+        }
+        Ok(())
+    }
+}
+
+// Two copies of one store. Each person adds a todo while they are apart.
+let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
+let genesis = Envelope::<Event>::Genesis(mk_genesis("shared", &"ef".repeat(16))?);
+let copy_with = |event: Event| -> Result<Dag<Event>, ProdromeError> {
+    let change = mk_change(seal_hash(&genesis), vec![seal_hash(&genesis)], event)?;
+    let prints = [genesis.clone(), Envelope::Change(change)].map(|it| canonical_envelope(&it));
+    Ok(Dag::from_texts(&Default::default(), prints))
+};
+let picnic = mk_created("plan-the-picnic", at, "ada", "plan the picnic", "")?;
+let bread = mk_created("bake-the-bread", at, "bo", "bake the bread", "")?;
+let [ada, bo] = [Secret::new(&"1".repeat(64))?, Secret::new(&"2".repeat(64))?];
+let mut sides = [
+    Side {
+        held: copy_with(picnic)?,
+        other: bo.public(),
+        secret: ada.clone(),
+        peer: Peer::new([]),
+    },
+    Side {
+        held: copy_with(bread)?,
+        other: ada.public(),
+        secret: bo,
+        peer: Peer::new([]),
+    },
+];
+
+// `ada` sends a letter, and each side answers while it owes one.
+let mut to = 1;
+while let Some(letter) = sides[1 - to].tell()? {
+    sides[to].hear(&letter)?;
+    // A letter that arrives twice changes nothing.
+    sides[to].hear(&letter)?;
+    to = 1 - to;
+}
+assert_eq!(sides[0].held.objects(), sides[1].held.objects());
+assert_eq!(sides[0].held.objects().len(), 3);
+Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+A schema whose reader keeps less than a print holds cannot make that print
+again, and `Dag::print` then gives none. Such a program passes a function that
+reads its store, as `kept` does, in place of `Dag::print`.
+
+A letter is clear text. If your transport is a relay that another person runs,
+put each letter in a sealed envelope, so that the relay stores bytes that it
+cannot read. [`design-two-owners.md`](design-two-owners.md), section 4,
+describes such an envelope and what the relay still learns.
+
+[`design-exchange.md`](design-exchange.md) describes what each letter means and
+what the exchange does not do.
+
+**What does not exist yet.** The library does not carry a letter: your
+application chooses the transport. The methods of a page have no `Peer`. A page
+answers with `since`, and the program around it keeps the names that the other
+side listed. One more part of sharing between two owners is open.
+[`design-two-owners.md`](design-two-owners.md) describes it:
+
 - **A policy for a store with two owners.** The reference policy is one
   reader's set of untrusted names, and `Proven` uses one reader's root
   keys. No object of a store records who owns it, or whose word binds for
