@@ -5,9 +5,16 @@
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     crane.url = "github:ipetkov/crane";
+    # GHC for wasm32-wasi, for `prodrome-conformance-wasm` alone. The revision
+    # is the newest whose GHC 9.12 has the Unicode 16.0.0 data that SPEC
+    # section 2 fixes: later ones have 17.0.0, and the vector check refuses it.
+    ghc-wasm-meta = {
+      url = "git+https://gitlab.haskell.org/haskell-wasm/ghc-wasm-meta.git?rev=cacae474e4abb8b41effa5e3170734d53c811954";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
-  outputs = { self, nixpkgs, flake-utils, crane }:
+  outputs = { self, nixpkgs, flake-utils, crane, ghc-wasm-meta }:
     flake-utils.lib.eachDefaultSystem (system:
       let
         inherit (nixpkgs) lib;
@@ -290,6 +297,15 @@
         packages = {
           inherit prodrome-cli prodrome-github prodrome-wasm catalogue prodrome-conformance;
           default = prodrome-cli;
+        };
+
+        # THE MEASUREMENT OF THE TWO IMPLEMENTATIONS, native and as
+        # WebAssembly (conformance/haskell/README.md). It is in
+        # `legacyPackages`, which `nix build .#…` resolves and `nix flake check`
+        # does not build or evaluate, so no CI job fetches its toolchain.
+        legacyPackages.prodrome-conformance-wasm = import ./conformance/haskell/measure/package.nix {
+          inherit pkgs lib system ghc-wasm-meta haskell craneLib rustSrc cargoArtifacts prodrome-wasm vectors;
+          rustCommon = common;
         };
 
         checks = {
