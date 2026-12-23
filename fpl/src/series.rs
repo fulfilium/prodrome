@@ -88,7 +88,7 @@ impl Objective<'_> {
                 // Only exact children are read, and they read no history.
                 let mut whole = breaks::local(layer, &|child, at| {
                     Objective {
-                        tree: *child,
+                        tree: child,
                         ..*self
                     }
                     .reading(plan, at)
