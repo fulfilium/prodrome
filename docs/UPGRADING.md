@@ -7,8 +7,8 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entry 12 is a change after 0.14.0. Where an entry
-says `main`, read 0.14.0 or a later commit.
+are changes after 0.13.0. Entries 12 and 13 are changes after 0.14.0. Where an
+entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
 what a program computes from a store at an instant, such as the price of a
@@ -49,9 +49,10 @@ A program that links the library also reads these entries:
 | v0.13.0 | 9 and 11 |
 | A commit of `main` before 0.13.0 | 5 to 9, and 11 |
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
+| A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
-`prodrome_wasm_exports`, also reads entry 12.
+`prodrome_wasm_exports`, also reads entry 13.
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -578,7 +579,23 @@ $ prodrome list --at 2026-12-10T14:00:00
 | `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
 | `todo::Reading { … }` | takes the new field `judged`, the instant of the write in force of the spec register |
 
-## 12. A page takes a stranger's texts without names
+## 12. The level of a goal over time takes the todos that are done now
+
+**What changed.** `Plan::level_series_with` takes the set of todos that are
+done at the instant of the reading, beside the todo whose level it draws. The
+call is in no release: only commits of `main` after 0.14.0 hold it.
+
+**What an old store reads as.** No stored byte, verb or reading changes, so no
+store needs a move.
+
+**What a program changes.** Pass an empty set to draw the line that the old
+call drew.
+
+| Before | After |
+|---|---|
+| `Plan::level_series_with(set, at, …)` | `Plan::level_series_with(set, (at, &BTreeSet::new()), …)` |
+
+## 13. A page takes a stranger's texts without names
 
 **What changed.** A page opens a replica on a stranger's objects with a JSON
 list of texts, and the module computes the name of each text. Before, the page

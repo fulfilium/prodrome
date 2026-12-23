@@ -11,11 +11,11 @@ constructor's fields never change, in any release.
 ### Changed: a page takes a stranger's texts without names
 
 - **Breaking: the constructors of a page for a stranger take a JSON list of
-  texts.** The module computes the name of each text (SPEC §9, law 262). A
+  texts.** The module computes the name of each text (SPEC §9, law 263). A
   text that is no object changes no reading. `fromKeeper` takes its rows as
-  before. See `docs/UPGRADING.md`, entry 12.
+  before. See `docs/UPGRADING.md`, entry 13.
 - **Breaking: `since` of a page answers `{hold, unsendable, since, excluded}`**,
-  and `since` holds each object as `{hash, text}` (law 263). A page that holds
+  and `since` holds each object as `{hash, text}` (law 264). A page that holds
   husks can send its sendable part to a stranger.
 - **`Dag::lack` computes what a history tells a side that lists names**, with
   the new type `Lack`.
@@ -23,6 +23,15 @@ constructor's fields never change, in any release.
   `Opening`.** `of` and `at` cannot fail.
 - **Fixed: one row with an invalid name made every reading of a page refuse,
   and a false row that came first under a name hid the true row.**
+
+### Added: a second implementation, in Haskell
+
+- **`conformance/haskell/` holds an executable definition of the library.** Its
+  author wrote it from `SPEC.md` without reading the Rust code. It checks every
+  vector file, and it compares its answers with those of the `prodrome` binary
+  on random stores. Its `QUESTIONS.md` lists what the SPEC leaves open, and its
+  `DIFFERENCES.md` lists where the two programs disagree. No stored byte and no
+  answer of the library changes.
 
 ### Added: a new copy takes what it shows first
 
@@ -62,6 +71,10 @@ constructor's fields never change, in any release.
   finished and planned work, deadlines and judgments show in the line. The
   knots are exact where each term that the reading reads is exact and no
   action that recurs closes a share of a situation (SPEC §7.6, law 256).
+  `Plan::level_series_with` takes the set of todos that are done now, so a
+  reader can draw a goal with a todo done beside the same goal left alone. The
+  two lines give the levels of `Plan::moved_with` and the price of the todo
+  (law 262).
 
 ### Added: a replica can be held twice
 

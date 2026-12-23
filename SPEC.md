@@ -280,7 +280,7 @@ since this grammar has tuples and no mapping.
     name is tampered, as at a schema without husks, and the receipt takes
     nothing. An overlay's flush gives its base its own objects as their
     keeper. A replica in a page reads the objects that the page sends it
-    as a stranger's texts, and computes the name of each (law 262),
+    as a stranger's texts, and computes the name of each (law 263),
     unless the page names itself their keeper
     (`fromKeeper`): the module cannot know where the page got the bytes,
     and the page can. It reads its own history, when it writes, as its
@@ -1001,7 +1001,7 @@ since this grammar has tuples and no mapping.
   one; and the objects of the sendable part that no listed name is or rests
   on, parents first. A name that the replica does not hold is passed over.
   The `since` of a replica in a page answers with these three, and each
-  object as `{hash, text}` (law 263).
+  object as `{hash, text}` (law 264).
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -3339,10 +3339,15 @@ reads is exact and no action that recurs closes a share of a situation.
 Otherwise the series holds the samples of a sampled term too, and it says so.
 A jump of a situation's level has a knot on each side in both cases (law
 256). `Plan::level_series_with` gives this series for a group, over the
-objective that `Plan::level` reads.
+objective that `Plan::level` reads, with a set of todos that are done at the
+instant of the reading. With no todo in the set, the series is the level where
+nothing more is done. With todos in the set, it is the level where those todos
+are done now. Each uncertain move of those todos holds in the series. The
+series with no todo and the series with one todo say together what the todo
+does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256 and 257.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257 and 262.
 
 ## 8. Types an implementation must have
 
@@ -3453,8 +3458,8 @@ Against `conformance/*.py` and on generated inputs:
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or
-   more. No second implementation exists to compare. The conflict clauses are
-   checked by
+   more. The program in `conformance/haskell/` computes the registers a second
+   time, from this text. The conflict clauses are checked by
    `fold_laws.rs::conflicts_are_the_concurrent_writes_and_a_descending_write_settles`.
 7. Interpolation between series knots equals evaluation on the exact
    fragment: a line between two numbers, `∅` between two `∅`s, and a pair
@@ -6533,14 +6538,22 @@ change to the wanted order.
     it ends with the objects of a pull that did not stop.
     `wanted.rs::law_261_a_pull_that_stops_continues_the_wanted_order`.
 
-262. **A stranger's texts are a set.** Take any list of texts, and a replica
+262. **The lines of a level give the price.** Take the series of a goal with no
+    todo done, and the series with one todo done now (§7.6). At the instant of
+    the reading they hold the levels `now` and `done` that `Plan::moved_with`
+    gives for the goal. Take a root, and a todo whose effects have one candidate
+    and only certain moves. The price of the todo is then the mean of the first
+    series over the days of the plan, divided by the mean of the second.
+    `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
+
+263. **A stranger's texts are a set.** Take any list of texts, and a replica
     in a page opened on it as a stranger's. It answers as a replica opened on
     any reordering of the list with repeats. A text that is no object changes
     no answer about the history: only `verify` and `excluded` name it, under
     the hash of its bytes. A lone half of a surrogate pair is one such text.
-    `wasm/exports/src/exchange.rs::law_262_a_strangers_texts_are_a_set`.
+    `wasm/exports/src/exchange.rs::law_263_a_strangers_texts_are_a_set`.
 
-263. **An answer brings the sendable part.** Take two replicas `A` and `B`
+264. **An answer brings the sendable part.** Take two replicas `A` and `B`
     of a history, husks included, and the names that `B` lists: its `hold`
     and `unsendable` together. What `A`'s `since` answers to these names,
     joined to `B`, holds what `B` joined with the sendable part of `A`
@@ -6550,8 +6563,8 @@ change to the wanted order.
     tips and `unsendable` is empty. Two sides that take turns, each of which
     answers while a message brought an object or it has one for the other,
     stop.
-    `wasm/exports/src/exchange.rs::law_263_an_answer_brings_the_sendable_part`,
-    `wasm/exports/src/exchange.rs::law_263_two_sides_that_take_turns_end`.
+    `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
+    `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
 
 ## 10. Non-goals
 

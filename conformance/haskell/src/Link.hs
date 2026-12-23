@@ -1,0 +1,280 @@
+-- | SPEC §7.2: references. A term that holds a reference is open, and a link
+-- closes it over a set of prodromes.
+--
+-- The functions of a set are a graph that changes over time: at an instant, a
+-- node reads the nodes that its piece in force names. 'standing' says how a
+-- node stands in that graph at one instant. 'link' is the same as a function
+-- of time: a closed term for each stretch that has one.
+module Link
+  ( Stores (..), Prodrome (..), prodrome, Node, Standing (..), Missing (..), Linked
+  , Step (..), How (..), Lack (..), Snapshot (..), Unsnapped (..)
+  , link, linkTerm, standingAt, envIn, steps, loopPath, lacks, nodeName, snapshot
+  ) where
+
+import Data.List (nub, sort)
+import Data.Map (Map)
+import qualified Data.Map as M
+import Data.Maybe (fromMaybe, isJust)
+import qualified Data.Set as S
+import Data.Text (Text)
+
+import Body (Bodies, expand)
+import Chain
+import Env
+import Form (printed)
+import Fold (Entity)
+import Literal
+import Meaning (axis)
+import Object (Name)
+import Term
+
+-- | The prodromes of a reading, each by its genesis, and the names that a host
+-- declares for them. The legacy chain has the empty name.
+data Stores = Stores { prodromes :: Map Name Prodrome, names :: Map Text Name }
+
+-- | The function of each node, with its calls expanded, and what is known of
+-- each node's state.
+data Prodrome = Prodrome { functions :: Map Text Term, env :: Env }
+
+-- | A prodrome, with each call read over the prodrome's own bodies.
+prodrome :: Integer -> Bodies -> Env -> Map Text Term -> Prodrome
+prodrome limit bodies known specs = Prodrome (expand bodies limit <$> specs) known
+
+type Node = Entity
+
+-- | A closed term, no value because the node reads itself, or no answer.
+data Standing = Closed Term | OnLoop | Unknown Missing deriving (Eq, Show)
+
+-- | Why a node does not link: the nodes that no prodrome of the set holds, the
+-- calls that did not expand, and whether the term would be too deep.
+data Missing = Missing { nodes :: [Node], calls :: [Finding], tooDeep :: Bool } deriving (Eq, Show)
+
+-- | The standing from each instant on. The first stretch has no start.
+type Linked = [(Maybe Time, Standing)]
+
+-- * The walk
+
+-- | A read of another node at the same instant, or at some other instant. A
+-- moved read reads every piece of its target.
+data How = SameInstant | Moved deriving (Eq, Ord, Show)
+
+data Step = Step { to :: Node, how :: How } deriving (Eq, Ord, Show)
+
+-- | A qualified reference that names no node of the set: the set lacks the
+-- store, or the store lacks the entity.
+data Lack = LacksStore Text Text | LacksEntity Name Text deriving (Eq, Ord, Show)
+
+-- | What a leaf of a function names.
+data Target = Held Node | Unheld Node | Failed Finding | Lacked Lack
+
+-- | What the piece in force at an instant names, in the order of the fields.
+targets :: Stores -> Name -> Maybe Time -> Term -> [(How, Target)]
+targets stores home = go
+  where
+    go when t = case layer t of
+      Piecewise h ps -> concatMap (go when) (maybe (h : map piece ps) (\s -> [inForce s h ps]) when)
+      Shift _ u -> go Nothing u
+      Within _ _ u -> go Nothing u
+      Periodic _ _ u -> go Nothing u
+      After _ _ u pending _ -> go Nothing u ++ go when pending
+      Recur _ _ u pending -> go Nothing u ++ go when pending
+      l | Just target <- targetOf stores home l -> [(maybe Moved (const SameInstant) when, target)]
+        | otherwise -> concatMap (go when) l
+
+targetOf :: Stores -> Name -> TermF a -> Maybe Target
+targetOf stores home = \case
+  Ref x | held (home, x) -> Just (Held (home, x))
+        | otherwise -> Just (Unheld (home, x))
+  RefIn s x -> let g = M.findWithDefault s s (names stores) in Just $
+    if g == "" || M.notMember g (prodromes stores) then Lacked (LacksStore s x)
+    else if held (g, x) then Held (g, x) else Lacked (LacksEntity g x)
+  Leaf finding -> Just (Failed finding)
+  _ -> Nothing
+  where held (g, x) = maybe False (M.member x . functions) (M.lookup g (prodromes stores))
+
+envIn :: Stores -> Name -> Env
+envIn stores g = maybe nothingBound env (M.lookup g (prodromes stores))
+
+inForce :: Time -> a -> [Piece a] -> a
+inForce s h ps = last (h : [piece q | q <- ps, from q <= s])
+
+-- | The function of a node. A node that the set does not hold has the function
+-- of a node that nothing demands.
+functionOf :: Stores -> Node -> Term
+functionOf stores (g, x) = fromMaybe absent (M.lookup g (prodromes stores) >>= M.lookup x . functions)
+
+-- | The first steps of the walk of a term of a prodrome, and its lacks among
+-- them.
+steps :: Stores -> Name -> Time -> Term -> [Either Lack Step]
+steps stores home s t = [e | (r, target) <- targets stores home (Just s) t, e <- case target of
+  Held y -> [Right (Step y r)]
+  Unheld y -> [Right (Step y r)]
+  Lacked l -> [Left l]
+  Failed _ -> []]
+
+-- | The path of one loop through a node: the walk to where it first returns.
+loopPath :: Stores -> Node -> Time -> Maybe [Step]
+loopPath stores x s = either Just (const Nothing) (visit [] S.empty (Step x SameInstant))
+  where
+    visit chain seen (Step y r) = go seen
+      [Step z r' | (r', Held z) <- targets stores (fst y) (if r == Moved then Nothing else Just s) (functionOf stores y)]
+      where
+        go seen' [] = Right seen'
+        go seen' (step : rest)
+          | to step == x = Left (reverse (step : chain))
+          | S.member step seen' = go seen' rest
+          | otherwise = visit (step : chain) (S.insert step seen') step >>= (`go` rest)
+
+-- | Every leaf that the walk of a node meets and that is no node. The walk
+-- does not enter, at the same instant, a node that is on a loop there.
+met :: Stores -> Node -> Time -> [Target]
+met stores x s = snd (visit S.empty (Step x SameInstant))
+  where
+    visit seen (Step y r) = foldl next (seen, []) (targets stores (fst y) (if r == Moved then Nothing else Just s) (functionOf stores y))
+    next (seen, found) = \case
+      (r, Held z) | S.member step seen || r == SameInstant && isJust (loopPath stores z s) -> (seen, found)
+                  | otherwise -> (found ++) <$> visit (S.insert step seen) step
+                  where step = Step z r
+      (_, target) -> (seen, found ++ [target])
+
+lacks :: Stores -> Node -> Time -> [Lack]
+lacks stores x s = nub [l | Lacked l <- met stores x s]
+
+-- * The link
+
+-- | The case of a node at an instant, where a term is still to be built.
+data Case = OfTerm | OfLoop | OfMissing [Node] [Finding] deriving Eq
+
+caseAt :: Stores -> Node -> Time -> Case
+caseAt stores x s
+  | isJust (loopPath stores x s) = OfLoop
+  | null unheld && null failed = OfTerm
+  | otherwise = OfMissing (sort (nub unheld)) (nub failed)
+  where
+    leaves = met stores x s
+    unheld = [y | Unheld y <- leaves]
+    failed = [f | Failed f <- leaves]
+
+-- | A stretch of time: its start, and the start of the next.
+type Stretch = (Maybe Time, Maybe Time)
+
+always :: Stretch
+always = (Nothing, Nothing)
+
+link :: Stores -> Node -> Linked
+link stores x = linkOver stores x always
+
+-- | The link of a term that is no node's function. No reference names the empty
+-- id, so the term is the function of a node that nothing reads.
+linkTerm :: Stores -> Name -> Term -> Linked
+linkTerm stores g t = link stores { prodromes = M.insertWith (\_ p -> p { functions = M.insert "" t (functions p) }) g alone (prodromes stores) } (g, "")
+  where alone = Prodrome (M.singleton "" t) nothingBound
+
+-- | The link of a node over a stretch. The walk is the same between two knots
+-- of the functions that it reaches, so one instant answers for each part.
+linkOver :: Stores -> Node -> Stretch -> Linked
+linkOver stores x stretch = concatMap settle (runs [(part, caseAt stores x (someInstant part)) | part <- parts])
+  where
+    function = functionOf stores x
+    parts = divide stretch (knots stores x)
+    settle (run, OfLoop) = [(fst run, OnLoop)]
+    settle (run, OfMissing ys fs) = [(fst run, Unknown (Missing ys fs False))]
+    settle (run, OfTerm) = case close stores (fst x) run function of
+      Just t | depth t <= deepest -> [(fst run, Closed t)]
+      _ -> case divide run (knots stores x) of
+        [_] -> [(fst run, Unknown (Missing [] [] True))]
+        smaller -> concat [settle (part, OfTerm) | part <- smaller]
+
+-- | The parts of a stretch between some instants.
+divide :: Stretch -> [Time] -> [Stretch]
+divide (lo, hi) ts = zip (lo : inner) (inner ++ [hi])
+  where inner = [Just t | t <- ts, maybe True (< t) lo, maybe True (> t) hi]
+
+runs :: Eq a => [(Stretch, a)] -> [(Stretch, a)]
+runs ((s, a) : (s', a') : rest) | a == a' = runs (((fst s, snd s'), a) : rest)
+runs (r : rest) = r : runs rest
+runs [] = []
+
+someInstant :: Stretch -> Time
+someInstant = \case (Just lo, _) -> lo; (_, Just hi) -> hi - 1; _ -> 0
+
+-- | The knots of every function that a node reaches.
+knots :: Stores -> Node -> [Time]
+knots stores x = S.toAscList (S.unions [cata inside (functionOf stores y) | y <- reached stores x])
+  where inside = \case l@(Piecewise _ ps) -> S.unions (S.fromList (map from ps) : foldr (:) [] l)
+                       l -> S.unions (foldr (:) [] l)
+
+-- | A node and every node that some piece of its function reaches.
+reached :: Stores -> Node -> [Node]
+reached stores x = go [x] [x]
+  where
+    go seen = \case
+      [] -> reverse seen
+      y : rest -> let new = nub [z | (_, Held z) <- targets stores (fst y) Nothing (functionOf stores y), z `notElem` seen]
+                   in go (reverse new ++ seen) (rest ++ new)
+
+-- | A function over a stretch, with each reference replaced by the term of its
+-- target: over the same stretch, or over all of time where the read is moved.
+-- 'Nothing' where some part of a target has no term.
+close :: Stores -> Name -> Stretch -> Term -> Maybe Term
+close stores home = go
+  where
+    go stretch t = case layer t of
+      Piecewise h ps -> case [(part, inForce (someInstant part) h ps) | part <- divide stretch (map from ps)] of
+        (first, u) : rest -> piecewise <$> go first u <*> sequence [Piece at <$> go part v | (part@(Just at, _), v) <- rest]
+        [] -> Nothing
+      Shift d u -> Term . Shift d <$> go always u
+      Within width p u -> Term . Within width p <$> go always u
+      Periodic width anchor u -> Term . Periodic width anchor <$> go always u
+      After x anchor u pending needs' -> (\u' q -> Term (After x anchor u' q needs')) <$> go always u <*> go stretch pending
+      Recur x anchor u pending -> (\u' q -> Term (Recur x anchor u' q)) <$> go always u <*> go stretch pending
+      Ref _ -> read' stretch t
+      RefIn _ _ -> compile (envOf t) <$> read' stretch t
+      l -> Term <$> traverse (go stretch) l
+    read' stretch t = case targetOf stores home (layer t) of
+      Just (Held y) -> schedule =<< traverse (traverse value') (linkOver stores y stretch)
+      _ -> Just absent
+    value' = \case Closed t -> Just t; OnLoop -> Just absent; Unknown _ -> Nothing
+    envOf t = case targetOf stores home (layer t) of
+      Just (Held (g, _)) -> envIn stores g
+      _ -> nothingBound
+
+schedule :: [(Maybe Time, Term)] -> Maybe Term
+schedule = \case
+  (_, t) : rest -> Just (piecewise t [Piece at u | (Just at, u) <- rest])
+  [] -> Nothing
+
+standingAt :: Linked -> Time -> Standing
+standingAt linked s = last [standing | (lo, standing) <- linked, maybe True (<= s) lo]
+
+-- | The name of a node, as a reader in one prodrome says it.
+nodeName :: Name -> Node -> Text
+nodeName home (g, x) = if g == home then x else g <> "/" <> x
+
+-- * Snapshots
+
+-- | The function of time that a node reads, as a term without a reference, the
+-- lacks with the first instant of each, and the nodes read.
+data Snapshot = Snapshot { taken :: Term, lacking :: [(Lack, Time)], reads' :: [Node] } deriving (Eq, Show)
+
+data Unsnapped = SnapLoop (Maybe Time) | SnapUnlinked (Maybe Time) Missing | SnapDeep Int | Unprintable Why | Nests Int
+  deriving (Eq, Show)
+
+snapshot :: Stores -> Node -> Either Unsnapped Snapshot
+snapshot stores x@(g, _) = do
+  stretches <- traverse closed (link stores x)
+  let whole = fromMaybe absent (schedule stretches)
+      print' = printed term whole
+  case () of
+    _ | depth whole > deepest -> Left (SnapDeep (depth whole))
+      | Left why <- parse print' -> Left (Unprintable why)
+      | Right literal <- parse print', nests literal > 126 -> Left (Nests (nests literal))
+      | otherwise -> Right (Snapshot whole missing (reached stores x))
+  where
+    closed = \case
+      (lo, Closed t) -> Right (lo, resolve (envIn stores g) t)
+      (lo, OnLoop) -> Left (SnapLoop lo)
+      (lo, Unknown why) -> Left (SnapUnlinked lo why)
+    instants = fst axis : knots stores x
+    missing = firsts [(l, s) | s <- instants, l <- lacks stores x s]
+    firsts rows = [(l, s) | (l, s) : _ <- [filter ((== l) . fst) rows | l <- nub (map fst rows)]]

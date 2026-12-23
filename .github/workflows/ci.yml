@@ -1,4 +1,4 @@
-# TWO JOBS, ONE TOOLCHAIN. Both take Rust from flake.nix, so the loop and
+# THREE JOBS. `cargo` and `nix` take Rust from flake.nix, so the loop and
 # the gate agree on every lint and every test.
 #
 # - `cargo`: the loop, about a minute on a pull request. fmt, clippy and the
@@ -17,6 +17,10 @@
 #   store paths reach the public bmabsout.cachix.org cache, so main's run of
 #   the merged tree finds them built. Not in the nightly run: a check is a
 #   function of its sources, and main's run already holds the verdict.
+# - `second`: the second implementation, `conformance/haskell/`. It checks
+#   every vector file, and it compares 1000 random stores with the command
+#   line. It is a job of its own, so the other two do not wait for it. Its
+#   compiler comes from the public cache of nixpkgs.
 #
 # A pull request runs once, as a pull request; main runs on push.
 name: ci
@@ -141,3 +145,20 @@ jobs:
       # sandbox (checks.prodrome-workspace), and every package built as a
       # check: the wasm and the two release binaries.
       - run: nix flake check --print-build-logs
+
+  second:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@v23
+      - uses: cachix/cachix-action@v17
+        with:
+          name: bmabsout
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - run: |
+          nix build .#prodrome-conformance --print-build-logs --out-link second
+          nix build .#prodrome-cli --print-build-logs --out-link first
+      - run: second/bin/prodrome-conformance conformance
+      # The seeds are fixed, so a failure is a fact about the change.
+      - run: second/bin/prodrome-compare first/bin/prodrome "$(mktemp -d)" 1 1000

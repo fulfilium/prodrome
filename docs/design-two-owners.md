@@ -643,7 +643,7 @@ in `CHANGELOG.md`. The numbers of the laws are given when each one lands.
 
 ### Stage 1: a page takes a stranger's prints without names
 
-This stage is done (SPEC laws 262 and 263).
+This stage is done (SPEC laws 263 and 264).
 
 The stranger's constructors (`new Declared(schema, prints)` and the same for
 each typed schema) take a JSON list of texts, and compute each name.

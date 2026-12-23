@@ -132,7 +132,7 @@ impl Drawing {
         let state = prodrome::registers::fold(rows.nodes());
         Plan::level_series_with(
             rows.entries(),
-            &(reading.home(), self.todo.clone()),
+            (&(reading.home(), self.todo.clone()), &BTreeSet::new()),
             (from, to),
             from,
             &Moves::of(rows.entries()),
