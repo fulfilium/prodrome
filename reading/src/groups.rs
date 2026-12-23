@@ -22,7 +22,7 @@
 //! The functions take rows and a set of stores to read them against, and no
 //! handle that can append: a reading of other stores writes nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::instant::FplError;
 use prodrome_fpl::breaks::Series;
@@ -193,7 +193,10 @@ pub struct Moved {
     /// The level of the goal at that instant with the todo done then.
     pub done: Option<f64>,
     /// The level that the goal does not exceed once the deadline of the todo
-    /// passed with the todo not done, where the todo has a deadline.
+    /// passed with the todo not done, where the todo has a deadline. It is a
+    /// ceiling and not the level that the goal reaches:
+    /// [`Plan::level_series_with`] at an instant after the deadline gives that
+    /// level.
     pub missed: Option<Level>,
 }
 
@@ -273,8 +276,11 @@ impl Plan {
 
     /// The level of the todo `at` over `[from, to]`, as the knots of a line:
     /// at each instant, the level that a reading of `set` at `now` expects
-    /// there where nothing more is done. The level of a group is the reading
-    /// of the tree below it. At `now` it is [`Plan::level`].
+    /// there where the todos `done` are done at `now` and nothing more is
+    /// done. The level of a group is the reading of the tree below it. With no
+    /// todo in `done` it is [`Plan::level`] at `now`, and with one it is the
+    /// level `done` of [`Plan::moved_with`]. Each uncertain move holds in
+    /// this line, as in [`Plan::level`].
     ///
     /// `env_at` gives the history of a prodrome as it was believed at an
     /// instant ([`Objective::reading_series`]).
@@ -284,7 +290,7 @@ impl Plan {
     /// The refusals of [`Plan::read_with`].
     pub fn level_series_with<P: Payload>(
         set: &[Entry<TodoEvent<P>>],
-        at: &Located,
+        (at, done): (&Located, &BTreeSet<Located>),
         (from, to): (Instant, Instant),
         now: Instant,
         moves: &Moves,
@@ -294,7 +300,7 @@ impl Plan {
         let world = World::of(set, now, moves, against)?;
         let tree = world.tree_of(at)?;
         Ok(world.objective(&tree, &world.state.actions).reading_series(
-            &kernel::Plan::new(),
+            &done.iter().map(|todo| (key_of(todo), 0)).collect(),
             from,
             to,
             env_at,

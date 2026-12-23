@@ -1,6 +1,6 @@
 //! The composition of a goal's own reading with the work of the todos that
-//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 250, 253
-//! and 254).
+//! link to it, over the writes of a store (SPEC §7.6, laws 244 to 250, 253,
+//! 254 and 258).
 //!
 //! A history has the goal `ledger`, which its judgments write, and up to four
 //! todos that link to the goal. The group `root` names the goal alone, so the
@@ -17,11 +17,12 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, mk_sealed, mk_spec_revised,
     seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, Share, TodoEvent, TodoId,
 };
+use prodrome::fpl::weighted_power_mean;
 use prodrome::fpl::{self, mk_decay, mk_flat, Prodrome, Stores};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
 use prodrome::groups::{Located, Moves, Plan};
 use prodrome::literal::Datetime;
-use prodrome::plan;
+use prodrome::plan::{self, HORIZON, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
 use prodrome::registers::Node;
@@ -29,6 +30,7 @@ use prodrome::term::Term;
 use prodrome::view::{entries, stores_with, Entry};
 use prodrome::work::{self, Link, Refused};
 use proptest::prelude::*;
+use std::collections::BTreeSet;
 
 type Event = TodoEvent<Payload>;
 
@@ -554,6 +556,57 @@ proptest! {
         prop_assert!((read - to).abs() < 1e-9, "{read}: from {before} to {to}");
         prop_assert_eq!((moved.now, moved.done), (Some(before), Some(read)));
         prop_assert_eq!(moved.missed, due.map(|(_, share)| a_level(share * to)));
+    }
+
+    /// Law 258: the lines of a level give the numbers that a reader shows. At
+    /// the instant of the reading, the line with the todo done and the line
+    /// with nothing done are the two levels of [`Plan::moved_with`]. The mean
+    /// of the root's line with nothing done over the days of the plan,
+    /// divided by the mean of its line with the todo done, is the price.
+    #[test]
+    fn law_258_the_lines_of_a_level_give_the_price(
+        (today, past) in a_past(),
+        share in a_share(),
+        due in prop::option::of((1..6u32, 0.0f64..=1.0)),
+        other in 0.0f64..0.99,
+    ) {
+        let todo = TODOS[past.2.len()];
+        let due = due.map(|(days, missed)| (today + days, missed));
+        let mut log = log_with(&past, Work { due, ..Work::once(Done::Closes(share)) });
+        log.push(authored(OTHER, flat(other)));
+        let both = group(&[GOAL, OTHER], -4.0);
+        log.push(mk_spec_revised(ROOT, common::at(FIRST, 1, 0), "ada", both, "").expect("valid"));
+        let now = fpl::instant_of(common::at(today, 12, 0));
+        reading_on(today, &chain_of(&log), |rows, stores| {
+            let moves = Moves::of(rows);
+            let line = |at: &str, done: &BTreeSet<Located>, day: u32| {
+                let to = now + chrono::Duration::days(i64::from(day));
+                let series = Plan::level_series_with(
+                    rows,
+                    (&located(at), done),
+                    (now, to),
+                    now,
+                    &moves,
+                    stores,
+                    |_, _| fpl::Env::new(),
+                );
+                series.expect("reads").knots.last().and_then(|knot| knot.value)
+            };
+            let (left, done) = (BTreeSet::new(), BTreeSet::from([located(todo)]));
+            let entry = rows.iter().find(|row| row.key == id(todo)).expect("a row");
+            let moved = &Plan::moved_with(rows, entry, now, &moves, stores).expect("reads")[&id(GOAL)];
+            prop_assert_eq!((moved.now, moved.done), (line(GOAL, &left, 0), line(GOAL, &done, 0)));
+            let mean = |done: &BTreeSet<Located>| {
+                let days = HORIZON.iter().filter_map(|&day| {
+                    Some((0.1f64.powf(f64::from(day) / 32.0), line(ROOT, done, day)?))
+                });
+                weighted_power_mean(days, PLAN_EXPONENT).expect("the root counts")
+            };
+            let plan = Plan::read_with(rows, &located(ROOT), now, &moves, stores).expect("builds");
+            let price = plan.price(&located(todo)).expect("an open todo");
+            prop_assert!((price - mean(&left) / mean(&done)).abs() < 1e-9);
+            Ok(())
+        })?;
     }
 
     /// Law 245: a judgment ends the effect of all the work that was finished
