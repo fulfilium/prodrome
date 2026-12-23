@@ -22,7 +22,7 @@ constructor's fields never change, in any release.
   are the bounds and the defaults of each field, the rules of `verify` outside
   the history, the definition of a loop at an instant, and the instants at which
   a window is sampled. The members of a group are distinct todos.
-  `conformance/haskell/QUESTIONS.md` holds the seven questions that stay open.
+  `conformance/haskell/QUESTIONS.md` holds the questions that stay open.
   No stored byte and no answer of the library changes.
 
 ### Changed: a page takes a stranger's texts without names
