@@ -41,7 +41,7 @@ for nothing here.
    says how they are doing with one number from 0 to 1. The chapter says what
    the number means, why it belongs to a day, and why a low number comes first
    in the list. You make your own store and rate three things.
-2. **What a piece of work does for a goal.** Two repairs in a shared kitchen
+2. **[What a piece of work does for a goal](02-what-a-todo-does-for-a-goal.md).** Two repairs in a shared kitchen
    each promise to close half of what is missing. Together they do not close
    all of it. The chapter shows why a piece of work closes a *share* of what
    is missing, and why the program does not add points. You link one piece of
