@@ -10,7 +10,6 @@ import Env
 import Explain (isoText)
 import Fold
 import Folds (as, sealed)
-import Form (printed)
 import Literal
 import Standing
 import Terms (near)
@@ -60,7 +59,7 @@ entryRow = row "Row" $ do
       , expect (place <> "unconfirmed") doubtful (or [refusesClaim (confidence e), unconfirmed (confidence e)])
       , expect (place <> "conflicts") (length conflicts') (length (conflicting e))
       , expect (place <> "content") (maybe [] pure record) (content e)
-      , expect (place <> "spec") (printed term spec) (printed term (function e))
+      , expect (place <> "spec") spec (function e)
       , expect (place <> "stream") names (stream e) ])
 
 -- | A row writes no word for a claim that the todo is open, so its @claimed@

@@ -3,17 +3,27 @@
 -- A 'Form' is a printer and a parser of one type. A constructor is written
 -- once, as the list of its fields, and the print and the parse both come from
 -- that list. So @parse form (print form x) == Right x@ for each form here.
+--
+-- The declaration of a record is such a list already: 'Written' reads the form
+-- of a type off its declaration, with the form of each field from its type.
 module Form
   ( Form (..), printed, parsed, refine
   , Fields, field, fieldOr, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
   , boolean, integer, real, number, within, text, identifier, todoId, actorName, instant, timespan, tupleOf, orNone
+  , Written (..), Variants (..), Arguments, named, snake
   ) where
 
-import Control.Monad (ap, liftM, unless)
-import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Control.Monad (ap, liftM)
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isUpper, toLower)
 import Data.List (find)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Foldable (toList)
+import Data.SOP
 import Data.Text (Text)
 import qualified Data.Text as T
+import qualified GHC.Generics as GHC
+import Generics.SOP (ConstructorInfo (..), FieldInfo (..), constructorInfo, constructorName)
+import Generics.SOP.GGP
 
 import Literal
 
@@ -97,23 +107,33 @@ only name fields = sumOf (const name) [(name, fields)]
 
 -- | A sum type, with the name of the constructor of each value.
 sumOf :: (r -> Text) -> [(Text, Fields r r)] -> Form r
-sumOf nameOf table = Form out into
+sumOf nameOf table = named out [(name, runFields fields) | (name, fields) <- table]
   where
     out r = case find ((== nameOf r) . fst) table of
       Just (name, Fields _ values _) -> Apply name [(Just key, x) | (key, x) <- values r]
       Nothing -> error ("a constructor without a form: " ++ T.unpack (nameOf r))
-    into place literal = case literal of
-      Apply name args | Just (Fields names _ (Reader reader)) <- lookup name table -> do
-        (r, rest) <- align name names args >>= \named -> reader (name, named)
-        unless (null rest) (Left (name <> " has no field " <> fst (head rest)))
-        Right r
-      Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
-      _ -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
+
+type Arguments = [(Maybe Text, Literal)]
+
+-- | The parser of a constructor, from its name and its arguments.
+runFields :: Fields r a -> Text -> Arguments -> Either Why a
+runFields (Fields names _ (Reader reader)) name args = do
+  (a, rest) <- align args >>= \given -> reader (name, given)
+  mapM_ (\(key, _) -> Left (name <> " has no field " <> key)) (take 1 rest)
+  Right a
+  where
     -- Positional arguments take the first fields, in declared order.
-    align name names args
+    align args
       | length positional > length names = Left (name <> " takes " <> T.pack (show (length names)) <> " fields")
       | otherwise = Right (zip names (map snd positional) ++ [(key, x) | (Just key, x) <- keyed])
       where (positional, keyed) = span ((== Nothing) . fst) args
+
+-- | A sum type, from its printer and the parser of each constructor.
+named :: (r -> Literal) -> [(Text, Text -> Arguments -> Either Why r)] -> Form r
+named out parsers = Form out \place -> \case
+  Apply name args | Just parser <- lookup name parsers -> parser name args
+  Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
+  literal -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
 
 -- | The literals of a form, each in its canonical spelling.
 canonical :: Form a -> Form Literal
@@ -174,3 +194,64 @@ orNone :: Form a -> Form (Maybe a)
 orNone form = Form (maybe None (write form)) $ \place -> \case
   None -> Right Nothing
   x -> Just <$> readAt form place x
+
+-- * The form that a declaration has
+
+-- | A type with one form. That of a record or of a sum is its declaration:
+-- the constructors, and in each the names and the types of the fields.
+class Written a where
+  form :: Form a
+  default form :: Variants a => Form a
+  form = named out parsers
+
+  -- | The value of a field of this type that a literal leaves out.
+  omitted :: Maybe a
+  omitted = Nothing
+
+-- | A sum, open: the printer, and the parser of each constructor.
+class Variants r where
+  out :: r -> Literal
+  parsers :: [(Text, Text -> Arguments -> Either Why r)]
+
+instance {-# OVERLAPPABLE #-}
+  (GHC.Generic r, GFrom r, GTo r, GDatatypeInfo r, All2 Written (GCode r)) => Variants r where
+  out = hcollapse . hczipWith (Proxy @(All Written)) (\given -> K . print' given) (infoOf @r) . unSOP . gfrom
+    where print' given r = Apply (T.pack (constructorName given)) [(Just key, x) | (key, x) <- values r]
+            where Fields _ values _ = declared given
+  parsers = hcollapse (hczipWith (Proxy @(All Written)) parserOf (infoOf @r) injections)
+    where parserOf given (Fn put) = K (parser given (gto . SOP . unK . put))
+          parser given whole = (T.pack (constructorName given), runFields (whole <$> declared given))
+
+infoOf :: forall r. GDatatypeInfo r => NP ConstructorInfo (GCode r)
+infoOf = constructorInfo (gdatatypeInfo (Proxy @r))
+
+-- | The fields of a constructor, each with the form of its type. A name such
+-- as @endDate@ is written @end_date@.
+declared :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
+declared given =
+  hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
+  where
+    one key = maybe (field name) (`optionalField` name) omitted form
+      where name = snake (T.pack key)
+    names = case given of
+      Record _ fields -> hmap (\(FieldInfo key) -> K key) fields
+      _ -> hpure (K "")
+
+-- | The name of a field in a literal, from its name in Haskell.
+snake :: Text -> Text
+snake = T.concatMap \c -> T.pack (if isUpper c then ['_', toLower c] else [c])
+
+-- * The forms of the plain types
+
+-- | A literal is a form of itself, so a shape can hold literals (§7.5).
+instance Written Literal where form = Form id (const Right)
+instance Written Bool where form = boolean
+instance Written Text where form = text
+instance Written Time where form = instant
+instance Written a => Written [a] where form = tupleOf form
+instance Written a => Written (Maybe a) where { form = orNone form; omitted = Just Nothing }
+
+-- | The sentence of an empty one names its constructor, and not its field.
+instance Written a => Written (NonEmpty a) where
+  form = Form (write form . toList) \place x -> readAt form place x
+    >>= maybe (Left (T.takeWhile (/= '.') place <> " needs a member")) Right . nonEmpty

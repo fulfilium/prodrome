@@ -47,6 +47,7 @@ foldCase = row "FoldCase" $ do
   pure $ check (render (Int seed)) (chain prints) $ \l ->
     let m = Moment t (reference untrusted)
         entities = M.keys (streams l)
+        each :: (Entity -> [a]) -> [(Text, a)]
         each f = [(todo', a) | x@(_, todo') <- entities, a <- f x]
         found = each (\(g, x) -> bindings (environment l m g) x)
     in concat

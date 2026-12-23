@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 14 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 16 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -668,7 +668,27 @@ calls:
 | `Json::register` gives a `&str` | it gives a `Cow<str>` |
 | a `match` on `Kind` with four arms | a fifth arm, `Kind::Entry(id)` |
 
-## 15. A page refuses a stranger's text that is not canonical
+## 15. What many todos do for their goals is one reading
+
+**What changed.** `Plan::moved_with` takes the todos to read, where it took one
+todo. It answers for each of them, with one answer for each candidate of its
+effects. `Moved` has the new field `left`, the level that the goal reads just
+after the deadline where nothing more is done. The call is in release 0.14.0.
+
+**What an old store reads as.** No stored byte, verb or output of the command
+line changes, so no store needs a move.
+
+**What a program changes.** The old answer is the answer of the first
+candidate.
+
+| Before | After |
+|---|---|
+| `Plan::moved_with(set, todo, now, moves, against)?` | `Plan::moved_with(set, [todo], now, moves, against)?` |
+| the answer is a `BTreeMap<TodoId, Moved>` | it is a `BTreeMap<Located, Vec<BTreeMap<TodoId, Moved>>>`; the old answer is `answer[&located][0]`, where `located` is the prodrome and the key of `todo` |
+| one call for each todo of a list | one call with all the todos |
+| `Moved { now, done, missed }` | `Moved { now, done, missed, left }` |
+
+## 16. A page refuses a stranger's text that is not canonical
 
 **What changed.** A page that is opened on a stranger's texts takes an object
 only where the text is the canonical print, the one form that Prodrome writes.

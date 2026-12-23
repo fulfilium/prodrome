@@ -64,9 +64,11 @@ pub(super) struct State {
     pub situated: BTreeMap<kernel::Key, Located>,
     pub actions: kernel::Actions,
     pub anchors: Anchors,
-    /// For an action in conflict, the candidates after the first. The first
-    /// candidate is in `actions`.
-    pub rivals: BTreeMap<kernel::Key, Vec<Action>>,
+    /// For each todo where a candidate of its effects moves a todo, and each
+    /// todo that raises itself: each candidate with its action, in the order
+    /// of the register. `actions` holds the action of the first candidate,
+    /// where the todo acts.
+    pub candidates: BTreeMap<kernel::Key, Vec<(Effects, Action)>>,
     /// Each todo that has a price.
     pub priced: BTreeSet<Located>,
 }
@@ -106,7 +108,7 @@ pub(super) fn state<P: Payload>(
     let mut situated = BTreeMap::new();
     let mut anchors = Anchors::default();
     let mut actions = Vec::new();
-    let mut rivals = BTreeMap::new();
+    let mut candidates = BTreeMap::new();
     let mut priced = BTreeSet::new();
     for entry in entries {
         let at = located(entry);
@@ -131,17 +133,17 @@ pub(super) fn state<P: Payload>(
             .as_ref()
             .filter(|_| outcome.is_none() && !moves.contains(&at));
         let acts = |effects: &Effects| action_of(effects, &at.0, &settled);
-        let mut candidates = candidates(&entry.reading.effects, acts, &key, own)?.into_iter();
-        let first = candidates.next();
-        let fulfillment = fulfillment(outcome, function, first.as_ref());
+        let acted = candidates_of(&entry.reading.effects, acts, &key, own)?;
+        let first = acted.first().map(|(_, action)| action);
+        let fulfillment = fulfillment(outcome, function, first);
         if let Some(first) = first {
             if fulfillment.is_some() {
-                actions.push((key.clone(), first));
+                actions.push((key.clone(), first.clone()));
             }
             if outcome.is_none() {
-                rivals.insert(key.clone(), candidates.collect());
                 priced.insert(at.clone());
             }
+            candidates.insert(key.clone(), acted);
         }
         anchors
             .fulfillments
@@ -156,7 +158,7 @@ pub(super) fn state<P: Payload>(
         situated,
         actions: actions.into_iter().collect(),
         anchors,
-        rivals,
+        candidates,
         priced,
     })
 }
@@ -166,32 +168,33 @@ fn settlement<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Option<&Outcome> {
     entry.outcome().iter().flatten().max_by_key(|out| out.at())
 }
 
-/// The action of the todo `key` for each candidate of its effects, or no
-/// action where no candidate moves a todo. `acts` gives the action of a
-/// candidate. `own` is the course of the todo where the todo raises itself:
-/// each action then also raises `key` to 1, and the deadline of an action with
-/// no other move is the deadline of the course.
-fn candidates(
+/// Each candidate of the effects of the todo `key` with its action, or
+/// nothing where no candidate moves a todo and the todo does not raise
+/// itself. `acts` gives the action of a candidate. `own` is the course of the
+/// todo where the todo raises itself: each action then also raises `key` to 1,
+/// and the deadline of an action with no other move is the deadline of the
+/// course.
+fn candidates_of(
     effects: &[Effects],
     acts: impl Fn(&Effects) -> Action,
     key: &kernel::Key,
     own: Option<&Course>,
-) -> Result<Vec<Action>, FplError> {
+) -> Result<Vec<(Effects, Action)>, FplError> {
     let works = |effects: &Effects| !effects.situations().is_empty();
-    match own {
-        Some(course) => effects
-            .iter()
-            .map(|effects| {
-                if works(effects) {
-                    acts(effects).and_raising(key)
-                } else {
-                    Action::raising(key, course)
-                }
-            })
-            .collect(),
-        None if effects.iter().any(works) => Ok(effects.iter().map(acts).collect()),
-        None => Ok(Vec::new()),
+    if own.is_none() && !effects.iter().any(works) {
+        return Ok(Vec::new());
     }
+    effects
+        .iter()
+        .map(|effects| {
+            let action = match own {
+                Some(_) if works(effects) => acts(effects).and_raising(key)?,
+                Some(course) => Action::raising(key, course)?,
+                None => acts(effects),
+            };
+            Ok((effects.clone(), action))
+        })
+        .collect()
 }
 
 /// The fulfillment of a todo with the function `function` in force, the
