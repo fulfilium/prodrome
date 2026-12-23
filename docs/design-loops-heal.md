@@ -97,6 +97,9 @@ after `t` would add is not in the reading.
 
 ### 1.2 The definition
 
+SPEC §7.2 states this definition as a rule. This section gives the same
+definition as an algorithm.
+
 The definition is four functions over one instant `s`. None of them holds
 an interval. The walk has two modes: **at `s`**, and **every piece**.
 
