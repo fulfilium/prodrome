@@ -24,13 +24,15 @@ resolve env = cata \case
   Is (After (EventName x) anchor t pending _) -> leastOf case bindings env x of
     [] -> [pending]
     several -> link anchor t pending <$> several
-  Is (Recur (TodoId x) anchor t pending) -> piecewise pending [Piece s (slid (anchor - s) t) | s <- tendings env x]
+  Is (Recur (TodoId x) anchor t pending) ->
+    piecewise pending [Piece s (slid (anchor - s) t) | s <- tendings env x]
   l -> smart l
   where
     link anchor t pending = \case
       StillOpen -> pending
       Done at -> piecewise pending [Piece at (slid (anchor - at) t)]
-      Dropped at -> piecewise pending [Piece at (if holdsAbsent t then Term (Gate t (flat 1)) else Term (Offset 1 t))]
+      Dropped at ->
+        piecewise pending [Piece at (if holdsAbsent t then Term (Gate t (flat 1)) else Term (Offset 1 t))]
     slid 0 t = t
     slid d t = Term (Shift (Reach d) t)
     holdsAbsent = cata \case { Is Absent -> True; l -> or l }

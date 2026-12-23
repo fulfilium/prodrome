@@ -43,4 +43,5 @@ whole (Length width) p t now
 
 -- | Each window of a term whose inside is exact, at any depth.
 windows :: Closed -> [(Length, Double, Closed)]
-windows t = [(w, p, inner) | Term (Within w (Power p) inner) <- [t], exact inner] ++ concatMap windows (children t)
+windows t = [(w, p, inner) | Term (Within w (Power p) inner) <- [t], exact inner]
+  ++ concatMap windows (children t)

@@ -213,11 +213,14 @@ class Variants r where
   out :: r -> Literal
   parsers :: [(Text, Text -> Arguments -> Either Why r)]
 
-instance {-# OVERLAPPABLE #-} (GHC.Generic r, GFrom r, GTo r, GDatatypeInfo r, All2 Written (GCode r)) => Variants r where
+instance {-# OVERLAPPABLE #-}
+  (GHC.Generic r, GFrom r, GTo r, GDatatypeInfo r, All2 Written (GCode r)) => Variants r where
   out = hcollapse . hczipWith (Proxy @(All Written)) (\given -> K . print' given) (infoOf @r) . unSOP . gfrom
-    where print' given r = let Fields _ values _ = declared given in Apply (T.pack (constructorName given)) [(Just key, x) | (key, x) <- values r]
-  parsers = hcollapse (hczipWith (Proxy @(All Written)) (\given (Fn put) -> K (parser given (gto . SOP . unK . put))) (infoOf @r) injections)
-    where parser given whole = (T.pack (constructorName given), runFields (whole <$> declared given))
+    where print' given r = Apply (T.pack (constructorName given)) [(Just key, x) | (key, x) <- values r]
+            where Fields _ values _ = declared given
+  parsers = hcollapse (hczipWith (Proxy @(All Written)) parserOf (infoOf @r) injections)
+    where parserOf given (Fn put) = K (parser given (gto . SOP . unK . put))
+          parser given whole = (T.pack (constructorName given), runFields (whole <$> declared given))
 
 infoOf :: forall r. GDatatypeInfo r => NP ConstructorInfo (GCode r)
 infoOf = constructorInfo (gdatatypeInfo (Proxy @r))
@@ -225,7 +228,8 @@ infoOf = constructorInfo (gdatatypeInfo (Proxy @r))
 -- | The fields of a constructor, each with the form of its type. A name such
 -- as @endDate@ is written @end_date@.
 declared :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
-declared given = hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
+declared given =
+  hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
   where
     one key = maybe (field name) (`optionalField` name) omitted form
       where name = snake (T.pack key)
@@ -242,7 +246,6 @@ snake = T.concatMap \c -> T.pack (if isUpper c then ['_', toLower c] else [c])
 -- | A literal is a form of itself, so a shape can hold literals (§7.5).
 instance Written Literal where form = Form id (const Right)
 instance Written Bool where form = boolean
-instance Written Double where form = real
 instance Written Text where form = text
 instance Written Time where form = instant
 instance Written a => Written [a] where form = tupleOf form

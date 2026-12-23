@@ -44,13 +44,15 @@ moving d inner
 breaks :: Closed -> [Break]
 breaks t | steady t = []
 breaks t = case t of
-  Term (Decay _ _ end (LeadUp (Length lead)) start) -> Jump (onAxis (end - lead)) : Bend end : map Jump (toList start)
+  Term (Decay _ _ end (LeadUp (Length lead)) start) ->
+    Jump (onAxis (end - lead)) : Bend end : map Jump (toList start)
   Term (Curve points) -> Bend . (.at) <$> toList points
   Term (Offset _ inner) | exact inner -> breaks inner
   Term (OffsetBy d inner) -> maybe [] breaks (moving d inner)
   Term (Shift (Reach d) inner) | exact inner -> moved (negate d) <$> breaks inner
   Term (Piecewise h ps) -> map (Jump . (.at)) (toList ps) ++ concatMap breaks (h : map (.term) (toList ps))
-  Term (Least members) | exact t -> let own = concatMap breaks members in own ++ crossings (toList members) (map instant own)
+  Term (Least members) | exact t ->
+    let own = concatMap breaks members in own ++ crossings (toList members) (map instant own)
   _ -> []
   where moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
 

@@ -86,15 +86,19 @@ targets stores home = go
   where
     go when (Tree layer) = case targetOf stores home layer of
       Left target -> [(maybe Moved (const SameInstant) when, target)]
-      Right (Is (Piecewise h (Rising ps))) -> concatMap (go when) (maybe (h : map (.term) ps) (\s -> [inForce s h ps]) when)
-      Right kernel -> concat [go (case how of { Moved -> Nothing; SameInstant -> when }) t | (how, t) <- toList (readings kernel)]
+      Right (Is (Piecewise h (Rising ps))) ->
+        concatMap (go when) (maybe (h : map (.term) ps) (\s -> [inForce s h ps]) when)
+      Right kernel -> concat
+        [ go (case how of { Moved -> Nothing; SameInstant -> when }) t
+        | (how, t) <- toList (readings kernel) ]
 
 -- | A layer names something outside the term, or it is a layer of a closed one.
 targetOf :: Stores -> Name -> Union (Unexpanded : Ref : RefIn : Kernel) a -> Either Target (Union Kernel a)
 targetOf stores home layer = do
   open <- onLeft (\(Unexpanded finding) -> Failed finding) (split layer)
   qualified <- onLeft (\(Ref (TodoId x)) -> own (home, x)) (split open)
-  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (M.findWithDefault s s (names stores))) (split qualified)
+  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (M.findWithDefault s s (names stores)))
+    (split qualified)
   where
     onLeft f = either (Left . f) Right
     own y = if held y then Held y else Unheld y
@@ -237,8 +241,12 @@ close stores home = go
       Left (Unheld _) -> Nothing
       Left (Failed _) -> Nothing
       Right (Is (Piecewise h (Rising ps))) ->
-        schedule =<< sequence [(fst part,) <$> go part (inForce (someInstant part) h ps) | part <- divide stretch (map (.at) ps)]
-      Right kernel -> Tree <$> traverse (\(how, t) -> go (case how of { Moved -> always; SameInstant -> stretch }) t) (readings kernel)
+        schedule =<< sequence
+          [ (fst part,) <$> go part (inForce (someInstant part) h ps)
+          | part <- divide stretch (map (.at) ps) ]
+      Right kernel -> Tree <$> traverse
+        (\(how, t) -> go (case how of { Moved -> always; SameInstant -> stretch }) t)
+        (readings kernel)
     functionOver stretch y = schedule =<< traverse (traverse closed) (linkOver stores y stretch)
     closed = \case { Closed t -> Just t; OnLoop -> Just absent; Unknown _ -> Nothing }
 

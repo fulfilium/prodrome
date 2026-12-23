@@ -2,11 +2,13 @@
 -- | SPEC §7: the syntax of FPL. Each constructor is a shape, and a language is
 -- a list of shapes: its declaration is its literal form, field by field.
 module Term
-  ( Flat (..), Decay (..), Curve (..), CurvePoint (..), Conj (..), Offset (..), Gate (..), Shift (..), Within (..)
-  , Importance (..), After (..), Recur (..), Periodic (..), Piecewise (..), Piece (..), OffsetBy (..), Least (..)
-  , Mean (..), Member (..), Absent (..), Ref (..), RefIn (..), Call (..), Argument (..), Unexpanded (..), Finding (..)
-  , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Label (..), Digest (..), Rising (..)
-  , Start (..), Sharpness (..), Power (..), LeadUp (..), TodoId (..), EventName (..), Segment (..)
+  ( Flat (..), Decay (..), Curve (..), CurvePoint (..), Conj (..), Offset (..), Gate (..)
+  , Shift (..), Within (..), Importance (..), After (..), Recur (..), Periodic (..)
+  , Piecewise (..), Piece (..), OffsetBy (..), Least (..), Mean (..), Member (..), Absent (..)
+  , Ref (..), RefIn (..), Call (..), Argument (..), Unexpanded (..), Finding (..)
+  , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Label (..)
+  , Digest (..), Rising (..), Start (..), Sharpness (..), Power (..), LeadUp (..)
+  , TodoId (..), EventName (..), Segment (..)
   , Kernel, Closed, Term, Expanded, Tree (..), pattern Is, cata
   , closedOf, asTerm
   , term, smart, piecewise, leastOf, depth, deepest
@@ -71,7 +73,8 @@ asTerm = hoist (wider . wider . wider)
 data Flat a = Flat { value :: Unit }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Decay a = Decay { start :: Start, end :: Unit, endDate :: Time, leadUp :: LeadUp, startDate :: Maybe Time }
+data Decay a = Decay
+  { start :: Start, end :: Unit, endDate :: Time, leadUp :: LeadUp, startDate :: Maybe Time }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data Curve a = Curve { points :: Rising NonEmpty CurvePoint }
@@ -184,15 +187,19 @@ newtype Power = Power Double deriving newtype (Eq, Ord, Show, Num, Fractional, R
 instance Written Power where form = coerce (within (-32) 32 number)
 
 newtype Weight = Weight Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Weight where form = coerce (refine number \x -> if x > 0 then Nothing else Just "must be more than 0")
+instance Written Weight where
+  form = coerce (refine number \x -> if x > 0 then Nothing else Just "must be more than 0")
 
 -- | A span that 64 bits of microseconds hold.
 newtype Reach = Reach Span deriving newtype (Eq, Ord, Show, Num)
-instance Written Reach where form = coerce (refine timespan \s -> if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
+instance Written Reach where
+  form = coerce (refine timespan \s ->
+    if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
 
 newtype Length = Length Span deriving newtype (Eq, Ord, Show, Num)
 instance Written Length where
-  form = coerce (refine (form @Reach) \s -> if s >= 1 then Nothing else Just ("must be at least " <> render (TimeDelta 1)))
+  form = coerce (refine (form @Reach) \s ->
+    if s >= 1 then Nothing else Just ("must be at least " <> render (TimeDelta 1)))
 
 -- | The length of a decay, which a literal can leave out.
 newtype LeadUp = LeadUp Length deriving newtype (Eq, Ord, Show, Num)
@@ -209,7 +216,8 @@ instance Written EventName where
 -- | The name of an entity of another store.
 newtype Segment = Segment Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Segment where
-  form = coerce (refine text \s -> if T.null s || T.any (== '/') s then Just "must be a text without /" else Nothing)
+  form = coerce (refine text \s ->
+    if T.null s || T.any (== '/') s then Just "must be a text without /" else Nothing)
 
 -- | A text that a literal can leave out where it is empty.
 newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)
@@ -217,7 +225,8 @@ instance Written Label where { form = coerce text; omitted = Just "" }
 
 newtype Digest = Digest Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Digest where
-  form = coerce (refine text \s -> if T.length s == 64 && T.all lowerHex s then Nothing else Just "must be 64 hex digits")
+  form = coerce (refine text \s ->
+    if T.length s == 64 && T.all lowerHex s then Nothing else Just "must be 64 hex digits")
     where lowerHex c = isHexDigit c && not (isUpper c)
 
 -- | A row that has an instant.
@@ -235,7 +244,12 @@ instance (Foldable t, Dated a, Written (t a)) => Written (Rising t a) where
 
 instance Written a => Written (Argument a) where
   form = Form
-    (\case ATerm a -> write form a; ANumber x -> Float x; AnInstant t -> DateTime t; ASpan s -> TimeDelta s; AnEntity s -> Str s)
+    (\case
+      ATerm a -> write form a
+      ANumber x -> Float x
+      AnInstant t -> DateTime t
+      ASpan s -> TimeDelta s
+      AnEntity s -> Str s)
     \place -> \case
       Float x -> Right (ANumber x)
       Int n -> Right (ANumber (fromInteger n))

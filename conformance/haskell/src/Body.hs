@@ -6,7 +6,9 @@
 -- at a level. Each part of it follows from the same part of the children,
 -- so a parameter reads as the meaning of its argument, and no node is walked
 -- once for each place that names it.
-module Body (Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, findingsIn, limitByDefault, says) where
+module Body
+  ( Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf
+  , findingsIn, limitByDefault, says ) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless, when, zipWithM_)
@@ -155,7 +157,8 @@ held :: (Int -> Either Trouble a) -> Int -> Either Trouble a
 held f level = if level > deepest then Left Deep else f level
 
 leaf :: Finding -> Plain
-leaf finding = (node [] (const (Right (Term (Unexpanded finding))))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
+leaf finding = (node [] (const (Right (Term (Unexpanded finding))))) { missing = lacking }
+  where lacking = case finding of { Undefined h -> Just h; _ -> Nothing }
 
 -- | The meaning of a term. Each call in it is a call of the term, which has a
 -- leaf of its own where the smart constructors refuse it.

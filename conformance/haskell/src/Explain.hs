@@ -89,7 +89,8 @@ instance Explains Shift where
 -- has none.
 instance Explains Within where
   noted _ (Within (Length width) (Power p) t) now = [("p", number p), ("windowHours", hours width)]
-    ++ concat [[("peakAt", instantOf at), ("peakShare", number share)] | (share, at) <- toList (peak (Length width) p t now)]
+    ++ concat [ [("peakAt", instantOf at), ("peakShare", number share)]
+              | (share, at) <- toList (peak (Length width) p t now) ]
   shown _ (Within width (Power p) t) now = [t (maybe now snd (peak width p (worth . t) now))]
 
 peak :: Length -> Double -> (Time -> Value) -> Time -> Maybe (Double, Time)
@@ -103,7 +104,10 @@ peak width p t now
 instance Explains After where
   noted env shape@(After (EventName x) anchor _ _ _) now =
     [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor)]
-    where bound = case leading env shape now of { Done _ -> "completed"; Dropped _ -> "cancelled"; StillOpen -> "pending" }
+    where bound = case leading env shape now of
+            Done _ -> "completed"
+            Dropped _ -> "cancelled"
+            StillOpen -> "pending"
   shown env shape@(After _ anchor t pending _) now = case leading env (fmap worth <$> shape) now of
     Done at -> [t (onAxis (now - (at - anchor))), pending now]
     _ -> [t now, pending now]
@@ -130,12 +134,14 @@ instance Explains Recur where
 
 instance Explains Periodic where
   noted _ (Periodic period@(Length width) anchor _) now =
-    [("periodHours", hours width), ("anchor", instantOf anchor), ("cycleStart", instantOf (cycleStart period anchor now))]
+    [ ("periodHours", hours width), ("anchor", instantOf anchor)
+    , ("cycleStart", instantOf (cycleStart period anchor now)) ]
   shown _ (Periodic period anchor t) now = [t (onAxis (anchor + now - cycleStart period anchor now))]
 
 instance Explains Piecewise where
   noted _ (Piecewise _ (Rising ps)) now =
-    [("pieces", One (Int (toInteger (length ps)))), ("since", maybe (One (Str "")) (instantOf . (.at)) (lastBy (.at) now ps))]
+    [ ("pieces", One (Int (toInteger (length ps))))
+    , ("since", maybe (One (Str "")) (instantOf . (.at)) (lastBy (.at) now ps))]
   shown _ (Piecewise h (Rising ps)) now = [maybe h (.term) (lastBy (.at) now ps) now]
 
 number :: Real a => a -> Note
