@@ -49,6 +49,31 @@ impl Effects {
             Effects::Due { moves, .. } => moves.keys().collect(),
         }
     }
+
+    /// These effects with no move of a goal of `goals`. A deadline stays.
+    #[must_use]
+    pub fn without_goals(mut self, goals: &[TodoId]) -> Effects {
+        match &mut self {
+            Effects::Open { moves } => moves.retain(|goal, _| !goals.contains(goal)),
+            Effects::Due { moves, .. } => moves.retain(|goal, _| !goals.contains(goal)),
+        }
+        self
+    }
+
+    /// These effects with no deadline: each goal keeps the move that the todo
+    /// makes once it is done, and loses its missed level.
+    #[must_use]
+    pub fn without_deadline(self) -> Effects {
+        match self {
+            Effects::Open { moves } => Effects::Open { moves },
+            Effects::Due { moves, .. } => Effects::Open {
+                moves: moves
+                    .into_iter()
+                    .map(|(goal, outcome)| (goal, outcome.done()))
+                    .collect(),
+            },
+        }
+    }
 }
 
 impl Default for Effects {
