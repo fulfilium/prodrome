@@ -157,6 +157,9 @@ impl Peer {
     ///
     /// A holder of no object that has heard nothing owes a letter also, so
     /// that a program that starts with an empty store asks for the objects.
+    /// A letter from before a loss of the store can arrive after it, and can
+    /// look like an answer. So a program that lost its store sends
+    /// [`Peer::letter`], whatever `tell` gives, until one has arrived.
     ///
     /// # Errors
     ///

@@ -150,9 +150,18 @@ impl Holder {
         }
     }
 
+    fn print_of(&self, name: &Hash) -> Option<Vec<u8>> {
+        Some(self.held.get(name)?.clone().into_bytes())
+    }
+
     fn tell(&self, limit: usize) -> Option<Letter> {
-        let print_of = |name: &Hash| Some(self.held.get(name)?.clone().into_bytes());
-        let letter = self.peer.tell(&open(&self.held), print_of, limit);
+        let letter = (self.peer).tell(&open(&self.held), |name| self.print_of(name), limit);
+        letter.expect("a set of objects has a causal order")
+    }
+
+    /// The letter as this holder stands, owed or not.
+    fn letter(&self, limit: usize) -> Letter {
+        let letter = (self.peer).letter(&open(&self.held), |name| self.print_of(name), limit);
         letter.expect("a set of objects has a causal order")
     }
 
@@ -281,7 +290,8 @@ proptest! {
     /// Law 266: after any script, once letters arrive again, the exchange
     /// ends, and each holder has what it had and all that the other can
     /// send, for any limit. A script that ends in a letter lost leaves the
-    /// same letter owed.
+    /// same letter owed. A holder that lost its store first sends its letter,
+    /// owed or not (law 269).
     #[test]
     fn law_266_letters_that_arrive_again_join_the_two_sets(
         objects in a_history(),
@@ -296,6 +306,13 @@ proptest! {
         // Each letter but the first two and the last two adds an object to
         // one holder, or to what the two know that both hold.
         let most = 3 * objects.len() + 4;
+        for who in 0..2 {
+            let lost = |step: &Step| matches!(step, Step::Wipe { who: of } if *of == who);
+            if script.iter().any(lost) {
+                let letter = sides[who].letter(limit);
+                sides[1 - who].hear(letter);
+            }
+        }
         // A holder that owes nothing at first leaves the other to begin.
         answer(&mut sides, limit, most)?;
         sides.reverse();
@@ -385,6 +402,31 @@ proptest! {
         sides.reverse();
         prop_assert_eq!(names(&sides[1].held), names(&sendable(&sides[0].held)));
         prop_assert!(reached.is_subset(&sides[0].reached()));
+    }
+
+    /// Law 269: a letter that was sent before a holder lost its store, and
+    /// arrives after it, can look like an answer, so that both owe nothing.
+    /// The letter of the holder that lost its store, owed or not, starts the
+    /// exchange again.
+    #[test]
+    fn law_269_an_old_letter_can_hide_a_loss(objects in a_history()) {
+        let whole = share(&objects, Masks { seeds: u16::MAX, holes: 0, husks: 0 });
+        let mut sides = [Holder::new(Held::new()), Holder::new(Held::new())];
+        let old = sides[1].tell(usize::MAX).expect("no report was heard");
+        sides[1].held = whole.clone();
+        answer(&mut sides, usize::MAX, 4)?;
+        prop_assert_eq!(&sides[0].held, &whole);
+
+        sides[0] = Holder::new(Held::new());
+        sides[0].hear(old);
+        prop_assert_eq!(sides[0].tell(usize::MAX), None);
+        prop_assert_eq!(sides[1].tell(usize::MAX), None);
+
+        let letter = sides[0].letter(usize::MAX);
+        sides[1].hear(letter);
+        sides.reverse();
+        answer(&mut sides, usize::MAX, 4)?;
+        prop_assert_eq!(&sides[1].held, &whole);
     }
 
     /// Law 270: a signed report opens for its reader alone, and gives the key

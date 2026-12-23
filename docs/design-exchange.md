@@ -304,13 +304,29 @@ SPEC section 9 states them, with the test of each:
   the objects that it names came first. To hear a letter twice is to hear it
   once.
 - **269.** The last report can shrink. When the other lost its store, it gets
-  again what it lacks.
+  again what it lacks. It sends its letter once, owed or not.
 - **270.** A signed report opens for its reader alone and names its writer. So a
   report by a third writer changes nothing that is known of the other.
 - **271.** A stranger's text is an object only in its canonical form, and the
   page and Rust agree.
 - **272.** A signature under one word verifies under no other.
 - **273.** The proof of a set grown is the proof of the whole set.
+
+### An old letter that hides a loss
+
+The runs of law 266 found this case. Ada holds an object, and bo has said that
+bo holds it. Bo loses the store. Then an old letter arrives, which ada wrote
+when ada held nothing. Bo now holds nothing, and hears that ada holds nothing,
+so bo owes nothing. Ada still has bo's report from before the loss, so ada owes
+nothing. Both are silent.
+
+No function of the set and the letters can tell this from two empty holders
+that are done, because bo has the same set and has heard the same letter in
+both cases. A name for each run of a program would tell them apart, but each
+report would then need two more fields, and each program a source of names.
+We chose a rule for the caller instead: a program that lost its store sends
+`Peer::letter`, owed or not, until one has arrived. Without the rule, the silence ends
+when one of the two writes an object or starts again.
 
 ## What it does not do
 

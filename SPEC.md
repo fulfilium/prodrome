@@ -1068,7 +1068,9 @@ since this grammar has tuples and no mapping.
     the reached names stand in for it.
   - A report replaces the last one. The reached names only grow (law 268).
     So a holder that lost its store reports less and gets again what it
-    lacks (law 269).
+    lacks (law 269). It sends its letter also where it owes none: a letter
+    from before the loss that arrives after it can look like an answer, and
+    then both owe nothing until one of them writes or starts again.
   - A report can be SIGNED by its writer for one reader. It then states its
     key, and only the reader that it was signed for can open it (law 270).
     The binding to a reader is needed because `both` is a statement about one
@@ -6752,6 +6754,7 @@ change to the wanted order.
 266. **Letters that arrive again join the two sets.** Take two holders of
     parts of one history, husks and waiting objects included, and letters of
     any size limit that are lost, repeated and reordered while both write.
+    Let a holder that lost its store send its letter, owed or not (law 269).
     Once each letter arrives, each holds what it held joined with the sendable
     part of the other (§3, "An exchange"), and the exchange ends. The set is
     the one that `sync` in both directions gives.
@@ -6772,8 +6775,11 @@ change to the wanted order.
 
 269. **A lost store is sent again.** When a holder loses its store and
     starts empty, its next report says less. Once the letters arrive, it holds
-    again each object that the other can send.
-    `exchange.rs::law_269_a_lost_store_is_sent_again`.
+    again each object that the other can send. An old letter that arrives
+    after the loss can leave both owing nothing. The letter of the holder that
+    lost its store, owed or not, then starts the exchange again.
+    `exchange.rs::law_269_a_lost_store_is_sent_again`,
+    `exchange.rs::law_269_an_old_letter_can_hide_a_loss`.
 
 270. **A signed report opens for its reader and names its writer.** It opens
     with the key of the reader that it was signed for, and with no other. A

@@ -872,6 +872,10 @@ connects. The writer of the last letter cannot know that it arrived, so call
 `tell` again when you think that a letter was lost. It gives the same letter
 until you hear more.
 
+If your program lost its store, send `Peer::letter` in place of `tell` until
+one has arrived. A letter from before the loss can arrive after it and look
+like an answer.
+
 If another program can write to your transport, sign the report. The objects
 need no trust in the transport, because each name is the hash of its text. A
 false report does harm: you would not send what the other lacks. `open` gives a
