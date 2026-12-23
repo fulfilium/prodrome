@@ -7,21 +7,19 @@
 //! whose terms name other todos.
 
 use crate::common;
-use crate::pieces::{
-    a_dag, a_schedule_of_sizes, a_start, schedule, since, STORE,
-};
+use crate::pieces::{a_dag, a_schedule_of_sizes, a_start, schedule, since, STORE};
 use crate::signatures::{a_step, build, root, roster};
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::dag::Dag;
 use prodrome::event::{canonical_envelope, parents_of, Envelope, Hash};
-use prodrome::term::{KernelF, Term, TermF};
 use prodrome::payload::Payload;
 use prodrome::policy::Proven;
 use prodrome::schema::Schema;
 use prodrome::store::frontier::{Frontiers, Lacking, Reached, Since, KEPT};
 use prodrome::store::pieces::cut;
+use prodrome::term::{KernelF, Term, TermF};
 use prodrome::view::Entry;
 use proptest::prelude::*;
 use proptest::sample::Index;
@@ -38,10 +36,11 @@ fn a_wanted() -> impl Strategy<Value = Vec<Index>> {
 
 fn wanted_of(dag: &Dag<Event>, picks: &[Index]) -> Vec<Hash> {
     let mut names: Vec<Hash> = dag.objects().keys().copied().collect();
-    names.extend(
-        UNKNOWN.map(|digit| Hash::new(digit.to_string().repeat(64)).expect("a name")),
-    );
-    picks.iter().map(|pick| names[pick.index(names.len())]).collect()
+    names.extend(UNKNOWN.map(|digit| Hash::new(digit.to_string().repeat(64)).expect("a name")));
+    picks
+        .iter()
+        .map(|pick| names[pick.index(names.len())])
+        .collect()
 }
 
 /// `name` and what it rests on, read from the parents of the objects: the
@@ -103,7 +102,8 @@ fn named_by(event: &Event) -> BTreeSet<String> {
 fn rows(dag: &Dag<Event>) -> BTreeMap<String, Entry<Event>> {
     let policy = Proven::new(roster(), [root().public()], dag);
     prodrome::view::entries(
-        &dag.nodes().expect("a set closed under parents has an order"),
+        &dag.nodes()
+            .expect("a set closed under parents has an order"),
         &prodrome::fpl::Library::new(),
         common::far(),
         &policy,

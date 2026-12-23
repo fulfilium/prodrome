@@ -8,6 +8,16 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a new copy takes what it shows first
+
+- **`Lacking::wanted_first` gives the objects of a pull in the order that a
+  host wants them.** The host gives names, in order. The list is what the
+  first name rests on, then what each later name rests on less what is already
+  listed, and then every other object in the linear order. It is a permutation
+  of `Lacking::lacking`, and each prefix is closed under parents, so
+  `pieces::cut` divides it and `Lacking::record_with` records each piece (SPEC
+  laws 258 to 261).
+
 ### Added: the account of a level
 
 - **`Plan::account_with` says how the level of a todo came about.** It gives
