@@ -11,6 +11,7 @@ use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised
 use prodrome::event::{
     mk_effects_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId,
 };
+use prodrome::event::{mk_entry_revised, Hash};
 use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
@@ -1179,6 +1180,33 @@ fn objects(root: &Path) -> std::collections::BTreeSet<String> {
 }
 
 /// `show` of `id` on day `n`.
+/// Two copies revise one entry of `t` and are joined: `show` names the
+/// register of the entry in conflict, and a revision written over both
+/// writes settles it.
+#[test]
+fn show_names_an_entry_register_in_conflict_until_a_write_settles_it() {
+    let root = two_copies_that_added_one_id("a", "a", true);
+    let id = Hash::of_bytes(b"an entry");
+    let revise = |root: &Path, actor: &str, n: u32, words: &str| {
+        let revised = mk_entry_revised("t", noon(n), actor, id, "note", words, "in_force", "")
+            .expect("valid");
+        Store::new(root, Untrusted::none())
+            .append(TodoEvent::EntryRevised(revised))
+            .expect("writes");
+    };
+    let other = a_store();
+    std::fs::create_dir_all(other.join("objects")).expect("creates");
+    join_objects(&root, &other);
+    revise(&root, "ada", 3, "one");
+    revise(&other, "lin", 3, "two");
+    join_objects(&other, &root);
+
+    let line = format!("conflict:entry:{}", id.to_hex());
+    assert!(shown(&root, "t", 4).contains(&line));
+    revise(&root, "ada", 5, "both read");
+    assert!(!shown(&root, "t", 6).contains(&line));
+}
+
 fn shown(root: &Path, id: &str, n: u32) -> String {
     said(root, &["show", id, "--at", &day(n)])
 }

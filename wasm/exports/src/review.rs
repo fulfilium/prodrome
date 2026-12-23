@@ -8,6 +8,7 @@ use prodrome::change::mk_change;
 use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
 use prodrome::genesis::mk_genesis;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 
 use crate::Json;
 
@@ -29,8 +30,8 @@ impl Json for Review {
         vec![json!(pr.as_ref())]
     }
 
-    fn register(_: &ReviewVocabulary, _phase: Field) -> &str {
-        "phase"
+    fn register(_: &ReviewVocabulary, _phase: Field) -> Cow<'_, str> {
+        "phase".into()
     }
 
     fn value(&self, _phase: Field) -> Value {

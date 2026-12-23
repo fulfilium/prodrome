@@ -129,7 +129,7 @@ impl<P: Payload> Schema for TodoEvent<P> {
     type Register = Kind;
 
     fn registers(_: &TodoVocabulary<P>) -> Vec<Kind> {
-        Kind::ALL.to_vec()
+        Kind::FIXED.to_vec()
     }
 
     type Registers<'a> = Registers<'a, P>;
@@ -158,8 +158,7 @@ impl<P: Payload> Schema for TodoEvent<P> {
     /// the effects the effects register, a record its
     /// content and, when it carries one, its spec. A tending accumulates and
     /// supersedes nothing; `Created` writes nothing. A revision of an entry
-    /// supersedes in the register of its entry, which no [`Kind`] names
-    /// ([`Write::Entry`]), so it names none here.
+    /// writes the register of its entry.
     fn writes(&self) -> impl Iterator<Item = Kind> {
         Write::of(self).filter_map(|write| write.kind())
     }

@@ -14,6 +14,7 @@ use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::store::{HuskObject, MemoryStore, Replica as _, Sender};
 use serde_json::{json, Value};
+use std::borrow::Cow;
 
 use letter::{Field, Id, Letter, LetterVocabulary, Part, Says};
 
@@ -26,11 +27,12 @@ impl crate::Json for Letter {
         vec![json!(letter.0)]
     }
 
-    fn register(_: &LetterVocabulary, field: Field) -> &str {
+    fn register(_: &LetterVocabulary, field: Field) -> Cow<'_, str> {
         match field {
             Field::Body => "body",
             Field::Title => "title",
         }
+        .into()
     }
 
     fn value(&self, _: Field) -> Value {

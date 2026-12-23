@@ -104,7 +104,10 @@ candidate, that candidate is the value. If a register has more than one
 candidate, there is a CONFLICT. Prodrome shows the conflict to the caller.
 The next write that descends from all the candidates settles the conflict.
 The command `revise` settles a conflict of the spec, and the command
-`restate` settles a conflict of the content.
+`restate` settles a conflict of the content. Each entry of a todo (a note, a
+decision or a rule) has its own register. A program settles a conflict of an
+entry: it writes an `EntryRevised` that descends from all the candidates. The
+command line has no verb that writes an entry.
 
 A FOLD is a function that walks the history and computes one part of the
 state at a time `t`. Each fold reads the registers at `t`:

@@ -14,6 +14,7 @@ use prodrome::tags::alias::{Alias, AliasEvent, AliasVocabulary};
 use prodrome::tags::membership::{MembershipEvent, MembershipVocabulary, Pair, Presence};
 use prodrome::tags::Tagging;
 use serde_json::{json, Value};
+use std::borrow::Cow;
 
 use crate::wire::json_literal;
 use crate::Json;
@@ -30,8 +31,8 @@ impl<S: Tagging> Json for MembershipEvent<S> {
         ]
     }
 
-    fn register(_: &MembershipVocabulary<S>, Only: Only) -> &str {
-        "presence"
+    fn register(_: &MembershipVocabulary<S>, Only: Only) -> Cow<'_, str> {
+        "presence".into()
     }
 
     fn value(&self, Only: Only) -> Value {
@@ -51,8 +52,8 @@ impl<S: Tagging> Json for AliasEvent<S> {
         vec![json_literal(&tag.to_value())]
     }
 
-    fn register(_: &AliasVocabulary<S>, Only: Only) -> &str {
-        "alias"
+    fn register(_: &AliasVocabulary<S>, Only: Only) -> Cow<'_, str> {
+        "alias".into()
     }
 
     fn value(&self, Only: Only) -> Value {

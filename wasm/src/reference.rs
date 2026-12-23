@@ -225,7 +225,7 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
 
 /// §6.6 — the registers whose frontier holds more than one write: a DAG's
 /// concurrent writes that no later write has settled, by todo and by register
-/// kind, each named by the object that made it.
+/// name, each write named by the object that made it.
 ///
 /// `{}` on a chain, which is why this is a separate call and not a sixth key
 /// on [`fold()`]: the answer is empty on today's store, and an ancestry bitset
@@ -251,7 +251,7 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
                         .into_iter()
                         .map(|(kind, names)| {
                             let names = names.iter().map(|name| name.to_hex());
-                            (kind.as_str().to_owned(), strings(names))
+                            (kind.to_string(), strings(names))
                         })
                         .collect();
                     (todo.as_str().to_owned(), Value::Object(by_kind))

@@ -32,11 +32,11 @@ import Plan (Objective (tree), level)
 import Standing
 import qualified Store
 import Term (Piece (piece), TermF (Least, Piecewise), Term (layer), absent, term)
-import Todo (Register (Entry), effectsOf, todos)
+import Todo (effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
 import Vector
-import View hiding (Entry)
+import View
 import Words
 
 -- | The path of the command line.
@@ -48,7 +48,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (3, 50), (4, 5088), (5, 5768), (6, 5093), (7, 2065)]
+seeds = [(1, 4674), (3, 50), (4, 5088), (6, 5093), (7, 2065)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -94,7 +94,6 @@ against prodrome directory s = do
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
       , (3, ["price", "level"], loops (asked s))
       , (4, ["price", "level"], or [ns /= nub ns | Group ms _ <- M.elems (groups plan), let ns = [n | (_, _, n) <- ms]])
-      , (5, ["conflicts"], any (any (isEntry . fst) . conflicting) rows)
       , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
       , (7, ["price", "level"], any loops (0 : instants)) ]
     instants = [t | o <- M.elems dag, t <- timesIn (Form.write object o)]
@@ -106,7 +105,6 @@ against prodrome directory s = do
       Piecewise h ps -> concatMap parts (h : map piece ps)
       Least ts -> concatMap parts ts
       _ -> []
-    isEntry = \case Entry _ -> True; _ -> False
     plan = goals limitByDefault M.empty dag m
     -- The command line prices each todo against the root of the prodrome whose
     -- genesis has the least name (QUESTIONS.md, "The root of a directory").

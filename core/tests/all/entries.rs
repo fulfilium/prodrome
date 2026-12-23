@@ -12,7 +12,7 @@ use prodrome::event::{
     Effects, Entry, EntryKind, EntryRevised, EntryState, Hash, Level, Likelihood, Move, TodoEvent,
     TodoId, Word,
 };
-use prodrome::fold::{read, Product};
+use prodrome::fold::{read, Kind, Product};
 use prodrome::fpl::instant_of;
 use prodrome::group::{Edge, Group, ALL_OF};
 use prodrome::groups::Groups;
@@ -123,20 +123,22 @@ proptest! {
             .flatten()
             .filter_map(|index| revisions[*index].in_force().cloned())
             .collect();
-        let expected_conflicts: BTreeMap<Hash, BTreeSet<Hash>> = heads
+        let expected_conflicts: BTreeMap<Kind, BTreeSet<Hash>> = heads
             .iter()
             .filter(|(_, writes)| writes.len() > 1)
-            .map(|(id, writes)| (*id, writes.iter().map(|index| names[*index]).collect()))
+            .map(|(id, writes)| {
+                (Kind::Entry(*id), writes.iter().map(|index| names[*index]).collect())
+            })
             .collect();
 
         let state = fold(&p.nodes());
         let (_, stream) = state.entities().next().expect("alpha");
         let registers = read(stream, None, &Everything);
         prop_assert_eq!(printed(&registers.entries_in_force()), printed(&expected_in_force));
-        let conflicts: BTreeMap<Hash, BTreeSet<Hash>> = registers
-            .entry_conflicts()
+        let conflicts: BTreeMap<Kind, BTreeSet<Hash>> = registers
+            .conflicts()
             .into_iter()
-            .map(|(id, writes)| (id, writes.into_iter().collect()))
+            .map(|(kind, writes)| (kind, writes.into_iter().collect()))
             .collect();
         prop_assert_eq!(conflicts, expected_conflicts);
 
@@ -186,7 +188,7 @@ proptest! {
         let state = fold(&p.nodes());
         let (_, stream) = state.entities().next().expect("alpha");
         let registers = read(stream, None, &Everything);
-        prop_assert_eq!(registers.entry_conflicts(), BTreeMap::from([(id, both.clone())]));
+        prop_assert_eq!(registers.conflicts(), BTreeMap::from([(Kind::Entry(id), both.clone())]));
         let in_force = registers.entries_in_force();
         prop_assert_eq!(in_force.len(), 1);
         prop_assert_eq!(in_force[0].words.as_str(), words.as_str());
@@ -196,7 +198,7 @@ proptest! {
         let state = fold(&p.nodes());
         let (_, stream) = state.entities().next().expect("alpha");
         let registers = read(stream, None, &Everything);
-        prop_assert!(registers.entry_conflicts().is_empty());
+        prop_assert!(registers.conflicts().is_empty());
         let in_force = registers.entries_in_force();
         let expected = match settled {
             EntryState::InForce => vec!["settled"],

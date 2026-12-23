@@ -79,9 +79,10 @@ run for the comparison after the choice was made.
     conflict. The text does not say whether an open list holds it. This program
     says no: a todo is open where every candidate is "open". The command line
     agrees.
-19. **The conflicts of a row.** The text says that a row shows an entry register
-    in conflict "whole". It does not say whether `conflicts` holds it. This
-    program puts it there (`DIFFERENCES.md`, entry 5).
+19. **The conflicts of a row.** Section 6 says that `conflicts` of a row holds
+    an entry register in conflict, under the name `entry:` and the id of the
+    entry. This program holds it, and the comparison reads how many registers
+    `conflicts` holds.
 20. **A claim of "open".** The field `claimed` of a row holds the claimed state,
     and the empty text where nobody claims one. The vectors also write the empty
     text for a claim of "open", and no text says so.
