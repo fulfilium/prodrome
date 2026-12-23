@@ -65,7 +65,7 @@ for nothing here.
 7. **[When the number was wrong](07-when-the-number-was-wrong.md).** A month later, one of Ada's numbers turns
    out to be false. She corrects it, and the old list stays what it was. You
    look for one wrong number in your own list.
-8. **Two people, two copies.** Two people who share a kitchen write on two
+8. **[Two people, two copies](08-two-people-two-copies.md).** Two people who share a kitchen write on two
    computers while neither is connected. The chapter shows what each one sees
    when the copies meet. You try it with a copy of your own store.
 9. **The same ideas in the words of the specification.** Each idea of the book
