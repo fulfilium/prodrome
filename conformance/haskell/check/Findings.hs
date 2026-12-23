@@ -1,6 +1,7 @@
 -- | @finding.py@: stores that are broken in one way each.
 module Findings (findings) where
 
+import Data.List (sort)
 import qualified Data.Map as M
 
 import Declared
@@ -25,7 +26,7 @@ findings = \file -> check "finding.py" (row "Findings" cases file) concat
       files <- M.fromList <$> get "files" (listOf entry)
       wanted <- get "findings" (listOf (row "Found" ((,) <$> get "short" str <*> get "says" (optional str))))
       let found = if how == "prints" then verifyPrints files else verify s policy files
-      pure $ expect why wanted [(short f, says f) | f <- found]
+      pure $ expect why (sort wanted) (sort [(short f, says f) | f <- found])
     entry x = case x of
       Apply "Directory" _ -> row "Directory" (flip (,) Directory <$> get "path" str) x
       Apply "File" _ -> row "File" ((,) <$> get "path" str <*> (Bytes . encodeUtf8 <$> get "text" str)) x

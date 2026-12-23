@@ -66,10 +66,11 @@ isPoint = isJust . decode
 base :: Point
 base = maybe mempty id (decode (B.pack (0x58 : replicate 31 0x66)))
 
--- | Whether a signature of 64 bytes signs a message under a key.
+-- | Whether a signature of 64 bytes signs a message under a key. The point @R@
+-- must have its one canonical encoding, whose @y@ is below @p@ (SPEC §3).
 verifies :: B.ByteString -> B.ByteString -> B.ByteString -> Bool
 verifies key message signature = case (decode key, decode r) of
-  (Just a, Just r') -> s < q && times 8 a /= mempty && times 8 r' /= mempty && times s base == r' <> times k a
+  (Just a, Just r') -> s < q && little r `mod` 2 ^ (255 :: Int) < p && times 8 a /= mempty && times 8 r' /= mempty && times s base == r' <> times k a
   _ -> False
   where
     (r, rest) = B.splitAt 32 signature

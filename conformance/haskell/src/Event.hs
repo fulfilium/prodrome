@@ -38,11 +38,11 @@ data EntryState = InForce | Retired deriving (Eq, Ord, Show)
 
 data Source = Source { sender, subject :: Text, date :: Time, hash, threadId, messageId :: Text } deriving (Eq, Ord, Show)
 data SubTodo = SubTodo { item :: Text, isDone :: Bool } deriving (Eq, Ord, Show)
-data Note = Note { on :: Literal, lines_ :: [Text] } deriving (Eq, Ord, Show)
+data Note = Note { on :: Text, lines_ :: [Text] } deriving (Eq, Ord, Show)
 
 event :: Form Event
 event = variants
-  [ ("Created", Created <$> field "todo" text todo <*> field "at" instant at <*> field "actor" text actor <*> field "text" text title <*> noted)
+  [ ("Created", Created <$> field "todo" todoId todo <*> field "at" instant at <*> field "actor" actorName actor <*> field "text" text title <*> noted)
   , ("Completed", about Completed <*> noted)
   , ("Cancelled", about Cancelled <*> noted)
   , ("Reopened", about Reopened <*> noted)
@@ -50,15 +50,15 @@ event = variants
   , ("SpecRevised", about SpecRevised <*> field "spec" term spec <*> noted)
   , ("EffectsRevised", about EffectsRevised <*> field "effects" effects moved <*> noted)
   , ("EntryRevised", about EntryRevised <*> field "entry" nameForm entry <*> field "kind" entryKind sort_
-      <*> field "words" (refine text (\s -> if T.null (T.strip s) then Just "must not be blank" else Nothing)) saying
+      <*> field "words" unblank saying
       <*> field "state" (word [("in_force", InForce), ("retired", Retired)]) state <*> noted)
-  , ("Authored", about Authored <*> field "kind" text kind <*> field "created" instant created <*> field "body" text body
-      <*> field "spec" (orNone term) ownSpec <*> field "rationale" (tupleOf text) rationale <*> field "category" text category
-      <*> field "waiting_on" text waitingOn <*> field "detail" text detail <*> field "source" (orNone sourced) source
-      <*> field "subtodos" (tupleOf subtodo) subtodos <*> field "notes" (tupleOf noteOn) notes <*> noted)
+  , ("Authored", about Authored <*> field "kind" identifier kind <*> field "created" instant created <*> field "body" unblank body
+      <*> field "spec" (orNone term) ownSpec <*> fieldOr [] "rationale" (tupleOf text) rationale <*> fieldOr "" "category" (blankOr identifier) category
+      <*> fieldOr "" "waiting_on" text waitingOn <*> fieldOr "" "detail" text detail <*> fieldOr Nothing "source" (orNone sourced) source
+      <*> fieldOr [] "subtodos" (tupleOf subtodo) subtodos <*> fieldOr [] "notes" (tupleOf noteOn) notes <*> fieldOr "" "note" text note)
   ]
-  where about make = make <$> field "todo" text todo <*> field "at" instant at <*> field "actor" text actor
-        noted = optionalField "" "note" text note
+  where about make = make <$> field "todo" todoId todo <*> field "at" instant at <*> field "actor" actorName actor
+        noted = field "note" text note
 
 effects :: Form Effects
 effects = variants
@@ -72,7 +72,7 @@ bySituation form = refine (tupleOf pair) $ \pairs ->
   if map fst pairs == sort (nub (map fst pairs)) then Nothing else Just "must be sorted by situation, with each situation once"
   where
     pair = Form (\(s, a) -> Tuple [Str s, write form a]) $ \place -> \case
-      Tuple [Str s, x] -> (,) s <$> readAt form place x
+      Tuple [s, x] -> (,) <$> readAt todoId place s <*> readAt form place x
       _ -> Left (place <> " must hold pairs of a situation and a move")
 
 move :: Form Move
@@ -81,16 +81,16 @@ move = only "Move" (Move <$> field "bound" boundForm bound <*> field "likelihood
 boundForm :: Form Bound
 boundForm = variants
   [ ("Closes", Closes <$> field "share" portion amount)
-  , ("AtLeast", AtLeast <$> field "level" (realIn 0 1) amount)
-  , ("AtMost", AtMost <$> field "level" (realIn 0 1) amount)
+  , ("AtLeast", AtLeast <$> field "level" (within 0 1 real) amount)
+  , ("AtMost", AtMost <$> field "level" (within 0 1 real) amount)
   ]
   where amount = \case Closes x -> x; AtLeast x -> x; AtMost x -> x
 
 portion :: Form Double
-portion = refine (realIn 0 1) (\x -> if x > 0 then Nothing else Just "must be in (0, 1], got 0")
+portion = refine (within 0 1 real) (\x -> if x > 0 then Nothing else Just "must be in (0, 1], got 0")
 
 outcome :: Form Outcome
-outcome = only "Outcome" $ Outcome <$> field "done" move done <*> field "missed" (realIn 0 1) missed `suchThat` \case
+outcome = only "Outcome" $ Outcome <$> field "done" move done <*> field "missed" (within 0 1 real) missed `suchThat` \case
   Outcome (Move (AtLeast level) _) miss | miss > level -> Just "Outcome.missed must not be above the level of its AtLeast"
   _ -> Nothing
 
@@ -104,10 +104,20 @@ entryKind = word [("note", ANote), ("decision", ADecision), ("rule", ARule)]
 
 sourced :: Form Source
 sourced = only "Source" (Source <$> field "sender" text sender <*> field "subject" text subject <*> field "date" instant date
-  <*> field "hash" text hash <*> field "thread_id" text threadId <*> field "message_id" text messageId)
+  <*> fieldOr "" "hash" text hash <*> fieldOr "" "thread_id" text threadId <*> fieldOr "" "message_id" text messageId)
 
 subtodo :: Form SubTodo
-subtodo = only "SubTodo" (SubTodo <$> field "body" text item <*> field "done" boolean isDone)
+subtodo = only "SubTodo" (SubTodo <$> field "body" unblank item <*> field "done" boolean isDone)
 
 noteOn :: Form Note
-noteOn = only "Note" (Note <$> field "on" (Form id (const Right)) on <*> field "lines" (tupleOf text) lines_)
+noteOn = only "Note" (Note <$> field "on" (word [(site, site) | site <- sites]) on
+  <*> field "lines" (refine (tupleOf text) (\ls -> if null ls then Just "must not be empty" else Nothing)) lines_)
+  where sites = ["block", "tail", "todo", "created", "category", "waiting_on", "source", "detail", "subtodos"]
+
+-- | A text that holds more than white space.
+unblank :: Form Text
+unblank = refine text (\s -> if T.null (T.strip s) then Just "must not be blank" else Nothing)
+
+-- | The empty text, or a text that the form admits.
+blankOr :: Form Text -> Form Text
+blankOr form = Form Str $ \place -> \case Str "" -> Right ""; x -> readAt form place x

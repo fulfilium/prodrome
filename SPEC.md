@@ -33,8 +33,8 @@ equal values print byte-identically.
 
 - `None`, `True`, `False`.
 - Integers: decimal, optional leading `-`.
-- Floats: Python `repr`, the shortest string that round-trips; integral values
-  carry `.0`; exponent form when the decimal exponent is `< -4` or `>= 16`;
+- Floats: Python `repr`, the shortest string that round-trips, and of the
+  shortest ones the nearest to the number; integral values carry `.0`; exponent form when the decimal exponent is `< -4` or `>= 16`;
   `inf` and `nan` are not storable.
 - Strings: Python `repr`: single quotes unless the text contains `'` and no
   `"`; escapes `\\`, the delimiter, `\n`, `\r`, `\t`; other non-printable
@@ -58,18 +58,16 @@ its category is not Cc, Cf, Cs, Co, Cn, Zl, Zp or Zs, and SPACE (U+0020) is
 printable too. These are the categories that CPython's `str.isprintable`
 refuses. The Unicode version is part of this specification, and it never
 changes. So the print of a string is a function of the text alone, in every
-implementation and every build, and an object keeps its name. An
-implementation must not take the set from the Unicode data that it links,
-or from its language's own `isprintable`, because that data follows a
-different Unicode version. A character that a later version of Unicode
-assigns is unassigned (Cn) in 16.0.0, so it prints as an escape. The parser
+implementation and every build, and an object keeps its name. A
+character that a later version of Unicode assigns is unassigned (Cn) in 16.0.0, so it prints as an escape. The parser
 reads the escape back to the same character, so the print loses nothing.
 The set holds 154,810 characters in 736 ranges. Write each range as one
 line, `FIRST..LAST` and a newline, with each code point in uppercase hex
 of at least four digits, as in `0020..007E`. The SHA-256 of these lines,
 in order, is
 `b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595`. An
-implementation can compare this digest with the one of its own table.
+implementation can take the set from any source, such as the Unicode data
+that it links, if it checks that the set has this digest.
 
 This rule is a clarification, and it changes the name of no valid object.
 Before the rule, the reference implementation took the set from the crate
@@ -78,7 +76,13 @@ the only ones published, hold the data of Unicode 16.0.0, and law 67 checks
 that the set above is the set of that data for every character.
 
 Parsing admits exactly this grammar: no names, operators, comprehensions or
-attribute access. A call dispatches to its smart constructor, whose error is
+attribute access. The arguments of a call can come in more ways than the
+print writes them. Arguments without a name come first and fill the
+declared fields in order, and named arguments come in any order. A field
+given twice, a field that the constructor does not have, and a field left
+out are refused, but a field with a default (§4, §7) can be left out.
+An integer is read as a float in a float field of a term, and in no other
+float field. A call dispatches to its smart constructor, whose error is
 the parse error. Anything else is a refusal, never a crash; the parser is
 fuzzed.
 
@@ -142,8 +146,11 @@ since this grammar has tuples and no mapping.
     followed by `object`, so a signature covers an object's name and through
     it every byte of the object, its genesis and deps included, and the
     signed object's bytes and name never change: an object gains signatures
-    at any time, from any number of keys. A signature VERIFIES when Ed25519's
-    strict verification (no small-order key, a canonical scalar) accepts it.
+    at any time, from any number of keys. A signature `R ‖ s` VERIFIES under
+    the key `A` when `s` is below the group order, neither point has a small
+    order, and the bytes `R` are the encoding of `sB − SHA-512(R ‖ A ‖
+    message)·A`, with no cofactor. So a second encoding of the point `R` is
+    refused, and one of `A` is not.
     Signing is deterministic, so one key signing one object writes one
     `Signed`, byte for byte, however often it signs. Its prodrome is its
     object's, which is why it names no genesis.
@@ -180,15 +187,16 @@ since this grammar has tuples and no mapping.
   is never stored.
 - **Every object has exactly one genesis.** A `Change`, a `Snapshot`, a
   `KeyAdded` or a `KeyRevoked` names it; a `Genesis` is its own; a `Signed`'s
-  is its object's; a legacy object's is the `Sealed("", …)` root
-  it rests on, or, where a legacy store already joined two roots, the least
-  such root by name, whose one prodrome every legacy object is in. No `deps`
+  is its object's. A `Sealed("", …)` is a legacy root and serves as a genesis:
+  every legacy object, and every object that names a legacy root, is in one
+  prodrome, whose genesis is the least legacy root by name. No `deps`
   or snapshot edge crosses geneses. So a store may hold several prodromes, a
   union of two stores of different geneses is DISJOINT, and every fold,
   register and entry factors into per-genesis ones, a todo keyed by
-  `(genesis, todo)` (§6). A `Change` may depend on legacy writes, whose
-  global ancestry overstates what it depends on; that is safe, since a
-  later write can only settle more than the chain says, never less.
+  `(genesis, todo)` (§6). A `Change` that names a legacy root may depend
+  on legacy writes, whose global ancestry overstates what it depends on;
+  that is safe, since a later write can only settle more than the chain
+  says, never less.
 - **A write is durable.** Every file the store writes goes to a randomly
   named temp file in the directory it is written to, created exclusively
   (never a fixed `<name>.tmp`, which two writers of one object would
@@ -655,9 +663,9 @@ since this grammar has tuples and no mapping.
   superseding only what its own deps reach, and a register reads them as
   one candidate (§6).
 - **`snapshot()`** writes `Snapshot(genesis, tips, previous)`: the genesis's
-  tips (never the genesis, once anything rests on it), and as `previous`
-  the last snapshot among them; with nothing written
-  since that one, it is the answer and nothing is written. Its closure is
+  tips (never the genesis, once anything rests on it), and as `previous`,
+  apart from `tips`, the last snapshot among them in the linear order; where
+  no other tip is left, that one is the answer and nothing is written. Its closure is
   exactly what it attests: an object is in it iff it existed when the
   snapshot was written, because a name cannot be computed before what it
   hashes, and on a `previous` chain each closure contains the one before. A
@@ -744,18 +752,18 @@ since this grammar has tuples and no mapping.
   and `objects/` does not hold (`unheld`), and nothing of a store with no
   `index.json` — a receipt for
   each file in `quarantine/`, which stands in for the missing parent that
-  object would otherwise be reported as, and an event the
+  object would otherwise be reported as, and an event of the history that the
   policy does not `confirm` (§5) dated before any of its ancestors — a writer
   whose stamp the host forces cannot legitimately be dated behind what it was
   written on top of, where a backfill can; a change's ancestors are what its
   deps rest on, so it cannot be dated behind what it was written OVER. It
   also reports an object naming a genesis the store does not hold as a
-  genesis (an edge to it is that finding, never also an edge between
+  `Genesis` or a legacy root (an edge to it is that finding, never also an edge between
   geneses), an edge between geneses, a dep another dep of the same change rests on, a dep that
-  is not a write to its change's entity, an object a snapshot attests
-  that the store lacks, a `Signed` that does not verify, an object
+  is not a write to its change's entity, each name in the closure of a
+  snapshot, its genesis included, that the store does not hold, a `Signed` that does not verify, an object
   whose actor has a key in its prodrome and which no key of that actor's
-  proves (§5's proof, every key object counted), and a write to an
+  proves (§5's proof, every key object counted), and a write of the history to an
   inflationary register (§6) that is below, or does not stand on, the
   reading of the writes to its entity that it rests on, the empty reading
   of a first write included, which an append would have refused (`Below`,
@@ -768,11 +776,15 @@ since this grammar has tuples and no mapping.
   object, also of another store (a `Reference()`), is never a finding.
   There is no unreachable object and no stale
   head to report: every object is a tip or beneath one, and no tip rests on
-  another.
+  another. Only the two rules that compare an event with everything it rests
+  on, `dated` and `below`, are limited to the history. The other rules apply
+  to every object the store holds, so a person who repairs a store reads what
+  is wrong with an object before its missing ancestor arrives.
 - **A finding is a value.** Each finding of `verify` and of `verify_prints`
   (below) has a KIND, the
   NAMES of what it is about, and a DETAIL apart from those names
-  (`Finding`). A name is the name of an object, or the path within the
+  (`Finding`). The findings of a store are a set: their order means nothing.
+  A name is the name of an object, or the path within the
   store of a file. The kinds, and what each finding names:
 
   | kind | the finding names | the detail |
@@ -789,7 +801,7 @@ since this grammar has tuples and no mapping.
   | `unignored` | `.heads` or `.writes` | nothing |
   | `broken` | the parent, or the member of a group, that no object is | why the name is unread, which can quote a field's value |
   | `cycle` | nothing | the refusal of the order, which names an object |
-  | `dated` | the object | the two instants |
+  | `dated` | the object | its instant, and the latest instant among its ancestors |
   | `stranger` | the object and the genesis that it names | nothing |
   | `crossing` | the object and its parent | nothing |
   | `foreign` | the change and its dep | nothing |
@@ -1076,6 +1088,11 @@ is parsed against the envelopes' vocabulary (§3) and then the schema's, and
 an event the schema does not name is refused at that boundary. Every event
 records what it is about, when its writer thought it happened (data, §1), and who wrote it.
 
+The texts that name something have one rule each, and the parse refuses a
+text outside it: a todo id is `[a-z0-9_-]+`, an actor is `[a-z][a-z0-9_-]*`,
+a name is `[A-Za-z][A-Za-z0-9_]*`, and a hash is 64 lowercase hex digits. A
+text is *blank* when it holds nothing but white space.
+
 The REFERENCE schema is the **todo schema**, below: every conformance vector
 was taken at it, and every legacy envelope (`Sealed`, `Woven`) belongs to
 it. Kinds and fields, in order; all shipped; `""` means absent.
@@ -1133,15 +1150,25 @@ supplies
 
 Nothing else about a record is read anywhere in this document. The REFERENCE
 PAYLOAD — the one `conformance/*.py` was taken with, and the one every
-`Authored(...)` in those vectors round-trips under — is `Authored(todo, at,
-actor, kind, created, body, spec, rationale, category, waiting_on, detail,
-source, subtodos, notes, note)`: `body` and `detail` are `MarkupSource`,
-`waiting_on` is `StringSource`, `rationale` a tuple of strings, `source` a
-`Source(sender, subject, date, hash, thread_id, message_id)` or `None`,
-`subtodos` a tuple of `SubTodo(body, done)`, `notes` a tuple of `Note(on,
-lines)` with `on` a site literal. `MarkupSource` and `StringSource` are opaque
-text in that host's two rendering languages; the database stores and prints
-them and never interprets them.
+`Authored(...)` in those vectors round-trips under — has these fields, where
+`:= v` gives the value of a field that a text leaves out:
+
+```
+Authored(todo, at, actor, kind, created, body, spec, rationale := (), category := '',
+         waiting_on := '', detail := '', source := None, subtodos := (), notes := (), note := '')
+Source(sender, subject, date, hash := '', thread_id := '', message_id := '')
+SubTodo(body, done)
+Note(on, lines)
+```
+
+`kind` is a name, and `category` is a name or `''`. `created` and `date` are
+instants, `done` is a boolean, `spec` is a term or `None`, `source` is a
+`Source` or `None`, and `subtodos` and `notes` are tuples of the rows above.
+`rationale` and `lines` are tuples of texts, and `lines` is not empty. `on` is
+one of `block`, `tail`, `todo`, `created`, `category`, `waiting_on`,
+`source`, `detail` and `subtodos`. Every other field is a text, and neither
+`body` is blank. The database stores and prints these texts and never
+interprets them.
 
 **A composed schema.** A store can hold the events of two schemas `A` and
 `B` over one DAG. It is then opened at the composed schema `Both<A, B>`,
@@ -1956,16 +1983,36 @@ file's length, and about 100 bytes of index for each key.
 `Term` is the fixed point of `TermF a`:
 
 ```
-Flat(value) | Decay(start, end, end_date, lead_up, start_date?) | Curve(points)
-| Conj(terms, p) | Offset(delta, a) | Gate(gate, body) | Shift(delta, a)
-| Within(window, p, a) | Importance(w, a) | After(event, anchor, term, pending, needs?)
-| Recur(todo, anchor, term, pending) | Periodic(period, anchor, term)
-| Piecewise(head, pieces) | OffsetBy(delta, term) | Least(terms)
-| Mean(members, p) | Ref(todo) | RefIn(store, entity) | Absent
-| Call(definition, args)
+Flat(value ∈ [0, 1])
+Decay(start ∈ [0, 0.98], end ∈ [0, 1], end_date, lead_up > 0 := 7 days, start_date?)
+Curve(points)             rows CurvePoint(at, value ∈ [0, 1], label := ''), at least one
+Conj(terms, p ∈ [-32, 0] := -4)
+Least(terms)              at least one
+Mean(members, p ∈ [-32, 0])   rows Member(weight > 0, term), at least one
+Offset(delta ∈ [-1, 1], term)
+OffsetBy(delta, term)     delta is a term
+Gate(gate, body)
+Shift(delta, term)
+Within(window > 0, p ∈ [-32, 32], term)
+Importance(w > 0, term)
+After(event ≠ '', anchor, term, pending, needs? > 0)
+Recur(todo, anchor, term, pending)
+Periodic(period > 0, anchor, term)
+Piecewise(head, pieces)   rows Piece(at, term)
+Ref(todo)
+RefIn(store, entity)      entity is not empty and holds no `/`
+Call(definition, args)
+Absent()
 ```
 
-A member of a `Mean` is the row `Member(weight, term)`. In the reference,
+The fields stand in their declared order. Each bound decides whether a
+stored text is an object: the parse refuses a term outside a bound. A field
+that `?` marks can be absent, and prints as `None`. A field with `:= v` has
+the value `v` when a text leaves it out or writes `None`. The instants of
+the rows of a `Curve` or a `Piecewise` strictly increase. `Ref.todo`,
+`Recur.todo` and `RefIn.store` obey the rule of a todo id (§4). A span fits
+in 64 bits of microseconds, and the year of an instant is in 1..=9999.
+In the reference,
 `TermF a` is `Kernel(KernelF a) | Ref | Call`: `KernelF a` holds the 17
 constructors that are not references and not calls, `Ref`
 holds both `Ref` and `RefIn`, and `Call` is the call of a body (§7.5). A
@@ -1994,8 +2041,7 @@ lowers anything it is composed with.
   samples over `[now, now + window]` that have a value, `∅` when none does.
   `Importance`: `⟦a⟧^w`. `Offset`, `Shift` and `Importance` take `∅` to `∅`.
 - `Least`: the minimum of the members that have a value, `∅` when none does,
-  so `Absent` is its identity, as for `Conj`. It has at least one member,
-  and `Least([t])` is `t`. It is commutative, associative and idempotent: a
+  so `Absent` is its identity, as for `Conj`. `Least([t])` is `t`. It is commutative, associative and idempotent: a
   semilattice. It is how a conflict prices (§6.4), since min cannot be
   written with the other constructors — `Conj`'s `p → −∞` limit is min, but
   `inf` is not storable, and `Gate` is a max.
@@ -2003,9 +2049,7 @@ lowers anything it is composed with.
   have a value, each value clamped to at least 0.001:
   `(Σ wᵢ·xᵢᵖ / Σ wᵢ)^(1/p)`, and `exp(Σ wᵢ·ln xᵢ / Σ wᵢ)` at `p = 0`, where
   `wᵢ` is the weight of the member. It is `∅` when no member has a value.
-  It has at least one member, each weight is finite and greater than 0, and
-  `p` lies in `[-32, 0]`, as `Conj`'s does; `mk_mean` refuses the rest. With
-  every weight 1 it reads as `Conj` reads (law 152), and scaling every
+  With every weight 1 it reads as `Conj` reads (law 152), and scaling every
   weight by one factor greater than 0 does not change its reading (law
   153). A weight of 2 counts a member twice.
 - `After`: unbound, `⟦pending⟧(now)`; `Completed(done)`, `⟦term⟧(now − (done
