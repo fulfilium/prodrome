@@ -93,15 +93,16 @@ and idempotent. The set of the names ever said is another. So loss, repeats and
 order change neither, once each letter arrived.
 
 What the other lacks is a residual: `sendable(mine) \ ↓said`. It is antitone in
-what the other said. An old report therefore makes me send too much, and never
-too little for ever, because the next report replaces it.
+what the other said. A report that says less than the other holds makes me send
+too much, and never too little.
 
 The last report is the one value that is not a join. It must be able to shrink:
 when the other loses its store, its next report says less, and it gets the
 objects again. A report replaces the one before it. If an old report arrives
-late, I send objects again, or I wait until the next report. The next report of
-the other always comes, because my own report shows the other that I lack
-something or that I am behind.
+late, I send objects again, or I wait until the next report. While both keep
+their stores, the next report of the other comes, because my own report shows
+the other that I lack something or that I am behind. After a loss it may not
+come: see "An old letter that hides a loss".
 
 ## The types
 
