@@ -108,9 +108,11 @@ instance Explains After where
             Done _ -> "completed"
             Dropped _ -> "cancelled"
             StillOpen -> "pending"
-  shown env shape@(After _ anchor t pending _) now = case leading env (fmap worth <$> shape) now of
-    Done at -> [t (onAxis (now - (at - anchor))), pending now]
-    _ -> [t now, pending now]
+  shown env shape@(After _ anchor t pending _) now = [t moved, pending now]
+    where moved = case leading env (fmap worth <$> shape) now of
+            Done at -> onAxis (now - (at - anchor))
+            Dropped _ -> now
+            StillOpen -> now
 
 -- | The binding with the least reading, which is open until its instant. ∅ is
 -- no reading, so it is last.
@@ -126,10 +128,12 @@ leading env shape@(After (EventName x) _ _ _ _) now = case bindings env x of
       binding -> binding
 
 instance Explains Recur where
-  noted env (Recur (TodoId x) anchor _ _) now = [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
-    Nothing -> [("bound", One (Str "pending"))]
-    Just s -> [("bound", One (Str "tended")), ("tended", instantOf s), ("agoHours", hours (now - s))]
-  shown env (Recur (TodoId x) anchor t pending) now = [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
+  noted env (Recur (TodoId x) anchor _ _) now =
+    [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
+      Nothing -> [("bound", One (Str "pending"))]
+      Just s -> [("bound", One (Str "tended")), ("tended", instantOf s), ("agoHours", hours (now - s))]
+  shown env (Recur (TodoId x) anchor t pending) now =
+    [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
     where tended s = t (onAxis (now - (s - anchor)))
 
 instance Explains Periodic where
