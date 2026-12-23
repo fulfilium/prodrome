@@ -21,7 +21,8 @@ mod rests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-pub use decode::{decode, read_print};
+pub(crate) use canonical::read_canonical;
+pub use decode::{decode, read_print, read_text};
 pub use finding::{Absent, Excluded, Finding, Short, Unread};
 pub use frontier::Frontier;
 pub use group::Group;
@@ -137,9 +138,9 @@ impl<E> Dag<E> {
         self.objects().iter().chain(&self.waiting)
     }
 
-    /// For this library's own code; no promise.
-    /// Is `name` held as an object, in the history or waiting outside it?
-    #[doc(hidden)]
+    /// Whether `name` is held as an object, in the history or waiting for
+    /// an object that it rests on.
+    #[must_use]
     pub fn holds(&self, name: &Hash) -> bool {
         self.objects().contains_key(name) || self.waiting.contains_key(name)
     }
@@ -278,20 +279,17 @@ impl<E> Dag<E> {
             .collect()
     }
 
-    /// For this library's own code; no promise.
-    /// Extend this down-set by every object `arrived` and held waiting that
-    /// rests only on it and on each other, and answer the names taken; the
-    /// rest wait, each resting on something neither holds. The one step
-    /// [`Dag::interior`] and a store's memory share: what arrives either
-    /// joins the history or waits for what it rests on, and whatever
-    /// arrives later that completes it brings it in.
+    /// Adds objects under their names, and gives in name order the names
+    /// that joined the history. An object joins once the history holds
+    /// everything that it rests on. Until then it waits, and a later call
+    /// that brings the last of these brings it in and names it. An object
+    /// that is held already, whole or as a husk, stays as it is.
     ///
-    /// The names taken come in order. Maps are joined whole where that
-    /// costs less than an insert per object: a merge costs the sizes of
-    /// both maps, and an insert the logarithm of the larger.
-    #[doc(hidden)]
+    /// Each object must be stored under the hash of its print, as
+    /// [`Dag::from_texts`] and [`seal_hash`](prodrome_data::event::seal_hash)
+    /// give it. [`Proof::grow`] takes the answer.
     pub fn grow(&mut self, mut arrived: BTreeMap<Hash, Envelope<E>>) -> Vec<Hash> {
-        arrived.retain(|name, _| !self.objects().contains_key(name));
+        arrived.retain(|name, _| !self.holds(name));
         for name in arrived.keys() {
             self.unread.remove(name);
         }
@@ -304,6 +302,8 @@ impl<E> Dag<E> {
         self.waiting = still.into_iter().collect();
         let taken = joined.iter().map(|(name, _)| *name).collect();
         let history = self.history.edit();
+        // A merge costs the sizes of both maps, and an insert the logarithm
+        // of the larger.
         if joined.len() < history.len() {
             history.extend(joined);
         } else {
@@ -605,6 +605,24 @@ impl<E: Schema> Dag<E> {
                 .and_then(|bytes| decode(schema, &name, &bytes, sender));
             (name, read)
         })
+    }
+
+    /// Reads each of `texts` with [`read_text`]: what a stranger sent, such
+    /// as the prints of an [`exchange::Letter`](crate::exchange::Letter).
+    /// A text that is no object is kept as [`Unread`] under its own name. An
+    /// object can come without one that it rests on, so read the history of
+    /// the result with [`Dag::interior`].
+    pub fn from_texts(
+        schema: &E::Vocabulary,
+        texts: impl IntoIterator<Item = impl Into<Vec<u8>>>,
+    ) -> Dag<E> {
+        Dag::decoded(
+            texts.into_iter().map(Into::into).collect(),
+            |text: Vec<u8>| {
+                let (name, read) = read_text(schema, &text);
+                (name, read.map(Stored::Whole))
+            },
+        )
     }
 
     /// For this library's own code; no promise.

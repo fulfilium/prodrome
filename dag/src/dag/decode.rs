@@ -3,7 +3,7 @@
 //! check of law 1 over a directory both read a print through [`read_print`].
 
 use super::Unread;
-use prodrome_data::event::{parse_envelope, Hash};
+use prodrome_data::event::{parse_canonical, parse_envelope, Envelope, Hash};
 use prodrome_data::husk::{Hashed, Other, Sender, Stored};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::Schema;
@@ -60,4 +60,26 @@ pub fn decode<E: Schema>(
             Sender::Stranger => None,
         },
     )
+}
+
+/// Reads a text that came from outside, with no name: the name is computed
+/// here, and the text is an object only where it is the canonical print of
+/// one ([`parse_canonical`]). [`Dag::from_texts`](super::Dag::from_texts)
+/// reads a set of them.
+///
+/// The text comes as bytes, because a stranger can send bytes that are no
+/// text. The name is the name of these bytes also where they are no object.
+///
+/// # Errors
+///
+/// [`Unread::NotText`] where the bytes are not UTF-8, and
+/// [`Unread::Unparsed`] with the refusal of [`parse_canonical`].
+pub fn read_text<E: Schema>(
+    schema: &E::Vocabulary,
+    text: &[u8],
+) -> (Hash, Result<Envelope<E>, Unread>) {
+    let read = std::str::from_utf8(text)
+        .map_err(|_| Unread::NotText)
+        .and_then(|text| parse_canonical(schema, text).map_err(Unread::Unparsed));
+    (Hash::of_bytes(text), read)
 }

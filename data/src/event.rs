@@ -588,6 +588,43 @@ pub fn parse_envelope<E: Schema>(
     Envelope::from_value(schema, parse_literal(text, &vocabulary)?)
 }
 
+/// [`parse_envelope`] for a text that came from outside: it reads only the
+/// canonical print of an object, so that one object has one name (SPEC §3,
+/// "A stranger's text").
+///
+/// The event is compared as a literal and not as the schema prints it,
+/// because a schema's reader can keep less than the text holds (SPEC law
+/// 209).
+///
+/// # Errors
+///
+/// The errors of [`parse_envelope`], and a text that is not canonical.
+pub fn parse_canonical<E: Schema>(
+    schema: &E::Vocabulary,
+    text: &str,
+) -> Result<Envelope<E>, ProdromeError> {
+    let value = parse_literal(text, &EventVocabulary::<E>::new(schema))?;
+    let event = value
+        .as_call()
+        .and_then(|call| call.field("event"))
+        .cloned();
+    let object = Envelope::from_value(schema, value)?;
+    let mut print = object.to_value();
+    if let (Value::Call(call), Some(event)) = (&mut print, event) {
+        let slot = call.fields.iter_mut().find(|(name, _)| name == "event");
+        if let Some((_, held)) = slot {
+            *held = event;
+        }
+    }
+    if print_literal(&print) == text {
+        Ok(object)
+    } else {
+        Err(ProdromeError::invalid(
+            "the text is not the canonical print of the object that it parses to",
+        ))
+    }
+}
+
 /// The inverse of [`canonical`], through the vocabulary of [`parse_envelope`].
 pub fn parse_event<E: Schema>(schema: &E::Vocabulary, text: &str) -> Result<E, ProdromeError> {
     let vocabulary = EventVocabulary::<E>::new(schema);

@@ -10,9 +10,12 @@
 //!   [`policy::Policy`].
 //! - Prove and check: [`sign::Proof`] reads which objects a registered key
 //!   signed, and [`dag::Dag::verify`] lists what is wrong with a history.
+//! - Exchange: [`exchange::Peer`] decides what to send to another holder of
+//!   the store.
 
 pub mod answers;
 pub mod dag;
+pub mod exchange;
 pub mod fold;
 pub mod policy;
 pub mod registers;
