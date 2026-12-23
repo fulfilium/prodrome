@@ -182,7 +182,7 @@ fn a_write_rests_on_the_name_that_the_replica_admitted() {
     assert_eq!(signed["objects"].as_array().map(Vec::len), Some(1));
 }
 
-/// Law 270: a holder whose schema's reader is lossy takes a stranger's
+/// Law 271: a holder whose schema's reader is lossy takes a stranger's
 /// text, and sends the same bytes to a third holder. The DAG has no print
 /// of the object, so the letter takes the print that the holder keeps.
 #[test]

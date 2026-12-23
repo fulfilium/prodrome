@@ -1,5 +1,5 @@
 //! Two holders of one store that exchange letters (SPEC §3, "An
-//! exchange"; laws 265 to 271).
+//! exchange"; laws 266 to 272).
 //!
 //! Each holder has objects of one drawn history: most of what a drawn
 //! object rests on, sometimes with a hole, and a husk in place of some of
@@ -278,12 +278,12 @@ fn names(held: &Held) -> BTreeSet<Hash> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 265: after any script, once letters arrive again, the exchange
+    /// Law 266: after any script, once letters arrive again, the exchange
     /// ends, and each holder has what it had and all that the other can
     /// send, for any limit. A script that ends in a letter lost leaves the
     /// same letter owed.
     #[test]
-    fn law_265_letters_that_arrive_again_join_the_two_sets(
+    fn law_266_letters_that_arrive_again_join_the_two_sets(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
@@ -310,11 +310,11 @@ proptest! {
         }
     }
 
-    /// Law 266: two holders of one whole set end after at most two letters,
+    /// Law 267: two holders of one whole set end after at most two letters,
     /// and the second letter has no object. A holder of no object owes no
     /// answer to a holder of none.
     #[test]
-    fn law_266_two_that_want_nothing_end(objects in a_history(), masks in a_masks()) {
+    fn law_267_two_that_want_nothing_end(objects in a_history(), masks in a_masks()) {
         let held = share(&objects, Masks { husks: 0, holes: 0, ..masks });
         let mut sides = [held.clone(), held].map(Holder::new);
         let first = sides[0].tell(usize::MAX).expect("no report was heard");
@@ -328,11 +328,11 @@ proptest! {
         prop_assert_eq!(sides[0].tell(usize::MAX), None);
     }
 
-    /// Law 267: what is reached only grows with the letters, and it is the
+    /// Law 268: what is reached only grows with the letters, and it is the
     /// same when a letter's objects arrive before its report or after it.
     /// To hear a letter twice is to hear it once.
     #[test]
-    fn law_267_what_is_reached_only_grows(
+    fn law_268_what_is_reached_only_grows(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
@@ -365,10 +365,10 @@ proptest! {
         })?;
     }
 
-    /// Law 268: a holder that lost its store gets again what the other can
+    /// Law 269: a holder that lost its store gets again what the other can
     /// send, and what the other knows as reached stays.
     #[test]
-    fn law_268_a_lost_store_is_sent_again(
+    fn law_269_a_lost_store_is_sent_again(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
@@ -387,12 +387,12 @@ proptest! {
         prop_assert!(reached.is_subset(&sides[0].reached()));
     }
 
-    /// Law 269: a signed report opens for its reader alone, and gives the key
+    /// Law 270: a signed report opens for its reader alone, and gives the key
     /// that signed it: a report with another key or other names opens for
     /// nobody. So a letter by a third writer changes no other `Peer`. A letter
     /// reads back from its print.
     #[test]
-    fn law_269_a_report_opens_for_its_reader_and_names_its_writer(
+    fn law_270_a_report_opens_for_its_reader_and_names_its_writer(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
@@ -444,11 +444,11 @@ proptest! {
         }
     }
 
-    /// Law 271: a signature under one word verifies under no other word: an
+    /// Law 272: a signature under one word verifies under no other word: an
     /// object, a report and the bytes of an application, also where the
     /// bytes are those that the signature of an object or a report covers.
     #[test]
-    fn law_271_a_signature_under_one_word_verifies_under_no_other(
+    fn law_272_a_signature_under_one_word_verifies_under_no_other(
         objects in a_history(),
         masks in a_masks(),
         bytes in prop::collection::vec(any::<u8>(), 0..80),
@@ -493,11 +493,11 @@ proptest! {
         }
     }
 
-    /// Law 270: a text is an object exactly when it is the canonical print
+    /// Law 271: a text is an object exactly when it is the canonical print
     /// of one, and its name is the hash of the text. A set read from texts
     /// is the set of the objects among them, in any order.
     #[test]
-    fn law_270_a_strangers_text_is_read_in_its_one_form(
+    fn law_271_a_strangers_text_is_read_in_its_one_form(
         objects in a_history(),
         comma in any::<prop::sample::Index>(),
         noise in ".{0,40}",
@@ -533,10 +533,10 @@ proptest! {
         }
     }
 
-    /// Law 265 between two clones: the exchange gives each clone the set
+    /// Law 266 between two clones: the exchange gives each clone the set
     /// that `sync` in both directions gives it.
     #[test]
-    fn law_265_two_clones_exchange_as_they_sync(
+    fn law_266_two_clones_exchange_as_they_sync(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),

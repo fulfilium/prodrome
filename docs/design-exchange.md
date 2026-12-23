@@ -297,20 +297,20 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
 
 SPEC section 9 states them, with the test of each:
 
-- **265.** After any loss, repeat and order, when letters arrive again, each holds
+- **266.** After any loss, repeat and order, when letters arrive again, each holds
   the whole sendable part of the other, for any limit, and the exchange ends.
-- **266.** Two that hold the same whole set end after at most two letters.
-- **267.** What is reached only grows. It does not depend on whether a report or
+- **267.** Two that hold the same whole set end after at most two letters.
+- **268.** What is reached only grows. It does not depend on whether a report or
   the objects that it names came first. To hear a letter twice is to hear it
   once.
-- **268.** The last report can shrink. When the other lost its store, it gets
+- **269.** The last report can shrink. When the other lost its store, it gets
   again what it lacks.
-- **269.** A signed report opens for its reader alone and names its writer. So a
+- **270.** A signed report opens for its reader alone and names its writer. So a
   report by a third writer changes nothing that is known of the other.
-- **270.** A stranger's text is an object only in its canonical form, and the
+- **271.** A stranger's text is an object only in its canonical form, and the
   page and Rust agree.
-- **271.** A signature under one word verifies under no other.
-- **272.** The proof of a set grown is the proof of the whole set.
+- **272.** A signature under one word verifies under no other.
+- **273.** The proof of a set grown is the proof of the whole set.
 
 ## What it does not do
 

@@ -738,7 +738,7 @@ this.
 
 ### Stage 3: two programs exchange a store
 
-This stage is done for Rust (SPEC laws 265 to 272).
+This stage is done for Rust (SPEC laws 266 to 273).
 [`design-exchange.md`](design-exchange.md) is its design. A native program
 reads the texts of a stranger with `Dag::from_texts`, joins them with
 `Dag::grow`, which takes the largest closed set and keeps the objects that
