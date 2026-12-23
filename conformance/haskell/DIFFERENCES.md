@@ -32,31 +32,6 @@ stores (`compare/`). Entry 1 shows there too, at seed 4674. An event in an
 input is written without the fields that have no effect. An entry keeps its
 number when another entry is removed.
 
-## 2. Numbers that only the command line refuses
-
-- **Input:** `SpecRevised(b, Decay(start=1.0, end=0.5, …))`.
-- **The command line:** `verify` says that the object does not parse. It also
-  refuses `Decay.lead_up` of 0, `Importance.w` of 0, `Within.window` of 0,
-  `Within.p` outside [-32, 32], and `Decay.start` above 0.98.
-- **This program:** the term parses.
-- **The SPEC:** §7 states a bound for `Periodic.period` and for the exponents of
-  `Conj` and `Mean`, and none of these.
-- **Judgement:** the text is unclear. It must state each bound, because the bound
-  decides whether a stored object is an object. The generator stays inside the
-  bounds, so no seed shows this entry. An argument of a call can reach such a
-  field, so the generator keeps the arguments inside the bounds too.
-
-## 4. A group that names one todo twice
-
-- **Input** (seed 5088): `SpecRevised(d, Mean((Member(0.5, Ref(b)), Member(0.5,
-  Ref(b))), p=0.0))`, and the todo `b`.
-- **The command line:** `d` is not a group, so the store has no root and no
-  todo has a price.
-- **This program:** `d` is a group and the root.
-- **The SPEC:** §7.6 defines a group as a `Mean` over references. It states no
-  condition that the references differ.
-- **Judgement:** the Rust is wrong by the text, or the text lacks the condition.
-
 ## 5. A conflict on an entry
 
 - **Input** (seed 5768): two concurrent `EntryRevised` of one entry of one todo.
@@ -66,24 +41,28 @@ number when another entry is removed.
 - **Judgement:** the Rust is wrong by the text. A reader of the row sees no sign
   that two writers disagree.
 
-## 6. An event that is earlier than its ancestor, outside the history
+## 6. One damaged object hides an early instant everywhere
 
-- **Input** (seed 5093): a damaged `Genesis`, `Completed(c, 2026-01-02, ada)`, and
-  `Reopened(c, 2026-01-01, bob)` that rests on it, with `bob` untrusted.
-- **The command line:** `verify` reports `stranger`, `foreign` and `redundant` for
-  the objects that rest on the damaged one, and does not report `dated`.
-- **This program:** it reports `dated` too.
-- **The SPEC:** §3 states the rule for each event, and does not limit it to the
-  history.
-- **Judgement:** the text is unclear (question 7).
+- **Input** (seed 5093): `Completed(c, 2026-01-02, ada)`, and
+  `Reopened(c, 2026-01-01, bob)` that rests on it, with `bob` untrusted. The
+  file of another object, on which neither of them rests, is damaged.
+- **The command line:** `verify` reports the damaged object, and does not report
+  that the `Reopened` is `dated`. Without the damage it reports it.
+- **This program:** it reports `dated` in both cases.
+- **The SPEC:** §3 limits `dated` and `below` to the history. The two events are
+  in the history, because the store holds all that they rest on.
+- **Judgement:** the command line is probably wrong. A person who repairs a store
+  sees the early event only after the last repair (question 7).
 
-## 8. The order of the printed list
+## 9. A course that can be missed
 
-- **Input:** `a = Mean((Member(0.5, Ref(d)),), p=0.0)` and `d = Flat(0.5)`.
-- **The command line:** the table has `d` before `a`, by price. The key `order` of
-  `--json` has `a` before `d`.
-- **The SPEC:** §6 gives the order of a list of entries, "defined here and by no
-  host": ascending in value, and ties by name. The key `order` follows it, and the
-  table does not.
-- **Judgement:** the text is unclear. Law 207 describes the column of prices, and
-  does not say that it orders the table. This program takes the order of §6.
+- **Input:** `d = Decay(0.55, 0.05, 2026-01-03T17:00:00, 3 days)` and
+  `a = Ref(d)`, asked at 2026-01-08. No seed from 1 to 30000 shows this entry.
+- **The command line:** the price of `a` is 1.0, because the decay is missed. The
+  link of `a` is that decay at every instant.
+- **This program:** `a` is not missed, because its function is a `Ref` as it is
+  stored.
+- **The SPEC:** §7.6 does not say which function is a decay that can be missed
+  (question 39).
+- **Judgement:** the text is unclear, and both programs are probably wrong. In
+  both programs, a deadline that was revised once is never missed.

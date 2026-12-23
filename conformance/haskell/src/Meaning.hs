@@ -4,7 +4,9 @@
 -- Numbers are exact, and an instant is a whole number of microseconds. A power
 -- mean and an 'Importance' take a root or a power, which no fraction holds:
 -- 'power' is the one place where a value goes through a floating number.
-module Meaning (Value, meaning, power, powerMean, powerMeanFrom, atLeast, offset, samples, onAxis, axis, lastBy, cycleStart) where
+module Meaning (Value, meaning, power, powerMean, powerMeanFrom, atLeast, offset, samples, equal, onAxis, axis, lastBy, cycleStart) where
+
+import Data.Ratio ((%))
 
 import Env
 import Literal (Span, Time, fromCivil)
@@ -92,7 +94,11 @@ power x w = toRational (fromRational x ** w :: Double)
 
 -- | The 65 instants that a window reads, its two ends among them.
 samples :: Span -> Time -> [Time]
-samples width now = [onAxis (now + (width * k) `div` 64) | k <- [0 .. 64]]
+samples width now = [onAxis (now + k * equal 64 width) | k <- [0 .. 64]]
+
+-- | One of @n@ equal parts of a span, to the nearest microsecond, a half to even.
+equal :: Integer -> Span -> Span
+equal n width = round (width % n)
 
 -- | The start of the cycle in force. The remainder is never negative.
 cycleStart :: Span -> Time -> Time -> Time

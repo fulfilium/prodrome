@@ -39,8 +39,8 @@ object = variants
   , ("Sealed", Sealed <$> field "prev" orEmpty prev <*> field "event" free event)
   , ("Woven", Woven <$> field "parents" (namesForm 2) parents <*> field "event" (orNone free) merged)
   , ("Signed", Signed <$> field "object" nameForm object_ <*> field "key" keyForm key <*> field "signature" (hexadecimal 128) signature)
-  , ("KeyAdded", KeyAdded <$> field "genesis" nameForm genesis <*> field "actor" text actor <*> field "key" keyForm key)
-  , ("KeyRevoked", KeyRevoked <$> field "genesis" nameForm genesis <*> field "deps" (namesForm 0) deps <*> field "actor" text actor <*> field "key" keyForm key)
+  , ("KeyAdded", KeyAdded <$> field "genesis" nameForm genesis <*> field "actor" actorName actor <*> field "key" keyForm key)
+  , ("KeyRevoked", KeyRevoked <$> field "genesis" nameForm genesis <*> field "deps" (namesForm 0) deps <*> field "actor" actorName actor <*> field "key" keyForm key)
   ]
   where free = Form id (const Right)
 

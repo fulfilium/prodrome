@@ -25,13 +25,14 @@ import qualified Form
 import Generate
 import Goals hiding (reading)
 import Json
-import Link (Lack (..))
+import Link (Lack (..), functionOf, link)
+import qualified Link
 import Literal
 import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Piece (piece), TermF (Least, Piecewise), Term (layer), absent, term)
+import Term (Piece (piece), TermF (Decay, Least, Piecewise, endDate), Term (layer), absent, term)
 import Todo (Register (Entry), effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -48,7 +49,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (4, 5088), (5, 5768), (6, 5093)]
+seeds = [(1, 4674), (5, 5768), (6, 5093)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -92,9 +93,15 @@ against prodrome directory s = do
     -- whether the store holds its case.
     known =
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
-      , (4, ["price", "level"], or [ns /= nub ns | Group ms _ <- M.elems (groups plan), let ns = [n | (_, _, n) <- ms]])
       , (5, ["conflicts"], any (any (isEntry . fst) . conflicting) rows)
-      , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"]) ]
+      , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
+      , (9, ["price", "level"], any (missable . node) rows) ]
+    -- Whether the link of a todo is a decay that ended, over the whole of time,
+    -- where the function of the todo is no decay as it is stored.
+    missable n = isNothing (endOf (functionOf stores n)) && case link stores n of
+      [(_, Link.Closed t)] -> any (<= asked s) (endOf t)
+      _ -> False
+    endOf t = case layer t of Decay { endDate = ends } -> Just ends; _ -> Nothing
     emptied e = or [True | Say _ (About _ (Authored { todo = x, subtodos = _ : _ })) <- acts s, x == snd (node e)]
       && absent `elem` parts (function e)
     parts t = t : case layer t of
@@ -104,7 +111,7 @@ against prodrome directory s = do
     isEntry = \case Entry _ -> True; _ -> False
     plan = goals limitByDefault M.empty dag m
     -- The command line prices each todo against the root of the prodrome whose
-    -- genesis has the least name (QUESTIONS.md, "The root of a directory").
+    -- genesis has the least name (SPEC §7.6).
     top = case roots plan (minimum [g | n <- [0, 1], let g = nameOf (genesisOf n), M.member g (graph s)]) of [x] -> Just x; _ -> Nothing
     levelOf e = let o = objective plan (node e) in tree o (level o (asked s) M.empty (\_ _ -> 1)) (asked s)
     rowValue e = case value e of Reads v _ -> v; Unlinked _ -> Nothing
