@@ -254,8 +254,8 @@ absent = Term Absent
 
 -- | The form of a term. Its parser builds each 'Piecewise' in normal form,
 -- where that of 'Written' keeps it as the literal has it.
-term :: Form Term
-term = Form (write form) \place x -> cata @Term smart <$> readAt form place x
+term :: forall fs. (All Functor fs, Piecewise :< fs, Eq (Tree fs), Written (Tree fs)) => Form (Tree fs)
+term = Form (write form) \place x -> cata @(Tree fs) smart <$> readAt form place x
 
 -- | A layer, with a 'Piecewise' in normal form.
 smart :: (All Functor fs, Piecewise :< fs, Eq (Tree fs)) => Union fs (Tree fs) -> Tree fs

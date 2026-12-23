@@ -10,7 +10,7 @@ module Form
   ( Form (..), printed, parsed, refine
   , Fields, field, fieldOr, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
   , boolean, integer, real, number, within, text, identifier, todoId, actorName, instant, timespan, tupleOf, orNone
-  , Written (..), Variants (..), Arguments, named
+  , Written (..), Variants (..), Arguments, named, snake
   ) where
 
 import Control.Monad (ap, liftM)
@@ -228,11 +228,14 @@ declared :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
 declared given = hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
   where
     one key = maybe (field name) (`optionalField` name) omitted form
-      where name = T.pack (concatMap snake key)
-    snake c = if isUpper c then ['_', toLower c] else [c]
+      where name = snake (T.pack key)
     names = case given of
       Record _ fields -> hmap (\(FieldInfo key) -> K key) fields
       _ -> hpure (K "")
+
+-- | The name of a field in a literal, from its name in Haskell.
+snake :: Text -> Text
+snake = T.concatMap \c -> T.pack (if isUpper c then ['_', toLower c] else [c])
 
 -- * The forms of the plain types
 
