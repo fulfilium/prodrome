@@ -46,7 +46,7 @@ crate::schema!(Reviews = Review);
 
 /// One object as the exports are sent it.
 fn sent(object: &Envelope<Review>) -> Value {
-    json!({ "hash": seal_hash(object).to_hex(), "text": canonical_envelope(object) })
+    json!(canonical_envelope(object))
 }
 
 /// A genesis, then on `pr-1` an opening, a move to review, a merge that
@@ -105,10 +105,11 @@ fn a_review_store_verifies() {
 /// A refusal is a value the export throws, never a panic.
 #[test]
 fn a_set_that_is_not_objects_is_refused() {
-    assert!(crate::Replica::<Review>::of("{}", crate::Sender::Stranger).is_err());
+    assert!(crate::Opening::stranger("{}").is_err());
+    assert!(crate::Opening::keeper("{}").is_err());
     let todo = r#"[{"hash": "00", "text": "Created()"}]"#;
     let replica =
-        crate::Replica::<Review>::of(todo, crate::Sender::Stranger).expect("the shape is right");
+        crate::Replica::<Review>::of(crate::Opening::keeper(todo).expect("the shape is right"));
     assert!(
         replica.read().is_err(),
         "a name that is no name reads nothing"
@@ -142,7 +143,7 @@ fn a_replica_is_sent_what_its_tips_do_not_hold() {
         .as_array()
         .expect("names")
         .iter()
-        .map(|name| name.as_str().expect("a name"))
+        .map(|object| object["hash"].as_str().expect("a name"))
         .collect();
     let mut expected: Vec<String> = [1, 3, 4, 5].iter().map(|i| names[*i].to_hex()).collect();
     expected.sort_unstable();
@@ -151,7 +152,11 @@ fn a_replica_is_sent_what_its_tips_do_not_hold() {
     assert_eq!(got, expected);
     let everything = answer(replica.since("[]"));
     let order = everything["since"].as_array().expect("names");
-    let at = |i: usize| order.iter().position(|name| *name == names[i].to_hex());
+    let at = |i: usize| {
+        order
+            .iter()
+            .position(|object| object["hash"] == names[i].to_hex())
+    };
     assert_eq!(order.len(), 6);
     assert_eq!(at(0), Some(0), "{everything}");
     assert!(at(2) < at(3) && at(2) < at(4), "{everything}");

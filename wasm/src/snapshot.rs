@@ -76,11 +76,7 @@ fn objects() -> Vec<(String, String)> {
 
 fn answers() -> String {
     let objects = objects();
-    let sent = json!(objects
-        .iter()
-        .map(|(hash, text)| json!({ "hash": hash, "text": text }))
-        .collect::<Vec<_>>())
-    .to_string();
+    let sent = json!(objects.iter().map(|(_, text)| text).collect::<Vec<_>>()).to_string();
     let mut out = String::new();
     let mut put = |call: String, answer: String| writeln!(out, "{call}\n{answer}").expect("writes");
 
@@ -210,11 +206,7 @@ fn every_export_answers_the_snapshot() {
 /// order, and the same functions to link against.
 #[test]
 fn the_todo_class_answers_as_the_reference_exports() {
-    let sent = json!(objects()
-        .iter()
-        .map(|(hash, text)| json!({ "hash": hash, "text": text }))
-        .collect::<Vec<_>>())
-    .to_string();
+    let sent = json!(objects().iter().map(|(_, text)| text).collect::<Vec<_>>()).to_string();
     let todos = ok(crate::Todos::new(&sent));
     let parse = |text: String| -> Value { serde_json::from_str(&text).expect("JSON") };
 
@@ -264,11 +256,7 @@ fn the_todo_class_answers_as_the_reference_exports() {
 /// `link_nodes` answers each row's link as `link_node` answers it alone.
 #[test]
 fn the_todo_class_answers_each_row_s_next_change() {
-    let sent = json!(objects()
-        .iter()
-        .map(|(hash, text)| json!({ "hash": hash, "text": text }))
-        .collect::<Vec<_>>())
-    .to_string();
+    let sent = json!(objects().iter().map(|(_, text)| text).collect::<Vec<_>>()).to_string();
     let todos = ok(crate::Todos::new(&sent));
     let parse = |text: String| -> Value { serde_json::from_str(&text).expect("JSON") };
     let percent = r#"{"levels": 100, "rounding": "nearest"}"#;

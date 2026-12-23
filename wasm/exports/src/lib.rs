@@ -7,14 +7,14 @@
 //!
 //! ONE MODULE, ANY SCHEMAS. `#[wasm_bindgen]` exports no generic item, so a module
 //! instantiates them with [`schema!`], once per schema, each as a JS class of
-//! its own name: `new Reviews(objects)` reads the objects once, and every
+//! its own name: `new Reviews(prints)` reads the objects once, and every
 //! method asks its question of what was read, or, `append`, writes into it.
 //!
 //! | method     | asks                                                         |
 //! | ---------- | ------------------------------------------------------------ |
 //! | `verify`   | §3: do these bytes hash to these names, form one DAG, and end at which tips |
 //! | `tips`     | §3: the objects' tips, and each prodrome's heads by its genesis |
-//! | `since`    | §3: what a replica holding these tips lacks, in causal order |
+//! | `since`    | §3: what to tell a side that lists names: the objects it lacks |
 //! | `readings` | §6: each entity's registers, each its maximal writes          |
 //! | `entries`  | §6.7, `composed` only: every todo as the folds see it        |
 //! | `prices`   | §6.1, §6.4, `composed` only: the environment, every function and the bodies |
@@ -25,17 +25,17 @@
 //! | `public_key` | §3, static: the public key of a device key's seed          |
 //! | `declaration` | `declared` only: the schema it was admitted at          |
 //!
-//! WHOSE WORD THE OBJECTS ARE is the page's to say (SPEC §3). `new` reads
-//! them as a stranger's, so a print whose bytes do not hash to its name is
-//! no object. `fromKeeper` reads them as their keeper of record's, so such
-//! a print that is a husk at the schema is the object it reads as, and its
-//! row in `verify` says `husk: true`. `sign` refuses a husk's name either
-//! way.
+//! WHOSE WORD THE OBJECTS ARE is the page's to say (SPEC §3). `new` takes a
+//! stranger's texts, a JSON list, and computes the name of each, so a
+//! stranger states no name. `fromKeeper` takes the rows `{hash, text}` of
+//! the keeper of record, so a print that does not hash to its name and is a
+//! husk at the schema is the object it reads as, and its row in `verify`
+//! says `husk: true`. `sign` refuses a husk's name either way.
 //!
 //! EVERY READING IS TOTAL OVER WHAT THE REPLICA HOLDS. A print that is not
 //! an object at the class's schema (one written under a constructor the
-//! schema has since changed, one whose bytes do not hash to its name and is
-//! no husk from the keeper) is left out of the history with everything resting on it, as a store's
+//! schema has since changed, a keeper's row whose bytes do not hash to its
+//! name and are no husk) is left out of the history with everything resting on it, as a store's
 //! largest down-set leaves it (SPEC law 40), and every other object reads
 //! as it would had the print never arrived. So `tips`, `since`,
 //! `readings`, `proven`, `entries`, `prices` and `next_changes` each answer
@@ -47,8 +47,8 @@
 //!
 //! WHAT THE REMOTE REFUSED IS NOT BELIEVED (SPEC law 201). A page keeps each
 //! object that it wrote, also one that the remote refused, and marks it: the
-//! row is `{hash, text, refused}`, where `refused` holds the remote's
-//! words. A replica leaves out each refused object and each object that
+//! row of `fromKeeper` is `{hash, text, refused}`, where `refused` holds
+//! the remote's words. A replica leaves out each refused object and each object that
 //! rests on one, as it leaves out a print that is no object, so a reading
 //! draws no write that the remote refused. The `excluded` of each reading
 //! names the refused object once, with `"was refused by the remote: "` and
@@ -56,7 +56,7 @@
 //!
 //! A SCHEMA DECLARED AS DATA ([`prodrome::declared`]) needs no crate of its
 //! own: `schema!(Name, declared)` is a class whose constructor takes the
-//! schema's text beside the objects, `new Name(schema, objects)`, admits it
+//! schema's text beside the objects, `new Name(schema, prints)`, admits it
 //! (a refusal names the law that failed) and reads the objects at it.
 //!
 //! A schema crosses the boundary by [`Json`]: the field its events
@@ -90,6 +90,8 @@
 mod cases;
 #[cfg(test)]
 mod declared;
+#[cfg(test)]
+mod exchange;
 pub mod findings;
 #[cfg(test)]
 mod held_twice;
@@ -101,10 +103,13 @@ pub mod json_text;
 pub mod linked;
 #[cfg(test)]
 mod lossy;
+mod opening;
 #[cfg(test)]
 mod refused;
 #[cfg(test)]
 mod review;
+#[cfg(test)]
+mod stranger;
 mod tags;
 #[cfg(test)]
 mod unread;
@@ -116,6 +121,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 
+pub use opening::Opening;
 pub use prodrome::composed::Composed;
 use prodrome::dag::{Absent, Dag, Excluded, Finding, Unread};
 pub use prodrome::declared::Declared;
@@ -145,10 +151,10 @@ use prodrome::words::Words;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use opening::Offered;
 use wire::{
     json_env, json_literal, json_next_change, json_reading, object, parse_keys, parse_moment,
-    parse_names, parse_objects, parse_observation, parse_policy, strings, Belief, ObjectIn,
-    Refusal,
+    parse_names, parse_observation, parse_policy, strings, Belief, Refusal,
 };
 
 /// What a schema says to cross this boundary, beside what it says to be
@@ -382,8 +388,9 @@ impl<P: Payload> RowJson for TodoEvent<P> {
 /// one line, a call of the generic function in this crate of the same name,
 /// so a schema costs its module the monomorphised functions and nothing else.
 ///
-/// `new Reviews(objects)` reads the objects once (`[{hash, text}]`, see
-/// [`Replica::of`]); every method asks its question of what was read.
+/// `new Reviews(prints)` reads a stranger's texts once, and
+/// `Reviews.fromKeeper(rows)` the keeper's rows (see [`Opening`]); every
+/// method asks its question of what was read.
 /// A refusal is the JS exception, never a panic. Call `free()` when done, or
 /// let the finaliser.
 #[macro_export]
@@ -393,22 +400,23 @@ macro_rules! schema {
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
-            /// The objects, `[{hash, text}]`, read once at this schema, as
-            /// a stranger's: a print that does not hash to its name is
-            /// left out.
+            /// A stranger's texts, a JSON list, read once at this schema:
+            /// each is held under the name that its bytes hash to.
             #[wasm_bindgen(constructor)]
-            pub fn new(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::of(objects, $crate::Sender::Stranger)
+            pub fn new(prints: &str) -> Result<$name, wasm_bindgen::JsError> {
+                $crate::Opening::stranger(prints)
+                    .map($crate::Replica::of)
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
             }
 
-            /// The objects, read as their keeper of record's: a page that
-            /// takes the sender's husks says so by this constructor
+            /// The rows `[{hash, text}]` of the keeper of record: a page
+            /// that takes the sender's husks says so by this constructor
             /// (SPEC §3).
             #[wasm_bindgen(js_name = fromKeeper)]
             pub fn from_keeper(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::of(objects, $crate::Sender::Keeper)
+                $crate::Opening::keeper(objects)
+                    .map($crate::Replica::of)
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
             }
@@ -420,23 +428,25 @@ macro_rules! schema {
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
             /// `schema`, a declared schema's text, admitted (a refusal
-            /// names the law that failed), and the objects, `[{hash,
-            /// text}]`, read once at it.
+            /// names the law that failed), and a stranger's texts, a JSON
+            /// list, read once at it.
             #[wasm_bindgen(constructor)]
-            pub fn new(schema: &str, objects: &str) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::declared(schema, objects, $crate::Sender::Stranger)
+            pub fn new(schema: &str, prints: &str) -> Result<$name, wasm_bindgen::JsError> {
+                $crate::Opening::stranger(prints)
+                    .and_then(|opening| $crate::Replica::declared(schema, opening))
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
             }
 
-            /// The same, with the objects read as their keeper of
-            /// record's (SPEC §3).
+            /// The same, over the rows `[{hash, text}]` of the keeper of
+            /// record (SPEC §3).
             #[wasm_bindgen(js_name = fromKeeper)]
             pub fn from_keeper(
                 schema: &str,
                 objects: &str,
             ) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::declared(schema, objects, $crate::Sender::Keeper)
+                $crate::Opening::keeper(objects)
+                    .and_then(|opening| $crate::Replica::declared(schema, opening))
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
             }
@@ -469,10 +479,11 @@ macro_rules! schema {
                 $crate::thrown($crate::tips($crate::Holds::replica(&self.0)))
             }
 
-            /// §3: what a replica holding `tips` (a JSON array of names)
-            /// lacks, in causal order: the names to send it.
-            pub fn since(&self, tips: &str) -> Result<String, wasm_bindgen::JsError> {
-                $crate::thrown($crate::since($crate::Holds::replica(&self.0), tips))
+            /// §3: what to tell a side that lists `theirs` (a JSON array
+            /// of names): `hold`, `unsendable` and, as `since`, the
+            /// objects that it lacks, each `{hash, text}`.
+            pub fn since(&self, theirs: &str) -> Result<String, wasm_bindgen::JsError> {
+                $crate::thrown($crate::since($crate::Holds::replica(&self.0), theirs))
             }
 
             /// §6: every entity's registers, each its maximal writes, at
@@ -540,21 +551,23 @@ macro_rules! schema {
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
-            /// The objects, `[{hash, text}]`, read once at the store of
-            /// todos with definitions (SPEC §4), as a stranger's: a print
-            /// that does not hash to its name is left out.
+            /// A stranger's texts, a JSON list, read once at the store of
+            /// todos with definitions (SPEC §4): each is held under the
+            /// name that its bytes hash to.
             #[wasm_bindgen(constructor)]
-            pub fn new(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::composed(objects, $crate::Sender::Stranger)
+            pub fn new(prints: &str) -> Result<$name, wasm_bindgen::JsError> {
+                $crate::Opening::stranger(prints)
+                    .and_then($crate::Replica::composed)
                     .map($crate::SideReplica::of)
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
             }
 
-            /// The objects, read as their keeper of record's (SPEC §3).
+            /// The rows `[{hash, text}]` of the keeper of record (SPEC §3).
             #[wasm_bindgen(js_name = fromKeeper)]
             pub fn from_keeper(objects: &str) -> Result<$name, wasm_bindgen::JsError> {
-                $crate::Replica::composed(objects, $crate::Sender::Keeper)
+                $crate::Opening::keeper(objects)
+                    .and_then($crate::Replica::composed)
                     .map($crate::SideReplica::of)
                     .map($name)
                     .map_err(|refusal| wasm_bindgen::JsError::new(&refusal))
@@ -707,49 +720,39 @@ enum Writer<E: Schema> {
 }
 
 impl<E: Schema> Replica<E> {
-    /// `objects` is `[{hash, text}]`: every object's claimed name beside the
-    /// exact canonical print that name is a hash of. Refused only where it is
-    /// not that shape; what the objects are is [`verify`]'s to say.
+    /// A replica of what `opening` offers, at this schema. What the objects
+    /// are is [`verify`]'s to say.
     ///
-    /// `sender` is whose word the objects are: a print that does not hash
-    /// to its name is read as a husk only from the keeper of record
-    /// ([`Sender::Keeper`]), and from a stranger it is left out as any
-    /// tampered print is (SPEC §3). The page knows where it got the bytes;
-    /// the module does not.
-    pub fn of(objects: &str, sender: Sender) -> Result<Replica<E>, Refusal>
+    /// A print that does not hash to its name is read as a husk only from
+    /// the keeper of record ([`Opening::keeper`]). A stranger's texts have
+    /// no names until [`Opening::stranger`] computes them (SPEC §3).
+    pub fn of(opening: Opening) -> Replica<E>
     where
         E::Vocabulary: Default,
     {
-        Replica::at(E::Vocabulary::default(), objects, sender)
+        Replica::at(E::Vocabulary::default(), opening)
     }
 
     /// [`Replica::of`], read at the schema `schema`, a value: a declared
     /// schema admitted at run time, or a Rust schema's unit.
-    ///
-    /// # Errors
-    ///
-    /// [`Replica::of`]'s: `objects` is not `[{hash, text}]`.
-    pub fn at(schema: E::Vocabulary, objects: &str, sender: Sender) -> Result<Replica<E>, Refusal> {
-        Ok(Replica::sent(schema, parse_objects(objects)?, sender))
-    }
-
-    /// [`Replica::at`], of objects already read from their JSON.
-    pub(crate) fn sent(
-        schema: E::Vocabulary,
-        objects: Vec<ObjectIn>,
-        sender: Sender,
-    ) -> Replica<E> {
+    pub fn at(schema: E::Vocabulary, opening: Opening) -> Replica<E> {
+        let Opening { offered, sender } = opening;
         let mut seen = BTreeSet::new();
         let mut sent = Vec::new();
         let mut prints = BTreeMap::new();
         let mut refused = BTreeMap::new();
-        for ObjectIn { hash, text, belief } in objects {
-            let computed = name_of(&text);
+        for Offered {
+            name: hash,
+            bytes,
+            belief,
+        } in offered
+        {
+            let computed = Hash::of_bytes(&bytes).to_hex();
             let twice = !seen.insert(hash.clone());
             let named = match Hash::new(hash.clone()) {
                 Ok(name) => {
                     if !twice {
-                        prints.insert(name, text.into_bytes());
+                        prints.insert(name, bytes);
                         if let Belief::Refused(words) = belief {
                             refused.insert(name, words);
                         }
@@ -821,6 +824,17 @@ impl<E: Schema> Replica<E> {
         history.nodes().map_err(|e| e.to_string())
     }
 
+    /// The print of an object that this replica holds, as it holds it.
+    fn print(&self, name: &Hash) -> Result<String, Refusal> {
+        let bytes = match &self.writer {
+            Writer::Sent(prints) => prints.get(name).cloned(),
+            Writer::Store(store) => store.print(name),
+        };
+        bytes
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .ok_or_else(|| format!("object {name} has no print"))
+    }
+
     /// The schema the objects are read at.
     pub fn schema(&self) -> &E::Vocabulary {
         &self.schema
@@ -852,10 +866,10 @@ impl<P: Payload> Replica<Composed<P>> {
     /// The payload's vocabulary does not compose with the schema of
     /// definitions ([`prodrome::composed::vocabulary`]); then
     /// [`Replica::at`]'s.
-    pub fn composed(objects: &str, sender: Sender) -> Result<Replica<Composed<P>>, Refusal> {
+    pub fn composed(opening: Opening) -> Result<Replica<Composed<P>>, Refusal> {
         let schema = prodrome::composed::vocabulary::<P>()
             .map_err(|collision| format!("schema: {collision}"))?;
-        Replica::at(schema, objects, sender)
+        Ok(Replica::at(schema, opening))
     }
 }
 
@@ -866,13 +880,9 @@ impl Replica<Declared> {
     /// # Errors
     ///
     /// The law the schema does not keep, named; then [`Replica::at`]'s.
-    pub fn declared(
-        schema: &str,
-        objects: &str,
-        sender: Sender,
-    ) -> Result<Replica<Declared>, Refusal> {
+    pub fn declared(schema: &str, opening: Opening) -> Result<Replica<Declared>, Refusal> {
         let schema = Declaration::admit(schema).map_err(|refusal| format!("schema: {refusal}"))?;
-        Replica::at(schema, objects, sender)
+        Ok(Replica::at(schema, opening))
     }
 }
 
@@ -981,7 +991,7 @@ pub fn declaration(replica: &Replica<Declared>) -> Result<String, Refusal> {
 /// never named, the only one.
 ///
 /// Answers `{hash, objects}`: the object's name, and the objects to send
-/// the host, `[{hash, text}]` as [`Replica::of`] takes them, which a store
+/// the host, `[{hash, text}]` as [`Opening::keeper`] takes them, which a store
 /// adopts verified (`EventStore::adopt_objects`, or `receive`): the new
 /// object, or nothing for a twin. Every reading after it reads it.
 ///
@@ -1524,19 +1534,33 @@ pub fn tips<E: Schema>(replica: &Replica<E>) -> Result<String, Refusal> {
     ])
 }
 
-/// The objects a replica that holds `tips` (a JSON array of names) and
-/// everything they rest on does not, in causal order: what to send it. A tip
-/// these objects lack names nothing they hold, so it holds back nothing.
-/// Names only: the caller holds the bytes it sent.
-pub fn since<E: Schema>(replica: &Replica<E>, tips: &str) -> Result<String, Refusal> {
+/// What this replica tells a side that lists `theirs` (a JSON array of
+/// names), as [`Dag::lack`] computes it from the history: `hold`,
+/// `unsendable`, and `since`, the objects that the other side lacks, each
+/// `{hash, text}`, in causal order. A name that the history does not hold
+/// is passed over.
+///
+/// # Errors
+///
+/// Objects with no honest reading; `theirs` that is not a list of names.
+pub fn since<E: Schema>(replica: &Replica<E>, theirs: &str) -> Result<String, Refusal> {
     let read = replica.read()?;
-    let held = read.dag.closure(parse_names("tips", tips)?);
-    let since = read
-        .nodes
+    let theirs = parse_names("theirs", theirs)?;
+    let lack = read.dag.lack(&theirs).map_err(|e| e.to_string())?;
+    let objects = lack
+        .objects
         .iter()
-        .map(Node::name)
-        .filter(|name| !held.contains(*name));
-    read.answer(vec![("since", names(since))])
+        .map(|name| {
+            replica
+                .print(name)
+                .map(|text| json!({ "hash": name.to_hex(), "text": text }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    read.answer(vec![
+        ("hold", names(&lack.hold)),
+        ("unsendable", names(&lack.unsendable)),
+        ("since", Value::Array(objects)),
+    ])
 }
 
 // --- §6: the registers, read ---------------------------------------------------

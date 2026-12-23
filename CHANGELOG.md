@@ -8,6 +8,22 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: a page takes a stranger's texts without names
+
+- **Breaking: the constructors of a page for a stranger take a JSON list of
+  texts.** The module computes the name of each text (SPEC §9, law 263). A
+  text that is no object changes no reading. `fromKeeper` takes its rows as
+  before. See `docs/UPGRADING.md`, entry 13.
+- **Breaking: `since` of a page answers `{hold, unsendable, since, excluded}`**,
+  and `since` holds each object as `{hash, text}` (law 264). A page that holds
+  husks can send its sendable part to a stranger.
+- **`Dag::lack` computes what a history tells a side that lists names**, with
+  the new type `Lack`.
+- **Breaking: `Replica::of`, `at`, `composed` and `declared` take an
+  `Opening`.** `of` and `at` cannot fail.
+- **Fixed: one row with an invalid name made every reading of a page refuse,
+  and a false row that came first under a name hid the true row.**
+
 ### Changed: a row names an entry register in conflict
 
 - **The `conflicts` of a row holds each register of the todo that two or more
@@ -22,7 +38,7 @@ constructor's fields never change, in any release.
   `Write::kind` gives it for an entry revision. `Registers::entry_conflicts`
   is removed. `Kind::ALL` is now `Kind::FIXED`, the four registers that each
   todo has. `Kind::as_str` is replaced by `Display`. `Json::register` of
-  `prodrome-wasm-exports` returns a `Cow<str>`. See entry 13 of
+  `prodrome-wasm-exports` returns a `Cow<str>`. See entry 14 of
   `docs/UPGRADING.md`.
 
 ### Added: a second implementation, in Haskell

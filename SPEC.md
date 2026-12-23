@@ -280,7 +280,8 @@ since this grammar has tuples and no mapping.
     name is tampered, as at a schema without husks, and the receipt takes
     nothing. An overlay's flush gives its base its own objects as their
     keeper. A replica in a page reads the objects that the page sends it
-    as a stranger's, unless the page names itself their keeper
+    as a stranger's texts, and computes the name of each (law 263),
+    unless the page names itself their keeper
     (`fromKeeper`): the module cannot know where the page got the bytes,
     and the page can. It reads its own history, when it writes, as its
     keeper's, and a husk's row in its `verify` says `husk: true`. Its
@@ -985,13 +986,22 @@ since this grammar has tuples and no mapping.
 - **A refused object** is an object that a replica holds and that the
   remote it writes to refused. The replica keeps the object, so the person
   who wrote it does not lose it, and it does not believe the object. A
-  replica in a page reads the rows `{hash, text, refused}` that the page
-  sends it, where `refused` holds the remote's words, and a row without it
+  replica in a page whose caller is the keeper of record reads the rows
+  `{hash, text, refused}` that the page sends it, where `refused` holds the remote's words, and a row without it
   is believed. Every reading leaves out each refused object and each object
   that rests on one, as it leaves out a print that is no object (law 44),
   and it names each refused object once, with the remote's words and the
   objects that rest on it (law 201). The page decides which objects the
   remote refused. The replica does not ask the remote.
+- **The sendable part** of a replica is each object of its history that is
+  whole and rests, through parents and deps, only on whole objects. A
+  stranger can check that part and no more. `Dag::lack(theirs)` gives what a
+  replica tells a side that lists the names `theirs`: `hold`, the tips of
+  the sendable part; `unsendable`, each husk and each object that rests on
+  one; and the objects of the sendable part that no listed name is or rests
+  on, parents first. A name that the replica does not hold is passed over.
+  The `since` of a replica in a page answers with these three, and each
+  object as `{hash, text}` (law 264).
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -1591,19 +1601,20 @@ FPL, below. A content record joins whoever wrote it.
 revision of one entry never replaces another entry, even where the writer
 held the other entry. The order of an entry register is discrete, as for the
 registers above, and its reading is its candidates. One candidate is the
-entry as it stands. Two or more candidates are a conflict. A row shows such a
-register whole, and its `conflicts` names the register with its writes, as
-for the other registers of a todo. The name of an entry register is `entry:`
-followed by the id of the entry in lowercase hex. The names of the other
-registers are `state`, `spec`, `content` and `effects`. The ENTRIES IN FORCE of a todo are the candidates of its entry
-registers whose `state` is `in_force`, in the order of the ids of the
-entries. A candidate whose `state` is `retired` gives no entry. A retirement
-and a revision of one entry that two writers write over the same heads are
-a conflict: the revision stays in force, and the register names both
-writes. None of the folds of this section reads an entry register, so the
-environment, the specs and the function of a todo do not depend on it. A
-writer that the policy does not bind is a claim, as for the other registers
-(§5).
+entry as it stands. Two or more candidates are a conflict. A row shows
+such a register whole, and its `conflicts` names the register with its
+writes, as for the other registers of a todo. The name of an entry
+register is `entry:` followed by the id of the entry in lowercase hex.
+The names of the other registers are `state`, `spec`, `content` and
+`effects`. The ENTRIES IN FORCE of a todo are the candidates of its
+entry registers whose `state` is `in_force`, in the order of the ids of
+the entries. A candidate whose `state` is `retired` gives no entry. A
+retirement and a revision of one entry that two writers write over the
+same heads are a conflict: the revision stays in force, and the register
+names both writes. None of the folds of this section reads an entry
+register, so the environment, the specs and the function of a todo do
+not depend on it. A writer that the policy does not bind is a claim, as
+for the other registers (§5).
 
 **The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
 over references to the todos of its store, and a todo is NAMED by each group
@@ -1828,7 +1839,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    depends on the order of the addresses, except that a store lists its
    addresses in that order (law 136). The WebAssembly class of todos reads
    the list in one call, `Todos.join(addresses, at, untrusted)`, with
-   `addresses` as `[{label, pin, objects}]`. A row's `waits` lists each
+   `addresses` as `[{label, pin, objects}]`, where `objects` is the list of
+   texts that the page fetched from the address. A row's `waits` lists each
    wait of the row as `loaded`, `unheld` (a todo that another listed store
    does not hold) or `elsewhere`. It omits a wait on a missing key of the
    row's own store, because the row's `unlinked` field already reports
@@ -3446,7 +3458,8 @@ Against `conformance/*.py` and on generated inputs:
    `fpl_laws.rs::normalize_is_idempotent`.
 6. The folds are the register projections (§6), so there are not two
    implementations to compare; conflicts are exactly the registers both
-   branches wrote, an entry register among them; a merge settles nothing; a descending write settles.
+   branches wrote, an entry register among them; a merge settles nothing; a
+   descending write settles.
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or
@@ -6537,6 +6550,26 @@ change to the wanted order.
     and only certain moves. The price of the todo is then the mean of the first
     series over the days of the plan, divided by the mean of the second.
     `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
+
+263. **A stranger's texts are a set.** Take any list of texts, and a replica
+    in a page opened on it as a stranger's. It answers as a replica opened on
+    any reordering of the list with repeats. A text that is no object changes
+    no answer about the history: only `verify` and `excluded` name it, under
+    the hash of its bytes. A lone half of a surrogate pair is one such text.
+    `wasm/exports/src/exchange.rs::law_263_a_strangers_texts_are_a_set`.
+
+264. **An answer brings the sendable part.** Take two replicas `A` and `B`
+    of a history, husks included, and the names that `B` lists: its `hold`
+    and `unsendable` together. What `A`'s `since` answers to these names,
+    joined to `B`, holds what `B` joined with the sendable part of `A`
+    holds (§3). A name that `B` holds keeps its print. The answer of `A` to
+    more names has no more objects. When each side holds the sendable part
+    of the other, neither answer has an object. With no husk, `hold` is the
+    tips and `unsendable` is empty. Two sides that take turns, each of which
+    answers while a message brought an object or it has one for the other,
+    stop.
+    `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
+    `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
 
 ## 10. Non-goals
 

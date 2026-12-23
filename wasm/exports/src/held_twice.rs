@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use crate::husk::letter::{Letter, LetterVocabulary, Part};
 use crate::husk::wrote;
-use crate::{cases, Refusal, Replica, Sender};
+use crate::{cases, Opening, Refusal, Replica};
 
 /// One write: the genesis it names, of the two held, or none, and the minute
 /// of what it writes.
@@ -24,15 +24,11 @@ fn geneses() -> [Envelope<Letter>; 2] {
 fn alone(writes: &[Write]) -> Replica<Letter> {
     let objects: Vec<Value> = geneses()
         .iter()
-        .map(|genesis| {
-            json!({
-                "hash": seal_hash(genesis).to_hex(),
-                "text": canonical_envelope(genesis),
-            })
-        })
+        .map(|genesis| json!(canonical_envelope(genesis)))
         .collect();
     let objects = Value::Array(objects).to_string();
-    let mut replica = Replica::at(LetterVocabulary, &objects, Sender::Stranger).expect("the shape");
+    let opening = Opening::stranger(&objects).expect("the shape");
+    let mut replica = Replica::at(LetterVocabulary, opening);
     for one in writes {
         // The holder under test made a refused write too, so this replica
         // makes it, and drops the answer.
