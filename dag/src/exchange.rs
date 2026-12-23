@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use crate::dag::{read_canonical, Dag, Reach};
 use crate::sign::Secret;
-use prodrome_data::event::{canonical_envelope, Hash};
+use prodrome_data::event::Hash;
 use prodrome_data::literal::codec::{Literal, Record};
 use prodrome_data::literal::{print_literal, ProdromeError, Table};
 use prodrome_data::schema::Schema;
@@ -164,35 +164,40 @@ impl Peer {
     pub fn tell<E: Schema>(
         &self,
         mine: &Dag<E>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
         limit: usize,
     ) -> Result<Option<Letter>, ProdromeError> {
         let owed = match &self.last {
             Last::Unheard => true,
             Last::Said(report) => !answered(mine, report)?,
         };
-        owed.then(|| self.letter(mine, limit)).transpose()
+        owed.then(|| self.letter(mine, print_of, limit)).transpose()
     }
 
     /// The letter for the other holder as it stands, owed or not.
     ///
-    /// The letter carries prints of objects, up to `limit` bytes in total, and at least one where the other lacks an object. The
+    /// `print_of` gives the stored print of an object, or [`Dag::print`]. The
+    /// letter carries prints of up to `limit` bytes in total, and at least one where the other lacks an object. The
     /// other's next report asks for the rest. A caller can remove prints
     /// from the letter, and the report stays true.
     ///
     /// # Errors
     ///
-    /// The errors of [`Dag::linearise`], and an object of the letter that is
-    /// held under a name that is not the hash of its canonical print (the
-    /// finding `uncanonical`): no other holder takes such an object from a
-    /// text.
-    pub fn letter<E: Schema>(&self, mine: &Dag<E>, limit: usize) -> Result<Letter, ProdromeError> {
+    /// The errors of [`Dag::linearise`], and an object of the letter for
+    /// which `print_of` gives no text.
+    pub fn letter<E: Schema>(
+        &self,
+        mine: &Dag<E>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<Letter, ProdromeError> {
         let (known, lack) = match &self.last {
             // The names of an earlier run say what to send, and are no
             // report to answer.
             Last::Unheard => (mine.reach()?, mine.lack(&self.reached)?),
             Last::Said(report) => (under(mine, report.names())?, mine.lack(report.names())?),
         };
-        let (sent, prints) = batch(mine, &lack.objects, limit)?;
+        let (sent, prints) = batch(&lack.objects, print_of, limit)?;
         let both = known.tips();
         let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
         Ok(Letter {
@@ -265,20 +270,16 @@ fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeE
 
 /// The first of `objects` whose prints fit in `limit` bytes, and at least
 /// one, with the prints.
-fn batch<'d, E: Schema>(
-    mine: &Dag<E>,
+fn batch<'d>(
     objects: &[&'d Hash],
+    print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
     limit: usize,
 ) -> Result<(Vec<&'d Hash>, Vec<String>), ProdromeError> {
     let (mut sent, mut prints, mut bytes) = (Vec::new(), Vec::new(), 0_usize);
     for &name in objects {
-        let print = mine
-            .get(name)
-            .map(canonical_envelope)
-            .filter(|print| Hash::of_bytes(print.as_bytes()) == *name)
-            .ok_or_else(|| {
-                ProdromeError::invalid(format!("object {name} is not held in its canonical print"))
-            })?;
+        let print = print_of(name)
+            .and_then(|print| String::from_utf8(print).ok())
+            .ok_or_else(|| ProdromeError::invalid(format!("object {name} has no print to send")))?;
         bytes = bytes.saturating_add(print.len());
         if bytes > limit && !sent.is_empty() {
             break;

@@ -40,7 +40,7 @@ use crate::policy::Policy;
 use crate::registers::{fold, Genesis, Node};
 use crate::sign::{Proof, Proved, Registrar};
 use crate::spread::spread;
-use prodrome_data::event::{parents_of, rests_on, Envelope, Hash};
+use prodrome_data::event::{canonical_envelope, parents_of, rests_on, Envelope, Hash};
 use prodrome_data::husk::{Form, HuskObject, Sender, Stored};
 use prodrome_data::literal::{Datetime, ProdromeError};
 use prodrome_data::schema::Schema;
@@ -490,6 +490,18 @@ impl<E> Dag<E> {
                 }
             })
             .collect()
+    }
+
+    /// The print of a whole object, made from the object. It is `None` for a
+    /// husk, for a name that is not held, and where the reader of the schema
+    /// kept less than the stored print holds, so that the print has another
+    /// hash. A program with such a schema takes the prints from its store.
+    pub fn print(&self, name: &Hash) -> Option<Vec<u8>>
+    where
+        E: Schema,
+    {
+        let print = canonical_envelope(self.get(name)?);
+        (Hash::of_bytes(print.as_bytes()) == *name).then(|| print.into_bytes())
     }
 
     /// The causal order: parents first, and incomparable objects in name

@@ -151,7 +151,8 @@ impl Holder {
     }
 
     fn tell(&self, limit: usize) -> Option<Letter> {
-        let letter = self.peer.tell(&open(&self.held), limit);
+        let print_of = |name: &Hash| Some(self.held.get(name)?.clone().into_bytes());
+        let letter = self.peer.tell(&open(&self.held), print_of, limit);
         letter.expect("a set of objects has a causal order")
     }
 
@@ -476,6 +477,10 @@ proptest! {
         let read = Dag::<Said>::from_texts(&LetterVocabulary, texts);
         let whole: Dag<Said> = objects.iter().cloned().collect();
         prop_assert_eq!(read.objects(), whole.objects());
+        // The DAG prints each object back in that form.
+        for (name, object) in &objects {
+            prop_assert_eq!(read.print(name), Some(canonical_envelope(object).into_bytes()));
+        }
     }
 
     /// Law 265 between two clones: the exchange gives each clone the set
