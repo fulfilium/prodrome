@@ -161,9 +161,9 @@ and the program shows the agreement when both readings hold one.
 
 C moves authority into the replicated set. The authors of Keyhive and of
 Matrix report what is hard there. Two owners can remove each other at the same
-time, and neither removal is first. The authors of Keyhive
-[call consensus "a last resort"](https://www.inkandswitch.com/keyhive/notebook/)
-for this case. Matrix's rooms had
+time, and neither removal is first. A consensus could put them in an order,
+and the authors of Keyhive
+[consider consensus "a last resort"](https://www.inkandswitch.com/keyhive/notebook/). Matrix's rooms had
 [state resets](https://matrix.org/blog/2025/08/project-hydra-improving-state-res/),
 in which the merge of two histories restored an old state, and
 [room version 12](https://spec.matrix.org/latest/rooms/v12/) gives the creators
@@ -342,7 +342,7 @@ not carry more than 4096 octets, so it is not the transport.
 The data itself is encrypted between the browsers.
 
 **Nostr.** A relay takes signed events over WebSocket
-([NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)). No NIP
+([NIP-01](https://github.com/nostr-protocol/nips/blob/master/01.md)). We found no NIP that
 obliges a relay to keep an ordinary event. A relay can state a maximum size
 and a fee ([NIP-11](https://github.com/nostr-protocol/nips/blob/master/11.md)).
 [NIP-59](https://github.com/nostr-protocol/nips/blob/master/59.md) hides the
@@ -488,8 +488,8 @@ const talk = (mine, roots) =>
 
 A program with a mailbox then does three things. It sends `tell(side)` when it
 opens and after each `say`. For each message that arrives, it takes `turn`,
-keeps `side`, and sends each message in `post`. It shows `talk(side.mine, [ada's
-root, bo's root])`.
+keeps `side`, and sends each message in `post`. To show the talk, it calls
+`talk(side.mine, roots)`, where `roots` holds ada's root and bo's root.
 
 **What we ran.** We gave the lines a class of ten lines that puts stage 1 in
 front of today's module, and we checked:
