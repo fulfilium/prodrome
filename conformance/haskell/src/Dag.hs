@@ -78,7 +78,8 @@ rootOf dag name = M.lookup name dag >>= \case
   Signed o _ _ -> rootOf dag o
   Sealed {} -> legacy
   Woven {} -> legacy
-  o -> Just (genesis o)
+  o | Just (Sealed Nothing _) <- M.lookup (genesis o) dag -> legacy
+    | otherwise -> Just (genesis o)
   where legacy = listToMaybe [n | (n, Sealed Nothing _) <- M.toAscList dag]
 
 -- | The events of a graph, under the names of the objects that hold them.

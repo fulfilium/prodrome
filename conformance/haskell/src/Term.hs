@@ -94,18 +94,18 @@ termAsStored = Form (write layers' . layer) (\place x -> Term <$> readAt layers'
 layerOf :: (Eq a, Show a) => Form a -> Form (TermF a)
 layerOf child = variants
   [ ("Flat", Flat <$> field "value" unit value)
-  , ("Decay", Decay <$> field "start" unit start <*> field "end" unit end <*> field "end_date" instant endDate
-      <*> field "lead_up" (atLeast 0) leadUp <*> optionalField Nothing "start_date" (orNone instant) startDate)
+  , ("Decay", Decay <$> field "start" (within 0 0.98 number) start <*> field "end" unit end <*> field "end_date" instant endDate
+      <*> optionalField (7 * day) "lead_up" (atLeast 1) leadUp <*> optionalField Nothing "start_date" (orNone instant) startDate)
   , ("Curve", Curve <$> field "points" (tupleOf point) points `suchThat` increasing "Curve.points" (map pointAt . points) `suchThat` some "Curve" points)
-  , ("Conj", Conj <$> field "terms" (tupleOf child) terms <*> field "p" exponents p)
-  , ("Offset", Offset <$> field "delta" (realIn (-1) 1) shift <*> field "term" child inner)
+  , ("Conj", Conj <$> field "terms" (tupleOf child) terms <*> optionalField (-4) "p" exponents p)
+  , ("Offset", Offset <$> field "delta" (within (-1) 1 number) shift <*> field "term" child inner)
   , ("Gate", Gate <$> field "gate" child gate <*> field "body" child body)
   , ("Shift", Shift <$> field "delta" span64 delta <*> field "term" child inner)
-  , ("Within", Within <$> field "window" (atLeast 0) window <*> field "p" real p <*> field "term" child inner)
-  , ("Importance", Importance <$> field "w" real w <*> field "term" child inner)
-  , ("After", After <$> field "event" text event <*> field "anchor" instant anchor <*> field "term" child inner
-      <*> field "pending" child pending <*> optionalField Nothing "needs" (orNone span64) needs)
-  , ("Recur", Recur <$> field "todo" text todo <*> field "anchor" instant anchor <*> field "term" child inner
+  , ("Within", Within <$> field "window" (atLeast 1) window <*> field "p" (within (-32) 32 number) p <*> field "term" child inner)
+  , ("Importance", Importance <$> field "w" positive w <*> field "term" child inner)
+  , ("After", After <$> field "event" (refine text (\s -> if T.null s then Just "must name an event" else Nothing)) event <*> field "anchor" instant anchor <*> field "term" child inner
+      <*> field "pending" child pending <*> optionalField Nothing "needs" (orNone (atLeast 1)) needs)
+  , ("Recur", Recur <$> field "todo" todoId todo <*> field "anchor" instant anchor <*> field "term" child inner
       <*> field "pending" child pending)
   , ("Periodic", Periodic <$> field "period" (atLeast 1) period <*> field "anchor" instant anchor <*> field "term" child inner)
   , ("Piecewise", Piecewise <$> field "head" child before <*> field "pieces" (tupleOf row) pieces
@@ -113,16 +113,18 @@ layerOf child = variants
   , ("OffsetBy", OffsetBy <$> field "delta" child by <*> field "term" child inner)
   , ("Least", Least <$> field "terms" (tupleOf child) terms `suchThat` some "Least" terms)
   , ("Mean", Mean <$> field "members" (tupleOf weighed) members <*> field "p" exponents p `suchThat` some "Mean" members)
-  , ("Ref", Ref <$> field "todo" text todo)
-  , ("RefIn", RefIn <$> field "store" text store <*> field "entity" text todo)
+  , ("Ref", Ref <$> field "todo" todoId todo)
+  , ("RefIn", RefIn <$> field "store" todoId store <*> field "entity" segment todo)
   , ("Absent", pure Absent)
   , ("Call", Call <$> field "definition" hashText definition <*> field "args" (tupleOf argument) args)
   ]
   where
-    unit = realIn 0 1
-    exponents = realIn (-32) 0
+    unit = within 0 1 number
+    exponents = within (-32) 0 number
+    positive = refine number (\x -> if x > 0 then Nothing else Just "must be more than 0")
+    segment = refine text (\s -> if T.null s || T.any (== '/') s then Just "must be a text without /" else Nothing)
     row = only "Piece" (Piece <$> field "at" instant from <*> field "term" child piece)
-    weighed = only "Member" (Member <$> field "weight" (refine real (\x -> if x > 0 then Nothing else Just "must be more than 0")) weight <*> field "term" child member)
+    weighed = only "Member" (Member <$> field "weight" positive weight <*> field "term" child member)
     point = only "CurvePoint" (CurvePoint <$> field "at" instant pointAt <*> field "value" unit pointValue <*> optionalField "" "label" text label)
     argument = Form
       (\case ATerm a -> write child a; ANumber x -> Float x; AnInstant t -> DateTime t; ASpan s -> TimeDelta s; AnEntity s -> Str s)

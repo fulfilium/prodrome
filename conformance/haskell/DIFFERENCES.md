@@ -31,20 +31,6 @@ The entries below come from the comparison with the command line on random
 stores (`compare/`). Entry 1 shows there too, at seed 4674. An event in an
 input is written without the fields that have no effect.
 
-## 2. Numbers that only the command line refuses
-
-- **Input:** `SpecRevised(b, Decay(start=1.0, end=0.5, …))`.
-- **The command line:** `verify` says that the object does not parse. It also
-  refuses `Decay.lead_up` of 0, `Importance.w` of 0, `Within.window` of 0,
-  `Within.p` outside [-32, 32], and `Decay.start` above 0.98.
-- **This program:** the term parses.
-- **The SPEC:** §7 states a bound for `Periodic.period` and for the exponents of
-  `Conj` and `Mean`, and none of these.
-- **Judgement:** the text is unclear. It must state each bound, because the bound
-  decides whether a stored object is an object. The generator stays inside the
-  bounds, so no seed shows this entry. An argument of a call can reach such a
-  field, so the generator keeps the arguments inside the bounds too.
-
 ## 3. The price of a todo on a loop
 
 - **Input** (seed 50): `SpecRevised(b, Ref(b))`, and a group `c` over `b`.
@@ -55,27 +41,18 @@ input is written without the fields that have no effect.
   the plan.
 - **Judgement:** the text is unclear (question 43). It supports the price 1.
 
-## 4. A group that names one todo twice
+## 6. One damaged object hides an early instant everywhere
 
-- **Input** (seed 5088): `SpecRevised(d, Mean((Member(0.5, Ref(b)), Member(0.5,
-  Ref(b))), p=0.0))`, and the todo `b`.
-- **The command line:** `d` is not a group, so the store has no root and no
-  todo has a price.
-- **This program:** `d` is a group and the root.
-- **The SPEC:** §7.6 defines a group as a `Mean` over references. It states no
-  condition that the references differ.
-- **Judgement:** the Rust is wrong by the text, or the text lacks the condition.
-
-## 6. An event that is earlier than its ancestor, outside the history
-
-- **Input** (seed 5093): a damaged `Genesis`, `Completed(c, 2026-01-02, ada)`, and
-  `Reopened(c, 2026-01-01, bob)` that rests on it, with `bob` untrusted.
-- **The command line:** `verify` reports `stranger`, `foreign` and `redundant` for
-  the objects that rest on the damaged one, and does not report `dated`.
-- **This program:** it reports `dated` too.
-- **The SPEC:** §3 states the rule for each event, and does not limit it to the
-  history.
-- **Judgement:** the text is unclear (question 7).
+- **Input** (seed 5093): `Completed(c, 2026-01-02, ada)`, and
+  `Reopened(c, 2026-01-01, bob)` that rests on it, with `bob` untrusted. The
+  file of another object, on which neither of them rests, is damaged.
+- **The command line:** `verify` reports the damaged object, and does not report
+  that the `Reopened` is `dated`. Without the damage it reports it.
+- **This program:** it reports `dated` in both cases.
+- **The SPEC:** §3 limits `dated` and `below` to the history. The two events are
+  in the history, because the store holds all that they rest on.
+- **Judgement:** the command line is probably wrong. A person who repairs a store
+  sees the early event only after the last repair (question 7).
 
 ## 7. A loop that exists at another time
 
@@ -89,19 +66,26 @@ input is written without the fields that have no effect.
 - **The SPEC:** §7.6 defines the value of a plan by the readings of the root on
   seven days from the instant of the question. The head of `b` holds only before
   all of them, so it cannot change the price.
-- **Also in a level** (seed 25207): `a = Piecewise(head=Flat(0.5), (Ref(a) from
+- **Judgement:** the Rust is wrong.
+
+## 9. A course that can be missed
+
+- **Input** (seed 7179): `b = Piecewise(head=Decay(0.5, 0.5, 2026-01-01, 1 day,
+  start_date=2026-01-02), (Ref(d) from 2026-01-03))`, with no todo `d`, asked at
+  2026-01-02.
+- **The command line:** the level of `b` is 1.0, because the decay is missed. With
+  `Flat(0.5)` in place of `Ref(d)` the level is 0.5.
+- **This program:** the level is 0.5 in both cases.
+- **Also through a reference:** `d = Decay(…)` and `a = Ref(d)`. After the
+  deadline of `d`, the command line takes `a` as missed, and this program does
+  not.
+- **Also on a loop** (seed 25207): `a = Piecewise(head=Flat(0.5), (Ref(a) from
   2026-01-01, Decay(0.5, 0.5, 2026-01-01, 1 day, start_date=2026-01-02) from
   2026-01-02))`, asked at 2026-01-02. The command line gives the level 1.0, and
   this program 0.5. With `Absent()` in place of `Ref(a)` both give 0.5.
-- **Judgement:** the Rust is wrong.
-
-## 8. The order of the printed list
-
-- **Input:** `a = Mean((Member(0.5, Ref(d)),), p=0.0)` and `d = Flat(0.5)`.
-- **The command line:** the table has `d` before `a`, by price. The key `order` of
-  `--json` has `a` before `d`.
-- **The SPEC:** §6 gives the order of a list of entries, "defined here and by no
-  host": ascending in value, and ties by name. The key `order` follows it, and the
-  table does not.
-- **Judgement:** the text is unclear. Law 207 describes the column of prices, and
-  does not say that it orders the table. This program takes the order of §6.
+- **The SPEC:** §7.6 does not say which function is a decay that can be missed
+  (question 39).
+- **Judgement:** the text is unclear, and both programs are probably wrong. In
+  the command line, a loop or a missing todo in a piece that is not in force
+  decides whether a deadline can be missed. In both programs, a deadline that was
+  revised once is never missed.

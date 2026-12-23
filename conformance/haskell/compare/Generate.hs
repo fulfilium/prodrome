@@ -72,7 +72,7 @@ instantIn = do
   pure (fromCivil (2026, 1, 1) + quarter * 6 * hour + extra)
 
 spanIn :: Gen Span
-spanIn = frequency [(6, (* (12 * hour)) <$> choose (1, 14)), (1, choose (1, 5 * day))]
+spanIn = frequency [(1, pure 1), (6, (* (12 * hour)) <$> choose (1, 14)), (1, choose (1, 5 * day))]
 
 share :: Gen Double
 share = frequency [(1, pure 0), (1, pure 1), (6, (/ 100) . fromInteger <$> choose (1, 99)), (1, choose (0, 1))]
@@ -100,9 +100,9 @@ termIn home known size
       , (2, t <$> (Offset <$> (subtract 1 . (* 2) <$> share) <*> part))
       , (2, t <$> (Gate <$> part <*> part))
       , (2, t <$> (OffsetBy <$> part <*> part))
-      , (1, t <$> (Importance <$> elements [0.5, 1, 2, 3] <*> part))
+      , (1, t <$> (Importance <$> elements [5.0e-324, 0.5, 1, 2, 3] <*> part))
       , (2, t <$> (Shift <$> oneof [spanIn, negate <$> spanIn] <*> part))
-      , (1, t <$> (Within <$> spanIn <*> elements [-4, -1, 0, 1] <*> part))
+      , (1, t <$> (Within <$> spanIn <*> elements [-32, -4, -1, 0, 1, 32] <*> part))
       , (2, t <$> (After <$> entity' <*> instantIn <*> part <*> part <*> oneof [pure Nothing, Just <$> spanIn]))
       , (2, t <$> (Recur <$> entity' <*> instantIn <*> part <*> part))
       , (2, t <$> (Periodic <$> spanIn <*> instantIn <*> part))
@@ -126,7 +126,7 @@ termIn home known size
       ]
     call = elements known >>= \(name, sorts') -> t . Term.Call name <$> traverse argument sorts'
     argument = \case
-      "unit" -> ANumber . min 0.98 <$> positive
+      "unit" -> ANumber <$> share
       "real" -> ANumber <$> elements [-4, -1, 0, 0.5]
       "instant" -> AnInstant <$> instantIn
       "span" -> ASpan <$> spanIn
@@ -240,21 +240,7 @@ smaller s = concat
 
 -- | The smaller values of a type are those of its literal that it admits.
 through :: Eq a => Form a -> a -> [a]
-through form a = [a' | x <- simpler (write form a), not (refused x), Right a' <- [readAt form "" x], a' /= a]
-
--- | A term with a field whose range the SPEC does not state and the library
--- refuses (DIFFERENCES.md, difference 2). An argument of a call can reach such a
--- field.
-refused :: Literal -> Bool
-refused = \case
-  Apply "Decay" ((_, Float start) : _) | start > 0.98 -> True
-  Apply "Decay" fields | Just (TimeDelta 0) <- lookup (Just "lead_up") fields -> True
-  Apply "Importance" ((_, Float 0) : _) -> True
-  Apply "Within" ((_, TimeDelta 0) : _) -> True
-  Apply "Call" fields | Just (Tuple xs) <- lookup (Just "args") fields, or [x == 0 || x > 0.98 | Float x <- xs] -> True
-  Apply _ fields -> any (refused . snd) fields
-  Tuple xs -> any refused xs
-  _ -> False
+through form a = [a' | x <- simpler (write form a), Right a' <- [readAt form "" x], a' /= a]
 
 -- | A literal with one of its parts simpler, or with a part in its place.
 simpler :: Literal -> [Literal]
