@@ -9,11 +9,14 @@
 
 use std::cmp::Ordering;
 
+use chrono::Duration;
+
 use prodrome_data::moves::{Bound, Move};
 
 use crate::action::{Action, Fulfillment};
 use crate::extreme::lesser;
-use crate::fpl::{Env, Instant};
+use crate::fpl::{advance, Closed, Env, Instant};
+use crate::plan::Plan;
 use crate::plan::{Key, Objective};
 use crate::shortfall::{factor, level};
 
@@ -23,7 +26,7 @@ use crate::shortfall::{factor, level};
 /// of one instant apply from the lowest, so the levels that they expect are
 /// exact ([`Gift::mixed`]).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
-enum Change {
+pub(crate) enum Change {
     /// The level becomes at least `level` with the probability `likelihood`:
     /// the change gives the expected level.
     AtLeast { level: f64, likelihood: f64 },
@@ -47,18 +50,57 @@ impl Change {
             Change::AtMost(most) => lesser(before, Some(most)),
         }
     }
+
+    /// The level at which the change bends, as a function of the level before
+    /// it: between two bends it is a line. The likelihood of a floor that a
+    /// mover gives is 1.
+    fn bend(self) -> Option<f64> {
+        match self {
+            Change::AtLeast { level, .. } | Change::AtMost(level) => Some(level),
+            // A share that opens what remains reaches 0 at `1 - 1/k`.
+            Change::Times(factor) => (factor > 1.0).then(|| 1.0 - 1.0 / factor),
+        }
+    }
+
+    /// The level before the change that gives `after` where the change is not
+    /// constant.
+    fn pull(self, after: f64) -> Option<f64> {
+        match self {
+            Change::AtLeast { level, .. } => (after > level).then_some(after),
+            Change::AtMost(most) => (after < most).then_some(after),
+            Change::Times(factor) => (factor > 0.0).then(|| 1.0 - (1.0 - after) / factor),
+        }
+    }
 }
 
 /// An event of the history or of a plan.
-type Event = (Instant, Change);
+pub(crate) type Event = (Instant, Change);
+
+/// The order of time, and of the changes of one instant.
+fn in_order(events: &mut [Event]) {
+    // Each number of a change is finite, so each two events have an order.
+    events.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+}
 
 /// The level after `events` from the level `before`, in the order of time.
 fn after(before: Option<f64>, mut events: Vec<Event>) -> Option<f64> {
-    // Each number of a change is finite, so each two events have an order.
-    events.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    in_order(&mut events);
     events
         .into_iter()
         .fold(before, |level, (_, change)| change.apply(level))
+}
+
+/// An event, and the first instant at which the level counts it: the instant
+/// of the event, or the instant after a deadline that passes.
+pub(crate) struct Happening {
+    pub event: Event,
+    pub from: Instant,
+}
+
+impl Happening {
+    pub fn instant(&self) -> Instant {
+        self.event.0
+    }
 }
 
 /// What an action gives to the level from now on.
@@ -194,21 +236,81 @@ impl<'o> Timeline<'o> {
         Some(timeline)
     }
 
-    /// What `mover` does once by `at`, and when, where a plan does it `day`
-    /// days after now. What the history holds counts only after the judgment.
-    fn event(&self, mover: &Mover, day: Option<u32>) -> Option<Event> {
+    /// What `mover` does once, where a plan does it `day` days after now.
+    /// What the history holds counts only after the judgment.
+    fn happening(&self, mover: &Mover, day: Option<u32>) -> Option<Happening> {
         let since = |instant: Instant| self.judged.is_none_or(|judged| judged < instant);
         let Some(done) = mover.action.done_at(mover.fulfillment, self.now, day) else {
             let (deadline, missed) = mover.missed?;
-            return (since(deadline) && deadline < self.at)
-                .then_some((deadline, Change::AtMost(missed)));
+            return since(deadline).then(|| Happening {
+                event: (deadline, Change::AtMost(missed)),
+                // The deadline passes: the level counts it after the deadline.
+                from: advance(deadline, Duration::microseconds(1)),
+            });
         };
         let counts = match mover.fulfillment {
             Fulfillment::Done { .. } => since(done),
             Fulfillment::Once | Fulfillment::Recurring { .. } => true,
         };
         let change = mover.change()?;
-        (counts && done <= self.at).then_some((done, change))
+        counts.then_some(Happening {
+            event: (done, change),
+            from: done,
+        })
+    }
+
+    /// What `mover` does once by `at`, and when, where a plan does it `day`
+    /// days after now.
+    fn event(&self, mover: &Mover, day: Option<u32>) -> Option<Event> {
+        self.happening(mover, day)
+            .filter(|happening| happening.from <= self.at)
+            .map(|happening| happening.event)
+    }
+
+    /// What each action that moves the situation does once under `plan`, at
+    /// any instant.
+    pub fn happenings<'s>(&'s self, plan: &'s Plan) -> impl Iterator<Item = Happening> + 's {
+        self.movers
+            .iter()
+            .filter_map(|mover| self.happening(mover, plan.get(mover.key).copied()))
+    }
+
+    /// The actions that recur and close a share, whose factor is a state of
+    /// the level: the term of each, and the instant at which `plan` does it.
+    pub fn recurrences<'s>(
+        &'s self,
+        plan: &'s Plan,
+    ) -> impl Iterator<Item = (&'o Closed, Option<Instant>)> + 's {
+        self.movers
+            .iter()
+            .filter_map(|mover| match (mover.done.bound, mover.fulfillment) {
+                (Bound::Closes { .. }, Fulfillment::Recurring { term, .. }) => {
+                    let day = plan.get(mover.key).copied();
+                    let done = mover.action.done_at(mover.fulfillment, self.now, day);
+                    Some((term, done))
+                }
+                (Bound::Closes { .. }, Fulfillment::Once | Fulfillment::Done { .. })
+                | (Bound::AtLeast { .. } | Bound::AtMost { .. }, _) => None,
+            })
+    }
+
+    /// The readings of the course at which the level at `at` under `plan`
+    /// bends, as a function of that reading: the bends of each change that the
+    /// level counts, taken back through the changes before it.
+    pub fn bends(&self, plan: &Plan) -> Vec<f64> {
+        let mut events: Vec<Event> = self
+            .movers
+            .iter()
+            .filter_map(|mover| self.event(mover, plan.get(mover.key).copied()))
+            .collect();
+        in_order(&mut events);
+        events.iter().rev().fold(Vec::new(), |bends, (_, change)| {
+            bends
+                .into_iter()
+                .filter_map(|bend| change.pull(bend))
+                .chain(change.bend())
+                .collect()
+        })
     }
 
     /// What `mover` gives from now on, where a plan does it `day` days after

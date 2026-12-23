@@ -8,6 +8,14 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the level of a situation over an interval
+
+- **`Objective::reading_series` and `Plan::level_series_with` give a level
+  over `[from, to]` as knots.** Each knot is the reading at its instant, so
+  finished and planned work, deadlines and judgments show in the line. The
+  knots are exact where each term that the reading reads is exact and no
+  action that recurs closes a share of a situation (SPEC §7.6, law 256).
+
 ### Added: a replica can be held twice
 
 - **`Replica<E>` of `prodrome-wasm-exports` is `Clone`.** A clone holds the

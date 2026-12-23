@@ -15,11 +15,12 @@ use crate::common;
 
 mod link_reading;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Duration;
 use common::terms::{
-    a_closed_leaf, a_term, a_valued_term, hours, members_of, moment, ok, refs_onto, TODOS,
+    a_closed_leaf, a_term, a_valued_term, an_exact_term, hours, members_of, moment, ok, refs_onto,
+    TODOS,
 };
 use common::todos::{Leaves, TodoState};
 use prodrome::fpl::{self, Closed, Env, Instant, Prodrome};
@@ -42,6 +43,21 @@ fn closed(term: &Term) -> Closed {
 
 fn expanded(term: &Term) -> Expanded {
     expand(term, &Bodies::default(), LIMIT)
+}
+
+/// The todos that `tree` reads at the instant at which it is read: those that
+/// its references name outside every `Shift`.
+fn refs_of(tree: &Expanded) -> Vec<&str> {
+    match tree.out() {
+        ExpandedF::Kernel(KernelF::Shift { .. }) => Vec::new(),
+        ExpandedF::Kernel(layer) => layer
+            .children()
+            .into_iter()
+            .flat_map(|child| refs_of(child))
+            .collect(),
+        ExpandedF::Ref { entity, .. } => vec![entity.as_str()],
+        ExpandedF::Unexpanded(_) => Vec::new(),
+    }
 }
 
 /// A course whose term reads a number at every instant: open, or missable
@@ -1737,6 +1753,134 @@ proptest! {
         for gap in &gaps {
             let defined = pull_by_definition(&at, &plan, &gap.situation, step);
             prop_assert_eq!(gap.pull.to_bits(), defined.to_bits(), "{:?}: {}", gap, defined);
+        }
+    }
+}
+
+/// A course whose term is piecewise linear, `∅` among its readings.
+fn an_exact_course() -> impl Strategy<Value = Course> {
+    (an_exact_term(), prop::option::of(-100i64..900)).prop_map(|(term, deadline)| {
+        let term = closed(&term);
+        match deadline {
+            None => Course::Open(term),
+            Some(hours) => Course::Missable {
+                term,
+                deadline: moment(hours),
+            },
+        }
+    })
+}
+
+/// A tree of groups over references to `TODOS`: the least of members, or
+/// their mean, each member with an offset or none, and groups below groups.
+/// Without `means` every group is a least, so the knots can be exact.
+fn a_group_tree(means: bool) -> impl Strategy<Value = Expanded> {
+    let member = (0.25f64..4.0, -0.9f64..0.9, any::<bool>());
+    refs_onto(TODOS.to_vec())
+        .prop_recursive(2, 12, 4, move |inner| {
+            (
+                prop::collection::vec((member.clone(), inner), 1..5),
+                prop::sample::select(vec![-8.0, -4.0, -1.0, 0.0]),
+            )
+                .prop_map(move |(members, p)| {
+                    let members = members.into_iter().map(|((weight, offset, moved), term)| {
+                        let term = if moved {
+                            ok(fpl::mk_offset(offset, term))
+                        } else {
+                            term
+                        };
+                        (weight, term)
+                    });
+                    ok(if means {
+                        fpl::mk_mean(members_of(members.collect()), p)
+                    } else {
+                        fpl::mk_least(members.map(|(_, term)| term).collect())
+                    })
+                })
+        })
+        .prop_map(|term| expanded(&term))
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 256: the knots of a reading over an interval are the reading. Each
+    /// knot holds the reading at its instant. Where the knots are exact, the
+    /// line between two knots that are more than a second apart is the reading
+    /// too, and no line joins a number and `∅`. A jump of a situation that
+    /// the tree reads at the same instant has a knot on each side, also where the tree is sampled.
+    #[test]
+    fn law_256_the_knots_of_a_reading_are_the_reading(
+        tree in prop_oneof![4 => a_group_tree(false), 1 => a_group_tree(true), 1 => a_tree(false)],
+        courses in prop::collection::vec(
+            prop_oneof![15 => an_exact_course(), 1 => a_course()], TODOS.len()),
+        specs in some_specs(-200..900, Moves::Any),
+        recurring in prop::option::weighted(0.1, (0..ACTIONS.len(), a_valued_term())),
+        past in a_history(),
+        plan in a_plan_over(ACTIONS),
+        env in common::terms::an_env(),
+        now in hours(),
+        (start, span) in (-200i64..400, 1i64..720),
+        exponent in an_exponent(),
+        probes in prop::collection::vec(0.001f64..0.999, 8),
+    ) {
+        let situations = TODOS.iter().map(|todo| key(todo)).zip(courses).collect();
+        let mut leaves = world_of(situations, &specs, now);
+        leaves.anchors = past.anchors(now, 0);
+        if let Some((action, term)) = recurring {
+            leaves.anchors.fulfillments.insert(
+                key(ACTIONS[action]),
+                Fulfillment::Recurring { todo: ACTIONS[action].to_owned(), term: closed(&term) },
+            );
+        }
+        let at = objective(&tree, &leaves, &env, moment(now), exponent);
+        let (from, to) = (moment(now + start), moment(now + start + span));
+        let series = at.reading_series(&plan, from, to, |_, _| env.clone());
+        prop_assert_eq!(series.knots.first().map(|knot| knot.at), Some(from));
+        prop_assert_eq!(series.knots.last().map(|knot| knot.at), Some(to));
+        for knot in &series.knots {
+            prop_assert_eq!(knot.value, at.reading(&plan, knot.at), "at {}", knot.at);
+        }
+        let instants: BTreeSet<_> = series.knots.iter().map(|knot| knot.at).collect();
+        for todo in refs_of(&tree) {
+            let reference = expanded(&common::terms::ok(fpl::mk_ref(todo.to_owned())));
+            let alone = objective(&reference, &leaves, &env, moment(now), exponent)
+                .reading_series(&plan, from, to, |_, _| env.clone());
+            // Only the knot before a jump is one second before the next one:
+            // the generated instants are whole hours.
+            for pair in alone.knots.windows(2) {
+                if alone.exact && pair[1].at - pair[0].at == Duration::seconds(1) {
+                    prop_assert!(
+                        instants.contains(&pair[0].at) && instants.contains(&pair[1].at),
+                        "the jump of {todo} at {}", pair[1].at,
+                    );
+                }
+            }
+        }
+        if series.exact {
+            for pair in series.knots.windows(2) {
+                let (a, b) = (pair[0], pair[1]);
+                if b.at - a.at <= Duration::seconds(1) {
+                    continue;
+                }
+                let gap = (b.at - a.at).num_microseconds().expect("under 30 days");
+                for probe in &probes {
+                    let within = (gap as f64 * probe) as i64;
+                    let instant = a.at + Duration::microseconds(within);
+                    let real = at.reading(&plan, instant);
+                    match (a.value, b.value) {
+                        (Some(x), Some(y)) => {
+                            let line = x + (y - x) * within as f64 / gap as f64;
+                            prop_assert!(
+                                real.is_some_and(|real| (line - real).abs() <= 1e-9),
+                                "{line} and {real:?} at {instant} between {a:?} and {b:?}",
+                            );
+                        }
+                        (None, None) => prop_assert_eq!(real, None),
+                        ends => return Err(TestCaseError::fail(format!("{ends:?} at {instant}"))),
+                    }
+                }
+            }
         }
     }
 }

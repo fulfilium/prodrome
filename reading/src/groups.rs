@@ -25,6 +25,7 @@
 use std::collections::BTreeMap;
 
 use prodrome_data::instant::FplError;
+use prodrome_fpl::breaks::Series;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
 use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
 pub use prodrome_fpl::plan::{Gap, Step, Unshared};
@@ -234,6 +235,36 @@ impl Plan {
         step: Step,
     ) -> Result<BTreeMap<Located, Gap>, FplError> {
         World::of(set, now, moves, against)?.gaps(objective, step)
+    }
+
+    /// The level of the todo `at` over `[from, to]`, as the knots of a line:
+    /// at each instant, the level that a reading of `set` at `now` expects
+    /// there where nothing more is done. The level of a group is the reading
+    /// of the tree below it. At `now` it is [`Plan::level`].
+    ///
+    /// `env_at` gives the history of a prodrome as it was believed at an
+    /// instant ([`Objective::reading_series`]).
+    ///
+    /// # Errors
+    ///
+    /// The refusals of [`Plan::read_with`].
+    pub fn level_series_with<P: Payload>(
+        set: &[Entry<TodoEvent<P>>],
+        at: &Located,
+        (from, to): (Instant, Instant),
+        now: Instant,
+        moves: &Moves,
+        against: &Stores,
+        env_at: impl Fn(&Prodrome, Instant) -> Env,
+    ) -> Result<Series, FplError> {
+        let world = World::of(set, now, moves, against)?;
+        let tree = world.tree_of(at)?;
+        Ok(world.objective(&tree, &world.state.actions).reading_series(
+            &kernel::Plan::new(),
+            from,
+            to,
+            env_at,
+        ))
     }
 
     /// Each goal that the effects of `todo` move, with its levels: the inverse

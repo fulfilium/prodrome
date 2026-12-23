@@ -65,7 +65,7 @@ pub fn leaf(key: &Key) -> Result<Term, FplError> {
 /// names a key of the legacy chain, and a `RefIn` names a key of the
 /// prodrome whose genesis it holds. A `RefIn` whose store is no genesis
 /// names no key.
-fn key_of_leaf(store: Option<&str>, entity: &str) -> Option<Key> {
+pub(crate) fn key_of_leaf(store: Option<&str>, entity: &str) -> Option<Key> {
     let prodrome = match store {
         None => Prodrome::Legacy,
         Some(store) => Prodrome::Genesis(Hash::new(store).ok()?),
