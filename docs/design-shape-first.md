@@ -22,15 +22,15 @@ person wrote.
    was dropped". Law 73 is the law that differs (section 1).
 2. We recommend an order, and no new stored form. The store of record sends
    whole entities, the newest first. On a generated store of 50,000 objects,
-   the last page is then ready after about 0.8 seconds or less instead of 15 to 18
-   seconds, and the list of the open entities after about 5 seconds
+   the last page is then ready after about 0.8 seconds or less instead of 15
+   to 18 seconds, and the list of the open entities after about 5 seconds
    (section 4).
 3. All the shapes of a store have about as many compressed bytes as its open
    entities have as whole objects. So taking every shape first does not make
    the open list faster.
-4. We build a constructor that holds a text by its hash only if stage 1
-   leaves the open list of the generated store of 50,000 objects slower than
-   10 seconds (section 6). The figures of this note predict that it does not.
+4. We build a constructor that holds a text by its hash only if stage 1 leaves
+   the open list of the generated store of 50,000 objects slower than 10
+   seconds (section 6). The figures of this note predict that it does not.
 
 ## 1. Is a text that is not fetched yet a dropped text?
 
@@ -204,10 +204,10 @@ text (80%), `Tended` (10%) and `SpecRevised` (10%). A last `Completed` closes
   mean of about 10.
 
 The length of a text has a log-normal distribution: the median is 400
-characters, and the parameter sigma is 1.3. The measured mean is between
-927 and 993 characters, and 1% of the texts are longer than about 8,000. The words come
-from a list of 4,000 generated words, and the frequency of a word is about
-the inverse of its rank. The distribution is an assumption, and not a
+characters, and the parameter sigma is 1.3. The measured mean is between 927
+and 993 characters, and 1% of the texts are longer than about 8,000. The words
+come from a list of 4,000 generated words, and the frequency of a word is
+about the inverse of its rank. The distribution is an assumption, and not a
 measurement of real texts.
 
 The compressed size is that of `gzip -6` over one stream. The words are drawn
@@ -307,7 +307,8 @@ The measured part alone, in milliseconds:
 | short, 200,000 | 7,436 | 6,980 | 1 | 1 | 1,767 | 1,704 |
 
 The slowest of the five runs of one figure takes up to 65% longer than the
-fastest, at 50,000 and at 200,000 objects. So this table does not separate "whole" from "shapes".
+fastest, at 50,000 and at 200,000 objects. So this table does not separate
+"whole" from "shapes".
 
 If a device learns the hashes from the shapes and then asks for the texts, A
 and B need a second trip of 170 ms. The table counts one trip, for a host
