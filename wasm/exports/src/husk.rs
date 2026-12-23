@@ -7,7 +7,7 @@
 
 #[path = "../../../core/tests/schemas/letter.rs"]
 #[allow(dead_code)]
-mod letter;
+pub(crate) mod letter;
 
 use prodrome::event::{canonical, canonical_envelope, seal_hash, Actor, Envelope};
 use prodrome::genesis::mk_genesis;
@@ -38,7 +38,7 @@ impl crate::Json for Letter {
     }
 }
 
-fn wrote(minute: u32, part: Part) -> Letter {
+pub(crate) fn wrote(minute: u32, part: Part) -> Letter {
     Letter {
         letter: Id("l0".to_owned()),
         at: Datetime::new(2026, 10, 1, 9, minute, 0, 0).expect("an instant"),

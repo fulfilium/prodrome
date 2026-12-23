@@ -22,10 +22,24 @@ pub struct MemoryStore<E: Schema> {
     genesis: Option<Hash>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Objects<E: Schema> {
     memory: Memory<E>,
     prints: BTreeMap<Hash, Vec<u8>>,
+}
+
+/// A store is a value: a clone holds the same objects, under the same prints,
+/// and writes into the same genesis, and a write to either is not seen by the
+/// other. It reads no print again. It copies the prints and the indexes over
+/// the objects, and it shares the DAG and the fold until a write.
+impl<E: Schema> Clone for MemoryStore<E> {
+    fn clone(&self) -> MemoryStore<E> {
+        MemoryStore {
+            schema: self.schema.clone(),
+            objects: Mutex::new(self.objects().clone()),
+            genesis: self.genesis,
+        }
+    }
 }
 
 impl<E: Schema<Vocabulary: Default>> Default for MemoryStore<E> {
