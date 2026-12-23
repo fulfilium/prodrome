@@ -317,7 +317,8 @@ impl Plan {
     /// of the writer of links, which turns a level into a share
     /// ([`Plan::share_with`]). A writer shows these levels to a person, and an
     /// editor of links starts from them. It names no goal that is a group, and
-    /// none that is not open.
+    /// none that is not open. Each of `todos` is a row of `set`, and the effects
+    /// that the answer reads are those of that row.
     ///
     /// # Errors
     ///
