@@ -32,7 +32,12 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The name of a register that a write supersedes in.
     type Register: Copy + Ord + Debug + Send + Sync + 'static;
 
-    /// Every register, in the order that a reading lists them.
+    /// The registers that every entity of the vocabulary has, in the order
+    /// that a reading lists them. [`Product::registers`] lists the registers
+    /// of one entity, which can have more, such as the todo's entry
+    /// registers.
+    ///
+    /// [`Product::registers`]: crate::fold::Product::registers
     fn registers(vocabulary: &Self::Vocabulary) -> Vec<Self::Register>;
 
     /// The registers of one entity (SPEC §6, "A schema's registers").
