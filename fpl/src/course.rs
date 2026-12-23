@@ -4,6 +4,7 @@
 
 use prodrome_term::term::{Closed, KernelF};
 
+use crate::breaks::{breakpoints, Breaks};
 use crate::fpl::{fulfillment, Delta, Env, FplError, Instant};
 
 /// What a course answers at an instant: the fulfillment of its term, `None`
@@ -41,6 +42,19 @@ pub enum Course {
 }
 
 impl Course {
+    /// The breakpoints of the answer: those of the term, and the deadline,
+    /// from which a missed course is constant.
+    pub(crate) fn breakpoints(&self) -> Breaks {
+        match self {
+            Course::Open(term) => breakpoints(&term.normalize()),
+            Course::Missable { term, deadline } => {
+                let mut breaks = breakpoints(&term.normalize());
+                breaks.slopes.push(*deadline);
+                breaks
+            }
+        }
+    }
+
     /// The answer of the course at `at`, with its term read against `env`.
     #[must_use]
     pub fn answer(&self, at: Instant, env: &Env) -> Answer {

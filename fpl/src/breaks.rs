@@ -84,14 +84,22 @@ impl Sum for Breaks {
 /// a ramp that the evaluator never produced. A piecewise part keeps its
 /// transitions as knots even when a composite part makes the whole sampled.
 pub fn breakpoints(term: &Closed) -> Breaks {
-    term.para(local)
+    term.para(|layer: KernelF<(&Closed, Breaks)>| {
+        // An exact term reads no history, so the empty environment is its
+        // reading.
+        local(layer, &|term: &&Closed, at| eval(term, at, &Env::new()))
+    })
 }
 
-/// The breakpoints of one layer, from the breakpoints of its children.
-fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
+/// The breakpoints of one layer, from the breakpoints of its children. `read`
+/// gives the reading of a child at an instant.
+pub(crate) fn local<C: Copy>(
+    layer: KernelF<(C, Breaks)>,
+    read: &impl Fn(&C, Instant) -> Option<f64>,
+) -> Breaks {
     let layer = reading(&layer).map(|(child, reach)| (child.0, child.1.clone().through(*reach)));
     match layer {
-        KernelF::Least { terms } => least(terms),
+        KernelF::Least { terms } => least(terms, read),
         KernelF::Flat { .. } | KernelF::Absent => Breaks::default(),
         KernelF::Decay {
             end_date,
@@ -167,8 +175,8 @@ fn local(layer: KernelF<(&Closed, Breaks)>) -> Breaks {
 
 /// Exact members are lines between their instants, so their least bends only
 /// there and where two of them cross.
-fn least(members: Vec<(&Closed, Breaks)>) -> Breaks {
-    let (terms, breaks): (Vec<&Closed>, Vec<Breaks>) = members.into_iter().unzip();
+fn least<C: Copy>(members: Vec<(C, Breaks)>, read: &impl Fn(&C, Instant) -> Option<f64>) -> Breaks {
+    let (terms, breaks): (Vec<C>, Vec<Breaks>) = members.into_iter().unzip();
     let mut whole: Breaks = breaks.into_iter().sum();
     if whole.exact {
         let instants: BTreeSet<Instant> =
@@ -176,7 +184,7 @@ fn least(members: Vec<(&Closed, Breaks)>) -> Breaks {
         let crossings: Vec<Instant> = instants
             .iter()
             .zip(instants.iter().skip(1))
-            .flat_map(|(from, to)| crossings(&terms, *from, *to))
+            .flat_map(|(from, to)| crossings(&terms, read, *from, *to))
             .collect();
         whole.slopes.extend(crossings);
     }
@@ -184,19 +192,20 @@ fn least(members: Vec<(&Closed, Breaks)>) -> Breaks {
 }
 
 /// Where two members, each a line on `[from, to)`, meet strictly inside it.
-/// An exact term reads no history, so the empty environment is its reading.
-fn crossings(terms: &[&Closed], from: Instant, to: Instant) -> Vec<Instant> {
+pub(crate) fn crossings<C>(
+    members: &[C],
+    read: &impl Fn(&C, Instant) -> Option<f64>,
+    from: Instant,
+    to: Instant,
+) -> Vec<Instant> {
     let span = (to - from).num_microseconds().unwrap_or(i64::MAX);
     let half = span / 2;
-    let read = |at: Instant| -> Vec<Option<f64>> {
-        terms
-            .iter()
-            .map(|term| eval(term, at, &Env::new()))
-            .collect()
+    let at_instant = |at: Instant| -> Vec<Option<f64>> {
+        members.iter().map(|member| read(member, at)).collect()
     };
-    let lines: Vec<(f64, f64)> = read(from)
+    let lines: Vec<(f64, f64)> = at_instant(from)
         .into_iter()
-        .zip(read(advance(from, Duration::microseconds(half))))
+        .zip(at_instant(advance(from, Duration::microseconds(half))))
         .filter_map(|(start, middle)| Some((start?, middle?)))
         .collect();
     let mut out = Vec::new();
@@ -260,7 +269,19 @@ pub fn series_knots(
 ) -> Series {
     // The schedule at the root, where the breakpoints can read it.
     let spec = term.normalize();
-    let breaks = breakpoints(&spec);
+    drawn(breakpoints(&spec), from, to, |at| {
+        fulfillment(&spec, at, &env_at(at))
+    })
+}
+
+/// The knots over `[from, to]` of a function of time with the breakpoints
+/// `breaks`, whose value at an instant is `value`.
+pub(crate) fn drawn(
+    breaks: Breaks,
+    from: Instant,
+    to: Instant,
+    value: impl Fn(Instant) -> Option<f64>,
+) -> Series {
     let mut instants: BTreeSet<Instant> = BTreeSet::from([from, to]);
     for b in breaks.slopes.iter().chain(&breaks.jumps) {
         if from < *b && *b < to {
@@ -287,7 +308,7 @@ pub fn series_knots(
             .into_iter()
             .map(|at| Knot {
                 at,
-                value: fulfillment(&spec, at, &env_at(at)),
+                value: value(at),
             })
             .collect(),
         exact: breaks.exact,
