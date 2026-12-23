@@ -18,5 +18,5 @@
 <text x="365.0" y="210.0" fill="#666666" text-anchor="middle">5 Nov</text>
 <text x="470.7" y="210.0" fill="#666666" text-anchor="middle">13 Nov</text>
 <text x="576.4" y="210.0" fill="#666666" text-anchor="middle">21 Nov</text>
-<path d="M48.0 130.8L53.5 130.8L53.5 130.8L54.1 130.8L54.1 130.8L387.6 130.8L387.6 130.8L387.6 160.4L546.1 160.4L546.1 160.4L546.1 160.4L616.0 160.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M48.0 130.8L387.6 130.8L387.6 160.4L616.0 160.4" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>

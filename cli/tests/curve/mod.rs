@@ -14,14 +14,16 @@
 //! the writes up to it. So the curve before the last write is the history,
 //! and the curve after it is what the store expects if nobody does more.
 //! Between two writes the reading is one series of
-//! `Plan::level_series_with` (SPEC §7.6), which holds every bend and jump.
+//! `Plan::level_series_with` (SPEC §7.6). An exact series holds every bend and
+//! jump. A series that is not exact holds samples, so the drawing asks for
+//! one of each day, and the samples lie closer than the image can show.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::path::Path;
 
 use chrono::Duration;
-use prodrome::breaks::Knot;
+use prodrome::breaks::{Knot, Series};
 use prodrome::event::TodoId;
 use prodrome::fpl::{datetime_of, instant_of, Instant, Prodrome};
 use prodrome::groups::{Moves, Plan};
@@ -78,6 +80,11 @@ pub fn drawings(text: &str) -> Vec<Drawing> {
 
 impl Drawing {
     /// The image, from the store in the working directory.
+    ///
+    /// # Panics
+    ///
+    /// A todo that has no level in the interval, such as a todo that the
+    /// document adds under the image.
     pub fn svg(&self) -> String {
         let store = prodrome_cli::open(Path::new("."), Untrusted::none()).expect("a store");
         let writes = read(&store, self.to);
@@ -97,13 +104,29 @@ impl Drawing {
         let knots: Vec<Knot> = starts
             .iter()
             .zip(ends)
-            .flat_map(|(from, to)| self.between(&store, *from, to))
+            .flat_map(|(from, to)| {
+                let whole = self.between(&store, *from, to);
+                if whole.exact {
+                    return whole.knots;
+                }
+                days(*from, to)
+                    .flat_map(|(from, to)| self.between(&store, from, to).knots)
+                    .collect()
+            })
             .collect();
+        assert!(
+            knots.iter().any(|knot| knot.value.is_some()),
+            "line {}: {} has no level from {} to {}, so the image is empty",
+            self.line,
+            self.todo.as_str(),
+            self.from,
+            self.to
+        );
         self.draw(&knots)
     }
 
     /// The level over `[from, to]`, an interval with no write after `from`.
-    fn between(&self, store: &Store, from: Instant, to: Instant) -> Vec<Knot> {
+    fn between(&self, store: &Store, from: Instant, to: Instant) -> Series {
         let reading = read(store, from);
         let rows = &reading.rows;
         let state = prodrome::registers::fold(rows.nodes());
@@ -127,7 +150,6 @@ impl Drawing {
             },
         )
         .expect("the level of the todo")
-        .knots
     }
 
     fn draw(&self, knots: &[Knot]) -> String {
@@ -182,15 +204,21 @@ impl Drawing {
                 day(at)
             ));
         }
-        let mut path = String::new();
-        let mut before: Option<f64> = None;
-        for Knot { at, value } in knots {
-            if let Some(value) = value {
-                let verb = if before.is_some() { 'L' } else { 'M' };
-                write!(path, "{verb}{:.1} {:.1}", x(*at), y(*value)).expect("a string");
-            }
-            before = *value;
-        }
+        let path: String = knots
+            .split(|knot| knot.value.is_none())
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let points = line
+                    .iter()
+                    .filter_map(|knot| Some((x(knot.at), y(knot.value?))))
+                    .collect();
+                let points: Vec<String> = bends(points)
+                    .iter()
+                    .map(|(x, y)| format!("{x:.1} {y:.1}"))
+                    .collect();
+                format!("M{}", points.join("L"))
+            })
+            .collect();
         put(format!(
             r##"<path d="{path}" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>"##
         ));
@@ -205,6 +233,31 @@ const LEFT: f64 = 48.0;
 const RIGHT: f64 = 616.0;
 const TOP: f64 = 42.0;
 const BOTTOM: f64 = 190.0;
+/// How far from a straight line a point of it can be, in units of the image.
+const STRAIGHT: f64 = 0.01;
+
+/// `[from, to]` in parts of one day, and the rest.
+fn days(from: Instant, to: Instant) -> impl Iterator<Item = (Instant, Instant)> {
+    std::iter::successors(Some(from), |day| Some(*day + Duration::days(1)))
+        .take_while(move |day| *day < to)
+        .map(move |day| (day, to.min(day + Duration::days(1))))
+}
+
+/// The points of a line without the points between two bends.
+fn bends(points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    for point in points {
+        if let [.., a, b] = kept[..] {
+            let (run, rise) = (point.0 - a.0, point.1 - a.1);
+            let apart = (run * (b.1 - a.1) - rise * (b.0 - a.0)).abs();
+            if apart <= STRAIGHT * run.hypot(rise) {
+                kept.pop();
+            }
+        }
+        kept.push(point);
+    }
+    kept
+}
 
 fn read(store: &Store, at: Instant) -> Reading {
     let at = datetime_of(at).expect("a day of the calendar");

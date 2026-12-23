@@ -50,7 +50,7 @@ for nothing here.
    code, good tests and no instructions. Its average is fine, and nobody can
    use it. The chapter shows why a group is not the sum of its members, and
    how the worst one pulls the whole down. You make one group.
-4. **Shapes over time.** A garden has a deadline, a slow decay, a chore that
+4. **[Shapes over time](04-shapes-over-time.md).** A garden has a deadline, a slow decay, a chore that
    repeats, a wait for somebody else, and a thing that is only good for a
    while. Each one gets its curve. You find which of the five shapes your own
    things have.
