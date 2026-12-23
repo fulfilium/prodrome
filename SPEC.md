@@ -3328,10 +3328,15 @@ reads is exact and no action that recurs closes a share of a situation.
 Otherwise the series holds the samples of a sampled term too, and it says so.
 A jump of a situation's level has a knot on each side in both cases (law
 256). `Plan::level_series_with` gives this series for a group, over the
-objective that `Plan::level` reads.
+objective that `Plan::level` reads, with a set of todos that are done at the
+instant of the reading. With no todo in the set, the series is the level where
+nothing more is done. With todos in the set, it is the level where those todos
+are done now. Each uncertain move of those todos holds in the series. The
+series with no todo and the series with one todo say together what the todo
+does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256 and 257.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257 and 262.
 
 ## 8. Types an implementation must have
 
@@ -6521,6 +6526,14 @@ change to the wanted order.
     last token and the same wanted names, gets the rest of the first list. So
     it ends with the objects of a pull that did not stop.
     `wanted.rs::law_261_a_pull_that_stops_continues_the_wanted_order`.
+
+262. **The lines of a level give the price.** Take the series of a goal with no
+    todo done, and the series with one todo done now (§7.6). At the instant of
+    the reading they hold the levels `now` and `done` that `Plan::moved_with`
+    gives for the goal. Take a root, and a todo whose effects have one candidate
+    and only certain moves. The price of the todo is then the mean of the first
+    series over the days of the plan, divided by the mean of the second.
+    `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
 
 ## 10. Non-goals
 

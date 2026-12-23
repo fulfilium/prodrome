@@ -49,6 +49,7 @@ A program that links the library also reads these entries:
 | v0.13.0 | 9 and 11 |
 | A commit of `main` before 0.13.0 | 5 to 9, and 11 |
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
+| A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -574,6 +575,22 @@ $ prodrome list --at 2026-12-10T14:00:00
 | a match on `Bound` | has the new variant `Bound::Closes { share }`, with the new type `Share` |
 | `groups::Anchors`, `groups::Plan::anchors_with` | deleted: `Plan::read_with` and `Plan::gaps_with` read the anchors |
 | `todo::Reading { … }` | takes the new field `judged`, the instant of the write in force of the spec register |
+
+## 12. The level of a goal over time takes the todos that are done now
+
+**What changed.** `Plan::level_series_with` takes the set of todos that are
+done at the instant of the reading, beside the todo whose level it draws. The
+call is in no release: only commits of `main` after 0.14.0 hold it.
+
+**What an old store reads as.** No stored byte, verb or reading changes, so no
+store needs a move.
+
+**What a program changes.** Pass an empty set to draw the line that the old
+call drew.
+
+| Before | After |
+|---|---|
+| `Plan::level_series_with(set, at, …)` | `Plan::level_series_with(set, (at, &BTreeSet::new()), …)` |
 
 ## What did not break
 

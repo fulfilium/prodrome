@@ -46,6 +46,10 @@ constructor's fields never change, in any release.
   finished and planned work, deadlines and judgments show in the line. The
   knots are exact where each term that the reading reads is exact and no
   action that recurs closes a share of a situation (SPEC §7.6, law 256).
+  `Plan::level_series_with` takes the set of todos that are done now, so a
+  reader can draw a goal with a todo done beside the same goal left alone. The
+  two lines give the levels of `Plan::moved_with` and the price of the todo
+  (law 262).
 
 ### Added: a replica can be held twice
 
