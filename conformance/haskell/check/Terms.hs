@@ -4,16 +4,17 @@ module Terms (fpl, fplSamples, axisFile, recurs, seriesFile, near, agree, sample
 import qualified Data.Map as M
 import Data.Text (Text)
 
+import Chain (normalize)
 import Env
 import Explain
 import Fold hiding (below)
 import Folds
-import Form (printed)
+import Form (Written (form), printed)
 import Literal
 import Meaning
 import Series
 import Standing
-import Term
+import Term (Closed, term)
 import Todo
 import Vector
 
@@ -23,8 +24,8 @@ fpl file = check "fpl.py" (row "Fpl" (get "terms" (listOf fplCase)) file) concat
 fplCase :: Literal -> Either Why Check
 fplCase = row "FplCase" $ do
   seed <- get "seed" int
-  t <- get "term" (as termAsStored)
-  normal <- get "normalized" (as termAsStored)
+  t <- get "term" (as form)
+  normal <- get "normalized" (as form)
   env <- envRow <$> get "env" (listOf boundRow)
   given <- get "samples" (listOf sampleRow)
   at <- get "explain_at" Vector.time
@@ -36,10 +37,10 @@ fplCase = row "FplCase" $ do
     ++ agree (name <> ": explain") explained (explain env at t)
 
 -- | Each term of the file, with the instants of its samples.
-fplSamples :: Literal -> Either Why [(Term, [Time])]
+fplSamples :: Literal -> Either Why [(Closed, [Time])]
 fplSamples = row "Fpl" (get "terms" (listOf (row "FplCase" (do
   _ <- (,,,,) <$> get "seed" raw <*> get "normalized" raw <*> get "env" raw <*> get "explain_at" raw <*> get "explain" raw
-  (,) <$> get "term" (as termAsStored) <*> (map fst <$> get "samples" (listOf sampleRow))))))
+  (,) <$> get "term" (as form) <*> (map fst <$> get "samples" (listOf sampleRow))))))
 
 -- | The environment of a list of candidates.
 envRow :: [(Text, Binding)] -> Env
@@ -66,7 +67,7 @@ recurs = \file -> check "recur.py" (row "Recurs" (do
 seriesFile :: Literal -> Check
 seriesFile file = check "series.py" (row "Series" (get "series" (listOf (row "SeriesCase" (do
   seed <- get "seed" int
-  t <- normalize <$> get "term" (as termAsStored)
+  t <- normalize <$> get "term" (as form)
   start <- get "from" Vector.time
   end <- get "to" Vector.time
   given <- get "exact" bool

@@ -85,14 +85,16 @@ pub fn verify_objects(objects: &str) -> Result<String, JsError> {
 }
 
 /// A replica on a stranger's list of texts.
-fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
+pub(crate) fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
     Opening::stranger(objects)
         .and_then(Replica::composed)
         .map_err(refused)
 }
 
 /// The objects, read at [`Kept`], and the nodes of their todo side.
-fn todo_nodes(replica: &Replica<Kept>) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
+pub(crate) fn todo_nodes(
+    replica: &Replica<Kept>,
+) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
     let read = replica.read().and_then(Read::whole).map_err(refused)?;
     let (nodes, _) = Kept::sides(read.nodes.to_vec());
     Ok((read, nodes))

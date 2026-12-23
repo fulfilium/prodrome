@@ -11,6 +11,7 @@ module Link
   , link, linkTerm, standingAt, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
   ) where
 
+import Data.Foldable (fold, toList)
 import Data.List (nub, sort)
 import Data.Map (Map)
 import qualified Data.Map as M
@@ -21,12 +22,13 @@ import Data.Text (Text)
 import Body (Bodies, expand)
 import Chain
 import Env
-import Form (printed)
+import Form (form, printed)
 import Fold (Entity)
 import Literal
 import Meaning (axis)
 import Object (Name)
 import Term
+import Union (Union, split)
 
 -- | The prodromes of a reading, each by its genesis, and the names that a host
 -- declares for them. The legacy chain has the empty name.
@@ -34,7 +36,7 @@ data Stores = Stores { prodromes :: Map Name Prodrome, names :: Map Text Name }
 
 -- | The function of each node, with its calls expanded, and what is known of
 -- each node's state.
-data Prodrome = Prodrome { functions :: Map Text Term, env :: Env }
+data Prodrome = Prodrome { functions :: Map Text Expanded, env :: Env }
 
 -- | A prodrome, with each call read over the prodrome's own bodies.
 prodrome :: Integer -> Bodies -> Env -> Map Text Term -> Prodrome
@@ -43,7 +45,7 @@ prodrome limit bodies known specs = Prodrome (expand bodies limit <$> specs) kno
 type Node = Entity
 
 -- | A closed term, no value because the node reads itself, or no answer.
-data Standing = Closed Term | OnLoop | Unknown Missing deriving (Eq, Show)
+data Standing = Closed Closed | OnLoop | Unknown Missing deriving (Eq, Show)
 
 -- | Why a node does not link: the nodes that no prodrome of the set holds, the
 -- calls that did not expand, and whether the term would be too deep.
@@ -67,45 +69,59 @@ data Lack = LacksStore Text Text | LacksEntity Name Text deriving (Eq, Ord, Show
 -- | What a leaf of a function names.
 data Target = Held Node | Unheld Node | Failed Finding | Lacked Lack
 
+-- | A layer, with how it reads each child.
+readings :: Union Kernel a -> Union Kernel (How, a)
+readings = \case
+  Is (After x anchor t pending needs) -> Is (After x anchor (Moved, t) (SameInstant, pending) needs)
+  Is (Recur x anchor t pending) -> Is (Recur x anchor (Moved, t) (SameInstant, pending))
+  l@(Is (Shift _ _)) -> (Moved,) <$> l
+  l@(Is (Within {})) -> (Moved,) <$> l
+  l@(Is (Periodic {})) -> (Moved,) <$> l
+  l -> (SameInstant,) <$> l
+
 -- | What the piece in force at an instant names, in the order of the fields.
-targets :: Stores -> Name -> Maybe Time -> Term -> [(How, Target)]
+-- Without an instant, every piece is in force.
+targets :: Stores -> Name -> Maybe Time -> Expanded -> [(How, Target)]
 targets stores home = go
   where
-    go when t = case layer t of
-      Piecewise h ps -> concatMap (go when) (maybe (h : map piece ps) (\s -> [inForce s h ps]) when)
-      Shift _ u -> go Nothing u
-      Within _ _ u -> go Nothing u
-      Periodic _ _ u -> go Nothing u
-      After _ _ u pending _ -> go Nothing u ++ go when pending
-      Recur _ _ u pending -> go Nothing u ++ go when pending
-      l | Just target <- targetOf stores home l -> [(maybe Moved (const SameInstant) when, target)]
-        | otherwise -> concatMap (go when) l
+    go when (Tree layer) = case targetOf stores home layer of
+      Left target -> [(maybe Moved (const SameInstant) when, target)]
+      Right (Is (Piecewise h (Rising ps))) ->
+        concatMap (go when) (maybe (h : map (.term) ps) (\s -> [inForce s h ps]) when)
+      Right kernel -> concat
+        [ go (case how of { Moved -> Nothing; SameInstant -> when }) t
+        | (how, t) <- toList (readings kernel) ]
 
-targetOf :: Stores -> Name -> TermF a -> Maybe Target
-targetOf stores home = \case
-  Ref x | held (home, x) -> Just (Held (home, x))
-        | otherwise -> Just (Unheld (home, x))
-  RefIn s x -> let g = M.findWithDefault s s (names stores) in Just $
-    if g == "" || M.notMember g (prodromes stores) then Lacked (LacksStore s x)
-    else if held (g, x) then Held (g, x) else Lacked (LacksEntity g x)
-  Leaf finding -> Just (Failed finding)
-  _ -> Nothing
-  where held (g, x) = maybe False (M.member x . functions) (M.lookup g (prodromes stores))
+-- | A layer names something outside the term, or it is a layer of a closed one.
+targetOf :: Stores -> Name -> Union (Unexpanded : Ref : RefIn : Kernel) a -> Either Target (Union Kernel a)
+targetOf stores home layer = do
+  open <- onLeft (\(Unexpanded finding) -> Failed finding) (split layer)
+  qualified <- onLeft (\(Ref (TodoId x)) -> own (home, x)) (split open)
+  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (M.findWithDefault s s (names stores)))
+    (split qualified)
+  where
+    onLeft f = either (Left . f) Right
+    own y = if held y then Held y else Unheld y
+    foreign' s x g
+      | g == "" || M.notMember g (prodromes stores) = Lacked (LacksStore s x)
+      | held (g, x) = Held (g, x)
+      | otherwise = Lacked (LacksEntity g x)
+    held (g, x) = maybe False (M.member x . functions) (M.lookup g (prodromes stores))
 
 envIn :: Stores -> Name -> Env
 envIn stores g = maybe nothingBound env (M.lookup g (prodromes stores))
 
 inForce :: Time -> a -> [Piece a] -> a
-inForce s h ps = last (h : [piece q | q <- ps, from q <= s])
+inForce s h ps = maybe h (.term) (lastBy (.at) s ps)
 
 -- | The function of a node. A node that the set does not hold has the function
 -- of a node that nothing demands.
-functionOf :: Stores -> Node -> Term
+functionOf :: Stores -> Node -> Expanded
 functionOf stores (g, x) = fromMaybe absent (M.lookup g (prodromes stores) >>= M.lookup x . functions)
 
 -- | The first steps of the walk of a term of a prodrome, and its lacks among
 -- them.
-steps :: Stores -> Name -> Time -> Term -> [Either Lack Step]
+steps :: Stores -> Name -> Time -> Expanded -> [Either Lack Step]
 steps stores home s t = [e | (r, target) <- targets stores home (Just s) t, e <- case target of
   Held y -> [Right (Step y r)]
   Unheld y -> [Right (Step y r)]
@@ -166,7 +182,7 @@ link stores x = linkOver stores x always
 
 -- | The link of a term that is no node's function. No reference names the empty
 -- id, so the term is the function of a node that nothing reads.
-linkTerm :: Stores -> Name -> Term -> Linked
+linkTerm :: Stores -> Name -> Expanded -> Linked
 linkTerm stores g t = link stores { prodromes = M.insertWith (\_ p -> p { functions = M.insert "" t (functions p) }) g alone (prodromes stores) } (g, "")
   where alone = Prodrome (M.singleton "" t) nothingBound
 
@@ -201,8 +217,7 @@ someInstant = \case (Just lo, _) -> lo; (_, Just hi) -> hi - 1; _ -> 0
 -- | The knots of every function that a node reaches.
 knots :: Stores -> Node -> [Time]
 knots stores x = S.toAscList (S.unions [cata inside (functionOf stores y) | y <- reached stores x])
-  where inside = \case l@(Piecewise _ ps) -> S.unions (S.fromList (map from ps) : foldr (:) [] l)
-                       l -> S.unions (foldr (:) [] l)
+  where inside = \case { l@(Is (Piecewise _ ps)) -> S.fromList ((.at) <$> toList ps) <> fold l; l -> fold l }
 
 -- | A node and every node that some piece of its function reaches.
 reached :: Stores -> Node -> [Node]
@@ -216,30 +231,26 @@ reached stores x = go [x] [x]
 -- | A function over a stretch, with each reference replaced by the term of its
 -- target: over the same stretch, or over all of time where the read is moved.
 -- 'Nothing' where some part of a target has no term.
-close :: Stores -> Name -> Stretch -> Term -> Maybe Term
+close :: Stores -> Name -> Stretch -> Expanded -> Maybe Closed
 close stores home = go
   where
-    go stretch t = case layer t of
-      Piecewise h ps -> case [(part, inForce (someInstant part) h ps) | part <- divide stretch (map from ps)] of
-        (first, u) : rest -> piecewise <$> go first u <*> sequence [Piece at <$> go part v | (part@(Just at, _), v) <- rest]
-        [] -> Nothing
-      Shift d u -> Term . Shift d <$> go always u
-      Within width p u -> Term . Within width p <$> go always u
-      Periodic width anchor u -> Term . Periodic width anchor <$> go always u
-      After x anchor u pending needs' -> (\u' q -> Term (After x anchor u' q needs')) <$> go always u <*> go stretch pending
-      Recur x anchor u pending -> (\u' q -> Term (Recur x anchor u' q)) <$> go always u <*> go stretch pending
-      Ref _ -> read' stretch t
-      RefIn _ _ -> compile (envOf t) <$> read' stretch t
-      l -> Term <$> traverse (go stretch) l
-    read' stretch t = case targetOf stores home (layer t) of
-      Just (Held y) -> schedule =<< traverse (traverse value') (linkOver stores y stretch)
-      _ -> Just absent
-    value' = \case Closed t -> Just t; OnLoop -> Just absent; Unknown _ -> Nothing
-    envOf t = case targetOf stores home (layer t) of
-      Just (Held (g, _)) -> envIn stores g
-      _ -> nothingBound
+    go stretch (Tree layer) = case targetOf stores home layer of
+      Left (Held y@(g, _)) | Is (RefIn _ _) <- layer -> compile (envIn stores g) <$> functionOver stretch y
+                           | otherwise -> functionOver stretch y
+      Left (Lacked _) -> Just absent
+      Left (Unheld _) -> Nothing
+      Left (Failed _) -> Nothing
+      Right (Is (Piecewise h (Rising ps))) ->
+        schedule =<< sequence
+          [ (fst part,) <$> go part (inForce (someInstant part) h ps)
+          | part <- divide stretch (map (.at) ps) ]
+      Right kernel -> Tree <$> traverse
+        (\(how, t) -> go (case how of { Moved -> always; SameInstant -> stretch }) t)
+        (readings kernel)
+    functionOver stretch y = schedule =<< traverse (traverse closed) (linkOver stores y stretch)
+    closed = \case { Closed t -> Just t; OnLoop -> Just absent; Unknown _ -> Nothing }
 
-schedule :: [(Maybe Time, Term)] -> Maybe Term
+schedule :: [(Maybe Time, Closed)] -> Maybe Closed
 schedule = \case
   (_, t) : rest -> Just (piecewise t [Piece at u | (Just at, u) <- rest])
   [] -> Nothing
@@ -255,7 +266,7 @@ nodeName home (g, x) = if g == home then x else g <> "/" <> x
 
 -- | The function of time that a node reads, as a term without a reference, the
 -- lacks with the first instant of each, and the nodes read.
-data Snapshot = Snapshot { taken :: Term, lacking :: [(Lack, Time)], reads' :: [Node] } deriving (Eq, Show)
+data Snapshot = Snapshot { taken :: Closed, lacking :: [(Lack, Time)], reads' :: [Node] } deriving (Eq, Show)
 
 data Unsnapped = SnapLoop (Maybe Time) | SnapUnlinked (Maybe Time) Missing | SnapDeep Int | Unprintable Why | Nests Int
   deriving (Eq, Show)
@@ -264,7 +275,7 @@ snapshot :: Stores -> Node -> Either Unsnapped Snapshot
 snapshot stores x@(g, _) = do
   stretches <- traverse closed (link stores x)
   let whole = fromMaybe absent (schedule stretches)
-      print' = printed term whole
+      print' = printed form whole
   case () of
     _ | depth whole > deepest -> Left (SnapDeep (depth whole))
       | Left why <- parse print' -> Left (Unprintable why)
