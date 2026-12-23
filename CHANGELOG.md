@@ -8,6 +8,16 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the account of a level
+
+- **`Plan::account_with` says how the level of a todo came about.** It gives
+  the reading of the function of the todo, and then each todo that was done,
+  was missed or recurs and changed the level, with the level after each. The
+  account of a group holds the account of each member. The level of an account
+  is `Plan::level` (SPEC §7.6, law 257). The new public types are `Accounted`,
+  `Account`, `Happened` and `Cause`, and `Objective::account` gives the account
+  of one situation.
+
 ### Added: the level of a situation over an interval
 
 - **`Objective::reading_series` and `Plan::level_series_with` give a level
