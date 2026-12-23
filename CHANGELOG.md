@@ -8,6 +8,15 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: a replica can be held twice
+
+- **`Replica<E>` of `prodrome-wasm-exports` is `Clone`.** A clone holds the
+  same set and reads it without reading a print again, and a write to either
+  is not seen by the other (SPEC law 255). A program that keeps a replica and
+  also makes a `SideReplica` of it does not print and parse the objects again.
+- **`MemoryStore<E>` is `Clone`.** The copy holds the same prints and objects,
+  and writes into the same genesis.
+
 ### Added: the parts of a link
 
 - **A writer of several links can use the checks of one link.**

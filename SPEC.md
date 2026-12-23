@@ -979,6 +979,9 @@ since this grammar has tuples and no mapping.
   takes any, parents first. An append decides on what the replica holds by
   the rules above, so two replicas holding the same objects write the same
   bytes, wherever each is held.
+- **A replica in memory is a value.** A program can copy it. The copy holds
+  the same set and writes into the same genesis, and a write to either is not
+  seen by the other (law 255).
 - **A refused object** is an object that a replica holds and that the
   remote it writes to refused. The replica keeps the object, so the person
   who wrote it does not lose it, and it does not believe the object. A
@@ -6416,6 +6419,14 @@ events the verb `migrate-work` appends.
     count such a link.
     `goal_work.rs::law_254_a_judgment_at_the_present_level_changes_nothing`,
     `goal_work.rs::a_link_keeps_its_gain_when_something_else_is_written`.
+
+255. **A copy of a replica in a page is the replica it was.** Take any
+    interleaving of copies of replicas and writes to them. Each holder reads
+    (`verify`, `tips`), and answers each write, refusals among the answers, as
+    a replica made alone that makes the writes of that holder. A write names a
+    genesis or none, so the genesis that an earlier write named is part of
+    what a copy holds.
+    `held_twice.rs::a_clone_is_the_replica_it_was_and_shares_no_write`.
 
 ## 10. Non-goals
 

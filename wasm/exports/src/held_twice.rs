@@ -45,7 +45,7 @@ fn alone(writes: &[Write]) -> Replica<Letter> {
 fn write(replica: &mut Replica<Letter>, (genesis, minute): Write) -> Result<String, Refusal> {
     let genesis = genesis.map(|at| seal_hash(&geneses()[at]).to_hex());
     let event = wrote(minute, Part::Clear(format!("m{minute}")));
-    crate::append(replica, &canonical(&event), genesis.as_deref())
+    crate::append(replica, &canonical(&event), genesis)
 }
 
 fn readings(replica: &Replica<Letter>) -> (String, String) {
