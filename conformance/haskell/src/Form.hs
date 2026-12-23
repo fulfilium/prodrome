@@ -8,13 +8,13 @@
 -- of a type off its declaration, with the form of each field from its type.
 module Form
   ( Form (..), printed, parsed, refine
-  , Fields, field, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
-  , boolean, integer, real, realIn, text, instant, timespan, tupleOf, orNone
+  , Fields, field, fieldOr, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
+  , boolean, integer, real, number, within, text, identifier, todoId, actorName, instant, timespan, tupleOf, orNone
   , Written (..), Variants (..), Arguments, named
   ) where
 
 import Control.Monad (ap, liftM)
-import Data.Char (isUpper, toLower)
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isUpper, toLower)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Foldable (toList)
@@ -62,19 +62,26 @@ instance Applicative (Fields r) where
 
 -- | One field: its name, its form, and its value in the whole.
 field :: Text -> Form a -> (r -> a) -> Fields r a
-field name form get = fieldOr name (\place -> Left (place <> " is missing")) form get
+field name form get = fieldElse name (\place -> Left (place <> " is missing")) form get
 
--- | A field that a literal can leave out. The print always has it.
+-- | A field with a default: a literal can leave it out. The print always has it.
+fieldOr :: a -> Text -> Form a -> (r -> a) -> Fields r a
+fieldOr value name = fieldElse name (const (Right value))
+
+-- | A field of a term with a default: a literal can leave it out, or write
+-- @None@ in its place. The print always has it.
 optionalField :: a -> Text -> Form a -> (r -> a) -> Fields r a
-optionalField value name = fieldOr name (const (Right value))
+optionalField value name form = fieldOr value name $ Form (write form) $ \place -> \case
+  None -> Right value
+  x -> readAt form place x
 
 -- | A field that the print leaves out where it has no value.
 leftOut :: Text -> Form a -> (r -> Maybe a) -> Fields r (Maybe a)
 leftOut name form get = Fields names (\r -> [(name, write form a) | Just a <- [get r]]) into
   where Fields names _ into = optionalField Nothing name (Form (const None) (\place x -> Just <$> readAt form place x)) get
 
-fieldOr :: Text -> (Text -> Either Why a) -> Form a -> (r -> a) -> Fields r a
-fieldOr name absent form get = Fields [name] (\r -> [(name, write form (get r))]) $ Reader $ \(constructor, args) ->
+fieldElse :: Text -> (Text -> Either Why a) -> Form a -> (r -> a) -> Fields r a
+fieldElse name absent form get = Fields [name] (\r -> [(name, write form (get r))]) $ Reader $ \(constructor, args) ->
   let place = constructor <> "." <> name
       (before, rest) = break ((== name) . fst) args
    in case rest of
@@ -143,17 +150,34 @@ boolean = plain "True or False" Bool (\case Bool b -> Just b; _ -> Nothing)
 integer :: Form Integer
 integer = plain "an integer" Int (\case Int n -> Just n; _ -> Nothing)
 
--- | A finite float. An integer is a number too (§7.5, \"A call\").
+-- | A finite float.
 real :: Form Double
-real = plain "a number" Float (\case Float x -> Just x; Int n -> Just (fromInteger n); _ -> Nothing)
+real = plain "a float" Float (\case Float x -> Just x; _ -> Nothing)
 
-realIn :: Double -> Double -> Form Double
-realIn low high = refine real $ \value -> if low <= value && value <= high then Nothing else
+-- | A float field of a term, which reads an integer too.
+number :: Form Double
+number = plain "a number" Float (\case Float x -> Just x; Int n -> Just (fromInteger n); _ -> Nothing)
+
+-- | The numbers of a form from @low@ to @high@.
+within :: Double -> Double -> Form Double -> Form Double
+within low high form = refine form $ \value -> if low <= value && value <= high then Nothing else
   Just (T.concat ["must be in [", brief low, ", ", brief high, "], got ", brief value])
   where brief x = let s = T.pack (renderFloat x) in maybe s id (T.stripSuffix ".0" s)
 
 text :: Form Text
 text = plain "a text" Str (\case Str s -> Just s; _ -> Nothing)
+
+-- | The id of a todo, and the name of an actor (§4).
+identifier, todoId, actorName :: Form Text
+identifier = refine text $ \s -> if maybe False (isAsciiAlpha . fst) (T.uncons s) && T.all (\c -> isAsciiAlpha c || isDigit c || c == '_') s then Nothing else
+  Just "must be a letter of A-Z or a-z, and then any of A-Z, a-z, 0-9 and _"
+todoId = refine text $ \s -> if not (T.null s) && T.all idLetter s then Nothing else Just "must be one or more of a-z, 0-9, _ and -"
+actorName = refine text $ \s -> if maybe False (isAsciiLower . fst) (T.uncons s) && T.all idLetter s then Nothing else
+  Just "must be a letter of a-z, and then any of a-z, 0-9, _ and -"
+
+isAsciiAlpha, idLetter :: Char -> Bool
+isAsciiAlpha c = isAsciiLower c || isAsciiUpper c
+idLetter c = isAsciiLower c || isDigit c || c == '_' || c == '-'
 
 instant :: Form Time
 instant = plain "an instant" DateTime (\case DateTime t -> Just t; _ -> Nothing)
@@ -203,7 +227,8 @@ infoOf = constructorInfo (gdatatypeInfo (Proxy @r))
 declared :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
 declared given = hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
   where
-    one key = fieldOr (T.pack (concatMap snake key)) (\place -> maybe (Left (place <> " is missing")) Right omitted) form
+    one key = maybe (field name) (`optionalField` name) omitted form
+      where name = T.pack (concatMap snake key)
     snake c = if isUpper c then ['_', toLower c] else [c]
     names = case given of
       Record _ fields -> hmap (\(FieldInfo key) -> K key) fields

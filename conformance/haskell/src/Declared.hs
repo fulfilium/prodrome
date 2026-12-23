@@ -67,6 +67,7 @@ admit source = do
       [ (printed declaration (sorted d) == source, "canonical: the text is not its own canonical print")
       , (unique names && all (unique . map fst . fields) (kinds d) && unique (map registerName (registers d))
           && all unique [alts | (_, t) <- everyField d, Enum alts <- [innermost t]]
+          && all (unique . map fst . by) (registers d) && all unique [cs | Register {ranking = Machine cs} <- registers d]
           && not (any (`elem` reserved ++ [n | holdsTerm, n <- constructors]) names), "unique: a name is taken")
       , (all ((== Just Text) . lookup (key d) . fields) (kinds d), "key: an event has no text field of the key")
       , (all (\k -> lookup "at" (fields k) == Just Instant && lookup "actor" (fields k) == Just Text) (kinds d), "stamp: an event has no at or no actor")

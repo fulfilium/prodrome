@@ -21,10 +21,10 @@ compile env = normalize . resolve env
 -- | The compiled term before its normal form.
 resolve :: Env -> Closed -> Closed
 resolve env = cata \case
-  Is (After x anchor t pending _) -> leastOf case bindings env x of
+  Is (After (EventName x) anchor t pending _) -> leastOf case bindings env x of
     [] -> [pending]
     several -> link anchor t pending <$> several
-  Is (Recur x anchor t pending) -> piecewise pending [Piece s (slid (anchor - s) t) | s <- tendings env x]
+  Is (Recur (TodoId x) anchor t pending) -> piecewise pending [Piece s (slid (anchor - s) t) | s <- tendings env x]
   l -> smart l
   where
     link anchor t pending = \case
@@ -61,12 +61,13 @@ data Fate = Pending | Completed { slippage :: Span, ready :: Maybe Time } | Moot
 
 notes :: Env -> Closed -> [Note]
 notes env = cata \case
-  l@(Is (After x anchor _ _ needs')) -> map (Note x . became anchor needs') (if null (bindings env x) then [StillOpen] else bindings env x) ++ concat l
+  l@(Is (After (EventName x) anchor _ _ needs')) -> (Note x . became anchor needs' <$> known x) ++ concat l
   l -> concat l
   where
+    known x = case bindings env x of { [] -> [StillOpen]; several -> several }
     became anchor needs' = \case
       StillOpen -> Pending
-      Done at -> Completed (at - anchor) ((\(Reach need) -> onAxis (at + need)) <$> needs')
+      Done at -> Completed (at - anchor) ((\(Length need) -> onAxis (at + need)) <$> needs')
       Dropped at -> Moot at
 
 -- | Each function compiled, or the path of a loop of links between them.
@@ -76,4 +77,4 @@ compileChain env functions = compile env <$> functions <$ mapM_ (walk []) (M.key
     walk path x
       | x `elem` path = Left (reverse (x : takeWhile (/= x) path ++ [x]))
       | otherwise = mapM_ (walk (x : path)) (maybe [] links (M.lookup x functions))
-    links = cata \case { l@(Is (After x _ _ _ _)) -> x : concat l; l -> concat l }
+    links = cata \case { l@(Is (After (EventName x) _ _ _ _)) -> x : concat l; l -> concat l }

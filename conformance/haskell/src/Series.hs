@@ -4,6 +4,7 @@ module Series (exact, breaks, Break (..), instant, series, Rounding (..), Observ
 
 import Data.Foldable (toList)
 import Data.List (tails)
+import Data.Maybe (isJust)
 import qualified Data.Set as Set
 
 import Env (nothingBound)
@@ -25,29 +26,39 @@ exact t = steady t || case t of
   Term (Curve _) -> True
   Term (Offset _ inner) -> exact inner
   Term (Shift _ inner) -> exact inner
+  Term (OffsetBy d inner) -> isJust (moving d inner)
   Term (Least members) -> all exact members
   Term (Piecewise h ps) -> all exact (h : map (.term) (toList ps))
   _ -> False
+
+-- | The part of an 'OffsetBy' that moves, where the other part is constant and
+-- this one is exact.
+moving :: Closed -> Closed -> Maybe Closed
+moving d inner
+  | steady d, exact inner = Just inner
+  | steady inner, exact d = Just d
+  | otherwise = Nothing
 
 -- | The breakpoints. A schedule has those of each piece, in force or not. A
 -- term outside the exact fragment has none of its own.
 breaks :: Closed -> [Break]
 breaks t | steady t = []
 breaks t = case t of
-  Term (Decay _ _ end (Length lead) start) -> Jump (onAxis (end - lead)) : Bend end : map Jump (toList start)
+  Term (Decay _ _ end (LeadUp (Length lead)) start) -> Jump (onAxis (end - lead)) : Bend end : map Jump (toList start)
   Term (Curve points) -> Bend . (.at) <$> toList points
   Term (Offset _ inner) | exact inner -> breaks inner
+  Term (OffsetBy d inner) -> maybe [] breaks (moving d inner)
   Term (Shift (Reach d) inner) | exact inner -> moved (negate d) <$> breaks inner
   Term (Piecewise h ps) -> map (Jump . (.at)) (toList ps) ++ concatMap breaks (h : map (.term) (toList ps))
   Term (Least members) | exact t -> let own = concatMap breaks members in own ++ crossings (toList members) (map instant own)
   _ -> []
   where moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
 
--- | The first whole microsecond at or after each instant where the lines of
--- two members cross, inside each stretch between two breakpoints.
+-- | The whole microsecond nearest to each instant where the lines of two
+-- members cross, inside each stretch between two breakpoints.
 crossings :: [Closed] -> [Time] -> [Break]
 crossings members own =
-  [ Bend (a + ceiling x)
+  [ Bend (a + floor (x + 1 / 2))
   | (a, b) <- zip edges (drop 1 edges), b - a > 1
   , f : others <- tails [meaning nothingBound m | m <- members], g <- others
   , Just d0 <- [(-) <$> f a <*> g a], Just d1 <- [(-) <$> f (b - 1) <*> g (b - 1)], d0 /= d1
@@ -62,8 +73,8 @@ series value t start end = [(i, value i) | i <- Set.toAscList (Set.filter inside
   where
     inside i = start <= i && i <= end
     instants = Set.fromList ([start, end] ++ concatMap knots (breaks t) ++ [i | not (exact t), i <- grid])
-    knots = \case { Bend i -> [i]; Jump i -> [i - second, i] }
-    grid = [start + (end - start) * k `div` 96 | k <- [0 .. 96]]
+    knots = \case { Bend i -> [i]; Jump i -> i : [i - second | i <= end] }
+    grid = [start + k * equal 96 (end - start) | k <- [0 .. 96]]
 
 -- * What a view shows
 

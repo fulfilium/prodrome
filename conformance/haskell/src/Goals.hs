@@ -3,7 +3,7 @@
 module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
 
 import Data.Foldable (toList)
-import Data.List (insertBy)
+import Data.List (insertBy, nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -110,18 +110,22 @@ raising x own' = \case
 
 -- * Groups
 
--- | A mean over references, each bare or under an offset in [0, 1].
+-- | A mean over references to distinct todos, each bare or under an offset in
+-- [0, 1].
 groupIn :: Stores -> Name -> Expanded -> Maybe Group
 groupIn stores home = \case
-  Term (Mean ms p) -> (`Group` p) <$> traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) (toList ms)
+  Term (Mean ms p) -> do
+    found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) (toList ms)
+    let nodes = [n | (_, _, n) <- found]
+    if nub nodes == nodes then Just (Group found p) else Nothing
   _ -> Nothing
   where
     part = \case
       Term (Offset d v) | d >= 0 -> (,) d <$> named v
       u -> (,) 0 <$> named u
     named = \case
-      Term (Ref x) -> Just (home, x)
-      Term (RefIn s x) -> Just (M.findWithDefault s s (names stores), x)
+      Term (Ref (TodoId x)) -> Just (home, x)
+      Term (RefIn (TodoId s) (Segment x)) -> Just (M.findWithDefault s s (names stores), x)
       _ -> Nothing
 
 -- | The reading of a node: the level of a situation, or the mean of the members

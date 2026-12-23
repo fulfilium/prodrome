@@ -2,16 +2,16 @@
 --
 -- A body is a function of its arguments to a term, and a call is that function
 -- at some arguments. 'Plain' is the meaning of a node of a plain expansion:
--- the count of its nodes, the body that it lacks, its height, and the term
--- that it builds. Each part of it follows from the same part of the children,
+-- the count of its nodes, the body that it lacks, and the term that it builds
+-- at a level. Each part of it follows from the same part of the children,
 -- so a parameter reads as the meaning of its argument, and no node is walked
 -- once for each place that names it.
 module Body (Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, findingsIn, limitByDefault, says) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless, when, zipWithM_)
+import Data.Bifunctor (first)
 import Data.Bits (bit)
-import Data.Foldable (toList)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (isJust)
@@ -136,15 +136,26 @@ entityField (place, x) = do
 data Plain = Plain
   { gas :: Integer             -- ^ how many nodes it has
   , missing :: Maybe Name      -- ^ the first body that it calls and nobody holds
-  , tall :: Int                -- ^ the levels below it, where a call is a level
-  , built :: Either Why Expanded -- ^ the term that the smart constructors build
+  , built :: Int -> Either Trouble Expanded
+    -- ^ the term that the smart constructors build where the node is at a level
   }
 
-node :: [Plain] -> Either Why Expanded -> Plain
-node below = Plain (1 + sum (map gas below)) (foldr ((<|>) . missing) Nothing below) (if null below then 0 else 1 + maximum (map tall below))
+-- | Why an expansion builds no term: a node is below the last level, or a smart
+-- constructor refuses a layer.
+data Trouble = Deep | Refused Why
+
+-- | A node over some children. The check of its level is first, then come the
+-- children in their order, each one level below, and then its own layer.
+node :: Traversable t => t Plain -> (t Expanded -> Either Trouble Expanded) -> Plain
+node below layer = Plain (1 + sum (gas <$> below)) (foldr ((<|>) . missing) Nothing below) $ held $ \level ->
+  layer =<< traverse (\p -> built p (level + 1)) below
+
+-- | No node is below the last level.
+held :: (Int -> Either Trouble a) -> Int -> Either Trouble a
+held f level = if level > deepest then Left Deep else f level
 
 leaf :: Finding -> Plain
-leaf finding = (node [] (Right (Term (Unexpanded finding)))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
+leaf finding = (node [] (const (Right (Term (Unexpanded finding))))) { missing = case finding of { Undefined h -> Just h; _ -> Nothing } }
 
 -- | The meaning of a term. Each call in it is a call of the term, which has a
 -- leaf of its own where the smart constructors refuse it.
@@ -152,8 +163,10 @@ plainOf :: Bodies -> Term -> Plain
 plainOf bodies = cata \layer -> case split layer of
   Left (Call (Digest h) args') -> case called bodies h args' of
     Left finding -> leaf finding
-    Right p -> p { built = either (Right . Term . Unexpanded . Unfit h) Right (built p) }
-  Right open -> node (toList open) (rebuild <$> traverse built open)
+    Right p -> p { built = \level -> case built p level of
+      Left (Refused why) -> Right (Term (Unexpanded (Unfit h why)))
+      other -> other }
+  Right open -> node open (Right . rebuild)
 
 -- | A layer from its children, through the smart constructor. A schedule that
 -- holds a finding keeps its shape.
@@ -173,7 +186,7 @@ called bodies h args' = do
   Body sorts' literal <- maybe (Left (Undefined h)) Right (M.lookup h bodies)
   either (Left . Unfit h) Right $ fits sorts' args' >> zipWithM_ admits [0 :: Int ..] (zip sorts' args')
   let p = instantiate bodies args' literal
-  pure p { tall = 1 + tall p }
+  pure p { built = held (\level -> built p (level + 1)) }
 
 -- | The count and the sorts of the arguments.
 fits :: [Text] -> [Argument a] -> Either Why ()
@@ -212,14 +225,13 @@ instantiate bodies args' = go . scalars
       | Just (i, _) <- parameter x, ATerm p <- args' !! i = p
       | otherwise = case split <$> readAt form "" x of
           Right (Left (Call (Digest h) given)) -> inside h (map (fmap go) given)
-          Right (Right open) -> node below (rebuild <$> traverse (built . go) open)
-          Left why -> node below (Left why)
-      where below = map go (snd (own x))
+          Right (Right open) -> node (go <$> open) (Right . rebuild)
+          Left why -> node (map go (snd (own x))) (const (Left (Refused why)))
     -- A value that a sort refuses here depends on the arguments of the call of
     -- the term, so it refuses that call.
     inside h given = case called bodies h given of
       Right p -> p
-      Left finding@(Unfit _ why) | Right () <- maybe (Right ()) (\b -> fits (sorts b) given) (M.lookup h bodies) -> (leaf finding) { built = Left why }
+      Left finding@(Unfit _ why) | Right () <- maybe (Right ()) (\b -> fits (sorts b) given) (M.lookup h bodies) -> (leaf finding) { built = held (const (Left (Refused why))) }
       Left finding -> leaf finding
     scalarForm = Form (\case
       ANumber x -> Float x; AnInstant t -> DateTime t; ASpan d -> TimeDelta d; AnEntity e -> Str e; ATerm _ -> None) (\_ _ -> Left "")
@@ -240,8 +252,7 @@ expand bodies limit = go 0
         p <- called bodies h (map (fmap (plainOf bodies)) args')
         mapM_ (Left . Undefined) (missing p)
         when (gas p > limit) $ Left (TooLarge h (gas p))
-        when (d + 1 + tall p > deepest) $ Left (TooDeep h)
-        either (Left . Unfit h) Right (built p)
+        first (\case Deep -> TooDeep h; Refused why -> Unfit h why) (built p (d + 1))
       Right open@(Is (Piecewise _ _)) -> rebuild (go d <$> open)
       Right open -> rebuild (go (d + 1) <$> open)
 

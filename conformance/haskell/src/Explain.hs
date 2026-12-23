@@ -3,8 +3,8 @@
 module Explain (Explained (..), Note (..), explain, isoText) where
 
 import Data.Foldable (toList)
-import Data.List (find, maximumBy, sortOn)
-import Data.Maybe (catMaybes, fromMaybe)
+import Data.List (maximumBy, minimumBy, sortOn)
+import Data.Maybe (catMaybes, isNothing)
 import Data.Ord (comparing)
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
@@ -65,7 +65,7 @@ instance Explains Importance where
   noted _ (Importance w _) _ = [("w", number w)]
 
 instance Explains Decay where
-  noted _ (Decay s e end (Length lead) start) _ =
+  noted _ (Decay s e end (LeadUp (Length lead)) start) _ =
     [("start", number s), ("end", number e), ("endDate", instantOf end), ("leadUpHours", hours lead)]
       ++ [("startDate", instantOf at) | at <- toList start]
 
@@ -76,7 +76,7 @@ instance Explains Curve where
         [("at", iso at), ("value", Float (realToFrac value))] ++ [("label", Str label) | label /= ""]
 
 instance Explains Conj where
-  noted _ (Conj ts p) now = ("p", number p) : case catMaybes values of
+  noted _ (Conj ts (Sharpness p)) now = ("p", number p) : case catMaybes values of
     [] -> []
     some -> [("certifies", One (Float (certified p some))), ("shares", Many (Float <$> shares p values))]
     where values = ($ now) <$> ts
@@ -88,9 +88,9 @@ instance Explains Shift where
 -- | The sample with the greatest share is the peak. A window without a value
 -- has none.
 instance Explains Within where
-  noted _ (Within (Length width) p t) now = [("p", number p), ("windowHours", hours width)]
+  noted _ (Within (Length width) (Power p) t) now = [("p", number p), ("windowHours", hours width)]
     ++ concat [[("peakAt", instantOf at), ("peakShare", number share)] | (share, at) <- toList (peak (Length width) p t now)]
-  shown _ (Within width p t) now = [t (maybe now snd (peak width p (worth . t) now))]
+  shown _ (Within width (Power p) t) now = [t (maybe now snd (peak width p (worth . t) now))]
 
 peak :: Length -> Double -> (Time -> Value) -> Time -> Maybe (Double, Time)
 peak width p t now
@@ -101,26 +101,35 @@ peak width p t now
     values = t <$> instants
 
 instance Explains After where
-  noted env (After x anchor _ _ _) now = [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor)]
-    where bound = case begun env x now of { Done _ -> "completed"; Dropped _ -> "cancelled"; StillOpen -> "pending" }
-  shown env (After x anchor t pending _) now = case begun env x now of
+  noted env shape@(After (EventName x) anchor _ _ _) now =
+    [("event", One (Str x)), ("bound", One (Str bound)), ("anchor", instantOf anchor)]
+    where bound = case leading env shape now of { Done _ -> "completed"; Dropped _ -> "cancelled"; StillOpen -> "pending" }
+  shown env shape@(After _ anchor t pending _) now = case leading env (fmap worth <$> shape) now of
     Done at -> [t (onAxis (now - (at - anchor))), pending now]
     _ -> [t now, pending now]
 
--- | The first binding that holds at an instant.
-begun :: Env -> Text -> Time -> Binding
-begun env x now = fromMaybe StillOpen (find holds (bindings env x))
-  where holds = \case { Done at -> at <= now; Dropped at -> at <= now; StillOpen -> False }
+-- | The binding with the least reading, which is open until its instant. ∅ is
+-- no reading, so it is last.
+leading :: Env -> After (Time -> Value) -> Time -> Binding
+leading env shape@(After (EventName x) _ _ _ _) now = case bindings env x of
+  [] -> StillOpen
+  several -> begun (minimumBy (comparing (rank . readUnder shape now)) several)
+  where
+    rank value = (isNothing value, value)
+    begun = \case
+      Done at | at > now -> StillOpen
+      Dropped at | at > now -> StillOpen
+      binding -> binding
 
 instance Explains Recur where
-  noted env (Recur x anchor _ _) now = [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
+  noted env (Recur (TodoId x) anchor _ _) now = [("todo", One (Str x)), ("anchor", instantOf anchor)] ++ case lastBy id now (tendings env x) of
     Nothing -> [("bound", One (Str "pending"))]
-    Just s -> [("bound", One (Str "tended")), ("lastTended", instantOf s), ("hoursSince", hours (now - s))]
-  shown env (Recur x anchor t pending) now = [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
+    Just s -> [("bound", One (Str "tended")), ("tended", instantOf s), ("agoHours", hours (now - s))]
+  shown env (Recur (TodoId x) anchor t pending) now = [maybe (t now) tended (lastBy id now (tendings env x)), pending now]
     where tended s = t (onAxis (now - (s - anchor)))
 
 instance Explains Periodic where
-  noted _ (Periodic period@(Period width) anchor _) now =
+  noted _ (Periodic period@(Length width) anchor _) now =
     [("periodHours", hours width), ("anchor", instantOf anchor), ("cycleStart", instantOf (cycleStart period anchor now))]
   shown _ (Periodic period anchor t) now = [t (onAxis (anchor + now - cycleStart period anchor now))]
 
@@ -143,8 +152,8 @@ shares :: Real p => p -> [Value] -> [Double]
 shares p values = map (/ sum parts) parts
   where parts = map (maybe 0 (\x -> fromRational (atLeast x) ** realToFrac p)) values
 
--- | The least level that every member meets together: the product of the values
--- at exponent 0, and its generalisation to the other exponents.
+-- | The least value that the worst member can have, given the value of the mean
+-- and the count of its members: the case where every other member has 1.
 certified :: Exponent -> [Rational] -> Double
 certified (Exponent p) values
   | p == 0 = product xs

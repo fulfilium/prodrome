@@ -5,7 +5,8 @@ module Term
   ( Flat (..), Decay (..), Curve (..), CurvePoint (..), Conj (..), Offset (..), Gate (..), Shift (..), Within (..)
   , Importance (..), After (..), Recur (..), Periodic (..), Piecewise (..), Piece (..), OffsetBy (..), Least (..)
   , Mean (..), Member (..), Absent (..), Ref (..), RefIn (..), Call (..), Argument (..), Unexpanded (..), Finding (..)
-  , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Period (..), Label (..), Digest (..), Rising (..)
+  , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Label (..), Digest (..), Rising (..)
+  , Start (..), Sharpness (..), Power (..), LeadUp (..), TodoId (..), EventName (..), Segment (..)
   , Kernel, Closed, Term, Expanded, Tree (..), pattern Is, cata
   , closedOf, asTerm
   , term, smart, piecewise, leastOf, depth, deepest
@@ -70,7 +71,7 @@ asTerm = hoist (wider . wider . wider)
 data Flat a = Flat { value :: Unit }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Decay a = Decay { start, end :: Unit, endDate :: Time, leadUp :: Length, startDate :: Maybe Time }
+data Decay a = Decay { start :: Start, end :: Unit, endDate :: Time, leadUp :: LeadUp, startDate :: Maybe Time }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data Curve a = Curve { points :: Rising NonEmpty CurvePoint }
@@ -80,7 +81,7 @@ data CurvePoint = CurvePoint { at :: Time, value :: Unit, label :: Label }
   deriving (Eq, Ord, Generic)
 instance Written CurvePoint
 
-data Conj a = Conj { terms :: [a], p :: Exponent }
+data Conj a = Conj { terms :: [a], p :: Sharpness }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data Offset a = Offset { delta :: Delta, term :: a }
@@ -92,19 +93,19 @@ data Gate a = Gate { gate, body :: a }
 data Shift a = Shift { delta :: Reach, term :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Within a = Within { window :: Length, p :: Double, term :: a }
+data Within a = Within { window :: Length, p :: Power, term :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Importance a = Importance { w :: Double, term :: a }
+data Importance a = Importance { w :: Weight, term :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data After a = After { event :: Text, anchor :: Time, term, pending :: a, needs :: Maybe Reach }
+data After a = After { event :: EventName, anchor :: Time, term, pending :: a, needs :: Maybe Length }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Recur a = Recur { todo :: Text, anchor :: Time, term, pending :: a }
+data Recur a = Recur { todo :: TodoId, anchor :: Time, term, pending :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Periodic a = Periodic { period :: Period, anchor :: Time, term :: a }
+data Periodic a = Periodic { period :: Length, anchor :: Time, term :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data Piecewise a = Piecewise { head :: a, pieces :: Rising [] (Piece a) }
@@ -130,10 +131,10 @@ instance Written a => Written (Member a)
 data Absent a = Absent
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data Ref a = Ref { todo :: Text }
+data Ref a = Ref { todo :: TodoId }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data RefIn a = RefIn { store, entity :: Text }
+data RefIn a = RefIn { store :: TodoId, entity :: Segment }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data Call a = Call { definition :: Digest, args :: [Argument a] }
@@ -162,29 +163,53 @@ data Finding
 -- * What a field holds
 
 newtype Unit = Unit Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Unit where form = coerce (realIn 0 1)
+instance Written Unit where form = coerce (within 0 1 number)
+
+-- | The level that a decay leaves.
+newtype Start = Start Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Start where form = coerce (within 0 0.98 number)
 
 newtype Delta = Delta Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Delta where form = coerce (realIn (-1) 1)
+instance Written Delta where form = coerce (within (-1) 1 number)
 
 newtype Exponent = Exponent Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Exponent where form = coerce (realIn (-32) 0)
+instance Written Exponent where form = coerce (within (-32) 0 number)
+
+-- | The exponent of a 'Conj', which a literal can leave out.
+newtype Sharpness = Sharpness Exponent deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Sharpness where { form = coerce (form @Exponent); omitted = Just (-4) }
+
+-- | The exponent of a 'Within'.
+newtype Power = Power Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Power where form = coerce (within (-32) 32 number)
 
 newtype Weight = Weight Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Weight where form = coerce (refine real \x -> if x > 0 then Nothing else Just "must be more than 0")
+instance Written Weight where form = coerce (refine number \x -> if x > 0 then Nothing else Just "must be more than 0")
 
 -- | A span that 64 bits of microseconds hold.
 newtype Reach = Reach Span deriving newtype (Eq, Ord, Show, Num)
 instance Written Reach where form = coerce (refine timespan \s -> if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
 
 newtype Length = Length Span deriving newtype (Eq, Ord, Show, Num)
-instance Written Length where form = coerce (atLeast 0)
+instance Written Length where
+  form = coerce (refine (form @Reach) \s -> if s >= 1 then Nothing else Just ("must be at least " <> render (TimeDelta 1)))
 
-newtype Period = Period Span deriving newtype (Eq, Ord, Show, Num)
-instance Written Period where form = coerce (atLeast 1)
+-- | The length of a decay, which a literal can leave out.
+newtype LeadUp = LeadUp Length deriving newtype (Eq, Ord, Show, Num)
+instance Written LeadUp where { form = coerce (form @Length); omitted = Just (LeadUp (Length (7 * day))) }
 
-atLeast :: Span -> Form Reach
-atLeast low = refine form \s -> if s >= Reach low then Nothing else Just ("must be at least " <> render (TimeDelta low))
+newtype TodoId = TodoId Text deriving newtype (Eq, Ord, Show, IsString)
+instance Written TodoId where form = coerce todoId
+
+-- | The name of what an 'After' waits for.
+newtype EventName = EventName Text deriving newtype (Eq, Ord, Show, IsString)
+instance Written EventName where
+  form = coerce (refine text \s -> if T.null s then Just "must name an event" else Nothing)
+
+-- | The name of an entity of another store.
+newtype Segment = Segment Text deriving newtype (Eq, Ord, Show, IsString)
+instance Written Segment where
+  form = coerce (refine text \s -> if T.null s || T.any (== '/') s then Just "must be a text without /" else Nothing)
 
 -- | A text that a literal can leave out where it is empty.
 newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)

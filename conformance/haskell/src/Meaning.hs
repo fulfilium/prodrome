@@ -5,18 +5,19 @@
 -- mean and an 'Importance' take a root or a power, which no fraction holds:
 -- 'power' is the one place where a value goes through a floating number.
 module Meaning
-  ( Value, Means (..), Combines (..), meaning, pointwise, steady
-  , power, powerMean, powerMeanFrom, atLeast, offset, samples, onAxis, axis, cycleStart
+  ( Value, Means (..), Combines (..), meaning, pointwise, steady, readUnder
+  , power, powerMean, powerMeanFrom, atLeast, offset, samples, equal, onAxis, axis, cycleStart
   ) where
 
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as N
 import Data.Maybe (catMaybes)
+import Data.Ratio ((%))
 import Data.SOP (All)
 
 import Env
-import Literal (Time, fromCivil)
+import Literal (Span, Time, fromCivil)
 import Term
 import Union (Union, over)
 
@@ -66,7 +67,7 @@ instance Combines Flat where
 
 instance Combines Conj where
   combine (Conj [] _) = Just 0.5
-  combine (Conj xs p) = powerMean p [(1, x) | x <- xs]
+  combine (Conj xs (Sharpness p)) = powerMean p [(1, x) | x <- xs]
 
 instance Combines Mean where
   combine (Mean xs p) = powerMean p [(toRational w, x) | Member w x <- toList xs]
@@ -84,12 +85,12 @@ instance Combines Gate where
   combine (Gate g x) = maybe id (max . (1 -)) g <$> x
 
 instance Combines Importance where
-  combine (Importance w x) = (`power` w) <$> x
+  combine (Importance (Weight w) x) = (`power` w) <$> x
 
 -- * The shapes that read the clock
 
 instance Means Decay where
-  means _ (Decay s e end (Length lead) start) now
+  means _ (Decay s e end (LeadUp (Length lead)) start) now
     | maybe False (now <) start = Just 1
     | now < begin = Just 0.98
     | now >= end = Just (toRational e)
@@ -107,7 +108,7 @@ instance Means Shift where
   means _ (Shift (Reach d) t) now = t (onAxis (now + d))
 
 instance Means Within where
-  means _ (Within width p t) now = powerMeanFrom 0.001 p [(1, t at) | at <- samples width now]
+  means _ (Within width (Power p) t) now = powerMeanFrom 0.001 p [(1, t at) | at <- samples width now]
 
 instance Means Periodic where
   means _ (Periodic period anchor t) now = t (onAxis (anchor + now - cycleStart period anchor now))
@@ -116,19 +117,21 @@ instance Means Piecewise where
   means _ (Piecewise h ps) now = maybe h (.term) (lastBy (.at) now (toList ps)) now
 
 instance Means Recur where
-  means env (Recur x anchor t pending) now = case lastBy id now (tendings env x) of
+  means env (Recur (TodoId x) anchor t pending) now = case lastBy id now (tendings env x) of
     Just s -> t (onAxis (now - (s - anchor)))
     Nothing -> pending now
 
 instance Means After where
-  means env (After x anchor t pending _) now = case bindings env x of
-    [] -> pending now
-    b : bs -> least (reading <$> b N.:| bs)
-    where
-      reading = \case
-        Done at | at <= now -> t (onAxis (now - (at - anchor)))
-        Dropped at | at <= now -> Just 1
-        _ -> pending now
+  means env shape@(After (EventName x) _ _ _ _) now = case bindings env x of
+    [] -> readUnder shape now StillOpen
+    b : bs -> least (readUnder shape now <$> b N.:| bs)
+
+-- | What an 'After' reads under one binding of its event.
+readUnder :: After (Time -> Value) -> Time -> Binding -> Value
+readUnder (After _ anchor t pending _) now = \case
+  Done at | at <= now -> t (onAxis (now - (at - anchor)))
+  Dropped at | at <= now -> Just 1
+  _ -> pending now
 
 -- * What stands still
 
@@ -174,11 +177,15 @@ power x w = toRational (fromRational x ** w :: Double)
 
 -- | The 65 instants that a window reads, its two ends among them.
 samples :: Length -> Time -> [Time]
-samples (Length width) now = [onAxis (now + (width * k) `div` 64) | k <- [0 .. 64]]
+samples (Length width) now = [onAxis (now + k * equal 64 width) | k <- [0 .. 64]]
+
+-- | One of @n@ equal parts of a span, to the nearest microsecond, a half to even.
+equal :: Integer -> Span -> Span
+equal n width = round (width % n)
 
 -- | The start of the cycle in force. The remainder is never negative.
-cycleStart :: Period -> Time -> Time -> Time
-cycleStart (Period period) anchor now = now - (now - anchor) `mod` period
+cycleStart :: Length -> Time -> Time -> Time
+cycleStart (Length period) anchor now = now - (now - anchor) `mod` period
 
 -- * The time axis
 

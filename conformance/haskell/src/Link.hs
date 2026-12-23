@@ -8,7 +8,7 @@
 module Link
   ( Stores (..), Prodrome (..), prodrome, Node, Standing (..), Missing (..), Linked
   , Step (..), How (..), Lack (..), Snapshot (..), Unsnapped (..)
-  , link, linkTerm, standingAt, envIn, steps, loopPath, lacks, nodeName, snapshot
+  , link, linkTerm, standingAt, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
   ) where
 
 import Data.Foldable (fold, toList)
@@ -93,8 +93,8 @@ targets stores home = go
 targetOf :: Stores -> Name -> Union (Unexpanded : Ref : RefIn : Kernel) a -> Either Target (Union Kernel a)
 targetOf stores home layer = do
   open <- onLeft (\(Unexpanded finding) -> Failed finding) (split layer)
-  qualified <- onLeft (\(Ref x) -> own (home, x)) (split open)
-  onLeft (\(RefIn s x) -> foreign' s x (M.findWithDefault s s (names stores))) (split qualified)
+  qualified <- onLeft (\(Ref (TodoId x)) -> own (home, x)) (split open)
+  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (M.findWithDefault s s (names stores))) (split qualified)
   where
     onLeft f = either (Left . f) Right
     own y = if held y then Held y else Unheld y
