@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('0c2bcdfa94b507077a5841b29c94a3a856c96041b7f2ef28a03e1c8634bd087f',), event=Completed(todo='pagestranger', at=datetime(2026, 12, 23, 20, 33, 32, 340220), actor='bmabsout', note='Pull request 266 merged: laws 263 and 264, and entry 13 of docs/UPGRADING.md.'))
