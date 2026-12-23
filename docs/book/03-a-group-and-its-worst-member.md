@@ -181,7 +181,7 @@ not in the tree:
 0.993    polish  Polish the code
 ```
 
-With "all of", the evening would be at 0.238.
+With "all of", the evening would be near the 0.20 of the film.
 
 Ada notices that an evening with friends has nothing to do with a release. She
 takes it out again with `--without`:

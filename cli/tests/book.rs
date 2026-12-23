@@ -4,7 +4,9 @@
 //!
 //! Every chapter starts in one directory, the reader's directory for the
 //! book, and makes its own stores there. The contents page comes first,
-//! because it sets the reader's name. An image that differs from what the
+//! because it sets the reader's name. A number with three decimals in the
+//! text of a chapter is a number that the program printed, so it must stand
+//! in an output of the same chapter. An image that differs from what the
 //! library draws fails the test. To write the images again, set
 //! `PRODROME_DRAW_BOOK`, and look at each image that changed:
 //!
@@ -35,6 +37,23 @@ fn pages(book: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The numbers of `text` with three decimals, such as `0.289`.
+fn printed(text: &str) -> BTreeSet<&str> {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .map(|number| number.trim_end_matches('.'))
+        .filter(|number| {
+            number
+                .split_once('.')
+                .is_some_and(|(_, decimals)| decimals.len() == 3)
+        })
+        .collect()
+}
+
+/// `text` without its fenced blocks.
+fn prose(text: &str) -> String {
+    text.split("```").step_by(2).collect()
+}
+
 #[test]
 fn the_book_prints_and_draws_what_it_shows() {
     let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/book");
@@ -49,6 +68,20 @@ fn the_book_prints_and_draws_what_it_shows() {
         std::env::set_current_dir(&desk).expect("the fresh directory");
         let text = std::fs::read_to_string(&page).expect("the page");
         let steps = console::steps(&text);
+        let outputs: String = steps
+            .iter()
+            .flat_map(|step| &step.shown)
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let prose = prose(&text);
+        let unshown: Vec<&str> = printed(&prose)
+            .difference(&printed(&outputs))
+            .copied()
+            .collect();
+        assert!(
+            unshown.is_empty(),
+            "the text names {unshown:?}, and no output of the chapter shows them"
+        );
         let mut rest = steps.as_slice();
         for drawing in curve::drawings(&text) {
             let (before, after) =
