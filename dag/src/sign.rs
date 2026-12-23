@@ -161,12 +161,20 @@ pub struct Proof {
     signed: BTreeMap<PublicKey, BTreeSet<Hash>>,
     /// The keys that the counted `KeyAdded` objects register.
     keys: BTreeMap<(Genesis, Actor), BTreeSet<PublicKey>>,
-    /// The counted `KeyRevoked` objects of each key, each with what it
-    /// rests on: the signatures that the key made before.
-    revoked: BTreeMap<(Genesis, Actor), BTreeMap<Hash, (PublicKey, BTreeSet<Hash>)>>,
+    /// The counted `KeyRevoked` objects of each actor.
+    revoked: BTreeMap<(Genesis, Actor), BTreeMap<Hash, Revoked>>,
     // Two sets of names and no third: an object in neither is unsigned.
     proven: BTreeSet<Hash>,
     vouched: BTreeSet<Hash>,
+}
+
+/// What one `KeyRevoked` object says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Revoked {
+    key: PublicKey,
+    /// What the object rests on. A signature of the key in this set stays
+    /// good.
+    past: BTreeSet<Hash>,
 }
 
 impl Proof {
@@ -277,9 +285,12 @@ impl Proof {
                 Some(added.key.clone())
             }
             Envelope::KeyRevoked(revocation) => {
-                let past = dag.closure(revocation.deps.iter().copied());
+                let gone = Revoked {
+                    key: revocation.key.clone(),
+                    past: dag.closure(revocation.deps.iter().copied()),
+                };
                 let revoked = self.revoked.entry(whose(&revocation.actor)).or_default();
-                revoked.insert(*name, (revocation.key.clone(), past));
+                revoked.insert(*name, gone);
                 Some(revocation.key.clone())
             }
             Envelope::Sealed { .. }
@@ -318,7 +329,7 @@ impl Proof {
                 && revoked
                     .into_iter()
                     .flat_map(BTreeMap::values)
-                    .all(|(gone, past)| gone != key || past.contains(signature))
+                    .all(|gone| gone.key != *key || gone.past.contains(signature))
         })
     }
 
