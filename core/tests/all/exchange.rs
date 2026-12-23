@@ -151,8 +151,7 @@ impl Holder {
     }
 
     fn tell(&self, limit: usize) -> Option<Letter> {
-        let print_of = |name: &Hash| Some(self.held.get(name)?.clone().into_bytes());
-        let letter = self.peer.tell(&open(&self.held), print_of, limit);
+        let letter = self.peer.tell(&open(&self.held), limit);
         letter.expect("a set of objects has a causal order")
     }
 
@@ -352,6 +351,12 @@ proptest! {
             prop_assert_eq!(&twice.held, &after.held);
             prop_assert_eq!(&twice.peer, &after.peer);
 
+            // The names that another program of this holder heard add up.
+            let mut beside = before.clone();
+            beside.peer.extend(after.kept.clone());
+            beside.take(&letter.prints);
+            prop_assert_eq!(beside.reached(), after.reached());
+
             // The device's names give the same marks after a restart.
             let again = Holder { peer: Peer::new(after.kept.clone()), ..after.clone() };
             prop_assert_eq!(again.reached(), after.reached());
@@ -381,11 +386,11 @@ proptest! {
         prop_assert!(reached.is_subset(&sides[0].reached()));
     }
 
-    /// Law 269: a signed report opens for its writer and its reader, and
-    /// for no other key and no other report. So a letter by a third writer
-    /// changes no `Peer`. A letter reads back from its print.
+    /// Law 269: a signed report opens for its reader alone, and gives the key
+    /// that signed it: a report with another key or other names opens for
+    /// nobody. So a letter by a third writer changes no other `Peer`. A letter reads back from its print.
     #[test]
-    fn law_269_a_report_opens_for_its_writer_and_reader(
+    fn law_269_a_report_opens_for_its_reader_and_names_its_writer(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
@@ -399,22 +404,28 @@ proptest! {
             let letter = sides[1].tell(usize::MAX).expect("no report was heard");
             sides[0].hear(letter);
         }
-        let Some(Letter { report, prints }) = sides[0].tell(usize::MAX) else {
+        let Some(letter) = sides[0].tell(usize::MAX) else {
             return Ok(());
         };
-        let sent = Letter { report: report.clone().sign(&ada, &bo_key), prints };
+        let report = letter.report.clone();
+        let sent = letter.clone().sign(&ada, &bo_key);
         let read = Letter::<SignedReport>::parse(&sent.print()).expect("a letter");
         prop_assert_eq!(&read, &sent);
         prop_assert!(Letter::<Report>::parse(&sent.print()).is_err());
-        let opens = |report: &SignedReport, writer: &PublicKey, reader: &PublicKey| {
-            report.clone().open(writer, reader).ok()
+        let opens = |letter: &Letter<SignedReport>, reader: &PublicKey| {
+            letter.report.clone().open(reader).ok()
         };
-        prop_assert_eq!(opens(&read.report, &ada_key, &bo_key), Some(report.clone()));
-        prop_assert_eq!(opens(&read.report, &third_key, &bo_key), None);
-        prop_assert_eq!(opens(&read.report, &ada_key, &third_key), None);
-        prop_assert_eq!(opens(&read.report, &bo_key, &ada_key), None);
-        let forged = report.clone().sign(&third, &bo_key);
-        prop_assert_eq!(opens(&forged, &ada_key, &bo_key), None);
+        prop_assert_eq!(opens(&read, &bo_key), Some((ada_key.clone(), report.clone())));
+        prop_assert_eq!(opens(&read, &third_key), None);
+        prop_assert_eq!(opens(&read, &ada_key), None);
+        let by_third = letter.sign(&third, &bo_key);
+        prop_assert_eq!(opens(&by_third, &bo_key), Some((third_key.clone(), report.clone())));
+        // A third writer who states the key of ada.
+        let stated = |key: &PublicKey| format!("key='{key}'");
+        let forged = by_third.print().replacen(&stated(&third_key), &stated(&ada_key), 1);
+        prop_assert!(forged != by_third.print());
+        let forged = Letter::<SignedReport>::parse(&forged).expect("a letter");
+        prop_assert_eq!(opens(&forged, &bo_key), None);
 
         // The signature of this report under another report.
         let other = Report { both: report.more.clone(), more: report.both.clone() };
@@ -427,7 +438,7 @@ proptest! {
             };
             let changed = sent.print().replacen(&inner(&report), &inner(&other), 1);
             let changed = Letter::<SignedReport>::parse(&changed).expect("a letter");
-            prop_assert_eq!(opens(&changed.report, &ada_key, &bo_key), None);
+            prop_assert_eq!(opens(&changed, &bo_key), None);
         }
     }
 

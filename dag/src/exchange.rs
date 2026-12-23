@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use crate::dag::{read_canonical, Dag, Reach};
 use crate::sign::Secret;
-use prodrome_data::event::Hash;
+use prodrome_data::event::{canonical_envelope, Hash};
 use prodrome_data::literal::codec::{Literal, Record};
 use prodrome_data::literal::{print_literal, ProdromeError, Table};
 use prodrome_data::schema::Schema;
@@ -33,15 +33,6 @@ impl Report {
     pub fn names(&self) -> impl Iterator<Item = &Hash> {
         self.both.iter().chain(&self.more)
     }
-
-    /// This report with a signature by `secret`, for the holder of `reader`.
-    #[must_use]
-    pub fn sign(self, secret: &Secret, reader: &PublicKey) -> SignedReport {
-        SignedReport {
-            signature: secret.sign_report(reader, &print_literal(&self.to_value())),
-            report: self,
-        }
-    }
 }
 
 /// A report that only [`SignedReport::open`] gives, because anyone who can
@@ -50,26 +41,30 @@ impl Report {
 #[literal(crate = prodrome_data)]
 pub struct SignedReport {
     report: Report,
+    key: PublicKey,
     signature: Signature,
 }
 
 impl SignedReport {
-    /// The report, where the holder of `writer` signed it for `reader`.
+    /// The report, and the key that signed it for `reader`. A caller gives
+    /// the report to the [`Peer`] of that key's holder, and to no other.
     ///
     /// # Errors
     ///
-    /// The signature is not one by `writer` of this report for `reader`.
-    pub fn open(self, writer: &PublicKey, reader: &PublicKey) -> Result<Report, ProdromeError> {
+    /// The signature is not one by the stated key of this report for
+    /// `reader`.
+    pub fn open(self, reader: &PublicKey) -> Result<(PublicKey, Report), ProdromeError> {
         let print = print_literal(&self.report.to_value());
         let said = Said::Report {
             reader,
             print: &print,
         };
-        if writer.verifies_said(&said, &self.signature) {
-            Ok(self.report)
+        if self.key.verifies_said(&said, &self.signature) {
+            Ok((self.key, self.report))
         } else {
             Err(ProdromeError::invalid(format!(
-                "{writer} did not sign this report for {reader}"
+                "{} did not sign this report for {reader}",
+                self.key
             )))
         }
     }
@@ -85,6 +80,24 @@ pub struct Letter<R = Report> {
     /// The prints, each after the objects that it rests on.
     /// [`Dag::from_texts`] reads them.
     pub prints: Vec<String>,
+}
+
+impl Letter {
+    /// This letter with its report signed by `secret`, for the holder of
+    /// `reader`. The prints need no signature of the letter: an object that
+    /// is signed has its own.
+    #[must_use]
+    pub fn sign(self, secret: &Secret, reader: &PublicKey) -> Letter<SignedReport> {
+        let signature = secret.sign_report(reader, &print_literal(&self.report.to_value()));
+        Letter {
+            report: SignedReport {
+                report: self.report,
+                key: secret.public(),
+                signature,
+            },
+            prints: self.prints,
+        }
+    }
 }
 
 /// The constructors of a letter's print.
@@ -151,40 +164,35 @@ impl Peer {
     pub fn tell<E: Schema>(
         &self,
         mine: &Dag<E>,
-        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
         limit: usize,
     ) -> Result<Option<Letter>, ProdromeError> {
         let owed = match &self.last {
             Last::Unheard => true,
             Last::Said(report) => !answered(mine, report)?,
         };
-        owed.then(|| self.letter(mine, print_of, limit)).transpose()
+        owed.then(|| self.letter(mine, limit)).transpose()
     }
 
     /// The letter for the other holder as it stands, owed or not.
     ///
-    /// The letter carries prints from `print_of`, up to `limit` bytes of
-    /// them in total, and at least one where the other lacks an object. The
+    /// The letter carries prints of objects, up to `limit` bytes in total, and at least one where the other lacks an object. The
     /// other's next report asks for the rest. A caller can remove prints
     /// from the letter, and the report stays true.
     ///
     /// # Errors
     ///
-    /// The errors of [`Dag::linearise`], and an object of the letter for
-    /// which `print_of` gives no text.
-    pub fn letter<E: Schema>(
-        &self,
-        mine: &Dag<E>,
-        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
-        limit: usize,
-    ) -> Result<Letter, ProdromeError> {
+    /// The errors of [`Dag::linearise`], and an object of the letter that is
+    /// held under a name that is not the hash of its canonical print (the
+    /// finding `uncanonical`): no other holder takes such an object from a
+    /// text.
+    pub fn letter<E: Schema>(&self, mine: &Dag<E>, limit: usize) -> Result<Letter, ProdromeError> {
         let (known, lack) = match &self.last {
             // The names of an earlier run say what to send, and are no
             // report to answer.
             Last::Unheard => (mine.reach()?, mine.lack(&self.reached)?),
             Last::Said(report) => (under(mine, report.names())?, mine.lack(report.names())?),
         };
-        let (sent, prints) = batch(&lack.objects, print_of, limit)?;
+        let (sent, prints) = batch(mine, &lack.objects, limit)?;
         let both = known.tips();
         let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
         Ok(Letter {
@@ -219,6 +227,14 @@ impl Peer {
     }
 }
 
+/// Adds names that [`Peer::hear`] gave to another program of this holder.
+/// The last report stays.
+impl Extend<Hash> for Peer {
+    fn extend<I: IntoIterator<Item = Hash>>(&mut self, reached: I) {
+        self.reached.extend(reached);
+    }
+}
+
 /// The objects of `mine` that are in `names` or beneath one of them.
 fn under<'d, 'n, E: Schema>(
     mine: &'d Dag<E>,
@@ -249,16 +265,20 @@ fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeE
 
 /// The first of `objects` whose prints fit in `limit` bytes, and at least
 /// one, with the prints.
-fn batch<'d>(
+fn batch<'d, E: Schema>(
+    mine: &Dag<E>,
     objects: &[&'d Hash],
-    print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
     limit: usize,
 ) -> Result<(Vec<&'d Hash>, Vec<String>), ProdromeError> {
     let (mut sent, mut prints, mut bytes) = (Vec::new(), Vec::new(), 0_usize);
     for &name in objects {
-        let print = print_of(name)
-            .and_then(|print| String::from_utf8(print).ok())
-            .ok_or_else(|| ProdromeError::invalid(format!("object {name} has no print to send")))?;
+        let print = mine
+            .get(name)
+            .map(canonical_envelope)
+            .filter(|print| Hash::of_bytes(print.as_bytes()) == *name)
+            .ok_or_else(|| {
+                ProdromeError::invalid(format!("object {name} is not held in its canonical print"))
+            })?;
         bytes = bytes.saturating_add(print.len());
         if bytes > limit && !sent.is_empty() {
             break;
