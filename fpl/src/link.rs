@@ -168,6 +168,21 @@ impl<T> Linked<T> {
 }
 
 impl Linked {
+    /// The link as one term, a function of the whole time axis: at each
+    /// instant it reads what the standing there reads. A loop reads `∅`, and
+    /// so does an instant at which the node does not link. A link of one
+    /// `Term` stretch gives the term of that stretch.
+    ///
+    /// Law 263: `whole` read at any instant equals the standing there.
+    #[must_use]
+    pub fn whole(&self) -> Closed {
+        piecewise(
+            self.0
+                .clone()
+                .map(|standing| standing.as_term().unwrap_or_else(|_| absent())),
+        )
+    }
+
     /// The schedule from `from` until `until` (for ever where `None`) as one
     /// term: a loop reads `∅`, and an unknown node blocks the term.
     fn term_over(&self, from: Instant, until: Option<Instant>) -> Resolved {

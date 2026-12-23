@@ -12,9 +12,9 @@
 //!
 //! Each todo that is not a group is a situation. A todo that is not open
 //! reads 1, as the price of a resolved todo is a flat 1.0 in the fold. An
-//! open todo starts from the reading of its function at the instant of the
-//! reading, and an open todo whose function does not link at that instant is
-//! not counted in the tree. The effects of the todos then move the levels
+//! open todo has its function over the whole time axis as its course, which
+//! reads `∅` where the todo is on a loop. An open todo whose function does not
+//! link at the instant of the reading is not counted in the tree. The effects of the todos then move the levels
 //! (SPEC §7.6). An open todo that moves a todo has a price. The reader
 //! chooses which todos other todos move, and each open todo outside that set
 //! also raises itself.
@@ -440,7 +440,8 @@ impl Plan {
     /// The price of the open todo `at` under the objective. A low price
     /// means that the todo is urgent. The todo has none where the plan has
     /// no objective, where the todo is not open, and where its function
-    /// does not link.
+    /// does not link at the instant of the reading. A todo on a loop has a
+    /// price.
     #[must_use]
     pub fn price(&self, at: &Located) -> Option<f64> {
         self.prices.get(at).copied()

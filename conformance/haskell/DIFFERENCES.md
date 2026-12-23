@@ -29,7 +29,8 @@ fails when another row disagrees or when a listed row agrees.
 
 The entries below come from the comparison with the command line on random
 stores (`compare/`). Entry 1 shows there too, at seed 4674. An event in an
-input is written without the fields that have no effect.
+input is written without the fields that have no effect. An entry keeps its
+number when another entry is removed.
 
 ## 2. Numbers that only the command line refuses
 
@@ -44,16 +45,6 @@ input is written without the fields that have no effect.
   decides whether a stored object is an object. The generator stays inside the
   bounds, so no seed shows this entry. An argument of a call can reach such a
   field, so the generator keeps the arguments inside the bounds too.
-
-## 3. The price of a todo on a loop
-
-- **Input** (seed 50): `SpecRevised(b, Ref(b))`, and a group `c` over `b`.
-- **The command line:** `b` has no price, and its level stands in the list.
-- **This program:** `b` has the price 1.
-- **The SPEC:** §7.2 says that a todo on a loop reads `∅`, and that this is not
-  the same as a todo that does not link. §7.6 removes only the second kind from
-  the plan.
-- **Judgement:** the text is unclear (question 43). It supports the price 1.
 
 ## 4. A group that names one todo twice
 
@@ -85,24 +76,6 @@ input is written without the fields that have no effect.
 - **The SPEC:** §3 states the rule for each event, and does not limit it to the
   history.
 - **Judgement:** the text is unclear (question 7).
-
-## 7. A loop that exists at another time
-
-- **Input** (seed 2065): `a = Mean((Member(0.5, Ref(d)),), p=0.0)`, `d = Ref(b)`,
-  `b = Piecewise(head=Ref(a), (Flat(0.5) from 2026-01-01, Flat(0.0) from
-  2026-01-02))`, asked at 2026-01-01.
-- **The command line:** the price of `d` is 0.5000000000000002, which is the price
-  if `b` kept its reading of today.
-- **This program:** the price of `d` is 0.03272517929619147. The command line gives
-  this number too, when the head of `b` is `Flat(0.5)` or `Absent()`.
-- **The SPEC:** §7.6 defines the value of a plan by the readings of the root on
-  seven days from the instant of the question. The head of `b` holds only before
-  all of them, so it cannot change the price.
-- **Also in a level** (seed 25207): `a = Piecewise(head=Flat(0.5), (Ref(a) from
-  2026-01-01, Decay(0.5, 0.5, 2026-01-01, 1 day, start_date=2026-01-02) from
-  2026-01-02))`, asked at 2026-01-02. The command line gives the level 1.0, and
-  this program 0.5. With `Absent()` in place of `Ref(a)` both give 0.5.
-- **Judgement:** the Rust is wrong.
 
 ## 8. The order of the printed list
 

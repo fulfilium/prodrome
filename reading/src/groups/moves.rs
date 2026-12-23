@@ -8,11 +8,11 @@ use prodrome_data::instant::{instant_of, FplError};
 use prodrome_fpl::fpl::{Instant, Prodrome, Standing};
 use prodrome_fpl::plan::{self as kernel, Action, Anchors, Course, Fulfillment};
 use prodrome_term::fpl::Outcome;
-use prodrome_term::term::{Closed, KernelF};
+use prodrome_term::term::{Closed, KernelF, TermF};
 use prodrome_todo::event::{Effects, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 
-use super::{key_of, located, Groups, Located};
+use super::{in_force, key_of, located, Groups, Located};
 use crate::view::Entry;
 
 /// The todos that the effects in force of the open todos move. An action
@@ -75,11 +75,14 @@ pub(super) struct State {
 /// `entries`, with the groups `groups`, read at `now`.
 ///
 /// One rule holds for each todo that is not a group. The todo is a
-/// situation: an open todo with its function as its course, and any other
-/// todo with the level 1. No action of the state moves a todo that is not
-/// open, so such a todo reads 1 at every instant of a plan. The latest judgment
-/// of the situation is the latest instant of the writes in force of its spec
-/// register, and the instant from which the todo exists where it has none.
+/// situation: an open todo with its function over the whole time axis as its
+/// course ([`prodrome_fpl::link::Linked::whole`]), and any other todo with the
+/// level 1. An open todo that does not link at `now` is no situation. A todo
+/// that is on a loop at `now` is one, and its course reads `∅` there. No action
+/// of the state moves a todo that is not open, so such a todo reads 1 at every
+/// instant of a plan. The latest judgment of the situation is the latest
+/// instant of the writes in force of its spec register, and the instant from
+/// which the todo exists where it has none.
 ///
 /// The todo is an action where a candidate of its effects in force moves a
 /// todo. An open todo that `moves` does not hold also raises itself to 1, so
@@ -119,13 +122,10 @@ pub(super) fn state<P: Payload>(
             .judged
             .insert(key.clone(), instant_of(*judged.unwrap_or(&entry.begun)));
         let outcome = settlement(entry);
-        let function = match entry.linked().at(now) {
-            Standing::Term(closed) => Some(closed),
-            Standing::OnLoop | Standing::Unknown(_) => None,
-        };
-        let course = match outcome {
-            Some(_) => Some(kernel::progress(1.0)?),
-            None => function.map(course),
+        let course = match (outcome, entry.linked().at(now)) {
+            (Some(_), _) => Some(kernel::progress(1.0)?),
+            (None, Standing::Term(_) | Standing::OnLoop) => Some(course(entry.linked().whole())),
+            (None, Standing::Unknown(_)) => None,
         };
         let own = course
             .as_ref()
@@ -133,7 +133,7 @@ pub(super) fn state<P: Payload>(
         let acts = |effects: &Effects| action_of(effects, &at.0, &settled);
         let mut candidates = candidates(&entry.reading.effects, acts, &key, own)?.into_iter();
         let first = candidates.next();
-        let fulfillment = fulfillment(outcome, function, first.as_ref());
+        let fulfillment = fulfillment(entry, first.as_ref(), now);
         if let Some(first) = first {
             if fulfillment.is_some() {
                 actions.push((key.clone(), first));
@@ -194,33 +194,54 @@ fn candidates(
     }
 }
 
-/// The fulfillment of a todo with the function `function` in force, the
-/// settlement `outcome` and the action `action`, or `None` where the todo
-/// does not act. An open todo with no action has one too, because the writer
-/// of its first link reads it.
+/// The fulfillment of the todo of `entry` with the action `action`, or `None`
+/// where the todo does not act. An open todo with no action has one too,
+/// because the writer of its first link reads it ([`pending`]).
 ///
-/// An open todo recurs where its function is a `Recur`, and is done once
-/// otherwise. A completed todo was done at its completion. A todo that was
-/// cancelled after its deadline did not meet the deadline, and a todo that
-/// was cancelled before it does not act.
-fn fulfillment(
-    outcome: Option<&Outcome>,
-    function: Option<&Closed>,
+/// A completed todo was done at its completion. A todo that was cancelled
+/// after its deadline did not meet the deadline, and a todo that was cancelled
+/// before it does not act.
+fn fulfillment<P: Payload>(
+    entry: &Entry<TodoEvent<P>>,
     action: Option<&Action>,
+    now: Instant,
 ) -> Option<Fulfillment> {
-    match (outcome, action) {
+    match (settlement(entry), action) {
         (Some(Outcome::Completed(at)), _) => Some(Fulfillment::Done { at: *at }),
         (Some(Outcome::Cancelled(at)), Some(Action::Due { deadline, .. })) => {
             (deadline < at).then_some(Fulfillment::Once)
         }
         (Some(Outcome::Cancelled(_)), Some(Action::Open(_)) | None) => None,
-        (None, _) => Some(match function.map(|closed| (closed, closed.out())) {
-            Some((closed, KernelF::Recur { todo, .. })) => Fulfillment::Recurring {
-                todo: todo.clone(),
-                term: closed.clone(),
-            },
-            Some(_) | None => Fulfillment::Once,
-        }),
+        (None, _) => Some(pending(entry, now)),
+    }
+}
+
+/// The fulfillment of the open todo of `entry`. The todo recurs where its
+/// function at `now` is a `Recur`, and is done once otherwise. A todo that is
+/// on a loop at `now` has no term there, so the piece in force of the function
+/// that its writer gave says whether it recurs. The term of a todo that
+/// recurs is its link over the whole time axis, as its course is.
+fn pending<P: Payload>(entry: &Entry<TodoEvent<P>>, now: Instant) -> Fulfillment {
+    let recurs = match entry.linked().at(now) {
+        Standing::Term(closed) => passes(closed.out()),
+        Standing::OnLoop => match in_force(entry.spec(), now).out() {
+            TermF::Kernel(kernel) => passes(kernel),
+            TermF::Ref { .. } | TermF::Call { .. } => None,
+        },
+        Standing::Unknown(_) => None,
+    };
+    recurs.map_or(Fulfillment::Once, |todo| Fulfillment::Recurring {
+        todo: todo.clone(),
+        term: entry.linked().whole(),
+    })
+}
+
+/// The todo whose passes a `Recur` reads.
+fn passes<A>(term: &KernelF<A>) -> Option<&String> {
+    if let KernelF::Recur { todo, .. } = term {
+        Some(todo)
+    } else {
+        None
     }
 }
 
@@ -249,13 +270,11 @@ fn action_of(effects: &Effects, store: &Prodrome, settled: &BTreeSet<kernel::Key
 
 /// A decay is missed after its end date, as `plan::due` builds it. Every
 /// other function is ongoing at every instant.
-fn course(closed: &Closed) -> Course {
-    if let KernelF::Decay { end_date, .. } = closed.out() {
-        Course::Missable {
-            term: closed.clone(),
-            deadline: *end_date,
-        }
+fn course(term: Closed) -> Course {
+    if let KernelF::Decay { end_date, .. } = term.out() {
+        let deadline = *end_date;
+        Course::Missable { term, deadline }
     } else {
-        Course::Open(closed.clone())
+        Course::Open(term)
     }
 }

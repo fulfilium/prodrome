@@ -25,7 +25,7 @@ import qualified Form
 import Generate
 import Goals hiding (reading)
 import Json
-import Link (Lack (..), loopPath)
+import Link (Lack (..))
 import Literal
 import Object
 import Plan (Objective (tree), level)
@@ -48,7 +48,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (3, 50), (4, 5088), (5, 5768), (6, 5093), (7, 2065)]
+seeds = [(1, 4674), (4, 5088), (5, 5768), (6, 5093)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -92,14 +92,9 @@ against prodrome directory s = do
     -- whether the store holds its case.
     known =
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
-      , (3, ["price", "level"], loops (asked s))
       , (4, ["price", "level"], or [ns /= nub ns | Group ms _ <- M.elems (groups plan), let ns = [n | (_, _, n) <- ms]])
       , (5, ["conflicts"], any (any (isEntry . fst) . conflicting) rows)
-      , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
-      , (7, ["price", "level"], any loops (0 : instants)) ]
-    instants = [t | o <- M.elems dag, t <- timesIn (Form.write object o)]
-    timesIn = \case DateTime t -> [t]; Tuple xs -> concatMap timesIn xs; Apply _ xs -> concatMap (timesIn . snd) xs; _ -> []
-    loops t = or [isJust (loopPath stores (node e) t) | e <- rows]
+      , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"]) ]
     emptied e = or [True | Say _ (About _ (Authored { todo = x, subtodos = _ : _ })) <- acts s, x == snd (node e)]
       && absent `elem` parts (function e)
     parts t = t : case layer t of

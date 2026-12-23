@@ -3226,8 +3226,13 @@ So a judgment and a link write registers of different entities, and they
 commute (law 246).
 
 Each todo that is not a group is a situation. An open todo has its function
-as its course, and it is not counted in the tree where that function does not
-link. A todo that is not open reads 1 at every instant of a plan. The moves of
+as its course: the course is the link of the todo (§7.2) over the whole time
+axis, and not only the term in force at the instant of the plan (law 263). An
+open todo that is on a loop at the instant of the plan is a situation that
+reads `∅` there, so it stays in the plan and it has a price. At any other
+instant of the plan where the todo does not link, its course reads `∅` too. An
+open todo that does not link at the instant of the plan is not counted in the
+tree. A todo that is not open reads 1 at every instant of a plan. The moves of
 an action that name such a todo are left out of the state that the plan
 values, so no work, no missed deadline and no cost moves a completed or a
 cancelled goal, and no action gains through it (law 248). The other moves of
@@ -3248,8 +3253,10 @@ where it has no effects, it is the deadline of its course. So a store with no
 effects is the tree of todos above. The settlement of a todo decides the
 fulfillment of its action:
 
-- an open todo whose function is a `Recur` recurs. It meets a deadline only
-  by a pass of the plan. Any other open todo is done once;
+- an open todo whose function at the instant of the plan is a `Recur` recurs.
+  Where the todo is on a loop at that instant, the piece in force of its own
+  function decides. The todo meets a deadline only by a pass of the plan. Any
+  other open todo is done once;
 - a completed todo was done at the instant of its completion. So the goal
   gets the gain with no write on the goal, until its next judgment.
   Where the completion is after the deadline, the todo missed the deadline;
@@ -3336,7 +3343,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257 and 262.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 263.
 
 ## 8. Types an implementation must have
 
@@ -6534,6 +6541,14 @@ change to the wanted order.
     and only certain moves. The price of the todo is then the mean of the first
     series over the days of the plan, divided by the mean of the second.
     `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
+
+263. **A plan reads the link of a todo at every instant.** Take an open todo
+    that links or is on a loop at the instant of the plan. At each instant, its
+    course (§7.6) reads what the standing of the todo reads there (§7.2): the
+    value of the term, and `∅` on a loop or where the todo does not link. A
+    course with a deadline reads its value at the deadline from then on.
+    `course_laws.rs::law_263_a_plan_reads_the_link_of_a_todo_at_every_instant`,
+    `link_laws.rs::law_263_the_whole_link_reads_the_standing_at_every_instant`.
 
 ## 10. Non-goals
 

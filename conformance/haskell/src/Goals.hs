@@ -2,11 +2,11 @@
 -- todos of some prodromes state.
 module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
 
-import Data.List (insertBy)
+import Data.List (insertBy, sortOn)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Ord (comparing)
+import Data.Ord (Down (..), comparing)
 import qualified Data.Set as S
 import Data.Text (Text)
 
@@ -67,11 +67,12 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
       | otherwise = (\how -> [Action (keeping (\s -> M.member (g, s) (M.intersection open alone)) f) how | f <- does]) <$> settled
       where
         does = (if M.member n (M.intersection open alone) && S.notMember n moved then map (raising x (functionOf n)) else id) (stated M.! n)
-        settled = case outcome row of
+        settled = case sortOn (Down . fst) [(t, o) | o <- outcome row, t <- settledAt o] of
           _ | M.member n open -> Just (if recurs (inForce n) then Recurs (\pass -> readAt (tended n pass) n) else Pending)
-          Done t : _ -> Just (DoneAt t)
-          Dropped t : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
+          (_, Done t) : _ -> Just (DoneAt t)
+          (_, Dropped t) : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
           _ -> Nothing
+        settledAt = \case Done t -> [t]; Dropped t -> [t]; StillOpen -> []
     recurs t = case layer t of Recur {} -> True; _ -> False
 
     -- The stores in which someone tends a todo once more.

@@ -1,0 +1,1 @@
+Genesis(label='', nonce='45ba6ae5c5766db22bcdb8c63006284e')

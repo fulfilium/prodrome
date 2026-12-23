@@ -19,6 +19,7 @@ mod change_vectors;
 mod climb;
 mod codec;
 mod conformance_view;
+mod course_laws;
 mod dag;
 mod dag_steps;
 mod declared;

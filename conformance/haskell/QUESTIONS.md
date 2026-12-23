@@ -173,8 +173,8 @@ run for the comparison after the choice was made.
     is not a group". So a move on it counts. The command line agrees. A todo
     that no event names is no situation.
 43. **"Does not link".** An open todo that does not link has no level. The phrase
-    could include a todo on a loop. This program says no, because section 7.2
-    gives a loop the reading `∅` (`DIFFERENCES.md`, entry 3).
+    could include a todo on a loop. The text answers: section 7.6 says that a
+    todo on a loop reads `∅`, stays in the plan and has a price.
 44. **An open todo that does not link, and that moves other todos.** It could
     leave the plan, or stay an action. This program keeps the action, and removes
     only the move of the todo on itself. The command line agrees.
