@@ -8,7 +8,9 @@ record. Its *print* is its exact text, and its *name* is the SHA-256 hash of
 that text. An object names its *parents*, the objects it rests on. The *tips*
 of a set are the objects that no other object of the set rests on. A *root
 key* is a public key that a reader trusts to say which keys belong to which
-writers.
+writers. A *husk* is what is left of an object after its keeper erased the
+sealed parts of its content (SPEC section 3). It keeps the name of the whole
+object, so its text does not hash to its name.
 
 ## The problem
 
@@ -32,10 +34,12 @@ chat", and the two people `ada` and `bo`.
   person's word binds.
 - The chat's first transport is a small relay that stores sealed messages
   which it cannot read.
+- A side sends a stranger only what the stranger can check: the objects that are
+  whole and that rest on no husk. It names the rest beside them.
 - Two small changes to the page's exports make the chat safe and keep its
   messages small. A third change serves a native program, when one needs it.
 
-We wrote the exchange and the reading of the chat in 40 lines of JavaScript,
+We wrote the exchange and the reading of the chat in 53 lines of JavaScript,
 and we ran them against the page module that this repository builds. The
 section "The chat's own code" shows the lines.
 
@@ -59,11 +63,52 @@ Together they give the statement that this design uses:
 
 > Let `S` be the prints that a side holds, and let `P₁ … Pₙ` be the parts that
 > arrive, in any order, with repeats, and with prints that are no objects. The
-> side reads the largest closed set in `S ∪ P₁ ∪ … ∪ Pₙ`. When every print of
-> the other side has arrived at least once, that set is the join.
+> side reads the largest closed set in `S ∪ P₁ ∪ … ∪ Pₙ`. When `S` is closed,
+> and the parts together hold each print of the other side's *sendable part*
+> and no other object, that set is `S` joined with that part. When the other
+> side holds no husk, its sendable part is all that it holds, and the set is
+> the join of the two stores.
 
 So a transport needs no order, may repeat, and may stop anywhere. It can be a
 cable, a relay, a file on a stick, or a picture of a code.
+
+### What a side sends when it holds a husk
+
+A stranger computes the name of each text that arrives. The text of a husk
+gives another name, so a stranger cannot take a husk, or anything that rests on
+it. Only a replica that reads its own keeper takes one (`Sender::Keeper`).
+
+The *sendable part* of a store is the set of its objects that are whole and
+whose ancestors are all whole. It is closed under parents. It is also exactly
+the set that a stranger reads from the store's texts (law 44), so a side that
+sends it sends everything that can arrive, and nothing that cannot. We call the
+other objects of the store *unsendable*: the husks, and each object that rests
+on one.
+
+A side sends its sendable part, and names its unsendable objects beside it.
+When ada holds `A` and bo holds `B`, and `G` gives the sendable part, ada ends
+with `A ∪ G(B)` and bo ends with `B ∪ G(A)`. The two sets can differ, because
+an erasure is local. A name that a side holds already keeps its print, so a
+husk never takes the place of a whole object, and a whole object that arrives
+does not restore what the side erased (law 73).
+
+The names of the unsendable objects are needed for two reasons:
+
+- *The exchange must end.* Suppose that ada erased a part of an object that bo
+  holds whole. If ada does not say that she holds that name, bo sends the
+  object again after each message, and ada ignores it each time. When each side
+  has such an object, the two sides answer each other without end.
+- *The person must be told.* Bo's program can say that ada holds objects which
+  will not arrive, because something beneath them was erased.
+
+This has three costs. The list has one name for each object that rests on a
+husk, and not only one for each husk. Those objects never reach bo from ada,
+even when their own text is whole. And bo learns their names: a person who
+guesses the exact text of an object can check the guess against its name.
+
+We also considered an exchange that is defined only for stores with no husk,
+where the function refuses the others. We rejected it, because one erasure
+would then stop a program from sending anything more.
 
 ### What a transport is not trusted for
 
@@ -82,12 +127,16 @@ She cannot tell whether bo is away, or whether the relay withholds them.
 
 ### What is left for the library to define
 
-Two functions are left, and both exist:
+Two functions are left. For a store with no husk, both exist:
 
-- `hold(mine)`: the tips of what this side holds. On a page this is `tips`.
-  In Rust it is `Replica::tips`.
-- `lack(mine, theirs)`: the prints of `mine` that are not beneath a name in
-  `theirs`. On a page this is `since`. In Rust it is `Since::Tips`.
+- `hold(mine)`: the names that cover what this side holds. They are the tips of
+  the sendable part, and the name of each unsendable object. With no husk, they
+  are the tips of the store: `tips` on a page, and `Replica::tips` in Rust.
+- `lack(mine, theirs)`: the prints of the sendable part of `mine` that are not
+  beneath a name in `theirs`. With no husk, this is `since` on a page, and
+  `Since::Tips` in Rust. With a husk, both of these answer the unsendable
+  objects too, which is right only for a replica that reads its own keeper
+  (law 74). Stage 1 changes `since` on the page.
 
 `lack` is antitone in `theirs`: when the other side holds more, there is less
 to send. This makes every mistake about `theirs` safe in one direction. An old
@@ -97,22 +146,44 @@ over a tip that this side does not hold, so an unknown name removes nothing
 from the answer.
 
 A name in `hold` speaks for everything beneath it. `hold` must therefore name
-only the tips of the closed part of what a side holds. The page's `tips` does
+only objects of the closed part of what a side holds. The page's `tips` does
 that: it reads the largest closed set and reports the rest as `excluded`. So a
 side that waits for a parent does not claim the object above the gap, and the
 other side sends the parent again.
 
-An exchange needs one form of message, with both values in it:
+The tips of the *whole* store are not enough when it holds a husk. Bo does not
+have ada's husk, so he passes over a tip that is a husk or that rests on one.
+He then learns nothing about the objects beneath it, and sends them again after
+each message.
+
+An exchange needs one form of message, with these values in it:
 
 ```text
-{ hold: [name, …], prints: [text, …] }
+{ hold: [name, …], unsendable: [name, …], prints: [text, …] }
 ```
+
+`hold` lists the tips of the sendable part. `unsendable` lists the other names,
+and it is empty when the sender holds no husk. The receiver takes the two lists
+together as `theirs`.
 
 One form is enough, because each message is a report, a request and an answer
 at once. A side sends a message when it opens, when it writes, and when a
 message that it heard gave it news. "News" means that the message added a
-print, or that its `hold` shows that the sender lacks something. Two sides that
-hold the same set have no news, so the exchange ends.
+print, or that its names show that the sender lacks something. When each side
+holds the sendable part of the other, neither side has news, so the exchange
+ends: each object that a side could send is beneath a name that the other side
+listed. A side always reaches this state when the messages arrive, because its
+set only grows. Two sides with the same set and no husk are one case of it.
+
+A message comes from a stranger, and so do its two lists of names. The program
+reads the whole message once, where it opens it. A message in which `hold` or
+`unsendable` is not a list of names, or `prints` is not a list of texts, is not
+heard: it changes neither what the side holds nor what it knows of the other
+side. Without this check, one bad `hold` makes `since` refuse, and the side can
+answer nothing until a good message arrives. A text must also be well-formed
+Unicode. Our trial found that the page's constructor refuses a whole list in
+which one text has half of a surrogate pair, so a program that kept such a text
+could never open its store again.
 
 The message holds texts, and it holds no name for them. The receiver computes
 each name. A name that a stranger states beside a text is a claim that every
@@ -177,8 +248,12 @@ The shape is: one set of objects, and one reading for each root.
 
 ```text
 said(objects, root) = the readings of objects under Proven with roots = {root}
-talk(objects)       = said(objects, ada's root) and said(objects, bo's root), by time
+talk(objects)       = said(objects, ada's root) and said(objects, bo's root), in one order
 ```
+
+The order is by time, then by the name of the object, then by the root. Both
+sides hold these three values, so they show two messages of one time in the
+same order.
 
 The chat labels a message with the *root* that it was read under. It does not
 use the `actor` field, which a writer chooses freely.
@@ -413,6 +488,8 @@ times are of one run on generated data, on the machine that ran the trial.
 | **A flood** of objects that verify and mean nothing. | `Proven` keeps them out of every confirmed reading. A stranger cannot open the envelope (section 4). | The library limits neither the number nor the total size. 10,000 such objects took 0.15 s to open and changed no reading. They made `hold` 670 KB, because each one is a tip. |
 | **A withheld object.** | *Page:* the object and what rests on it wait in `excluded`, and all else reads (law 44). In our trial, 1 of 14 objects waited. *Native, a store on disk:* `EventStore::admit` judges each unit alone and answers `Missing` (`store/src/store/admit.rs:84`). *Native, `receive`:* the whole call is refused and nothing is taken (`store/src/store/memory.rs:611`). | A native replica in memory has no call that takes the rest. Stage 3 is for it. A message that nothing rests on can be missing without a sign. |
 | **A very large print.** | The depth of a print is at most 128 (`MAX_DEPTH`, `data/src/literal.rs:680`). | Its length. A print of 10 MB took 0.17 s to open. The application limits the bytes of a message before it parses it. |
+| **A message that is no message**, such as one whose `hold` is not a list of names. | The program reads the message once, where it opens it, and does not hear a bad one (section 1). | Nothing more is needed. |
+| **An erased object** on one side. | The side sends its sendable part and names the rest, so the exchange ends (section 1). | The number of names in `unsendable`. |
 | **A second genesis** from the peer. | An append that names no genesis is refused when a replica holds two. The chat names its genesis in each append. | Nothing more is needed. |
 
 Two of these need a rule in the chat:
@@ -435,7 +512,8 @@ result of a join depend on the order in which the parts arrive.
 
 These lines are the exchange, the writing and the reading of the chat. They
 use the interface after stage 1: the constructor takes texts, and `since`
-answers `{hash, text}`, as `append` and `sign` do today.
+answers `hold`, `unsendable` and the objects as `{hash, text}`, the form that
+`append` and `sign` answer today.
 
 ```js
 const CHAT =
@@ -449,16 +527,27 @@ const texts = objects => objects.map(object => object.text);
 const tips = mine => JSON.parse(open(mine).tips()).tips;
 const quoted = text => "'" + text.replace(/[\\']/g, c => "\\" + c).replace(/\n/g, "\\n") + "'";
 
-// Exchange. A side is { mine: the prints it holds, theirs: the tips the other last named }.
-const tell = ({ mine, theirs }) => {
-  const prints = texts(JSON.parse(open(mine).since(JSON.stringify(theirs))).since);
-  return { hold: tips(mine), prints };
+// Exchange. A side is { mine: the prints it holds, theirs: the names the other last listed }.
+const isName = x => typeof x === "string" && /^[0-9a-f]{64}$/.test(x);
+const isPrint = x => typeof x === "string" && x.isWellFormed();
+const areAll = (is, x) => Array.isArray(x) && x.every(is);
+const opened = text => {
+  try {
+    const { hold, unsendable, prints } = JSON.parse(text);
+    return areAll(isName, hold) && areAll(isName, unsendable) && areAll(isPrint, prints)
+      ? [{ hold, unsendable, prints }] : [];
+  } catch { return []; }
 };
-const hear = ({ mine }, { hold, prints }) => ({ mine: new Set([...mine, ...prints]), theirs: hold });
-const turn = (side, message) => {
-  const next = hear(side, message), answer = tell(next);
+const tell = ({ mine, theirs }) => {
+  const { hold, unsendable, since } = JSON.parse(open(mine).since(JSON.stringify(theirs)));
+  return { hold, unsendable, prints: texts(since) };
+};
+const hear = ({ mine }, { hold, unsendable, prints }) =>
+  ({ mine: new Set([...mine, ...prints]), theirs: [...hold, ...unsendable] });
+const turn = (side, text) => {
+  const next = opened(text).reduce(hear, side), answer = tell(next);
   const news = next.mine.size > side.mine.size || answer.prints.length > 0;
-  return { side: next, post: news ? [answer] : [] };
+  return { side: next, post: next !== side && news ? [answer] : [] };
 };
 
 // Writing. Each made object joins what the side holds.
@@ -481,15 +570,23 @@ const say = (mine, { genesis, secret, at, text }) => {
 const said = (mine, root) =>
   JSON.parse(open(mine).readings(undefined, JSON.stringify({ untrusted: [], roots: [root] }))).readings
     .filter(({ registers }) => registers.text.length > 0)
-    .map(({ registers }) => ({ root, at: registers.at[0].value, text: registers.text[0].value }));
+    .map(({ registers }) => ({
+      root, name: registers.at[0].hash, at: registers.at[0].value, text: registers.text[0].value }));
+const place = ({ at, name, root }) => [at, name, root].join(" ");
 const talk = (mine, roots) =>
-  roots.flatMap(root => said(mine, root)).sort((a, b) => (a.at < b.at ? -1 : 1));
+  roots.flatMap(root => said(mine, root)).sort((a, b) => (place(a) < place(b) ? -1 : 1));
 ```
 
 A program with a mailbox then does three things. It sends `tell(side)` when it
-opens and after each `say`. For each message that arrives, it takes `turn`,
-keeps `side`, and sends each message in `post`. To show the talk, it calls
+opens and after each `say`, as JSON. For each text that arrives, it takes
+`turn`, keeps `side`, and sends each message in `post`. To show the talk, it calls
 `talk(side.mine, roots)`, where `roots` holds ada's root and bo's root.
+
+The chat's schema has no sealed part, so its stores hold no husk, and a set of
+texts is enough for `mine`. A program that holds husks keeps a map from name to
+print instead. It computes the name of each text that arrives, for example with
+the browser's SHA-256, and ignores a text whose name it holds. It opens its own
+map with `fromKeeper`.
 
 **What we ran.** We gave the lines a class of ten lines that puts stage 1 in
 front of today's module, and we checked:
@@ -502,6 +599,29 @@ front of today's module, and we checked:
   delivers. In each run both sides showed the same talk, and the exchange ended
   after at most 4 messages.
 - The cases in the tables of sections 2 and 5.
+- 25 messages that are no messages, such as a `hold` with a name in upper case
+  and a print with half of a surrogate pair. None is heard, and the next good
+  message is.
+- Two sides that each wrote six messages of one time. Both show one order.
+  With the sort by time alone, their orders differ.
+
+The page module has no schema with sealed parts. We therefore ran the exchange
+with husks as a Rust program, over `Dag` and the test schema of
+`core/tests/schemas/letter.rs`. Each run writes, signs, erases, loses and
+repeats at random. Then both sides open again on a transport that delivers. We
+count a run as endless when it passes 60 messages.
+
+| Endless runs | `since` of today | The sendable part, with the unsendable names left out | This design |
+|---|---|---|---|
+| No husk | 0 of 20,000 | 0 of 20,000 | 0 of 20,000 |
+| A husk on one side | 2,020 of 18,253 | 0 of 18,253 | 0 of 18,253 |
+| A husk on each side | 8,005 of 16,599 | 560 of 16,612 | 0 of 16,606 |
+
+In every run of the last column, each side ended with all that it held before
+the last opening, under its own prints, and with the whole sendable part of the
+other side. The exchange took at most 4 messages. In each of these runs we also
+checked the third law of stage 1, before the last opening and in both
+directions.
 
 **What the sketch shows about the interface.**
 
@@ -523,22 +643,41 @@ in `CHANGELOG.md`. The numbers of the laws are given when each one lands.
 ### Stage 1: a page takes a stranger's prints without names
 
 The stranger's constructors (`new Declared(schema, prints)` and the same for
-each typed schema) take a JSON list of texts, and compute each name. `since`
-answers `{hash, text}` for each object. `fromKeeper` keeps its rows
+each typed schema) take a JSON list of texts, and compute each name.
+
+`since(theirs)` answers what a side tells a stranger who holds `theirs`:
+
+- `hold`: the tips of the sendable part;
+- `unsendable`: the name of each husk, and of each object that rests on one;
+- `since`: the objects of the sendable part that are not beneath a name in
+  `theirs`, each as `{hash, text}`, in causal order;
+- `excluded`, as today.
+
+So `since` changes what it answers for a history with a husk: today it names
+the husk and what rests on it among the objects to send. `Dag::husks` and
+`Dag::above` already give the unsendable part, and one function of the `dag`
+crate computes the three values, so that stage 3 can use it. `tips` does not
+change. For a history with no husk, `hold` is its `tips`.
+
+`fromKeeper` keeps its rows
 `{hash, text, refused}`, because a keeper of record can send a husk (an object
 whose content was dropped), whose name is not the hash of its text, and can
 report what it refused.
 
 It is useful by itself: each page that reads files or messages from outside
-loses the two faults of section 1.
+loses the two faults of section 1, and a page that holds husks can send to a
+stranger.
 
 1. *Meaning.* A stranger's sending is a set of texts.
 2. *Already there.* The name is a function of the text, so the row states it
    twice.
 3. *Law.* For any list of texts, a replica opened on it answers as one opened
    on any reordering of it with repeats. A text that is no object changes no
-   reading. And `since(tips)` of a set, joined to a set with those tips, gives
-   the union.
+   reading. For any two stores `A` and `B`, husks included, the objects that
+   `A` answers to the names that `B` lists (`hold` and `unsendable` together),
+   joined to `B`, give `B` joined with the sendable part of `A`. When `A` holds
+   no husk, that is the union. When `B` already holds that part, the answer has
+   no object.
 4. *By construction.* A stranger cannot state a false name, because there is
    no place for one. A husk from a stranger cannot be believed, for the same
    reason.
@@ -547,7 +686,8 @@ loses the two faults of section 1.
 
 It changes a public call of the page's module, so it needs an entry in
 `docs/UPGRADING.md`: a caller sends `rows.map(row => row.text)`, and a caller
-whose rows hold `refused` uses `fromKeeper`.
+whose rows hold `refused` uses `fromKeeper`. A caller that sends a husk to a
+replica of the same keeper reads its own rows for the names in `unsendable`.
 
 ### Stage 2: a page writes a snapshot
 
@@ -572,7 +712,9 @@ After one snapshot there was 1 tip, and every reading was the same.
 
 An object rests on a snapshot only if its writer names the snapshot, as a
 revocation over the tips does. Messages do not. So a gap beneath a snapshot
-makes the snapshot wait, and no message.
+makes the snapshot wait, and no message. A snapshot over a husk rests on the
+husk, so it is unsendable and does not make `hold` shorter. The stage must say
+this.
 
 ### Stage 3: a native replica takes what it can
 
@@ -580,6 +722,10 @@ We build this stage when a native program is one of the two sides. A call
 takes a set of texts into any `Replica`, takes the largest closed set, and
 answers what waits and why. The store on disk has a near form of it in
 `EventStore::admit`. The stage writes one function for both.
+
+The native side also answers a stranger with its sendable part, by the function
+of stage 1. `Since::Tips` stays as it is, for a replica that reads its own
+keeper and so takes husks (law 74).
 
 1. *Meaning.* The join with the largest closed set in `mine ∪ prints`.
 2. *Already there.* Law 40 defines that set, and `receive` takes a closed one.
@@ -592,7 +738,7 @@ answers what waits and why. The store on disk has a near form of it in
 
 ### What we do not build
 
-- **A type for the message.** It would hold two values that a program builds in
+- **A type for the message.** It would hold three lists that a program builds in
   one line and that the library never looks at.
 - **A policy for two owners**, or an object that names owners (section 2).
 - **A session, a position or a list of peers in the library.** `theirs` is one
