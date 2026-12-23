@@ -46,7 +46,7 @@ for nothing here.
    all of it. The chapter shows why a piece of work closes a *share* of what
    is missing, and why the program does not add points. You link one piece of
    work to one goal.
-3. **A group and its worst member.** A small open-source release has good
+3. **[A group and its worst member](03-a-group-and-its-worst-member.md).** A small open-source release has good
    code, good tests and no instructions. Its average is fine, and nobody can
    use it. The chapter shows why a group is not the sum of its members, and
    how the worst one pulls the whole down. You make one group.
