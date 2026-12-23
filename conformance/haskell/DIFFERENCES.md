@@ -41,15 +41,6 @@ input is written without the fields that have no effect.
   the plan.
 - **Judgement:** the text is unclear (question 43). It supports the price 1.
 
-## 5. A conflict on an entry
-
-- **Input** (seed 5768): two concurrent `EntryRevised` of one entry of one todo.
-- **The command line:** the row has `conflicts` of `{}`.
-- **This program:** `conflicts` holds the entry with its two candidates.
-- **The SPEC:** §6 says that a row shows such a register whole.
-- **Judgement:** the Rust is wrong by the text. A reader of the row sees no sign
-  that two writers disagree.
-
 ## 6. One damaged object hides an early instant everywhere
 
 - **Input** (seed 5093): `Completed(c, 2026-01-02, ada)`, and

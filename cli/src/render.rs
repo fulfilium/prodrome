@@ -6,7 +6,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::{Effects, TodoId};
-use prodrome::fold::Kind;
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
 use prodrome::group::Group;
 use prodrome::groups::{in_force, located, Located, Moved, Plan, Root, Shape};
@@ -606,7 +605,7 @@ pub fn show(
     for (kind, names) in &entry.conflicts {
         field(
             &mut out,
-            &format!("conflict:{}", Kind::as_str(*kind)),
+            &format!("conflict:{kind}"),
             names
                 .iter()
                 .map(|name| name.to_hex())

@@ -894,7 +894,7 @@ pub fn entry_value(
             Value::call(
                 "RowConflict",
                 vec![
-                    ("kind".to_owned(), Value::Str(kind.as_str().to_owned())),
+                    ("kind".to_owned(), Value::Str(kind.to_string())),
                     (
                         "writes".to_owned(),
                         Value::Tuple(

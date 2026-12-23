@@ -46,12 +46,22 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     type Schema = TodoEvent<P>;
 
     fn registers(&self) -> Vec<Kind> {
-        Kind::ALL.to_vec()
+        Kind::FIXED
+            .into_iter()
+            .chain(self.entries.keys().copied().map(Kind::Entry))
+            .collect()
     }
 
     fn join(&mut self, stamp: &'a Stamp<TodoEvent<P>>) {
         for write in Write::of(&stamp.event) {
-            self.route(stamp, write);
+            match write {
+                Write::State(_) => self.join_to(Kind::State, stamp),
+                Write::Spec(_) => self.join_to(Kind::Spec, stamp),
+                Write::Content(_) => self.join_to(Kind::Content, stamp),
+                Write::Effects(_) => self.join_to(Kind::Effects, stamp),
+                Write::Entry(revised) => self.join_to(Kind::Entry(revised.entry.id), stamp),
+                Write::Tend(at) => self.tended.join(at),
+            }
         }
     }
 
@@ -61,6 +71,10 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::Spec => &self.spec,
             Kind::Content => &self.content,
             Kind::Effects => &self.effects,
+            Kind::Entry(id) => self
+                .entries
+                .get(&id)
+                .unwrap_or(const { &Frontier::UNWRITTEN }),
         }
     }
 
@@ -70,6 +84,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::Spec => self.spec.join(stamp),
             Kind::Content => self.content.join(stamp),
             Kind::Effects => self.effects.join(stamp),
+            Kind::Entry(id) => self.entries.entry(id).or_default().join(stamp),
         }
     }
 
@@ -79,6 +94,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::Spec => self.spec.reading::<Spec>(),
             Kind::Content => self.content.reading::<Content>(),
             Kind::Effects => self.effects.reading::<EffectsOf>(),
+            Kind::Entry(_) => self.frontier(kind).reading::<EntryOf>(),
         }
     }
 
@@ -99,21 +115,6 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
 }
 
 impl<'a, P: Payload> Registers<'a, P> {
-    fn route(&mut self, stamp: &'a Stamp<TodoEvent<P>>, write: Write<'a, P>) {
-        match write {
-            Write::State(_) => self.state.join(stamp),
-            Write::Spec(_) => self.spec.join(stamp),
-            Write::Content(_) => self.content.join(stamp),
-            Write::Effects(_) => self.effects.join(stamp),
-            Write::Entry(revised) => self
-                .entries
-                .entry(revised.entry.id)
-                .or_default()
-                .join(stamp),
-            Write::Tend(at) => self.tended.join(at),
-        }
-    }
-
     /// The candidate bindings, `{None}` for an open todo.
     pub fn outcomes(&self) -> Candidates {
         let mut out: Candidates = self
@@ -175,8 +176,7 @@ impl<'a, P: Payload> Registers<'a, P> {
     /// The entries in force: for each entry that a revision wrote, in the
     /// order of the ids, each candidate of its register that leaves it in
     /// force. An entry with a conflict gives each candidate that leaves it
-    /// in force, and a retired entry gives none. [`Registers::entry_conflicts`]
-    /// names the entries with a conflict.
+    /// in force, and a retired entry gives none.
     pub fn entries_in_force(&self) -> Vec<Entry> {
         self.entries
             .values()
@@ -190,17 +190,6 @@ impl<'a, P: Payload> Registers<'a, P> {
                 | Write::Effects(_)
                 | Write::Content(_) => None,
             })
-            .collect()
-    }
-
-    /// Every entry whose register has more than one write in its frontier,
-    /// with the names of those writes, as [`Product::conflicts`] gives for
-    /// the named registers.
-    pub fn entry_conflicts(&self) -> BTreeMap<Hash, Vec<Hash>> {
-        self.entries
-            .iter()
-            .filter(|(_, frontier)| frontier.is_conflict())
-            .map(|(id, frontier)| (*id, frontier.names()))
             .collect()
     }
 
