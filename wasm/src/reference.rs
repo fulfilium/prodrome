@@ -92,7 +92,9 @@ pub(crate) fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
 }
 
 /// The objects, read at [`Kept`], and the nodes of their todo side.
-pub(crate) fn todo_nodes(replica: &Replica<Kept>) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
+pub(crate) fn todo_nodes(
+    replica: &Replica<Kept>,
+) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
     let read = replica.read().and_then(Read::whole).map_err(refused)?;
     let (nodes, _) = Kept::sides(read.nodes.to_vec());
     Ok((read, nodes))

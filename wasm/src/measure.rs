@@ -131,7 +131,7 @@ fn native(question: Question, text: &str, todo: &str) -> (f64, Vec<String>) {
             let at = Datetime::new(2026, 9, 27, 12, 0, 0, 0).expect("an instant");
             let state = prodrome::registers::fold(&nodes);
             let mut lines = Vec::new();
-            for (_, member) in state.prodromes() {
+            for member in state.prodromes().values() {
                 let functions = ok(prodrome::fold::flatten(member, instant_of(at), &policy));
                 for (todo, term) in prodrome::fold::link_specs(&functions, member.keys()) {
                     lines.push(format!("{todo} {}", term.hash().to_hex()));
@@ -167,7 +167,9 @@ fn millis(start: Instant) -> f64 {
 
 /// A value of an answer, or `none` where a row or a knot has no number.
 fn number(value: &Value) -> String {
-    value.as_f64().map_or_else(|| "none".to_owned(), |value| value.to_string())
+    value
+        .as_f64()
+        .map_or_else(|| "none".to_owned(), |value| value.to_string())
 }
 
 // --- the runs ----------------------------------------------------------------
@@ -185,7 +187,9 @@ impl Bench {
 
     fn command(&self, program: Program, question: Question, store: &Path, todo: &str) -> Command {
         let mut command = Command::new("timeout");
-        command.arg(BOUND.to_string()).args(["time", "-f", "%M", "-o"]);
+        command
+            .arg(BOUND.to_string())
+            .args(["time", "-f", "%M", "-o"]);
         command.arg(self.scratch.join("peak"));
         match program {
             Program::RustNative => {
@@ -232,11 +236,11 @@ impl Bench {
         let errors = String::from_utf8_lossy(&output.stderr);
         if !output.status.success() {
             // The line that names the error, or else the last one.
-            let said = errors.lines().filter(|line| !line.trim().is_empty());
+            let mut said = errors.lines().filter(|line| !line.trim().is_empty());
             let why = said
                 .clone()
                 .find(|line| line.to_lowercase().contains("error"))
-                .or_else(|| said.last());
+                .or_else(|| said.next_back());
             return Outcome::Failed(why.unwrap_or("no message").to_owned());
         }
         let read = |name: &str| std::fs::read_to_string(self.scratch.join(name)).expect("written");
@@ -306,7 +310,10 @@ fn agree(a: &[String], b: &[String]) -> bool {
         _ => x == y,
     };
     let (a, b) = (rows(a), rows(b));
-    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| a.0 == b.0 && same(&a.1, &b.1))
+    a.len() == b.len()
+        && a.iter()
+            .zip(&b)
+            .all(|(a, b)| a.0 == b.0 && same(&a.1, &b.1))
 }
 
 // --- the report --------------------------------------------------------------
@@ -326,7 +333,12 @@ fn line_of(command: &mut Command) -> String {
 fn size_row(name: &str, linked: &Path, optimised: &Path) {
     let bytes = |path: &Path| std::fs::metadata(path).expect("a module").len();
     let gzip = said(Command::new("gzip").args(["-9", "-c"]).arg(optimised)).len();
-    let brotli = said(Command::new("brotli").args(["-q", "11", "-c"]).arg(optimised)).len();
+    let brotli = said(
+        Command::new("brotli")
+            .args(["-q", "11", "-c"])
+            .arg(optimised),
+    )
+    .len();
     println!(
         "| {name} | {} | {} | {gzip} | {brotli} |",
         bytes(linked),
@@ -349,10 +361,12 @@ fn sizes(bench: &Bench) {
     ] {
         let linked = bench.file(&format!("haskell/{module}.wasm"));
         let optimised = bench.scratch.join(format!("{module}.opt.wasm"));
-        said(Command::new("wasm-opt")
-            .args(["-Os", "--all-features", "-o"])
-            .arg(&optimised)
-            .arg(&linked));
+        said(
+            Command::new("wasm-opt")
+                .args(["-Os", "--all-features", "-o"])
+                .arg(&optimised)
+                .arg(&linked),
+        );
         size_row(name, &linked, &optimised);
     }
 }
@@ -411,7 +425,10 @@ fn speeds(bench: &Bench) -> Option<Answered> {
                     cell(&outcome, checked)
                 );
                 if let (Program::HaskellNative, Outcome::Answered(run)) = (program, &outcome) {
-                    if slowest.as_ref().is_none_or(|a| (a.events, a.ms) < (events, run.ms)) {
+                    if slowest
+                        .as_ref()
+                        .is_none_or(|a| (a.events, a.ms) < (events, run.ms))
+                    {
                         slowest = Some(Answered {
                             events,
                             question,
@@ -445,7 +462,9 @@ fn profile(bench: &Bench, run: &Answered) {
     let report = std::fs::read_to_string(stem.with_extension("prof")).expect("a profile");
     // The first table has the heading `COST CENTRE`, an empty line, and then
     // the cost centres from the most costly down.
-    let table = report.lines().skip_while(|line| !line.starts_with("COST CENTRE"));
+    let table = report
+        .lines()
+        .skip_while(|line| !line.starts_with("COST CENTRE"));
     println!(
         "\nThe profile of the native Haskell program, `{}` at {} events:\n",
         run.question.name(),
@@ -462,7 +481,9 @@ fn machine(bench: &Bench) {
     let info = |path: &str, key: &str| {
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let found = text.lines().find_map(|line| line.strip_prefix(key));
-        found.map_or_else(String::new, |rest| rest.trim_start_matches([' ', '\t', ':']).to_owned())
+        found.map_or_else(String::new, |rest| {
+            rest.trim_start_matches([' ', '\t', ':']).to_owned()
+        })
     };
     let cores = std::thread::available_parallelism().map_or(0, usize::from);
     println!(
