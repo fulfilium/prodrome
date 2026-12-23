@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
-use super::memory::{self, Memory};
+use super::memory::{self, Memory, Printed};
 use super::replica::{Held, Replica};
 use crate::store::Sender;
 use prodrome_data::event::Hash;
@@ -71,6 +71,35 @@ impl<E: Schema> MemoryStore<E> {
         }
     }
 
+    /// Write a `Snapshot` of the writer's prodrome, or answer the last one
+    /// where nothing is new since it, as [`super::EventStore::snapshot`]
+    /// does over the same objects (SPEC §3, "`snapshot()`").
+    ///
+    /// # Errors
+    ///
+    /// A genesis that is not held, none held, or several and none chosen.
+    pub fn snapshot(&self) -> Result<Hash, ProdromeError> {
+        self.write(|memory, genesis| memory.snapshot(genesis))
+    }
+
+    /// One write of this store's own: `decide` names it on what is held,
+    /// and gives the object to keep and admit where it is new.
+    fn write(
+        &self,
+        decide: impl FnOnce(
+            &mut Memory<E>,
+            Option<&Hash>,
+        ) -> Result<(Hash, Option<Printed<E>>), ProdromeError>,
+    ) -> Result<Hash, ProdromeError> {
+        let mut objects = self.objects();
+        let (name, sealed) = decide(&mut objects.memory, self.genesis.as_ref())?;
+        if let Some((verified, print)) = sealed {
+            objects.prints.insert(name, print);
+            objects.memory.admit(&[], vec![(verified, None)]);
+        }
+        Ok(name)
+    }
+
     /// The objects. A panic while they were held may have left them half
     /// admitted, and there is no directory to read them again from.
     fn objects(&self) -> MutexGuard<'_, Objects<E>> {
@@ -104,13 +133,7 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
     }
 
     fn append(&self, event: E) -> Result<Hash, ProdromeError> {
-        let mut objects = self.objects();
-        let (name, sealed) = objects.memory.change(self.genesis.as_ref(), event)?;
-        if let Some((verified, print)) = sealed {
-            objects.prints.insert(name, print);
-            objects.memory.admit(&[], vec![(verified, None)]);
-        }
-        Ok(name)
+        self.write(|memory, genesis| memory.change(genesis, event))
     }
 
     /// Walked without the lock, over what was held when it began, so a

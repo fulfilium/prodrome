@@ -124,13 +124,18 @@ fn side(objects: &[(Hash, Envelope<Letter>)], under: &Dag<Letter>, masks: Masks)
         .collect()
 }
 
+/// The DAG of the whole history, which the masks take their closures in.
+fn whole(objects: &[(Hash, Envelope<Letter>)]) -> Dag<Letter> {
+    let held: Held = objects
+        .iter()
+        .map(|(name, envelope)| (*name, canonical_envelope(envelope)))
+        .collect();
+    open(&held).read().expect("reads").dag.clone()
+}
+
 fn a_two() -> impl Strategy<Value = Two> {
     (a_history(), a_masks(), a_masks()).prop_map(|(objects, a, b)| {
-        let whole: Held = objects
-            .iter()
-            .map(|(name, envelope)| (*name, canonical_envelope(envelope)))
-            .collect();
-        let under = open(&whole).read().expect("reads").dag.clone();
+        let under = whole(&objects);
         Two {
             a: side(&objects, &under, a),
             b: side(&objects, &under, b),
@@ -160,7 +165,12 @@ fn listed(side: &crate::Replica<Letter>) -> Vec<String> {
 
 /// The objects of an answer, as a side holds them.
 fn objects(answer: &Value) -> Vec<(Hash, String)> {
-    answer["since"]
+    rows(&answer["since"])
+}
+
+/// The `[{hash, text}]` of an answer.
+fn rows(answer: &Value) -> Vec<(Hash, String)> {
+    answer
         .as_array()
         .expect("rows")
         .iter()
@@ -335,16 +345,19 @@ fn tell(side: &Side) -> Message {
 
 /// The `turn` of `docs/design-two-owners.md`, section 5: hear a message, and
 /// answer when it brought a print or this side has one for the other.
-fn turn(side: &mut Side, heard: Message) -> Option<Message> {
+/// `then` is what the program writes between the two.
+fn turn(side: &mut Side, heard: Message, then: impl FnOnce(&mut Held)) -> Option<Message> {
     let before = side.mine.len();
     let prints = heard
         .prints
         .into_iter()
         .map(|text| (Hash::of_bytes(text.as_bytes()), text));
     side.mine = joined(&side.mine, prints);
+    let brought = side.mine.len() > before;
+    then(&mut side.mine);
     side.theirs = heard.names;
     let answer = tell(side);
-    (side.mine.len() > before || !answer.prints.is_empty()).then_some(answer)
+    (brought || !answer.prints.is_empty()).then_some(answer)
 }
 
 proptest! {
@@ -370,10 +383,181 @@ proptest! {
         while let Some(heard) = message {
             sent += 1;
             prop_assert!(sent <= most, "the exchange goes on");
-            message = turn(&mut sides[sent % 2], heard);
+            message = turn(&mut sides[sent % 2], heard, |_| {});
         }
         let [ada, bo] = sides;
         prop_assert_eq!(holds(&ada.mine), holds(&joined(&a, sendable(&bo.mine))));
         prop_assert_eq!(holds(&bo.mine), holds(&joined(&b, sendable(&ada.mine))));
     }
+}
+
+/// The genesis that a replica's history holds, the one of `a_history`.
+fn genesis(replica: &crate::Replica<Letter>) -> Option<String> {
+    let tips = parsed(&crate::tips(replica).expect("answers"));
+    let heads = tips["heads"].as_object().expect("an object");
+    heads.keys().next().cloned()
+}
+
+fn snapshot(replica: &mut crate::Replica<Letter>, genesis: Option<String>) -> Value {
+    parsed(&crate::snapshot(replica, genesis).expect("writes"))
+}
+
+/// The program writes a snapshot, where its history holds a genesis.
+fn write_a_snapshot(mine: &mut Held) {
+    let mut replica = open(mine);
+    if let Some(genesis) = genesis(&replica) {
+        let made = snapshot(&mut replica, Some(genesis));
+        *mine = joined(mine, rows(&made["objects"]));
+    }
+}
+
+/// Law 265 of a replica whose history holds `genesis`.
+fn a_snapshot_is_one_tip(
+    replica: &mut crate::Replica<Letter>,
+    genesis: &str,
+) -> Result<(), TestCaseError> {
+    let readings = |replica: &crate::Replica<Letter>| answers(replica)[2].clone();
+    let (read, listed_before) = (readings(replica), since(replica, &[]));
+
+    let made = snapshot(replica, Some(genesis.to_owned()));
+    let name = &made["hash"];
+    let tips = parsed(&crate::tips(replica).expect("answers"));
+    prop_assert_eq!(&tips["heads"][genesis], &json!([name]));
+    prop_assert_eq!(readings(replica), read);
+
+    let dag = replica.read().expect("reads").dag;
+    let husked = dag.husks().iter().any(|husk| dag.get(husk).is_some());
+    let listed_after = since(replica, &[]);
+    if husked {
+        prop_assert_eq!(&listed_after["hold"], &listed_before["hold"]);
+        let unsendable = strings(&listed_after["unsendable"]);
+        prop_assert!(unsendable.contains(&name.as_str().expect("a name").to_owned()));
+    } else {
+        prop_assert_eq!(&listed_after["hold"], &json!([name]));
+        prop_assert_eq!(&listed_after["unsendable"], &json!([]));
+    }
+
+    let again = snapshot(replica, None);
+    prop_assert_eq!(again, json!({ "hash": name, "objects": [] }));
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(cases::cases(256))]
+
+    /// Law 265: after `snapshot(g)` the objects of `g` have one tip, no
+    /// reading changes, and a second call writes nothing. With no husk in
+    /// the history, `hold` is that one name. With one, the snapshot rests
+    /// on it, so `hold` is as before.
+    #[test]
+    fn law_265_a_snapshot_is_one_tip_and_changes_no_reading(two in a_two()) {
+        let mut ada = open(&two.a);
+        let held = genesis(&ada);
+        prop_assume!(held.is_some());
+        a_snapshot_is_one_tip(&mut ada, &held.expect("assumed"))?;
+    }
+
+    /// Law 265: two sides that exchange by the note's `turn`, and write
+    /// snapshots at the turns that `writes` draws, end as law 264 ends
+    /// them. Law 265 holds of what a side then holds, snapshots written
+    /// apart included.
+    #[test]
+    fn law_265_two_sides_that_write_snapshots_still_end(two in a_two(), writes in any::<u64>()) {
+        let Two { a, b } = two;
+        let writes_at = |sent: usize| writes >> (sent % 64) & 1 == 1;
+        let mut sides = [a.clone(), b.clone()].map(|mine| Side { mine, theirs: vec![] });
+        if writes_at(0) {
+            write_a_snapshot(&mut sides[0].mine);
+        }
+        let mut message = Some(tell(&sides[0]));
+        let most = joined(&a, b.clone()).len() + 6;
+        let mut sent = 0;
+        while let Some(heard) = message {
+            sent += 1;
+            prop_assert!(sent <= most, "the exchange goes on");
+            message = turn(&mut sides[sent % 2], heard, |mine| {
+                if writes_at(sent) {
+                    write_a_snapshot(mine);
+                }
+            });
+        }
+        let [ada, bo] = sides;
+        prop_assert_eq!(holds(&ada.mine), holds(&joined(&ada.mine, sendable(&bo.mine))));
+        prop_assert_eq!(holds(&bo.mine), holds(&joined(&bo.mine, sendable(&ada.mine))));
+        prop_assert_eq!(holds(&ada.mine), holds(&joined(&ada.mine, sendable(&b))));
+        prop_assert_eq!(holds(&bo.mine), holds(&joined(&bo.mine, sendable(&a))));
+        let mut ada = open(&ada.mine);
+        if let Some(held) = genesis(&ada) {
+            a_snapshot_is_one_tip(&mut ada, &held)?;
+        }
+    }
+}
+
+/// Three letters that rest on the genesis alone, the first of them sealed.
+fn three_apart() -> Vec<(Hash, Envelope<Letter>)> {
+    let sealed = Part::Boxed {
+        key: "k0".to_owned(),
+        sealed: "00ff".to_owned(),
+    };
+    let clear = || Part::Clear("open".to_owned());
+    history(&[
+        (wrote(0, sealed), 0),
+        (wrote(1, clear()), 0),
+        (wrote(2, clear()), 0),
+    ])
+}
+
+/// What a side that takes all of `three_apart` holds, but for `masks`.
+fn of_three(holes: u16, husks: u16) -> Held {
+    let objects = three_apart();
+    let masks = Masks {
+        seeds: u16::MAX,
+        holes,
+        husks,
+    };
+    side(&objects, &whole(&objects), masks)
+}
+
+/// A snapshot over a husk rests on the husk, so no stranger takes it, and
+/// `hold` is as long as it was.
+#[test]
+fn a_snapshot_over_a_husk_does_not_shorten_hold() {
+    let mut ada = open(&of_three(0, u16::MAX));
+    let before = since(&ada, &[]);
+    assert_eq!(strings(&before["hold"]).len(), 2);
+    assert_eq!(strings(&before["unsendable"]).len(), 1);
+    snapshot(&mut ada, None);
+    let after = since(&ada, &[]);
+    assert_eq!(after["hold"], before["hold"]);
+    assert_eq!(strings(&after["unsendable"]).len(), 2);
+}
+
+/// A replica that lacks an object beneath a snapshot holds the snapshot
+/// waiting, and reads each letter that it has.
+#[test]
+fn a_snapshot_over_a_gap_waits_alone() {
+    let mut all = of_three(0, 0);
+    let before = all.len();
+    write_a_snapshot(&mut all);
+    assert_eq!(all.len(), before + 1);
+    let lacked = three_apart()[1].0;
+    all.remove(&lacked).expect("held");
+    let gapped = open(&all);
+    let read = gapped.read().expect("reads");
+    assert_eq!(read.dag.objects().len(), before - 1);
+    assert_eq!(strings(&since(&gapped, &[])["hold"]).len(), 2);
+}
+
+/// Snapshots written apart are two tips, so `hold` has two names, and the
+/// next snapshot joins them.
+#[test]
+fn the_next_snapshot_joins_two_written_apart() {
+    // Each side lacks one of the two clear letters.
+    let [mut ada, mut bo] = [1 << 2, 1 << 3].map(|hole| of_three(hole, 0));
+    write_a_snapshot(&mut ada);
+    write_a_snapshot(&mut bo);
+    let mut both = open(&joined(&ada, bo));
+    assert_eq!(strings(&since(&both, &[])["hold"]).len(), 2);
+    snapshot(&mut both, None);
+    assert_eq!(strings(&since(&both, &[])["hold"]).len(), 1);
 }
