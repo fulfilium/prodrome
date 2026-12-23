@@ -11,11 +11,11 @@ constructor's fields never change, in any release.
 ### Changed: a page takes a stranger's texts without names
 
 - **Breaking: the constructors of a page for a stranger take a JSON list of
-  texts.** The module computes the name of each text (SPEC §9, law 258). A
+  texts.** The module computes the name of each text (SPEC §9, law 262). A
   text that is no object changes no reading. `fromKeeper` takes its rows as
   before. See `docs/UPGRADING.md`, entry 12.
 - **Breaking: `since` of a page answers `{hold, unsendable, since, excluded}`**,
-  and `since` holds each object as `{hash, text}` (law 259). A page that holds
+  and `since` holds each object as `{hash, text}` (law 263). A page that holds
   husks can send its sendable part to a stranger.
 - **`Dag::lack` computes what a history tells a side that lists names**, with
   the new type `Lack`.
@@ -23,6 +23,16 @@ constructor's fields never change, in any release.
   `Opening`.** `of` and `at` cannot fail.
 - **Fixed: one row with an invalid name made every reading of a page refuse,
   and a false row that came first under a name hid the true row.**
+
+### Added: a new copy takes what it shows first
+
+- **`Lacking::wanted_first` gives the objects of a pull in the order that a
+  host wants them.** The host gives names, in order. The list is what the
+  first name rests on, then what each later name rests on less what is already
+  listed, and then every other object in the linear order. It is a permutation
+  of `Lacking::lacking`, and each prefix is closed under parents, so
+  `pieces::cut` divides it and `Lacking::record_with` records each piece (SPEC
+  laws 258 to 261).
 
 ### Added: a book on how much work matters
 

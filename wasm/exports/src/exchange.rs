@@ -1,4 +1,4 @@
-//! Two sides of a page that exchange texts and names (SPEC §9, laws 258 and
+//! Two sides of a page that exchange texts and names (SPEC §9, laws 262 and
 //! 259). Each side holds objects of one history of letters: most of what a
 //! drawn object rests on, sometimes with a hole, and a husk in place of
 //! some of the letters that have a sealed part.
@@ -226,11 +226,11 @@ fn answers(replica: &crate::Replica<Letter>) -> Vec<Value> {
 proptest! {
     #![proptest_config(cases::cases(256))]
 
-    /// Law 258: a replica of a stranger's texts answers the same for any
+    /// Law 262: a replica of a stranger's texts answers the same for any
     /// order of them with repeats, and a text that is no object changes no
     /// answer about the history.
     #[test]
-    fn law_258_a_strangers_texts_are_a_set(
+    fn law_262_a_strangers_texts_are_a_set(
         objects in a_history(),
         order in prop::collection::vec(any::<prop::sample::Index>(), 0..30),
         cut in any::<prop::sample::Index>(),
@@ -259,13 +259,13 @@ proptest! {
         prop_assert_eq!(answers(&once), answers(&with_noise));
     }
 
-    /// Law 259: what `A` answers to the names that `B` lists, joined to `B`,
+    /// Law 263: what `A` answers to the names that `B` lists, joined to `B`,
     /// holds what `B` joined with the sendable part of `A` holds. The answer
     /// is antitone in the listed names. When each side holds the sendable
     /// part of the other, neither answer has an object. With no husk, `hold`
     /// is the tips and nothing is unsendable.
     #[test]
-    fn law_259_an_answer_brings_the_sendable_part(
+    fn law_263_an_answer_brings_the_sendable_part(
         two in a_two(),
         more in any::<prop::sample::Index>(),
     ) {
@@ -350,10 +350,10 @@ fn turn(side: &mut Side, heard: Message) -> Option<Message> {
 proptest! {
     #![proptest_config(cases::cases(256))]
 
-    /// Law 259: two sides that exchange by the note's `turn` end, each with
+    /// Law 263: two sides that exchange by the note's `turn` end, each with
     /// what it held and the whole sendable part of the other.
     #[test]
-    fn law_259_two_sides_that_take_turns_end(two in a_two()) {
+    fn law_263_two_sides_that_take_turns_end(two in a_two()) {
         let Two { a, b } = two;
         let mut sides = [a.clone(), b.clone()].map(|mine| Side { mine, theirs: vec![] });
         let mut message = Some(tell(&sides[0]));

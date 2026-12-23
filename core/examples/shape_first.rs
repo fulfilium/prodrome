@@ -24,12 +24,28 @@
 //! last history. Two sets that answer a question alike print the same hash,
 //! so the runs also check that the designs give the same answers.
 //!
-//! `pieces` cuts the objects into pieces between histories, in the store's
-//! linear order and with the newest history first:
+//! `pull` is the host of a real pull. It orders the objects with
+//! `Lacking::wanted_first`, cuts them into pieces between histories, and
+//! writes each piece with `gzip -6`, for two lists of wanted names: the
+//! newest history first, and the open histories first. It also prints how
+//! the linear order divides:
 //!
 //! ```console
-//! $ target/release/examples/shape_first pieces /tmp/long
+//! $ target/release/examples/shape_first pull /tmp/long
 //! ```
+//!
+//! `apply` is the device. It takes the pieces of one list one by one into a
+//! `MemoryStore`, and it prints the time until the last page and until the
+//! open list are ready. Run it in a new process for each figure, five times,
+//! and take the median:
+//!
+//! ```console
+//! $ target/release/examples/shape_first apply /tmp/long recent
+//! ```
+//!
+//! The time of the network is a model, as in `pieces_cut.rs`: 9 million bits
+//! each second, and one delay of 170 ms. The device takes a piece after the
+//! piece arrives and after it took the piece before it.
 //!
 //! The generator draws the same numbers in each run. It makes histories, each
 //! one entity of the reference todo schema: one `Created`, then `Authored`
@@ -53,8 +69,8 @@ use std::time::{Duration, Instant};
 
 use prodrome::change::mk_change;
 use prodrome::event::{
-    canonical_envelope, mk_completed, mk_created, mk_spec_revised, mk_tended, parents_of,
-    seal_hash, Envelope, Hash, TodoEvent,
+    canonical_envelope, mk_completed, mk_created, mk_spec_revised, mk_tended, seal_hash, Envelope,
+    Hash, TodoEvent,
 };
 use prodrome::fpl::{self, Library};
 use prodrome::genesis::mk_genesis;
@@ -77,6 +93,8 @@ const MEDIAN_TEXT: f64 = 400.0;
 const SPREAD: f64 = 1.3;
 const LONGEST_TEXT: usize = 65_536;
 const WORDS: usize = 4_000;
+const RATE: f64 = 9_000_000.0;
+const TRIP: Duration = Duration::from_millis(170);
 
 /// A generator of 64-bit numbers (xorshift64*), as `link_cost.rs` draws.
 struct Draw(u64);
@@ -398,27 +416,48 @@ fn history<'a>((_, envelope): &Object<'a>) -> Option<&'a str> {
     envelope.event().map(|event| event.key().as_str())
 }
 
-/// Prints how `objects` divide into pieces, and what a new copy receives
-/// before it holds the whole history `last`.
-fn divide(order: &str, objects: &[Object<'_>], last: &str) {
+/// The pieces of `objects`: cut between histories, the first of 64 KiB and
+/// each twice the one before, up to 1 MiB (SPEC law 127).
+fn divide<'o, 'a>(objects: &'o [Object<'a>]) -> Vec<&'o [Object<'a>]> {
     let schedule =
         Schedule::new(size(64 << 10), size(2), size(1 << 20)).expect("a ceiling above the first");
-    let pieces = cut(objects, &schedule, bytes, history);
-    let before = pieces
-        .iter()
-        .rposition(|piece| piece.iter().any(|object| history(object) == Some(last)))
-        .expect("the history is sent");
-    let sent: usize = pieces[..=before].iter().copied().flatten().map(bytes).sum();
-    println!(
-        "{order}: {} pieces; the last page is whole after {} of them, {sent} bytes",
-        pieces.len(),
-        before + 1
-    );
+    cut(objects, &schedule, bytes, history)
 }
 
-/// Cuts the set `whole` between histories (SPEC law 127), in the store's
-/// linear order and with the history that was written last first.
-fn pieces(dir: &Path) {
+/// The number of pieces that a device takes before it holds each history of
+/// `wanted` whole.
+fn until(pieces: &[&[Object<'_>]], wanted: &BTreeSet<&str>) -> usize {
+    pieces
+        .iter()
+        .rposition(|piece| {
+            piece
+                .iter()
+                .any(|object| history(object).is_some_and(|name| wanted.contains(name)))
+        })
+        .map_or(0, |at| at + 1)
+}
+
+/// The bytes of `lines` after `gzip -6`.
+fn zipped(path: &Path, lines: &[u8]) -> usize {
+    let out = File::create(path).expect("creates the piece");
+    let mut gzip = Command::new("gzip")
+        .args(["-6", "-c"])
+        .stdin(Stdio::piped())
+        .stdout(out)
+        .spawn()
+        .expect("runs gzip");
+    gzip.stdin
+        .take()
+        .expect("a piped input")
+        .write_all(lines)
+        .expect("writes to gzip");
+    assert!(gzip.wait().expect("waits for gzip").success(), "gzip fails");
+    let length = fs::metadata(path).expect("the piece").len();
+    usize::try_from(length).expect("a piece fits in memory")
+}
+
+/// The host of a pull by a new replica of the set `whole`.
+fn pull(dir: &Path) {
     let last = fs::read_to_string(dir.join("last")).expect("reads the name");
     let store = received(prints_of(dir, "whole"));
     let held = store.held().expect("reads the store");
@@ -427,32 +466,143 @@ fn pieces(dir: &Path) {
         .answer("generated", &Since::Nothing, &held.dag)
         .expect("the DAG has a linear order");
     let linear = lacking.lacking();
-    divide("the linear order", linear, &last);
 
-    let mut newest: BTreeMap<Option<&str>, Option<Datetime>> = BTreeMap::new();
-    for object in linear {
-        let at = object.1.event().map(Schema::at);
-        let newest = newest.entry(history(object)).or_default();
-        *newest = at.max(*newest);
+    // What the host knows of each history: its tip and newest instant, and
+    // whether it is open. The genesis has no history.
+    let mut tips: BTreeMap<&str, (Datetime, Hash)> = BTreeMap::new();
+    let mut roots = Vec::new();
+    for (name, envelope) in linear {
+        let Some(event) = envelope.event() else {
+            roots.push(**name);
+            continue;
+        };
+        let history = event.key().as_str();
+        let at = Schema::at(event);
+        let tip = tips.entry(history).or_insert((at, **name));
+        *tip = (at.max(tip.0), **name);
     }
-    // The genesis has no history, so it comes before every history. The sort
-    // is stable, so each history keeps its linear order.
-    let mut recent = linear.to_vec();
-    recent.sort_by_key(|object| {
-        let history = history(object);
-        (history.is_some(), Reverse(newest[&history]), history)
-    });
-    let mut sent = BTreeSet::new();
-    for (name, envelope) in &recent {
-        assert!(
-            parents_of(envelope)
-                .iter()
-                .all(|parent| sent.contains(parent)),
-            "each prefix of the order is closed under parents"
+    let rows = rows(&store);
+    let open: BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row.is_open())
+        .map(|row| row.key.as_str())
+        .collect();
+
+    let mut newest: Vec<&str> = tips.keys().copied().collect();
+    newest.sort_by_key(|history| (Reverse(tips[history].0), *history));
+    let of_tips = |first: &dyn Fn(&str) -> bool| -> Vec<Hash> {
+        let (before, after): (Vec<&str>, Vec<&str>) =
+            newest.iter().copied().partition(|history| first(history));
+        let tips = before
+            .into_iter()
+            .chain(after)
+            .map(|history| tips[history].1);
+        roots.iter().copied().chain(tips).collect()
+    };
+    let lists = [
+        ("recent", of_tips(&|_| true)),
+        (
+            "open",
+            of_tips(&|history| history == last || open.contains(history)),
+        ),
+    ];
+
+    let page: BTreeSet<&str> = BTreeSet::from([last.as_str()]);
+    println!(
+        "the linear order: {} pieces; the last page is whole after {} of them",
+        divide(linear).len(),
+        until(&divide(linear), &page)
+    );
+    for (list, wanted) in lists {
+        let start = Instant::now();
+        let ordered = lacking.wanted_first(wanted);
+        let ordering = start.elapsed();
+        let pieces = divide(&ordered);
+        let to = dir.join(format!("pull-{list}"));
+        fs::create_dir_all(&to).expect("makes the directory");
+        let mut sent = Vec::new();
+        for (k, piece) in pieces.iter().enumerate() {
+            let mut lines = Vec::new();
+            for (name, envelope) in *piece {
+                let print = canonical_envelope(*envelope);
+                writeln!(lines, "{name} {print}").expect("writes the object");
+            }
+            sent.push(zipped(&to.join(format!("{k}.gz")), &lines));
+        }
+        let (page_after, open_after) = (until(&pieces, &page), until(&pieces, &open));
+        fs::write(
+            to.join("marks"),
+            format!("{} {page_after} {open_after}", pieces.len()),
+        )
+        .expect("writes the marks");
+        let through = |pieces: usize| sent[..pieces].iter().sum::<usize>();
+        println!(
+            "{list}: ordered in {:.1} ms, {} pieces, first piece {} bytes with gzip; the last \
+             page after {page_after} pieces ({} bytes), the open list after {open_after} ({} \
+             bytes), all {} bytes",
+            millis(ordering),
+            pieces.len(),
+            sent[0],
+            through(page_after),
+            through(open_after),
+            through(pieces.len()),
         );
-        sent.insert(**name);
     }
-    divide("the newest history first", &recent, &last);
+}
+
+/// The device of a pull: it takes the pieces of `list` one by one.
+fn apply(dir: &Path, list: &str) {
+    let last = fs::read_to_string(dir.join("last")).expect("reads the name");
+    let from = dir.join(format!("pull-{list}"));
+    let marks = fs::read_to_string(from.join("marks")).expect("reads the marks");
+    let marks: Vec<usize> = marks
+        .split(' ')
+        .map(|mark| mark.parse().expect("a number of pieces"))
+        .collect();
+    let [pieces, page_after, open_after] = marks[..] else {
+        panic!("three marks")
+    };
+
+    let store = MemoryStore::<Event>::default();
+    let (mut arrived, mut done) = (0_usize, Duration::ZERO);
+    let (mut page, mut open) = (None, None);
+    for k in 0..pieces {
+        let path = from.join(format!("{k}.gz"));
+        arrived += usize::try_from(fs::metadata(&path).expect("the piece").len())
+            .expect("a piece fits in memory");
+        let arrives = TRIP + Duration::from_secs_f64(arrived as f64 * 8.0 / RATE);
+
+        let start = Instant::now();
+        let plain = Command::new("gzip")
+            .args(["-d", "-c"])
+            .arg(&path)
+            .output()
+            .expect("runs gzip");
+        assert!(plain.status.success(), "gzip fails");
+        take(&store, prints(&plain.stdout[..]));
+        done = arrives.max(done) + start.elapsed();
+
+        // At a mark the device reads its rows, to show them.
+        if k + 1 == page_after || k + 1 == open_after {
+            let start = Instant::now();
+            let (count, open_mark, last_mark) = answers(&rows(&store), &last);
+            done += start.elapsed();
+            if k + 1 == page_after {
+                page = Some((done, last_mark));
+            }
+            if k + 1 == open_after {
+                open = Some((done, count, open_mark));
+            }
+        }
+    }
+    let (page, last_mark) = page.expect("the last history is sent");
+    let (open, count, open_mark) = open.expect("an open history is sent");
+    println!(
+        "{list} page_s {:.2} open_s {:.2} all_s {:.2} open {count} {open_mark} last {last_mark}",
+        page.as_secs_f64(),
+        open.as_secs_f64(),
+        done.as_secs_f64(),
+    );
 }
 
 /// The resident memory of this process, in kilobytes.
@@ -469,11 +619,10 @@ fn millis(time: Duration) -> f64 {
     time.as_secs_f64() * 1000.0
 }
 
-/// The objects of a set that `gen` wrote.
-fn prints_of(dir: &Path, set: &str) -> BTreeMap<Hash, Vec<u8>> {
-    let file = File::open(dir.join(format!("{set}.list"))).expect("opens the set");
+/// The names and prints of lines of the form `<name> <print>`.
+fn prints(lines: impl BufRead) -> BTreeMap<Hash, Vec<u8>> {
     let mut prints = BTreeMap::new();
-    for line in BufReader::new(file).lines() {
+    for line in lines.lines() {
         let line = line.expect("a line");
         let (name, print) = line.split_once(' ').expect("a name and a print");
         prints.insert(
@@ -484,12 +633,17 @@ fn prints_of(dir: &Path, set: &str) -> BTreeMap<Hash, Vec<u8>> {
     prints
 }
 
-/// A new store that takes `prints`. Each print moves out of the map as the
-/// store takes it, so that the process does not hold two copies.
-fn received(prints: BTreeMap<Hash, Vec<u8>>) -> MemoryStore<Event> {
+/// The objects of a set that `gen` wrote.
+fn prints_of(dir: &Path, set: &str) -> BTreeMap<Hash, Vec<u8>> {
+    let file = File::open(dir.join(format!("{set}.list"))).expect("opens the set");
+    prints(BufReader::new(file))
+}
+
+/// `store` takes `prints`. Each print moves out of the map as the store takes
+/// it, so that the process does not hold two copies.
+fn take(store: &MemoryStore<Event>, prints: BTreeMap<Hash, Vec<u8>>) {
     let seeds: BTreeSet<Hash> = prints.keys().copied().collect();
     let prints = RefCell::new(prints);
-    let store = MemoryStore::<Event>::default();
     store
         .receive(
             seeds,
@@ -497,26 +651,26 @@ fn received(prints: BTreeMap<Hash, Vec<u8>>) -> MemoryStore<Event> {
             Sender::Stranger,
         )
         .expect("receives the objects");
+}
+
+/// A new store that takes `prints`.
+fn received(prints: BTreeMap<Hash, Vec<u8>>) -> MemoryStore<Event> {
+    let store = MemoryStore::<Event>::default();
+    take(&store, prints);
     store
 }
 
-fn read(dir: &Path, set: &str) {
-    let last = fs::read_to_string(dir.join("last")).expect("reads the name");
-    let before = resident();
-    let prints = prints_of(dir, set);
-    let objects = prints.len();
-
-    let start = Instant::now();
-    let store = received(prints);
-    let taken = start.elapsed();
+/// The rows of `store`.
+fn rows(store: &MemoryStore<Event>) -> Vec<view::Entry<Event>> {
     let held = store.held().expect("reads the store");
     let nodes = held.dag.nodes().expect("lists the nodes");
     let now = Datetime::new(2027, 1, 1, 0, 0, 0, 0).expect("a real instant");
-    let rows = view::entries(&nodes, &Library::new(), now, &Everything).expect("folds");
-    let read = start.elapsed();
-    let memory = resident() - before;
+    view::entries(&nodes, &Library::new(), now, &Everything).expect("folds")
+}
 
-    assert_eq!(held.dag.nodes().expect("lists the nodes").len(), objects);
+/// The number of open rows, a hash of the open rows, and a hash of the row of
+/// `last`.
+fn answers(rows: &[view::Entry<Event>], last: &str) -> (usize, String, String) {
     let line = |row: &view::Entry<Event>| {
         let value = row.value().ok().flatten();
         format!("{} {} {value:?}\n", row.key.as_str(), row.state())
@@ -528,14 +682,31 @@ fn read(dir: &Path, set: &str) {
         .map(line)
         .collect();
     let mark = |text: String| Hash::of_bytes(text.as_bytes()).to_string()[..8].to_owned();
+    let count = open.len();
+    (count, mark(open.into_iter().collect()), mark(last))
+}
+
+fn read(dir: &Path, set: &str) {
+    let last = fs::read_to_string(dir.join("last")).expect("reads the name");
+    let before = resident();
+    let prints = prints_of(dir, set);
+    let objects = prints.len();
+
+    let start = Instant::now();
+    let store = received(prints);
+    let taken = start.elapsed();
+    let rows = rows(&store);
+    let read = start.elapsed();
+    let memory = resident() - before;
+
+    let held = store.held().expect("reads the store");
+    assert_eq!(held.dag.nodes().expect("lists the nodes").len(), objects);
+    let (count, open, last) = answers(&rows, &last);
     println!(
-        "{set} objects {objects} receive_ms {:.1} total_ms {:.1} rss_kb {memory} open {} {} \
-         last {}",
+        "{set} objects {objects} receive_ms {:.1} total_ms {:.1} rss_kb {memory} open {count} \
+         {open} last {last}",
         millis(taken),
         millis(read),
-        open.len(),
-        mark(open.into_iter().collect()),
-        mark(last),
     );
 }
 
@@ -548,7 +719,8 @@ fn main() {
             generate(Path::new(dir), kind, objects);
         }
         ["read", dir, set] => read(Path::new(dir), set),
-        ["pieces", dir] => pieces(Path::new(dir)),
-        _ => panic!("gen <dir> <long|short> <objects>, read <dir> <set>, or pieces <dir>"),
+        ["pull", dir] => pull(Path::new(dir)),
+        ["apply", dir, list] => apply(Path::new(dir), list),
+        _ => panic!("gen <dir> <long|short> <objects>, read <dir> <set>, pull <dir>, or apply <dir> <recent|open>"),
     }
 }

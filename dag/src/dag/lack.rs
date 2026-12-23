@@ -1,4 +1,4 @@
-//! What a side tells a side that lists names (SPEC §9, law 259).
+//! What a side tells a side that lists names (SPEC §9, law 263).
 
 use std::collections::BTreeSet;
 
