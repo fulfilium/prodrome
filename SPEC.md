@@ -3278,8 +3278,9 @@ moved set that has no effects have no price.
 
 **What a todo does for its goals.** `Plan::moved_with` takes a set of todos
 and reads the store once. For each todo it gives one answer for each
-candidate of its effects, in the order of the register. The answer of a
-candidate is the answer where the todo holds that candidate alone (law 265).
+candidate of its effects, in the order of the register. The other actions read
+their first candidate. For an open todo, the answer of a candidate is the
+answer where the todo holds that candidate alone (law 265).
 For each goal that the candidate moves, it gives the level of the goal now,
 the level with the todo done now, and the missed level of the candidate. Where
 the deadline of the candidate is ahead, it also gives the level of the goal

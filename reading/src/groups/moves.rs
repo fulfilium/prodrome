@@ -170,9 +170,10 @@ fn settlement<P: Payload>(entry: &Entry<TodoEvent<P>>) -> Option<&Outcome> {
 
 /// Each candidate of the effects of the todo `key` with its action, or
 /// nothing where no candidate moves a todo and the todo does not raise
-/// itself. `acts` gives the action of a candidate. `own` is the course of the todo where the todo raises itself:
-/// each action then also raises `key` to 1, and the deadline of an action with
-/// no other move is the deadline of the course.
+/// itself. `acts` gives the action of a candidate. `own` is the course of the
+/// todo where the todo raises itself: each action then also raises `key` to 1,
+/// and the deadline of an action with no other move is the deadline of the
+/// course.
 fn candidates_of(
     effects: &[Effects],
     acts: impl Fn(&Effects) -> Action,
