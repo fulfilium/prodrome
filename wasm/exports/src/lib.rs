@@ -7,14 +7,14 @@
 //!
 //! ONE MODULE, ANY SCHEMAS. `#[wasm_bindgen]` exports no generic item, so a module
 //! instantiates them with [`schema!`], once per schema, each as a JS class of
-//! its own name: `new Reviews(objects)` reads the objects once, and every
+//! its own name: `new Reviews(prints)` reads the objects once, and every
 //! method asks its question of what was read, or, `append`, writes into it.
 //!
 //! | method     | asks                                                         |
 //! | ---------- | ------------------------------------------------------------ |
 //! | `verify`   | §3: do these bytes hash to these names, form one DAG, and end at which tips |
 //! | `tips`     | §3: the objects' tips, and each prodrome's heads by its genesis |
-//! | `since`    | §3: what a replica holding these tips lacks, in causal order |
+//! | `since`    | §3: what to tell a side that lists names: the objects it lacks |
 //! | `readings` | §6: each entity's registers, each its maximal writes          |
 //! | `entries`  | §6.7, `composed` only: every todo as the folds see it        |
 //! | `prices`   | §6.1, §6.4, `composed` only: the environment, every function and the bodies |
@@ -25,17 +25,17 @@
 //! | `public_key` | §3, static: the public key of a device key's seed          |
 //! | `declaration` | `declared` only: the schema it was admitted at          |
 //!
-//! WHOSE WORD THE OBJECTS ARE is the page's to say (SPEC §3). `new` reads
-//! them as a stranger's, so a print whose bytes do not hash to its name is
-//! no object. `fromKeeper` reads them as their keeper of record's, so such
-//! a print that is a husk at the schema is the object it reads as, and its
-//! row in `verify` says `husk: true`. `sign` refuses a husk's name either
-//! way.
+//! WHOSE WORD THE OBJECTS ARE is the page's to say (SPEC §3). `new` takes a
+//! stranger's texts, a JSON list, and computes the name of each, so a
+//! stranger states no name. `fromKeeper` takes the rows `{hash, text}` of
+//! the keeper of record, so a print that does not hash to its name and is a
+//! husk at the schema is the object it reads as, and its row in `verify`
+//! says `husk: true`. `sign` refuses a husk's name either way.
 //!
 //! EVERY READING IS TOTAL OVER WHAT THE REPLICA HOLDS. A print that is not
 //! an object at the class's schema (one written under a constructor the
-//! schema has since changed, one whose bytes do not hash to its name and is
-//! no husk from the keeper) is left out of the history with everything resting on it, as a store's
+//! schema has since changed, a keeper's row whose bytes do not hash to its
+//! name and are no husk) is left out of the history with everything resting on it, as a store's
 //! largest down-set leaves it (SPEC law 40), and every other object reads
 //! as it would had the print never arrived. So `tips`, `since`,
 //! `readings`, `proven`, `entries`, `prices` and `next_changes` each answer
@@ -47,8 +47,8 @@
 //!
 //! WHAT THE REMOTE REFUSED IS NOT BELIEVED (SPEC law 201). A page keeps each
 //! object that it wrote, also one that the remote refused, and marks it: the
-//! row is `{hash, text, refused}`, where `refused` holds the remote's
-//! words. A replica leaves out each refused object and each object that
+//! row of `fromKeeper` is `{hash, text, refused}`, where `refused` holds
+//! the remote's words. A replica leaves out each refused object and each object that
 //! rests on one, as it leaves out a print that is no object, so a reading
 //! draws no write that the remote refused. The `excluded` of each reading
 //! names the refused object once, with `"was refused by the remote: "` and
@@ -56,7 +56,7 @@
 //!
 //! A SCHEMA DECLARED AS DATA ([`prodrome::declared`]) needs no crate of its
 //! own: `schema!(Name, declared)` is a class whose constructor takes the
-//! schema's text beside the objects, `new Name(schema, objects)`, admits it
+//! schema's text beside the objects, `new Name(schema, prints)`, admits it
 //! (a refusal names the law that failed) and reads the objects at it.
 //!
 //! A schema crosses the boundary by [`Json`]: the field its events
@@ -387,8 +387,9 @@ impl<P: Payload> RowJson for TodoEvent<P> {
 /// one line, a call of the generic function in this crate of the same name,
 /// so a schema costs its module the monomorphised functions and nothing else.
 ///
-/// `new Reviews(objects)` reads the objects once (`[{hash, text}]`, see
-/// [`Replica::of`]); every method asks its question of what was read.
+/// `new Reviews(prints)` reads a stranger's texts once, and
+/// `Reviews.fromKeeper(rows)` the keeper's rows (see [`Opening`]); every
+/// method asks its question of what was read.
 /// A refusal is the JS exception, never a panic. Call `free()` when done, or
 /// let the finaliser.
 #[macro_export]
@@ -549,7 +550,7 @@ macro_rules! schema {
 
         #[wasm_bindgen::prelude::wasm_bindgen]
         impl $name {
-            /// The objects, `[{hash, text}]`, read once at the store of
+            /// A stranger's texts, a JSON list, read once at the store of
             /// todos with definitions (SPEC §4): each is held under the
             /// name that its bytes hash to.
             #[wasm_bindgen(constructor)]

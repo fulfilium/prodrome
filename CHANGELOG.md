@@ -8,6 +8,22 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Changed: a page takes a stranger's texts without names
+
+- **Breaking: the constructors of a page for a stranger take a JSON list of
+  texts.** The module computes the name of each text (SPEC §9, law 258). A
+  text that is no object changes no reading. `fromKeeper` takes its rows as
+  before. See `docs/UPGRADING.md`, entry 12.
+- **Breaking: `since` of a page answers `{hold, unsendable, since, excluded}`**,
+  and `since` holds each object as `{hash, text}` (law 259). A page that holds
+  husks can send its sendable part to a stranger.
+- **`Dag::lack` computes what a history tells a side that lists names**, with
+  the new type `Lack`.
+- **Breaking: `Replica::of`, `at`, `composed` and `declared` take an
+  `Opening`.** `of` and `at` cannot fail.
+- **Fixed: one row with an invalid name made every reading of a page refuse,
+  and a false row that came first under a name hid the true row.**
+
 ### Added: a book on how much work matters
 
 - **`docs/book/` teaches a person to put numbers on their own work.** Its nine

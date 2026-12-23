@@ -133,10 +133,10 @@ Two functions are left. For a store with no husk, both exist:
   the sendable part, and the name of each unsendable object. With no husk, they
   are the tips of the store: `tips` on a page, and `Replica::tips` in Rust.
 - `lack(mine, theirs)`: the prints of the sendable part of `mine` that are not
-  beneath a name in `theirs`. With no husk, this is `since` on a page, and
-  `Since::Tips` in Rust. With a husk, both of these answer the unsendable
-  objects too, which is right only for a replica that reads its own keeper
-  (law 74). Stage 1 changes `since` on the page.
+  beneath a name in `theirs`. This is `since` on a page (stage 1). With no
+  husk, it is also `Since::Tips` in Rust. With a husk, `Since::Tips` answers
+  the unsendable objects too, which is right only for a replica that reads
+  its own keeper (law 74).
 
 `lack` is antitone in `theirs`: when the other side holds more, there is less
 to send. This makes every mistake about `theirs` safe in one direction. An old
@@ -181,21 +181,22 @@ reads the whole message once, where it opens it. A message in which `hold` or
 heard: it changes neither what the side holds nor what it knows of the other
 side. Without this check, one bad `hold` makes `since` refuse, and the side can
 answer nothing until a good message arrives. A text must also be well-formed
-Unicode. Our trial found that the page's constructor refuses a whole list in
-which one text has half of a surrogate pair, so a program that kept such a text
-could never open its store again.
+Unicode. Our trial found that the page constructor of 0.14.0 refused a whole
+list in which one text has half of a surrogate pair, so a program that kept
+such a text could never open its store again. Since stage 1, such a text is one
+more text that is no object.
 
 The message holds texts, and it holds no name for them. The receiver computes
 each name. A name that a stranger states beside a text is a claim that every
 receiver must check, and a receiver that forgets the check is wrong. Our trial
-found two faults of this kind in today's page constructor, which takes
+found two faults of this kind in the page constructor of 0.14.0, which took
 `{hash, text}` from a stranger:
 
-- One row whose `hash` is not a name makes every reading of the replica fail.
-- A false row, with the name of a true object and other text, hides the true
-  row that follows it. Everything that rests on the object is then left out.
+- One row whose `hash` is not a name made every reading of the replica fail.
+- A false row, with the name of a true object and other text, hid the true
+  row that followed it. Everything that rests on the object was then left out.
 
-Stage 1 removes both faults, because it removes the claim.
+Stage 1 removed both faults, because it removed the claim.
 
 ## 2. Who owns what
 
@@ -588,8 +589,8 @@ print instead. It computes the name of each text that arrives, for example with
 the browser's SHA-256, and ignores a text whose name it holds. It opens its own
 map with `fromKeeper`.
 
-**What we ran.** We gave the lines a class of ten lines that puts stage 1 in
-front of today's module, and we checked:
+**What we ran.** Before stage 1, we gave the lines a class of ten lines that
+puts stage 1 in front of the module of 0.14.0, and we checked:
 
 - The two sides show the same talk, and nothing is left to send.
 - A message that is cut, with a print that is no object in it, shows nothing
@@ -611,7 +612,7 @@ with husks as a Rust program, over `Dag` and the test schema of
 repeats at random. Then both sides open again on a transport that delivers. We
 count a run as endless when it passes 60 messages.
 
-| Endless runs | `since` of today | The sendable part, with the unsendable names left out | This design |
+| Endless runs | `since` of 0.14.0 | The sendable part, with the unsendable names left out | This design |
 |---|---|---|---|
 | No husk | 0 of 20,000 | 0 of 20,000 | 0 of 20,000 |
 | A husk on one side | 2,020 of 18,253 | 0 of 18,253 | 0 of 18,253 |
@@ -642,6 +643,8 @@ in `CHANGELOG.md`. The numbers of the laws are given when each one lands.
 
 ### Stage 1: a page takes a stranger's prints without names
 
+This stage is done (SPEC laws 258 and 259).
+
 The stranger's constructors (`new Declared(schema, prints)` and the same for
 each typed schema) take a JSON list of texts, and compute each name.
 
@@ -651,13 +654,13 @@ each typed schema) take a JSON list of texts, and compute each name.
 - `unsendable`: the name of each husk, and of each object that rests on one;
 - `since`: the objects of the sendable part that are not beneath a name in
   `theirs`, each as `{hash, text}`, in causal order;
-- `excluded`, as today.
+- `excluded`, as before.
 
-So `since` changes what it answers for a history with a husk: today it names
-the husk and what rests on it among the objects to send. `Dag::husks` and
-`Dag::above` already give the unsendable part, and one function of the `dag`
-crate computes the three values, so that stage 3 can use it. `tips` does not
-change. For a history with no husk, `hold` is its `tips`.
+So `since` changed what it answers for a history with a husk: in 0.14.0 it
+named the husk and what rests on it among the objects to send. `Dag::husks` and
+`Dag::above` give the unsendable part, and one function of the `dag` crate,
+`Dag::lack`, computes the three values, so that stage 3 can use it. `tips` did
+not change. For a history with no husk, `hold` is its `tips`.
 
 `fromKeeper` keeps its rows
 `{hash, text, refused}`, because a keeper of record can send a husk (an object
@@ -676,15 +679,23 @@ stranger.
    reading. For any two stores `A` and `B`, husks included, the objects that
    `A` answers to the names that `B` lists (`hold` and `unsendable` together),
    joined to `B`, give `B` joined with the sendable part of `A`. When `A` holds
-   no husk, that is the union. When `B` already holds that part, the answer has
-   no object.
+   no husk, that is the union. When each side holds the sendable part of the
+   other, neither answer has an object. It is not enough that `B` holds the
+   sendable part of `A`: let `A` hold `g` and `x`, and let `B` hold `g`, `x`
+   and an object `y` that rests on `x`. `B` lists `y`, which `A` does not
+   hold, so `A` sends `g` and `x` again. The next message of `B` gives `y` to
+   `A`, and then `A` sends nothing.
 4. *By construction.* A stranger cannot state a false name, because there is
    no place for one. A husk from a stranger cannot be believed, for the same
    reason.
 5. *What goes.* The field `hash` in a stranger's rows, its check, and the two
    faults. The callers' map from names to texts after `since` goes too.
 
-It changes a public call of the page's module, so it needs an entry in
+The exchange of two sides took at most 4 messages when neither side held an
+object that waits for a parent. A test with many more cases found runs with
+waiting objects on both sides that take 5 messages. They end too.
+
+It changes a public call of the page's module, so it has an entry in
 `docs/UPGRADING.md`: a caller sends `rows.map(row => row.text)`, and a caller
 whose rows hold `refused` uses `fromKeeper`. A caller that sends a husk to a
 replica of the same keeper reads its own rows for the names in `unsendable`.
