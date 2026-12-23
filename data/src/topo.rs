@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 /// The crate's one causal order: each key comes after the keys of `rests_on`
 /// that it rests on, and unrelated keys come in key order.
@@ -40,6 +40,26 @@ pub fn linear<'k, K: Ord + ?Sized>(
         Some(stuck) => Err(keys[stuck]),
         None => Ok(order),
     }
+}
+
+/// The least set that holds `from` and every key that an edge of a key in it
+/// leads to.
+///
+/// `edges` answers each key once, so a cycle ends the walk. To leave `from`
+/// itself out, start from its edges.
+pub fn reach<K: Ord + Clone, I: IntoIterator<Item = K>>(
+    from: impl IntoIterator<Item = K>,
+    mut edges: impl FnMut(&K) -> I,
+) -> BTreeSet<K> {
+    let mut pending: Vec<K> = from.into_iter().collect();
+    let mut found = BTreeSet::new();
+    while let Some(key) = pending.pop() {
+        if !found.contains(&key) {
+            pending.extend(edges(&key));
+            found.insert(key);
+        }
+    }
+    found
 }
 
 /// The strongly connected components of the graph whose edges `edges` gives,

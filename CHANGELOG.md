@@ -8,6 +8,19 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
+### Added: the walks that a reader of a digest and a tag set wrote by hand
+
+- **`Node::nodes` walks a digest's tree, a node before its children, in the
+  log's order.** `Node::same_lines` gives the nodes that span exactly the
+  lines of a node, and `Node::part` is public.
+- **`digest::tree_in_order` builds the tree over lines whose order is given**
+  (SPEC §9, law 46). Its lines are `Leaf<M, ()>`, a leaf with no parents.
+  `Leaf` takes the type of its parents as a second parameter, which is
+  `Vec<Hash>` by default.
+- **`topo::reach` is every key that a graph's edges lead to from a start.**
+- **`tags::membership::writers` gives the presence of each pair with the
+  actors whose writes hold it.**
+
 ### Added: a page writes a snapshot
 
 - **Each class of a page has `snapshot(genesis)`.** It writes the stored

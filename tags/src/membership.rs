@@ -1,15 +1,19 @@
 //! The membership schema: `Added` and `Removed`, each writing the one
 //! register of its pair of a target and a tag.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 
 use crate::{Names, Tagging};
+use prodrome_dag::registers::Prodrome;
 use prodrome_data::event::Actor;
 use prodrome_data::fold::sole::{Bodies, One, Only};
 use prodrome_data::fold::{Order, Product as _};
 use prodrome_data::literal::codec::{no_arm, Constructor, Fields, Literal as _};
 use prodrome_data::literal::{Datetime, ProdromeError, Value};
+use prodrome_data::policy::Everything;
 use prodrome_data::schema::headed::{Body, Constructors, Event, KeyFields};
+use prodrome_data::schema::Schema as _;
 
 /// Whether a tag is on a target. `On` is above `Off`, so concurrent writes
 /// read as `On` when any of them is `On`.
@@ -91,15 +95,28 @@ pub fn removed<S: Tagging>(
     )
 }
 
-/// The presence that a pair's registers read: the greatest value of the
-/// frontier, and `Off` where nothing wrote it.
-pub(crate) fn presence<S: Tagging>(registers: &One<'_, Bodies<Membership<S>>>) -> Presence {
-    registers
-        .reading(Only)
+/// Every pair that a write reached, with the presence that its registers
+/// read, the greatest value of the frontier, and the actors whose writes on
+/// the frontier hold that presence.
+#[must_use]
+pub fn writers<S: Tagging>(
+    memberships: &Prodrome<MembershipEvent<S>>,
+) -> BTreeMap<Pair<S>, (Presence, BTreeSet<Actor>)> {
+    memberships
         .iter()
-        .map(|stamp| stamp.event.body().presence)
-        .max()
-        .unwrap_or(Presence::Off)
+        .filter_map(|(pair, stream)| {
+            let registers: One<'_, Bodies<Membership<S>>> =
+                prodrome_dag::fold::read(stream, None, &Everything);
+            let mut sides: BTreeMap<Presence, BTreeSet<Actor>> = BTreeMap::new();
+            for stamp in registers.frontier(Only).candidates() {
+                sides
+                    .entry(stamp.event.body().presence)
+                    .or_default()
+                    .insert(stamp.event.actor().clone());
+            }
+            Some((pair.clone(), sides.pop_last()?))
+        })
+        .collect()
 }
 
 impl<S: Tagging> KeyFields for Pair<S> {
