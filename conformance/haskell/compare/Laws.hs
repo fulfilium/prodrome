@@ -2,13 +2,14 @@
 -- that the command line does not show.
 module Laws (laws) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
 import Data.Maybe (isJust)
 import Test.QuickCheck
 import Test.QuickCheck.Random (mkQCGen)
 
 import Body (limitByDefault)
-import Chain (compile)
+import Chain (compile, normalize)
 import Env
 import Fold (Moment (..))
 import Form hiding (instant)
@@ -29,13 +30,13 @@ laws seed = and <$> mapM check'
   , ("the normal form keeps the meaning", property $ aTerm $ \t -> forAllBlind world $ \env -> times t $ \now ->
       close (meaning env (normalize t) now) (meaning env t now))
   , ("the normal form of a normal form is itself", property $ aTerm $ \t -> normalize (normalize t) == normalize t)
-  , ("a term is the parse of its print", property $ aTerm $ \t -> parsed term (printed term t) == Right t)
+  , ("a term is the parse of its print", property $ aTerm $ \t -> parsed term (printed form t) == Right t)
   , ("law 18: Absent is the identity of Conj", property $ aTerm $ \t -> forAllBlind world $ \env -> times t $ \now ->
       close (meaning env (Term (Conj [t, absent] (-4))) now) (meaning env (Term (Conj [t] (-4))) now))
   , ("law 26: Least is a semilattice", property $ aTerm $ \a -> aTerm $ \b -> aTerm $ \c -> forAllBlind world $ \env -> times a $ \now ->
       let least = (\t -> meaning env t now) . Term . Least
-      in least [a, b] == least [b, a] && least [a, a] == least [a] && least [a, absent] == least [a]
-           && least [Term (Least [a, b]), c] == least [a, b, c])
+      in least (a :| [b]) == least (b :| [a]) && least (a :| [a]) == least (a :| []) && least (a :| [absent]) == least (a :| [])
+           && least (Term (Least (a :| [b])) :| [c]) == least (a :| [b, c]))
   , ("the next change is the first one", property $ aTerm $ \t -> exact t ==> times t $ \now -> forAll (elements [Down, Nearest, Up]) $ \how ->
       let see = observe (Observation 100 how) . meaning nothingBound t
           same = all (\i -> see i == see now)
@@ -53,8 +54,8 @@ laws seed = and <$> mapM check'
       result <- quickCheckWithResult stdArgs { replay = Just (mkQCGen seed, 0), maxSuccess = 500, chatty = False } law
       putStrLn (name ++ ": " ++ (if isSuccess result then show (numTests result) ++ " cases" else output result))
       pure (isSuccess result)
-    aTerm :: Testable p => (Term -> p) -> Property
-    aTerm = forAllShow closed (show . printed term)
-    times :: Testable p => Term -> (Time -> p) -> Property
+    aTerm :: Testable p => (Closed -> p) -> Property
+    aTerm = forAllShow closed (show . printed form)
+    times :: Testable p => Closed -> (Time -> p) -> Property
     times t = forAll (oneof (instantIn : [elements (concat [[i - 1, i, i + 1] | b <- breaks t, let i = instant b]) | not (null (breaks t))]))
     close a b = isJust a == isJust b && and ((\x y -> abs (x - y) <= 1e-9) <$> a <*> b)

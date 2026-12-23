@@ -5,6 +5,7 @@ module Compare (Prodrome, against, Difference (..), seeds) where
 import qualified Data.ByteString as B
 import Control.Exception (finally)
 import Data.Either (isRight, rights)
+import Data.Foldable (toList)
 import Data.List (nub, sort)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -33,7 +34,7 @@ import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Piece (piece), TermF (Decay, Least, Piecewise, Ref, RefIn, endDate), Term (layer), absent, term)
+import Term (Decay (..), Least (..), Piece (..), Piecewise (..), Ref (..), RefIn (..), Rising (..), Tree (Term), absent)
 import Todo (Register (Entry), effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -102,18 +103,18 @@ against prodrome directory s = do
     -- Whether the function of a todo reads as a decay that ended: a reference
     -- stands for the function of its todo, and a function that changed stands
     -- for its piece in force where it is not clean.
-    decays seen n = n `notElem` seen && case layer t of
-        Decay { endDate = ends } -> ends <= asked s
-        Ref _ -> next
-        RefIn _ _ -> next
+    decays seen n = n `notElem` seen && case t of
+        Term (Decay { endDate = ends }) -> ends <= asked s
+        Term (Ref _) -> next
+        Term (RefIn _ _) -> next
         _ -> False
       where
         f = functionOf stores n
-        t = case layer f of
-          Piecewise h ps | not (clean n) -> inForce (asked s) h ps
+        t = case f of
+          Term (Piecewise h (Rising ps)) | not (clean n) -> inForce (asked s) h ps
           _ -> f
         next = or [decays (n : seen) m' | Right m' <- inForceOf stores n (asked s)]
-    isDecay t = case layer t of Decay {} -> True; _ -> False
+    isDecay t = case t of Term (Decay {}) -> True; _ -> False
     -- Whether every todo that a function reaches, at any instant, is there and
     -- on no loop.
     clean n = all (\m' -> all isRight (reads' m') && stands m' && m' `notElem` closure (rights (reads' m'))) (closure [n])
@@ -125,9 +126,9 @@ against prodrome directory s = do
     loops t = or [isJust (loopPath stores (node e) t) | e <- rows]
     emptied e = or [True | Say _ (About _ (Authored { todo = x, subtodos = _ : _ })) <- acts s, x == snd (node e)]
       && absent `elem` parts (function e)
-    parts t = t : case layer t of
-      Piecewise h ps -> concatMap parts (h : map piece ps)
-      Least ts -> concatMap parts ts
+    parts t = t : case t of
+      Term (Piecewise h ps) -> concatMap parts (h : [p.term | p <- toList ps])
+      Term (Least ts) -> concatMap parts ts
       _ -> []
     isEntry = \case Entry _ -> True; _ -> False
     plan = goals limitByDefault M.empty dag m
@@ -179,7 +180,7 @@ against prodrome directory s = do
       , text "stream" (Tuple (map Str (stream e)))
       , text "content" (case content e of [] -> None; [c] -> Str c; cs -> Tuple (map Str cs))
       , text "unconfirmed" (Bool (refusesClaim (confidence e) || unconfirmed (confidence e)))
-      , text "spec" (Str (Form.printed term (function e)))
+      , text "spec" (Str (Form.printed Form.form (function e)))
       , text "shown" (Str (shown (words' (fst (node e))) (function e)))
       , expect "conflicts" (maybe 0 size (field' "conflicts" r)) (length (conflicting e))
       , case value e of
