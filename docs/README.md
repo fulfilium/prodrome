@@ -111,6 +111,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-two-owners.md`](design-two-owners.md): a design for how two
   people's programs send each other objects, for whose word binds in a store
   of two, for how the two people meet, and for what carries the objects.
+- [`design-exchange.md`](design-exchange.md): the design of the exchange in
+  the library: what one holder of a store knows about another, what it owes
+  it, and who may say what another holds.
 - [`design-shape-first.md`](design-shape-first.md): a design, with
   measurements, for what a new copy of a store takes first, and an answer to
   whether a text that is not fetched yet is a dropped text.
