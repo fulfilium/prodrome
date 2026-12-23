@@ -8,7 +8,8 @@ use prodrome_data::husk::{Hashed, Other, Sender, Stored};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::Schema;
 
-/// Reads the print `bytes` that is stored under `name`.
+/// For this library's own code; no promise. Reads the print `bytes` that is
+/// stored under `name`.
 ///
 /// Bytes that hash to `name` must be UTF-8 text, and `parse` reads the
 /// text. `husk` reads bytes that do not hash to `name`, and answers `None`
@@ -20,6 +21,7 @@ use prodrome_data::schema::Schema;
 /// hash to `name` and `husk` answers `None`. [`Unread::NotText`] where the
 /// bytes hash to `name` and are not UTF-8. [`Unread::Unparsed`] with the
 /// refusal of `parse`.
+#[doc(hidden)]
 pub fn read_print<T>(
     name: &Hash,
     bytes: &[u8],

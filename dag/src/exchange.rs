@@ -137,45 +137,60 @@ impl Peer {
         }
     }
 
-    /// The letter that this holder, whose objects are `mine`, owes to the
-    /// other, or nothing where the other knows all that a letter can tell.
-    /// The answer depends only on the arguments: a caller that asks again
-    /// gets the same letter, and the caller decides when to send it again.
+    /// The letter that this holder, whose objects are `mine`, owes, or none
+    /// where the other knows all that a letter can tell. The answer depends
+    /// only on the arguments: a caller that asks again gets the same letter,
+    /// and the caller decides when to send it again.
     ///
-    /// The letter carries prints from `print_of`, up to `limit` bytes of
-    /// them in total, and at least one where the other lacks an object. The
-    /// other's next report asks for the rest.
+    /// A holder of no object that has heard nothing owes a letter also, so
+    /// that a program that starts with an empty store asks for the objects.
     ///
     /// # Errors
     ///
-    /// The errors of [`Dag::linearise`], and an object of the letter for
-    /// which `print_of` gives no text.
+    /// The errors of [`Peer::letter`].
     pub fn tell<E: Schema>(
         &self,
         mine: &Dag<E>,
         print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
         limit: usize,
     ) -> Result<Option<Letter>, ProdromeError> {
+        let owed = match &self.last {
+            Last::Unheard => true,
+            Last::Said(report) => !answered(mine, report)?,
+        };
+        owed.then(|| self.letter(mine, print_of, limit)).transpose()
+    }
+
+    /// The letter for the other holder as it stands, owed or not.
+    ///
+    /// The letter carries prints from `print_of`, up to `limit` bytes of
+    /// them in total, and at least one where the other lacks an object. The
+    /// other's next report asks for the rest. A caller can remove prints
+    /// from the letter, and the report stays true.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Dag::linearise`], and an object of the letter for
+    /// which `print_of` gives no text.
+    pub fn letter<E: Schema>(
+        &self,
+        mine: &Dag<E>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<Letter, ProdromeError> {
         let (known, lack) = match &self.last {
             // The names of an earlier run say what to send, and are no
             // report to answer.
             Last::Unheard => (mine.reach()?, mine.lack(&self.reached)?),
-            Last::Said(report) => {
-                let known = under(mine, report.names())?;
-                let lack = mine.lack(report.names())?;
-                if answered(mine, report, &known, &lack.hold)? {
-                    return Ok(None);
-                }
-                (known, lack)
-            }
+            Last::Said(report) => (under(mine, report.names())?, mine.lack(report.names())?),
         };
         let (sent, prints) = batch(&lack.objects, print_of, limit)?;
         let both = known.tips();
         let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
-        Ok(Some(Letter {
+        Ok(Letter {
             report: Report { both, more },
             prints,
-        }))
+        })
     }
 
     /// Takes a report of the other holder in place of the last one, and
@@ -216,18 +231,15 @@ fn under<'d, 'n, E: Schema>(
 
 /// Whether `report` shows that its writer knows all that a letter can tell:
 /// that this holder has each object that `report` calls common, that both
-/// have each object of `known`, and that both have the whole of what this
-/// holder can send, whose tips are `sendable`. A report that names objects
+/// have each object that `report` states and this holder has, and that both
+/// have the whole of what this holder can send. A report that names objects
 /// and calls none common is the first of its writer, who left out the
 /// objects that an earlier run saw reported. A holder that lost its store
 /// has none of them, and must say so.
-fn answered<E: Schema>(
-    mine: &Dag<E>,
-    report: &Report,
-    known: &Reach<'_>,
-    sendable: &BTreeSet<Hash>,
-) -> Result<bool, ProdromeError> {
+fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeError> {
     let common = under(mine, &report.both)?;
+    let known = under(mine, report.names())?;
+    let sendable = mine.lack(report.names())?.hold;
     let first = report.both.is_empty() && !report.more.is_empty();
     Ok(!first
         && report.both.iter().all(|name| common.contains(name))
