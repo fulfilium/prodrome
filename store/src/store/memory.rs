@@ -46,6 +46,7 @@ use prodrome_data::schema::Schema;
 /// `dag.tips()` and its geneses `dag.geneses()` (`core/tests/all/memory.rs`).
 /// Its tips are kept by [`Rests`], by the objects that join and leave the
 /// history, and equal what the history's tips are (law 139).
+#[derive(Clone)]
 pub struct Memory<E: Schema> {
     /// Every print held: the history, and the objects waiting outside it.
     dag: Arc<Dag<E>>,

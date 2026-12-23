@@ -92,6 +92,8 @@ mod cases;
 mod declared;
 pub mod findings;
 #[cfg(test)]
+mod held_twice;
+#[cfg(test)]
 mod husk;
 pub mod join;
 pub mod json;
@@ -642,6 +644,7 @@ pub fn printed(value: &Value) -> Result<String, Refusal> {
 
 /// One object as it was sent: the name it claims, the name its bytes have,
 /// and whether the claim is a name at all.
+#[derive(Clone)]
 struct Sent {
     hash: String,
     computed: String,
@@ -662,6 +665,12 @@ struct Sent {
 /// object reads as it would had the print never arrived. What is left out
 /// is [`Dag::excluded`], the function `verify` reports by, and every
 /// reading answers it beside what it read.
+///
+/// A VALUE (SPEC law 255): a clone holds the same set and reads it without
+/// reading a print again, and a write to either is not seen by the other.
+/// Before a first write the two share the prints sent. After one, the clone
+/// copies the store, as [`MemoryStore`]'s `Clone` does.
+#[derive(Clone)]
 pub struct Replica<E: Schema> {
     /// The schema the objects are read at.
     schema: E::Vocabulary,
@@ -683,13 +692,14 @@ pub struct Replica<E: Schema> {
 }
 
 /// What a [`Replica`] writes into.
+#[derive(Clone)]
 enum Writer<E: Schema> {
     /// Each print sent under its name, as it was sent, before any write.
     /// The first write receives the history from these bytes, and never from
     /// a new print of the object that the schema read from them: a schema's
     /// reader can keep less than the bytes hold, and then the new print has
     /// another hash (SPEC law 209).
-    Sent(BTreeMap<Hash, Vec<u8>>),
+    Sent(Arc<BTreeMap<Hash, Vec<u8>>>),
     /// The store that the first write made, which holds the history and
     /// every object written since, with their prints.
     Store(Box<MemoryStore<E>>),
@@ -770,7 +780,7 @@ impl<E: Schema> Replica<E> {
             history,
             nodes,
             excluded,
-            writer: Writer::Sent(prints),
+            writer: Writer::Sent(Arc::new(prints)),
         }
     }
 
@@ -1078,7 +1088,7 @@ fn write<E: Schema>(
     genesis: Option<Hash>,
     write: impl FnOnce(&MemoryStore<E>) -> Result<Hash, Refusal>,
 ) -> Result<String, Refusal> {
-    let mut store = match std::mem::replace(&mut replica.writer, Writer::Sent(BTreeMap::new())) {
+    let mut store = match std::mem::replace(&mut replica.writer, Writer::Sent(Arc::default())) {
         Writer::Store(store) => *store,
         Writer::Sent(prints) => {
             // The replica's own history, from the prints as they were sent,

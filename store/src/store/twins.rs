@@ -18,13 +18,14 @@ use prodrome_data::literal::Datetime;
 use prodrome_data::schema::Schema;
 
 /// The objects held under each entity and instant, and what each prints.
+#[derive(Clone)]
 pub struct Twins<E: Schema> {
     buckets: BTreeMap<(E::Key, Datetime), Bucket>,
 }
 
 /// The objects of one entity and instant: those whose event is printed, by
 /// the digest of the print, and those whose event no check has printed yet.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Bucket {
     printed: BTreeMap<Hash, BTreeSet<Hash>>,
     unprinted: BTreeSet<Hash>,

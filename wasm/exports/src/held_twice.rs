@@ -1,0 +1,97 @@
+//! A replica is a value: a clone holds the same set, and a write to one
+//! holder changes nothing that another reads or answers.
+
+use prodrome::event::{canonical, canonical_envelope, seal_hash, Envelope};
+use prodrome::genesis::mk_genesis;
+use proptest::prelude::*;
+use serde_json::{json, Value};
+
+use crate::husk::letter::{Letter, LetterVocabulary, Part};
+use crate::husk::wrote;
+use crate::{cases, Refusal, Replica, Sender};
+
+/// One write: the genesis it names, of the two held, or none, and the minute
+/// of what it writes.
+type Write = (Option<usize>, u32);
+
+fn geneses() -> [Envelope<Letter>; 2] {
+    ["0", "1"].map(|digit| {
+        Envelope::Genesis(mk_genesis("letters", &digit.repeat(32)).expect("a genesis"))
+    })
+}
+
+/// A replica of the two geneses that has made `writes`.
+fn alone(writes: &[Write]) -> Replica<Letter> {
+    let objects: Vec<Value> = geneses()
+        .iter()
+        .map(|genesis| {
+            json!({
+                "hash": seal_hash(genesis).to_hex(),
+                "text": canonical_envelope(genesis),
+            })
+        })
+        .collect();
+    let objects = Value::Array(objects).to_string();
+    let mut replica = Replica::at(LetterVocabulary, &objects, Sender::Stranger).expect("the shape");
+    for one in writes {
+        // The holder under test made a refused write too, so this replica
+        // makes it, and drops the answer.
+        let _answer = write(&mut replica, *one);
+    }
+    replica
+}
+
+/// What `replica` answers to one write.
+fn write(replica: &mut Replica<Letter>, (genesis, minute): Write) -> Result<String, Refusal> {
+    let genesis = genesis.map(|at| seal_hash(&geneses()[at]).to_hex());
+    let event = wrote(minute, Part::Clear(format!("m{minute}")));
+    crate::append(replica, &canonical(&event), genesis)
+}
+
+fn readings(replica: &Replica<Letter>) -> (String, String) {
+    (
+        crate::verify(replica).expect("verifies"),
+        crate::tips(replica).expect("reads"),
+    )
+}
+
+proptest! {
+    #![proptest_config(cases::cases(64))]
+
+    /// Law 255: after any interleaving of clones and writes, each holder
+    /// reads, and answers each write, as a replica made alone with that
+    /// holder's writes. A write names one of two geneses or none, so the
+    /// genesis that a holder's writes named is part of what it answers. The
+    /// minutes are few, so that twins are written too.
+    #[test]
+    fn a_clone_is_the_replica_it_was_and_shares_no_write(
+        steps in prop::collection::vec(
+            (
+                any::<prop::sample::Index>(),
+                prop::option::of((prop::option::of(0..2usize), 0..6u32)),
+            ),
+            1..10,
+        ),
+    ) {
+        let mut holders = vec![(alone(&[]), Vec::new())];
+        for (pick, step) in steps {
+            let at = pick.index(holders.len());
+            match step {
+                None => {
+                    let (replica, writes) = &holders[at];
+                    let held = (replica.clone(), writes.clone());
+                    holders.push(held);
+                }
+                Some(one) => {
+                    let (replica, writes) = &mut holders[at];
+                    let expected = write(&mut alone(writes), one);
+                    prop_assert_eq!(write(replica, one), expected);
+                    writes.push(one);
+                }
+            }
+            for (replica, writes) in &holders {
+                prop_assert_eq!(readings(replica), readings(&alone(writes)));
+            }
+        }
+    }
+}
