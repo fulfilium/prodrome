@@ -1,5 +1,8 @@
 //! What one event of the todo schema writes.
 
+use std::fmt;
+
+use prodrome_data::event::Hash;
 use prodrome_data::instant::{instant_of, Instant};
 
 use crate::event::{Authored, Effects, EntryRevised, TodoEvent};
@@ -15,23 +18,21 @@ pub enum Write<'e, P> {
     Tend(Instant),
     Spec(&'e Term),
     Effects(&'e Effects),
-    /// A revision of one entry. It supersedes in the register of its entry,
-    /// which [`Kind`] cannot name: a register's name is `Copy`, and an
-    /// entry's register is named by the entry's id and a todo holds any number
-    /// of them. So [`Registers`](super::Registers) routes it, as it routes a
-    /// tending.
+    /// A revision of one entry, which supersedes in the register of its entry.
     Entry(&'e EntryRevised),
     Content(&'e Authored<P>),
 }
 
-/// The registers whose frontier can hold a conflict and that a name can give:
-/// all but the tendings and the entries.
+/// The name of a register of a todo: every register whose frontier can hold a
+/// conflict. The tendings only accumulate, so no name gives them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     State,
     Spec,
     Content,
     Effects,
+    /// The register of the entry with this id.
+    Entry(Hash),
 }
 
 impl<'e, P: Payload> Write<'e, P> {
@@ -59,22 +60,28 @@ impl<'e, P: Payload> Write<'e, P> {
             Write::Spec(_) => Some(Kind::Spec),
             Write::Effects(_) => Some(Kind::Effects),
             Write::Content(_) => Some(Kind::Content),
-            Write::Tend(_) | Write::Entry(_) => None,
+            Write::Entry(revised) => Some(Kind::Entry(revised.entry.id)),
+            Write::Tend(_) => None,
         }
     }
 }
 
 impl Kind {
-    /// Every register a todo write supersedes in, in the order a reading
-    /// lists them.
-    pub const ALL: [Kind; 4] = [Kind::State, Kind::Spec, Kind::Content, Kind::Effects];
+    /// The registers that every todo has, in the order a reading lists them.
+    /// A todo also has one [`Kind::Entry`] register for each entry that a
+    /// revision wrote.
+    pub const FIXED: [Kind; 4] = [Kind::State, Kind::Spec, Kind::Content, Kind::Effects];
+}
 
-    pub fn as_str(self) -> &'static str {
+/// The name of the register, as a reader of a row sees it.
+impl fmt::Display for Kind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Kind::State => "state",
-            Kind::Spec => "spec",
-            Kind::Effects => "effects",
-            Kind::Content => "content",
+            Kind::State => f.write_str("state"),
+            Kind::Spec => f.write_str("spec"),
+            Kind::Content => f.write_str("content"),
+            Kind::Effects => f.write_str("effects"),
+            Kind::Entry(id) => write!(f, "entry:{}", id.to_hex()),
         }
     }
 }

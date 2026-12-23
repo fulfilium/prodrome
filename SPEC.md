@@ -1649,16 +1649,20 @@ FPL, below. A content record joins whoever wrote it.
 revision of one entry never replaces another entry, even where the writer
 held the other entry. The order of an entry register is discrete, as for the
 registers above, and its reading is its candidates. One candidate is the
-entry as it stands. Two or more candidates are a conflict, which a row shows
-whole. The ENTRIES IN FORCE of a todo are the candidates of its entry
-registers whose `state` is `in_force`, in the order of the ids of the
-entries. A candidate whose `state` is `retired` gives no entry. A retirement
-and a revision of one entry that two writers write over the same heads are
-a conflict: the revision stays in force, and the register names both
-writes. None of the folds of this section reads an entry register, so the
-environment, the specs and the function of a todo do not depend on it. A
-writer that the policy does not bind is a claim, as for the other registers
-(§5).
+entry as it stands. Two or more candidates are a conflict. A row shows
+such a register whole, and its `conflicts` names the register with its
+writes, as for the other registers of a todo. The name of an entry
+register is `entry:` followed by the id of the entry in lowercase hex.
+The names of the other registers are `state`, `spec`, `content` and
+`effects`. The ENTRIES IN FORCE of a todo are the candidates of its
+entry registers whose `state` is `in_force`, in the order of the ids of
+the entries. A candidate whose `state` is `retired` gives no entry. A
+retirement and a revision of one entry that two writers write over the
+same heads are a conflict: the revision stays in force, and the register
+names both writes. None of the folds of this section reads an entry
+register, so the environment, the specs and the function of a todo do
+not depend on it. A writer that the policy does not bind is a claim, as
+for the other registers (§5).
 
 **The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
 over references to the todos of its store, and a todo is NAMED by each group
@@ -3581,7 +3585,8 @@ Against `conformance/*.py` and on generated inputs:
    `fpl_laws.rs::normalize_is_idempotent`.
 6. The folds are the register projections (§6), so there are not two
    implementations to compare; conflicts are exactly the registers both
-   branches wrote; a merge settles nothing; a descending write settles.
+   branches wrote, an entry register among them; a merge settles nothing; a
+   descending write settles.
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or

@@ -117,6 +117,7 @@ mod tags;
 mod unread;
 pub mod wire;
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -186,7 +187,7 @@ pub trait Json: Schema {
     fn key_values(key: &Self::Key) -> Vec<Value>;
 
     /// A register's name, the key its reading is under.
-    fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str;
+    fn register(schema: &Self::Vocabulary, register: Self::Register) -> Cow<'_, str>;
 
     /// The registers of the entity `key`, which its row reads. The default
     /// is [`Schema::registers`], for a schema whose every entity has every
@@ -225,8 +226,8 @@ impl<P: Payload> Json for TodoEvent<P> {
         vec![json!(key.as_str())]
     }
 
-    fn register(_: &TodoVocabulary<P>, kind: Kind) -> &str {
-        kind.as_str()
+    fn register(_: &TodoVocabulary<P>, kind: Kind) -> Cow<'_, str> {
+        Cow::Owned(kind.to_string())
     }
 
     /// A todo register's value is the whole event that wrote it
@@ -253,8 +254,8 @@ impl Json for Declared {
         vec![json!(key.as_ref())]
     }
 
-    fn register(schema: &Declaration, slot: Slot) -> &str {
-        schema.register_name(slot)
+    fn register(schema: &Declaration, slot: Slot) -> Cow<'_, str> {
+        schema.register_name(slot).into()
     }
 
     fn value(&self, slot: Slot) -> Value {
@@ -276,8 +277,8 @@ impl Json for Definitions {
         vec![json!(key.as_str())]
     }
 
-    fn register(_: &DefinitionsVocabulary, _: Only) -> &str {
-        "definition"
+    fn register(_: &DefinitionsVocabulary, _: Only) -> Cow<'_, str> {
+        "definition".into()
     }
 
     fn value(&self, _: Only) -> Value {
@@ -314,7 +315,7 @@ where
         }
     }
 
-    fn register(schema: &Self::Vocabulary, register: Self::Register) -> &str {
+    fn register(schema: &Self::Vocabulary, register: Self::Register) -> Cow<'_, str> {
         match register {
             Side::Left(register) => A::register(schema.left(), register),
             Side::Right(register) => B::register(schema.right(), register),
@@ -1633,7 +1634,13 @@ pub fn readings<E: Json>(
     for (genesis, prodrome) in state.prodromes() {
         for (key, stream) in prodrome {
             let registers = prodrome::fold::read(stream, at, &policy);
-            let readings = E::registers_of(&replica.schema, key)
+            // The registers that the entity's schema gives it, and those
+            // that its writes made, such as a todo's entry registers.
+            let held: BTreeSet<E::Register> = E::registers_of(&replica.schema, key)
+                .into_iter()
+                .chain(registers.registers())
+                .collect();
+            let readings = held
                 .into_iter()
                 .map(|register| {
                     let reading = registers
@@ -1647,7 +1654,7 @@ pub fn readings<E: Json>(
                         })
                         .collect();
                     (
-                        E::register(&replica.schema, register).to_owned(),
+                        E::register(&replica.schema, register).into_owned(),
                         Value::Array(reading),
                     )
                 })
@@ -1714,7 +1721,7 @@ fn json_entry<E: RowJson>(
                             .conflicts
                             .iter()
                             .map(|(register, writes)| {
-                                (E::register(schema, *register).to_owned(), names(writes))
+                                (E::register(schema, *register).into_owned(), names(writes))
                             })
                             .collect(),
                     ),

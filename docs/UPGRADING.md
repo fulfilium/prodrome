@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 14 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 15 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -38,6 +38,7 @@ todo.
 | A commit of `main` from #200 to #212, with a group | 1 to 4, and 11 |
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
+| Any of these, with an entry that two copies revised apart | 14 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -50,6 +51,7 @@ A program that links the library also reads these entries:
 | A commit of `main` before 0.13.0 | 5 to 9, and 11 |
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
+| Any version that reads the entries of a todo | 14 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entry 13.
@@ -632,7 +634,41 @@ name, and reads the text as another object. Before, it left such a row out. A
 program that opens a replica on rows of its own keeper uses `fromKeeper`. A
 program that sends objects to another side sends what `since` answers.
 
-## 14. What many todos do for their goals is one reading
+## 14. A row names an entry register in conflict
+
+**What changed.** When two or more writes hold the register of one entry (a
+note, a decision or a rule), the `conflicts` of the row now holds that
+register. Its name is `entry:` and the id of the entry in lowercase hex. The
+`readings` of the wasm also gives a key `entry:<id>` in `registers` for each
+entry that a revision wrote, in conflict or not. No stored byte changes, so no
+store needs a move.
+
+**What an old store reads as.** Take a store in which two copies each revised
+one entry, and neither saw the other. An earlier build prints no line for the
+entry in `prodrome show`, and `show --json` gives the row no key for it in
+`conflicts`. The new build prints this line, and `show --json` adds the key:
+
+```text
+conflict:entry:<id of the entry> <name of one write> <name of the other write>
+```
+
+To settle the conflict, write an `EntryRevised` of the entry that descends
+from both writes. The command line has no verb that writes an entry.
+
+**What a program changes.** A program that reads `conflicts`, or that walks
+the `registers` of a wasm reading, must accept a key that starts with `entry:`.
+A program that links the library changes these
+calls:
+
+| Before | After |
+|---|---|
+| `Registers::entry_conflicts()` | the `Kind::Entry(id)` pairs of `Product::conflicts()` |
+| `Kind::ALL` | `Kind::FIXED`; `Product::registers()` also gives the entry registers |
+| `kind.as_str()` | `kind.to_string()` |
+| `Json::register` gives a `&str` | it gives a `Cow<str>` |
+| a `match` on `Kind` with four arms | a fifth arm, `Kind::Entry(id)` |
+
+## 15. What many todos do for their goals is one reading
 
 **What changed.** `Plan::moved_with` takes the todos to read, where it took one
 todo. It answers for each of them, with one answer for each candidate of its
