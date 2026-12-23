@@ -101,6 +101,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-sealed-slots.md`](design-sealed-slots.md): a design for content
   sealed under a key of its own, the key's lifetime, a reseal under a new
   key, and an erasure that destroys the key and leaves a husk.
+- [`design-two-owners.md`](design-two-owners.md): a design for how two
+  people's programs send each other objects, for whose word binds in a store
+  of two, for how the two people meet, and for what carries the objects.
 - [`SIMPLIFY-PLAN.md`](SIMPLIFY-PLAN.md): a plan to remove duplicated code,
   so that the crate has one term functor, one schema, one evaluator, and one
   fold.
