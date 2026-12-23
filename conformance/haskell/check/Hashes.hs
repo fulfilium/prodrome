@@ -2,11 +2,10 @@
 module Hashes (hashes, layerRow) where
 
 import Data.Text (Text)
-import qualified Data.Text as T
-import qualified Data.ByteString as B
 
 import Form
 import Literal
+import Object (hexOf)
 import Term
 import Vector
 
@@ -32,6 +31,3 @@ termOf = \case
 
 layerRow :: Literal -> Either Why (Text, Text)
 layerRow = row "Layer" ((,) <$> get "own" str <*> get "hash" str)
-
-hexOf :: B.ByteString -> Text
-hexOf = T.pack . concatMap (pad . hex) . B.unpack where pad s = if length s < 2 then '0' : s else s

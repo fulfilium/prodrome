@@ -13,12 +13,18 @@ import System.FilePath ((</>))
 
 import Hashes
 import Literal
+import Dags
+import Folds
 import Vector
 
 -- | Each vector file, and its check.
 files :: [(FilePath, Literal -> Check)]
 files =
   [ ("hash.py", hashes)
+  , ("dag.py", dags)
+  , ("folds.py", folds)
+  , ("effects.py", effectsFile)
+  , ("entries.py", entriesFile)
   ]
 
 main :: IO ()

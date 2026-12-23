@@ -4,7 +4,7 @@
 -- once, as the list of its fields, and the print and the parse both come from
 -- that list. So @parse form (print form x) == Right x@ for each form here.
 module Form
-  ( Form (..), printed, parsed
+  ( Form (..), printed, parsed, refine
   , Fields, field, optionalField, suchThat, variants, only
   , boolean, integer, real, realIn, text, instant, timespan, tupleOf, orNone
   ) where
@@ -24,6 +24,13 @@ printed form = render . write form
 
 parsed :: Form a -> Text -> Either Why a
 parsed form source = parse source >>= readAt form ""
+
+-- | The values of a form that keep a rule. The rule gives the end of the
+-- sentence that refuses, after the name of the place.
+refine :: Form a -> (a -> Maybe Why) -> Form a
+refine form rule = Form (write form) $ \place x -> do
+  a <- readAt form place x
+  maybe (Right a) (\why -> Left (T.unwords [place, why])) (rule a)
 
 -- | The fields of a constructor of @r@, which together give an @a@. The
 -- printer gives each field of an @r@, and the parser takes the named
@@ -106,10 +113,8 @@ real :: Form Double
 real = plain "a number" Float (\case Float x -> Just x; Int n -> Just (fromInteger n); _ -> Nothing)
 
 realIn :: Double -> Double -> Form Double
-realIn low high = Form (write real) $ \place x -> do
-  value <- readAt real place x
-  if low <= value && value <= high then Right value else Left (T.concat
-    [place, " must be in [", brief low, ", ", brief high, "], got ", brief value])
+realIn low high = refine real $ \value -> if low <= value && value <= high then Nothing else
+  Just (T.concat ["must be in [", brief low, ", ", brief high, "], got ", brief value])
   where brief x = let s = T.pack (renderFloat x) in maybe s id (T.stripSuffix ".0" s)
 
 text :: Form Text
