@@ -53,7 +53,6 @@ meaning env = cata $ \case
   Call _ _ -> const Nothing
   Leaf _ -> const Nothing
 
-
 curve :: [(Time, Rational)] -> Time -> Value
 curve ps now = case span ((<= now) . fst) ps of
   ([], []) -> Nothing

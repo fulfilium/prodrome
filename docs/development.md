@@ -87,7 +87,7 @@ The project took most vectors from an earlier reference implementation.
 These vectors are different:
 
 - **`conformance/view/*.py`** (SPEC section 6.7) was drawn once from a
-  seed, because no reference implementation exists for it. This crate's own
+  seed, because no other implementation existed for it. This crate's own
   log generator (`a_log` in `core/tests/common/mod.rs`) created it. The files
   are fixed: `cargo test` only reads them, and no program writes them.
 - **`conformance/absent/*.py`** (SPEC section 9.18) was drawn in the same
