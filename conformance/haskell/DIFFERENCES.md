@@ -56,8 +56,8 @@ number when another entry is removed.
 
 ## 9. A course that can be missed
 
-- **Input:** `d = Decay(0.55, 0.05, 2026-01-03T17:00:00, 3 days)` and
-  `a = Ref(d)`, asked at 2026-01-08. No seed from 1 to 30000 shows this entry.
+- **Input** (seed 139194): `d = Decay(0.55, 0.05, 2026-01-03T17:00:00, 3 days)`
+  and `a = Ref(d)`, asked at 2026-01-08.
 - **The command line:** the price of `a` is 1.0, because the decay is missed. The
   link of `a` is that decay at every instant.
 - **This program:** `a` is not missed, because its function is a `Ref` as it is
