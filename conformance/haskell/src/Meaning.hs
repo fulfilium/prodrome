@@ -130,8 +130,10 @@ instance Means After where
 readUnder :: After (Time -> Value) -> Time -> Binding -> Value
 readUnder (After _ anchor t pending _) now = \case
   Done at | at <= now -> t (onAxis (now - (at - anchor)))
+          | otherwise -> pending now
   Dropped at | at <= now -> Just 1
-  _ -> pending now
+             | otherwise -> pending now
+  StillOpen -> pending now
 
 -- * What stands still
 

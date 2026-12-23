@@ -94,11 +94,6 @@ placesOf = layerAt ("a body", "body")
       Tuple xs -> concatMap (at place) xs
       x -> layerAt place x
 
-parameter :: Literal -> Maybe (Int, Text)
-parameter = \case
-  Apply "Arg" fields | [(Just "index", Int i), (Just "sort", Str s)] <- fields -> Just (fromInteger i, s)
-  _ -> Nothing
-
 parametersOf :: [Literal] -> Either Why [Text]
 parametersOf literals = do
   unless (map fst used == [0 .. length used - 1]) $ Left "the indices of the parameters must be 0 to n - 1, each with one sort"
@@ -208,10 +203,11 @@ fits sorts' args'
 -- | The values that a sort holds.
 admits :: Int -> (Text, Argument a) -> Either Why ()
 admits i (s, a) = case a of
-  ANumber x | s == "unit" && not (0 <= x && x <= 1) -> no ("a unit must be in [0, 1], got " <> T.pack (renderFloat x))
-  ASpan d | abs d >= bit 63 -> no "a span must fit in 64 bits of microseconds"
-  AnEntity "" -> no "a todo id must not be empty"
-  _ -> Right ()
+  ATerm _ -> Right ()
+  ANumber x -> when (s == "unit" && not (0 <= x && x <= 1)) $ no ("a unit must be in [0, 1], got " <> T.pack (renderFloat x))
+  AnInstant _ -> Right ()
+  ASpan d -> when (abs d >= bit 63) $ no "a span must fit in 64 bits of microseconds"
+  AnEntity x -> when (T.null x) $ no "a todo id must not be empty"
   where no why = Left (T.concat ["argument ", showT i, ": ", why])
 
 -- | A body at some arguments. Each layer of the body is read with its scalar

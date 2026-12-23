@@ -12,7 +12,7 @@ module Term
   , Kernel, Closed, Term, Expanded, Tree (..), pattern Is, cata
   , closedOf, asTerm
   , term, smart, piecewise, leastOf, depth, deepest
-  , hashOf, hashOfLiteral, own, layers, children
+  , hashOf, hashOfLiteral, parameter, own, layers, children
   , flat, absent, lastBy
   ) where
 
@@ -344,12 +344,18 @@ layers literal = concat below ++ [(mine, name)]
     name = hexText (SHA256.hash (B.concat ("memo " : C.pack (show (B.length mine)) : ":" : mine : [" " <> encodeUtf8 (snd (last k)) | k <- below])))
     hexText = T.pack . concatMap (\b -> let s = hex b in if length s < 2 then '0' : s else s) . B.unpack
 
+-- | The index and the sort of a parameter of a body (SPEC §7.5).
+parameter :: Literal -> Maybe (Int, Text)
+parameter = \case
+  Apply "Arg" [(Just "index", Int i), (Just "sort", Str s)] -> Just (fromInteger i, s)
+  _ -> Nothing
+
 -- | The own bytes of the outermost layer, and the children it names.
 own :: Literal -> (B.ByteString, [Literal])
 own literal = case literal of
-  Apply "Arg" args' -> (nameBytes "Arg" <> parameter args', [])
+  _ | Just p <- parameter literal -> (nameBytes "Arg" <> sorted p, [])
   Apply constructor args' -> let parts = map keyed args' in (nameBytes constructor <> foldMap fst parts, concatMap snd parts)
-  other -> error ("not a layer of a term: " ++ show other)
+  scalar -> tagged "" scalar
   where
     keyed (key, x) = let name = maybe "" id key; (bytes, kids) = tagged name x in (nameBytes name <> bytes, kids)
     tagged name x = case x of
@@ -365,11 +371,11 @@ own literal = case literal of
       DateTime t -> ("I" <> wide (1000 * (t - fromCivil (1, 1, 1))), [])
       TimeDelta s -> ("S" <> wide (1000 * s), [])
       None -> ("N", [])
-      Apply "Arg" fields | Just (Str sort') <- lookup (Just "sort") fields, sort' /= "term" -> (parameter fields, [])
-      _ -> ("C", [x])
-    parameter fields = case (lookup (Just "index") fields, lookup (Just "sort") fields) of
-      (Just (Int i), Just (Str s)) -> "A" <> build (Builder.word16BE (fromInteger i)) <> encodeUtf8 (T.take 1 s)
-      _ -> error "a parameter has an index and a sort"
+      -- No field of a term holds a truth value, so SPEC §7.4 gives it no bytes.
+      Bool _ -> ("", [])
+      Apply _ _ | Just p <- parameter x, snd p /= "term" -> (sorted p, [])
+                | otherwise -> ("C", [x])
+    sorted (i, s) = "A" <> build (Builder.word16BE (fromIntegral i)) <> encodeUtf8 (T.take 1 s)
     nameBytes s = build (Builder.word8 (fromIntegral (T.length s))) <> encodeUtf8 s
     count n = build (Builder.word64BE (fromIntegral n))
     wide n = B.pack [fromInteger (n `shiftR` (8 * k)) | k <- [15, 14 .. 0]]
