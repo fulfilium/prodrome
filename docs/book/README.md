@@ -62,7 +62,7 @@ for nothing here.
    the numbers wrong, notices, and repairs them. The chapter gives four
    questions to ask yourself, and says what to do when two answers do not
    agree. You price five things of your own.
-7. **When the number was wrong.** A month later, one of Ada's numbers turns
+7. **[When the number was wrong](07-when-the-number-was-wrong.md).** A month later, one of Ada's numbers turns
    out to be false. She corrects it, and the old list stays what it was. You
    look for one wrong number in your own list.
 8. **Two people, two copies.** Two people who share a kitchen write on two
