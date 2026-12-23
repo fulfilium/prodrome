@@ -40,27 +40,35 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
   where
     l = sideOf todos dag
     stores = storesOf limit named dag l m
-    rows = M.fromList [(node e, (x, e)) | (x, e) <- zip (M.keys (streams l)) (entries limit named dag m), exists (time m) e]
-    open = M.filter ((StillOpen `elem`) . outcome . snd) rows
-    alone = M.withoutKeys rows (M.keysSet grouped)
+    rows = M.fromList [(node e, (x, e)) | (x, e) <- zip (M.keys (streams l)) (entries limit named dag m)]
+    -- A todo is open where each candidate of its state is (§6.4, item 1).
+    open = M.filter (all (== StillOpen) . outcome . snd) rows
+    -- An open todo whose function does not link is not counted.
+    alone = M.filterWithKey (\n (_, row) -> M.notMember n grouped && (M.notMember n open || links (V.value row))) rows
+    links = \case V.Reads _ _ -> True; V.Unlinked _ -> False
 
     grouped = M.mapMaybeWithKey (\n _ -> groupIn stores (fst n) (inForce n)) open
-    inForce (g, x) = pieceAt (time m) (M.findWithDefault absent x (functions (prodromes stores M.! g)))
+    functionOf (g, x) = M.findWithDefault absent x (functions (prodromes stores M.! g))
+    inForce = pieceAt (time m) . functionOf
 
     situation n (x, row)
-      | M.member n open = Situation (Lasting (readAt stores n)) (Just (maximum (orElse [begun row] (map at (candidates l m x Spec)))))
+      | M.member n open = Situation (courseOf n) (Just (maximum (orElse [begun row] (map at (candidates l m x Spec)))))
       | otherwise = Situation (progress 1) Nothing
+
+    -- A function that is a decay is due at its end, so its course can be missed
+    -- (QUESTIONS.md, "The course of a todo with a deadline").
+    courseOf n = maybe Lasting (flip Missable) (dueAt (functionOf n)) (readAt stores n)
 
     stated = M.map (\(x, _) -> effectsOf l m x) rows
     moved = S.fromList [(g, s) | ((g, _), fs) <- M.toList (M.intersection stated open), s <- concatMap targets fs]
-    acting = M.mapMaybeWithKey act alone
+    acting = M.mapMaybeWithKey act (M.withoutKeys rows (M.keysSet grouped))
     act n@(g, x) (_, row)
       | all (null . targets) does = Nothing
-      | otherwise = (\how -> [Action (keeping (\s -> M.member (g, s) open) f) how | f <- does]) <$> settled
+      | otherwise = (\how -> [Action (keeping (\s -> M.member (g, s) (M.intersection open alone)) f) how | f <- does]) <$> settled
       where
-        does = (if M.member n open && S.notMember n moved then map (raising x) else id) (stated M.! n)
+        does = (if M.member n (M.intersection open alone) && S.notMember n moved then map (raising x (functionOf n)) else id) (stated M.! n)
         settled = case outcome row of
-          states | StillOpen `elem` states -> Just (if recurs (inForce n) then Recurs (\pass -> readAt (tended n pass) n) else Pending)
+          _ | M.member n open -> Just (if recurs (inForce n) then Recurs (\pass -> readAt (tended n pass) n) else Pending)
           Done t : _ -> Just (DoneAt t)
           Dropped t : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
           _ -> Nothing
@@ -83,9 +91,18 @@ targets = \case Open ms -> map fst ms; Due _ ms -> map fst ms
 keeping :: (Text -> Bool) -> Effects -> Effects
 keeping p = \case Open ms -> Open (filter (p . fst) ms); Due ends ms -> Due ends (filter (p . fst) ms)
 
--- | The effects of a todo that also raises itself to 1.
-raising :: Text -> Effects -> Effects
-raising x = \case Open ms -> Open (put done1 ms); Due ends ms -> Due ends (put (Outcome done1 1) ms)
+-- | The instant at which a function is due.
+dueAt :: Term -> Maybe Time
+dueAt t = case layer t of Decay {endDate = ends} -> Just ends; _ -> Nothing
+
+-- | The effects of a todo that also raises itself to 1. A todo whose effects
+-- move no todo has the deadline of its course.
+raising :: Text -> Term -> Effects -> Effects
+raising x own' = \case
+  e | null (targets e), Just ends <- dueAt own' -> Due ends [(x, Outcome done1 1)]
+  Due _ [] -> Open [(x, done1)]
+  Open ms -> Open (put done1 ms)
+  Due ends ms -> Due ends (put (Outcome done1 1) ms)
   where done1 = Move (AtLeast 1) 1
         put a = insertBy (comparing fst) (x, a)
 

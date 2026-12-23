@@ -4,9 +4,10 @@
 -- what it means.
 module Json (json, termJson) where
 
-import Data.Char (isSpace)
+import Data.Char (isDigit, isSpace)
 import Data.Text (Text)
 import qualified Data.Text as T
+import Numeric (readHex)
 
 import Env
 import Explain
@@ -27,10 +28,21 @@ json text = case value' (T.unpack text) of
     value' s = case dropWhile isSpace s of
       '{' : rest -> between '}' pair rest >>= \(ps, rest') -> Just (object' ps, rest')
       '[' : rest -> between ']' value' rest >>= \(xs, rest') -> Just (Tuple xs, rest')
-      '"' : rest -> let (inside, after') = break (== '"') rest in Just (Str (T.pack inside), drop 1 after')
+      '"' : rest -> (\(inside, rest') -> (Str (T.pack inside), rest')) <$> quoted rest
       s' -> let (word, rest) = break (`elem` (",]} \n" :: String)) s' in case word of
         "null" -> Just (None, rest)
-        _ -> either (const Nothing) (\x -> Just (x, rest)) (parse (T.pack word))
+        "true" -> Just (Bool True, rest)
+        "false" -> Just (Bool False, rest)
+        _ | all isDigit (dropWhile (== '-') word), [(n, "")] <- reads word -> Just (Int n, rest)
+          | [(x, "")] <- reads word -> Just (Float x, rest)
+          | otherwise -> Nothing
+    quoted = \case
+      '"' : rest -> Just ("", rest)
+      '\\' : 'u' : a : b : c : d : rest | [(n, "")] <- readHex [a, b, c, d] -> first' (toEnum n) <$> quoted rest
+      '\\' : c : rest -> first' (maybe c id (lookup c [('n', '\n'), ('t', '\t'), ('r', '\r'), ('b', '\b'), ('f', '\f')])) <$> quoted rest
+      c : rest -> first' c <$> quoted rest
+      "" -> Nothing
+      where first' c (inside, rest) = (c : inside, rest)
     pair s = value' s >>= \case
       (Str key, rest) | ':' : rest' <- dropWhile isSpace rest -> value' rest' >>= \(x, rest'') -> Just ((key, x), rest'')
       _ -> Nothing

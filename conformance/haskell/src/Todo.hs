@@ -65,7 +65,7 @@ flatten l m x
   | all isNothing (demands (const [])) = absent
   | otherwise = overTime l m x [State, Spec, Content] $ \now -> leastOf $ concat
       [ case s of StillOpen -> map (fromMaybe absent) (demands now); _ -> [flat 1]
-      | s <- orElse [StillOpen] (nub (map binding (now State))) ]
+      | s <- orElse [StillOpen] (sort (nub (map binding (now State)))) ]
   where
     demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 (length . subtodos)]
     standing now r none get = orElse [none] (nub (map get (orElse (firstRead l m x r) (now r))))
@@ -79,7 +79,7 @@ checklist own n = Just (maybe items (\s -> Term.Term (OffsetBy s items)) own)
 -- | The effects that each candidate gives. A todo without a revision moves
 -- nothing.
 effectsOf :: Todos -> Moment -> Entity -> [Effects]
-effectsOf l m x = orElse [Open []] (nub [f | EffectsRevised {moved = f} <- candidates l m x Moves])
+effectsOf l m x = orElse [Open []] [f | EffectsRevised {moved = f} <- candidates l m x Moves]
 
 -- | The entries in force, in the order of their ids.
 entriesOf :: Todos -> Moment -> Entity -> [Event]

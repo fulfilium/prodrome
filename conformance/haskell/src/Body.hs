@@ -6,7 +6,7 @@
 -- that it builds. Each part of it follows from the same part of the children,
 -- so a parameter reads as the meaning of its argument, and no node is walked
 -- once for each place that names it.
-module Body (Body, Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, limitByDefault, says) where
+module Body (Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf, limitByDefault, says) where
 
 import Control.Applicative ((<|>))
 import Control.Monad (unless, when, zipWithM_)
@@ -32,17 +32,48 @@ type Bodies = Map Name Body
 
 -- * What a body must keep
 
--- | A body is admitted by three rules, and refused by the first that fails.
+-- | A body is admitted by three rules, and refused by the first that fails. It
+-- is also written in the grammar of a term.
 admitBody :: Literal -> Either Why Body
 admitBody literal = do
   sorts' <- parametersOf (map snd places)
   mapM_ standing places
   mapM_ entityField places
+  _ <- readAt termAsStored "a body" (inBounds literal)
   pure (Body sorts' literal)
   where places = placesOf literal
 
 bodyForm :: Form Body
 bodyForm = Form syntax (const admitBody)
+
+-- | A body with a value in place of each parameter and of each number, instant
+-- and span, and with a member in place of none. The values are inside every
+-- bound, so it parses as a term where the body has the grammar of one: the
+-- bounds wait for the expansion.
+inBounds :: Literal -> Literal
+inBounds = at "" 0
+  where
+    at name i x = case x of
+      _ | Just (_, s) <- parameter x -> of' name i s
+      Apply c fields -> Apply c [(key, at (maybe "" id key) i y) | (key, y) <- fields]
+      Tuple [] | Just y <- lookup name aMember -> Tuple [y]
+      Tuple xs -> Tuple (zipWith (at "") [0 ..] xs)
+      Float _ -> of' name i "real"
+      Int _ -> of' name i "real"
+      DateTime _ -> of' name i "instant"
+      TimeDelta _ -> of' name i "span"
+      _ -> x
+    of' :: Text -> Integer -> Text -> Literal
+    of' name i = \case
+      "instant" -> DateTime (fromCivil (2026, 1, 1) + i * day)
+      "span" -> TimeDelta day
+      "entity" -> Str "x"
+      "term" -> absent'
+      _ -> Float (if name == "p" then -1 else 0.5)
+    absent' = Apply "Absent" []
+    aMember =
+      [ ("terms", absent'), ("members", Apply "Member" [(Just "weight", Float 1), (Just "term", absent')])
+      , ("points", Apply "CurvePoint" [(Just "at", DateTime 0), (Just "value", Float 1)]) ]
 
 -- | A field of a layer: its constructor and its name. The arguments of a call
 -- are one field, which takes any sort.

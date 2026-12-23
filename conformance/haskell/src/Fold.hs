@@ -4,13 +4,14 @@
 -- joined it by an instant under a policy, which stand? 'reading' answers it,
 -- and the rest are projections of it.
 module Fold
-  ( Schema (..), Order (..), Citation, Entity, Log (..), logOf, readLog, sideOf, readBoth
+  ( Schema (..), Order (..), Citation, Entity, Log (..), logOf, readLog, sideOf, beside
   , Moment (..), joined, reading, candidates, conflicts, registersIn, firstRead, overTime, orElse, below
   ) where
 
-import Data.List (nub, sort, sortOn)
+import Data.List (nub, sort)
 import Data.Map (Map)
 import qualified Data.Map as M
+import Data.Maybe (fromMaybe)
 import qualified Data.Set as S
 import Data.Text (Text)
 
@@ -63,9 +64,21 @@ sideOf :: Schema e r -> Dag -> Log e r
 sideOf s dag = logOf s dag [(name, e) | (name, x) <- eventsOf dag, Right e <- [readAt (events s) "" x]]
 
 -- | §4, "Two schemas over one graph": each event is an event of one of the two.
-readBoth :: Schema e r -> Schema d q -> Dag -> Either Why (Log e r, Log d q)
-readBoth a b dag = (sideOf a dag, sideOf b dag) <$ mapM_ one (eventsOf dag)
-  where one (_, x) = either (const (() <$ readAt (events b) "" x)) (const (Right ())) (readAt (events a) "" x)
+-- An entity of one schema is never an entity of the other.
+beside :: Schema e r -> Schema d q -> Schema (Either e d) (Either r q)
+beside a b = Schema
+  { events = Form (either (write (events a)) (write (events b))) $ \place x ->
+      either (const (Right <$> readAt (events b) place x)) (Right . Left) (readAt (events a) place x)
+  , entity = either (entity a) (("\0" <>) . entity b), stamped = either (stamped a) (stamped b)
+  , asks = either (asks a) (asks b), writing = either (map Left . writing a) (map Right . writing b)
+  , order = either (along (either Just (const Nothing)) . order a) (along (either (const Nothing) Just) . order b)
+  , called = either (called a) (called b), cites = either (cites a) (cites b) }
+  where
+    along part = \case
+      Discrete -> Discrete
+      Ordered atMost -> Ordered (within atMost)
+      Inflationary atMost -> Inflationary (within atMost)
+      where within atMost x y = fromMaybe False (atMost <$> part x <*> part y)
 
 -- | A reading is taken at an instant, under a policy.
 data Moment = Moment { time :: Time, policy :: Policy }
@@ -97,10 +110,10 @@ greatest atMost ws = [w | w@(_, e) <- ws, not (or [atMost e v && not (atMost v e
 keep :: ([Name] -> [Name]) -> [(Name, a)] -> [(Name, a)]
 keep choose ws = filter ((`S.member` chosen) . fst) ws where chosen = S.fromList (choose (map fst ws))
 
--- | The distinct events of a reading, in the order of their instants and then
--- of their names. Twins are one candidate.
+-- | The distinct events of a reading, in the order of their names. Twins are
+-- one candidate.
 candidates :: (Eq e, Eq r) => Log e r -> Moment -> Entity -> r -> [e]
-candidates l m x r = nub (map snd (sortOn (fst . stamped (schema l) . snd) (reading l m x r)))
+candidates l m x r = nub (map snd (reading l m x r))
 
 registersIn :: Ord r => Log e r -> Moment -> Entity -> [r]
 registersIn l m x = S.toAscList (S.fromList (concatMap (writing (schema l) . snd) (joined l m x)))
@@ -118,7 +131,7 @@ firstRead l m x r = nub [e | (name, e) <- mine, not (any (`S.member` M.findWithD
 -- | A function of time from what some registers read: a piece at each instant
 -- that one of them is written. The head is the value with nothing written.
 overTime :: (Eq e, Eq r) => Log e r -> Moment -> Entity -> [r] -> ((r -> [e]) -> Term) -> Term
-overTime l m x rs value = piecewise (value (const [])) [Piece t (value (candidates l m { time = t } x)) | t <- S.toAscList instants]
+overTime l m x rs value = piecewise (value (const [])) [Piece t (value (map snd . reading l m { time = t } x)) | t <- S.toAscList instants]
   where instants = S.fromList [fst (stamped (schema l) e) | (_, e) <- joined l m x, any (`elem` rs) (writing (schema l) e)]
 
 orElse :: [a] -> [a] -> [a]

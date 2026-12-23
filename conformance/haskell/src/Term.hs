@@ -3,7 +3,7 @@
 module Term
   ( TermF (..), Term (..), CurvePoint (..), Piece (..), Member (..), Argument (..), Finding (..)
   , cata, layerOf, term, termAsStored, piecewise, leastOf, normalize, depth, deepest
-  , hashOf, hashOfLiteral, own, layers, children, findingsIn
+  , termAsStored, hashOf, hashOfLiteral, own, layers, children, findingsIn
   , flat, absent
   ) where
 
@@ -96,7 +96,7 @@ layerOf child = variants
   [ ("Flat", Flat <$> field "value" unit value)
   , ("Decay", Decay <$> field "start" unit start <*> field "end" unit end <*> field "end_date" instant endDate
       <*> field "lead_up" (atLeast 0) leadUp <*> optionalField Nothing "start_date" (orNone instant) startDate)
-  , ("Curve", Curve <$> field "points" (tupleOf point) points `suchThat` increasing "Curve.points" (map pointAt . points))
+  , ("Curve", Curve <$> field "points" (tupleOf point) points `suchThat` increasing "Curve.points" (map pointAt . points) `suchThat` some "Curve" points)
   , ("Conj", Conj <$> field "terms" (tupleOf child) terms <*> field "p" exponents p)
   , ("Offset", Offset <$> field "delta" (realIn (-1) 1) shift <*> field "term" child inner)
   , ("Gate", Gate <$> field "gate" child gate <*> field "body" child body)

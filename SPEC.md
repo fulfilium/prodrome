@@ -3430,8 +3430,8 @@ Against `conformance/*.py` and on generated inputs:
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or
-   more. No second implementation exists to compare. The conflict clauses are
-   checked by
+   more. The program in `conformance/haskell/` computes the registers a second
+   time, from this text. The conflict clauses are checked by
    `fold_laws.rs::conflicts_are_the_concurrent_writes_and_a_descending_write_settles`.
 7. Interpolation between series knots equals evaluation on the exact
    fragment: a line between two numbers, `∅` between two `∅`s, and a pair

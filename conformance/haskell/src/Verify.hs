@@ -89,8 +89,11 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
 
     quarantined = [file | (file, _) <- inside "quarantine" files]
     unread = concatMap names bad ++ mapMaybe wellNamed quarantined
-    absentNames = [p | p <- concatMap parentsOf (M.elems dag) ++ concat groups, M.notMember p dag, p `notElem` unread]
-    missing p = finding "broken" [p] ["chain broke at ", p, ": missing object ", p]
+    absentNames = [p | p <- concatMap parentsOf (M.elems dag) ++ concat groups, M.notMember p dag]
+    -- The reason that an unread parent has is a second telling of its finding.
+    missing p
+      | p `elem` unread = Finding "broken" [p] Nothing
+      | otherwise = finding "broken" [p] ["chain broke at ", p, ": missing object ", p]
     aside =
       [ finding "leftover" [f] [f, " is left from before tips were derived (SPEC §3): nothing reads it, delete it"]
       | (f, path) <- [("HEAD", "HEAD"), ("refs/", "refs")], M.member path files || not (null (inside path files)) ] ++
@@ -108,7 +111,7 @@ verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort abs
         | d <- ds, d' : _ <- [[d' | d' <- ds, d `S.member` M.findWithDefault S.empty d' over]] ]
       Snapshot g ts p -> strange n g ++ concatMap (crossing n g) (ts ++ maybeToList p) ++
         [ finding "incomplete" [n, t] ["snapshot ", n, " attests ", t, ", which the store does not hold (SPEC §3)"]
-        | t <- ts ++ maybeToList p, M.notMember t dag ]
+        | t <- S.toAscList (M.findWithDefault S.empty n over), M.notMember t dag ]
       KeyAdded g _ _ -> strange n g
       KeyRevoked g ds _ _ -> strange n g ++ concatMap (crossing n g) ds
       _ -> []

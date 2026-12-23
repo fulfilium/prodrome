@@ -87,7 +87,8 @@ entriesFile = printsAndFolds "Entry" "Entry" $ \l m x ->
   | e <- entriesOf l m x ]
 
 -- | A file of prints, each with its canonical print or a word of its refusal,
--- and of folds over changes that name their deps by position.
+-- and of folds over changes that name their deps by position. The file sorts
+-- the prints of the candidates.
 printsAndFolds :: Text -> Text -> (Todos -> Moment -> Entity -> [Text]) -> Literal -> Check
 printsAndFolds whole name answer file = check whole (row (whole <> "Vectors") ((++) <$> get "prints" (listOf printRow) <*> get "folds" (listOf foldRow)) file) concat
   where
@@ -106,7 +107,7 @@ printsAndFolds whole name answer file = check whole (row (whole <> "Vectors") ((
       writes <- get "events" (listOf (row (name <> "Write") ((,) <$> get "event" raw' <*> get "deps" (listOf int))))
       t <- get "at" Vector.time
       wanted <- get "candidates" (listOf str)
-      pure $ check why (group writes) $ \(g, l) -> expect "candidates" wanted (answer l (Moment t everything) (g, "alpha"))
+      pure $ check why (group writes) $ \(g, l) -> expect "candidates" wanted (sort (answer l (Moment t everything) (g, "alpha")))
     raw' x = str x >>= parse
 
 -- | One prodrome of changes, each naming its deps by their positions.
