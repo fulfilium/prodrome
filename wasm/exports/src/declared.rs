@@ -61,7 +61,7 @@ fn a_declared_store_reads_and_appends_through_the_exports() {
     );
     let objects: Vec<Value> = [&genesis, &standing, &sent, &dismissed, &tags]
         .iter()
-        .map(|o| json!({ "hash": seal_hash(o).to_hex(), "text": canonical_envelope(o) }))
+        .map(|o| json!(canonical_envelope(o)))
         .collect();
     let objects = Value::Array(objects).to_string();
 
@@ -71,8 +71,7 @@ fn a_declared_store_reads_and_appends_through_the_exports() {
             "Total(), inflationary=False",
             1,
         ),
-        &objects,
-        crate::Sender::Stranger,
+        crate::Opening::stranger(&objects).expect("the shape is right"),
     );
     let Err(refusal) = refused else {
         panic!("a total order over a list is ill-typed")

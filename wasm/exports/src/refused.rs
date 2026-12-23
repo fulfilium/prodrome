@@ -39,10 +39,8 @@ fn replica(
         .collect();
     Replica::at(
         written().clone(),
-        &Value::Array(rows).to_string(),
-        crate::Sender::Stranger,
+        crate::Opening::keeper(&Value::Array(rows).to_string()).expect("the shape is right"),
     )
-    .expect("the shape is right")
 }
 
 proptest! {

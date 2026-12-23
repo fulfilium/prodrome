@@ -12,7 +12,7 @@ use prodrome::registers::{self, Node};
 use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
-use prodrome_wasm_exports::{self as exports, json, name_of, Composed, Read, Replica, Sender};
+use prodrome_wasm_exports::{self as exports, json, name_of, Composed, Opening, Read, Replica};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
@@ -40,7 +40,7 @@ type Kept = Composed<Record>;
 type Object = Envelope<Kept>;
 
 // The store of todos through the generic path, beside the free functions
-// below that have always answered for it: `new Todos(objects)`.
+// below that have always answered for it: `new Todos(prints)`.
 prodrome_wasm_exports::schema!(Todos = Record, composed);
 
 // Any schema declared as data, given at construction and admitted when its
@@ -77,11 +77,17 @@ pub fn printable() -> String {
 /// §3's `verify`, for the set of objects a browser was handed: the reference
 /// schema's [`exports::verify`].
 ///
-/// `objects` is `[{hash, text}]` — every object's claimed name beside the exact
-/// canonical print that name is a hash of.
+/// `objects` is a JSON list of texts, each the print of an object. The core
+/// computes each name.
 #[wasm_bindgen]
 pub fn verify_objects(objects: &str) -> Result<String, JsError> {
-    exports::verify(&Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?)
+    exports::verify(&composed(objects)?).map_err(refused)
+}
+
+/// A replica on a stranger's list of texts.
+fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
+    Opening::stranger(objects)
+        .and_then(Replica::composed)
         .map_err(refused)
 }
 
@@ -137,7 +143,7 @@ fn streams(nodes: &[Node<Event>]) -> BTreeMap<String, Vec<(Hash, Event)>> {
 /// one computed here.
 #[wasm_bindgen]
 pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
+    let replica = composed(objects)?;
     let (read, nodes) = todo_nodes(&replica)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = read
@@ -232,7 +238,7 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
 /// per object is not a cost to pay on every fold to learn that again.
 #[wasm_bindgen]
 pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
+    let replica = composed(objects)?;
     let (_, nodes) = todo_nodes(&replica)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = parse_moment("at", at)
@@ -293,7 +299,7 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
 /// that content records alone make has no `Created` (law 87).
 #[wasm_bindgen]
 pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
-    let replica = Replica::<Kept>::composed(objects, Sender::Stranger).map_err(refused)?;
+    let replica = composed(objects)?;
     let read = replica.read().and_then(Read::whole).map_err(refused)?;
     let policy = parse_untrusted(untrusted).map_err(refused)?;
     let moment = read
@@ -1003,9 +1009,7 @@ mod tests {
             Envelope::Change(mk_change(root, vec![], created).expect("a change"));
         let sent: Vec<Value> = [&genesis, &created]
             .into_iter()
-            .map(|object| {
-                json!({ "hash": seal_hash(object).to_hex(), "text": canonical_envelope(object) })
-            })
+            .map(|object| json!(canonical_envelope(object)))
             .collect();
         let answer = super::verify_objects(&Value::from(sent).to_string())
             .unwrap_or_else(|_| panic!("verify answers"));

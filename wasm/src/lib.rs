@@ -21,7 +21,7 @@
 //! reads the objects at that one schema, so a call reads its value, and a
 //! store that holds no `Defined` answers as at the todo schema alone. Its
 //! store is read through `prodrome-wasm-exports`, the exports generic
-//! over a schema, which it instantiates as `Todos` (`new Todos(objects)`,
+//! over a schema, which it instantiates as `Todos` (`new Todos(prints)`,
 //! see that crate for the methods) exactly as a host's module instantiates
 //! its own schemas. Beside it are the free functions every page has called,
 //! each answering byte for byte as before (`snapshots/dag-1.txt`; a store
