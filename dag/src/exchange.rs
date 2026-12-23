@@ -124,7 +124,7 @@ impl<R: Literal> Letter<R> {
     }
 }
 
-/// What this holder knows of the other holder.
+/// What one holder knows of another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peer {
     last: Last,

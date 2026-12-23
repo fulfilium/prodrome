@@ -599,6 +599,7 @@ pub fn parse_envelope<E: Schema>(
 /// # Errors
 ///
 /// The errors of [`parse_envelope`], and a text that is not canonical.
+#[doc(hidden)] // `prodrome_dag::dag::read_text` is the way in for a caller.
 pub fn parse_canonical<E: Schema>(
     schema: &E::Vocabulary,
     text: &str,

@@ -711,10 +711,14 @@ replica of the same keeper reads its own rows for the names in `unsendable`.
 
 ### Stage 2: a page writes a snapshot
 
+This stage is done (SPEC law 265).
+
 `snapshot(genesis)` on the page writes a `Snapshot`, the stored object that
-names the tips of one genesis. The store on disk has this method
-(`store/src/store.rs:667`), and both would call `attest`
-(`store/src/snapshot.rs:31`).
+names the tips of one genesis. It answers `{hash, objects}`, as `append` and
+`sign` do, and `objects` is empty where nothing is new since the last
+snapshot. The page and the store on disk call one function, which calls
+`attest` (`store/src/snapshot.rs`). A program in Rust with a replica in memory
+calls `MemoryStore::snapshot`. The program decides when to write one.
 
 The chat needs it because each `Signed` object is a tip. In our trial, 40
 signed messages gave 41 tips, so `hold` grew by one name for each message.
@@ -724,17 +728,26 @@ After one snapshot there was 1 tip, and every reading was the same.
 2. *Already there.* `Snapshot` and `attest` exist, and no new stored form is
    needed.
 3. *Law.* After `snapshot(g)`, the objects of `g` have one tip, and no reading
-   changes. A second call writes nothing.
+   changes. A second call writes nothing. With no husk in the history of `g`,
+   `hold` then has one name for `g`.
 4. *By construction.* `attest` computes the tips. The caller names only the
    genesis.
 5. *What goes.* The growth of `hold`, and the need for another form of "what I
    hold", such as a filter or a sketch of the set.
 
-An object rests on a snapshot only if its writer names the snapshot, as a
-revocation over the tips does. Messages do not. So a gap beneath a snapshot
-makes the snapshot wait, and no message. A snapshot over a husk rests on the
-husk, so it is unsendable and does not make `hold` shorter. The stage must say
-this.
+A caller could expect a snapshot to shorten every list. Three cases differ:
+
+- **A husk.** A snapshot over a husk rests on the husk. So it is unsendable,
+  and `hold` is not shorter. `unsendable` also lists the snapshot.
+- **A gap.** An object rests on a snapshot only if its writer names the
+  snapshot, as a signature of it does, or a revocation over the tips. A chat's
+  messages do not. So where a side lacks an object beneath a snapshot, the
+  snapshot waits, and no message waits with it.
+- **Two snapshots written apart.** Let ada and bo each write a snapshot before
+  either hears the other's, over two different sets. After the exchange, both
+  snapshots are tips, so `hold` has two names, one for each. The next snapshot
+  rests on both, and `hold` has one name again. If both wrote over the same
+  set, they wrote the same text, which is one object.
 
 ### Stage 3: two programs exchange a store
 

@@ -8,7 +8,8 @@
 //! ONE MODULE, ANY SCHEMAS. `#[wasm_bindgen]` exports no generic item, so a module
 //! instantiates them with [`schema!`], once per schema, each as a JS class of
 //! its own name: `new Reviews(prints)` reads the objects once, and every
-//! method asks its question of what was read, or, `append`, writes into it.
+//! method asks its question of what was read, or writes into it (`append`,
+//! `sign`, `snapshot`).
 //!
 //! | method     | asks                                                         |
 //! | ---------- | ------------------------------------------------------------ |
@@ -21,6 +22,7 @@
 //! | `next_changes` | §7, `composed` only: when each todo's observed price next changes |
 //! | `append`   | §3: an event sealed into this replica, and the object to send |
 //! | `sign`     | §3: a held object signed by a device key the host passes, and the object to send |
+//! | `snapshot` | §3: one tip over a prodrome, and the object to send      |
 //! | `proven`   | §5: the objects a key registered to their actor signed       |
 //! | `public_key` | §3, static: the public key of a device key's seed          |
 //! | `declaration` | `declared` only: the schema it was admitted at          |
@@ -532,6 +534,22 @@ macro_rules! schema {
                 ))
             }
 
+            /// §3: a `Snapshot` of the prodrome `genesis` names, sealed
+            /// into this replica: one tip over all that the prodrome
+            /// holds, so that `since` lists one name for it. `genesis` is
+            /// named as `append` names it. Answers `{hash, objects}`, as
+            /// `append` does; `objects` is empty where nothing is new
+            /// since the last snapshot.
+            pub fn snapshot(
+                &mut self,
+                genesis: Option<String>,
+            ) -> Result<String, wasm_bindgen::JsError> {
+                $crate::thrown($crate::snapshot(
+                    $crate::Holds::written(&mut self.0),
+                    genesis,
+                ))
+            }
+
             /// §5: `{proven}`, the objects a key registered to their actor
             /// signed, key objects counted where one of `roots` (a JSON
             /// array of keys) signed them, or every one for `null`.
@@ -982,6 +1000,13 @@ pub fn declaration(replica: &Replica<Declared>) -> Result<String, Refusal> {
 
 // --- §3: append ------------------------------------------------------------------
 
+/// The prodrome that a write names.
+fn named(genesis: Option<String>) -> Result<Option<Hash>, Refusal> {
+    genesis
+        .map(|genesis| Hash::new(genesis).map_err(|e| format!("genesis: {e}")))
+        .transpose()
+}
+
 /// `event`, its §2 print at the schema `E`, sealed into `replica` as a
 /// `Change` (SPEC §3): its deps from the replica's own fold, a twin of an
 /// event it holds answered and nothing written, by the core's
@@ -1006,11 +1031,30 @@ pub fn append<E: Schema>(
 ) -> Result<String, Refusal> {
     replica.read()?;
     let event: E = parse_event(&replica.schema, event).map_err(|e| format!("event: {e}"))?;
-    let genesis = genesis
-        .map(|genesis| Hash::new(genesis).map_err(|e| format!("genesis: {e}")))
-        .transpose()?;
-    write(replica, genesis, |store| {
+    write(replica, named(genesis)?, |store| {
         store.append(event).map_err(|e| e.to_string())
+    })
+}
+
+/// A `Snapshot` of the prodrome `genesis` begins, sealed into `replica`
+/// (SPEC §3, "`snapshot()`"): the object that the store on disk writes over
+/// the same objects, by the core's [`MemoryStore::snapshot`]. `genesis` is
+/// named as [`append`] names it.
+///
+/// Answers `{hash, objects}`, as [`append`] does. Where nothing is new since
+/// the last snapshot, `hash` is its name and `objects` is empty.
+///
+/// # Errors
+///
+/// Objects with no honest reading; a genesis that does not parse, that the
+/// replica does not hold, or that must be named and is not.
+pub fn snapshot<E: Schema>(
+    replica: &mut Replica<E>,
+    genesis: Option<String>,
+) -> Result<String, Refusal> {
+    replica.read()?;
+    write(replica, named(genesis)?, |store| {
+        store.snapshot().map_err(|e| e.to_string())
     })
 }
 

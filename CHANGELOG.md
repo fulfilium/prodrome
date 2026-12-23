@@ -37,6 +37,14 @@ constructor's fields never change, in any release.
   object there. `fromKeeper` reads as before. See `docs/UPGRADING.md`, entry
   14.
 
+### Added: a page writes a snapshot
+
+- **Each class of a page has `snapshot(genesis)`.** It writes the stored
+  `Snapshot` that the store on disk writes, and answers `{hash, objects}`, as
+  `append` does. After it, `since` lists one name for the genesis in `hold`,
+  unless the genesis holds a husk (SPEC §9, law 265).
+- **`MemoryStore::snapshot` writes one in a replica in memory.**
+
 ### Changed: the SPEC answers the questions of a second author
 
 - **`SPEC.md` states the rules that a second author had to guess.** Among them

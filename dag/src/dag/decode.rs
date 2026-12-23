@@ -64,10 +64,9 @@ pub fn decode<E: Schema>(
     )
 }
 
-/// Reads a text that came from outside, with no name: the name is computed
+/// Reads a stranger's text, which comes with no name: the name is computed
 /// here, and the text is an object only where it is the canonical print of
-/// one ([`parse_canonical`]). [`Dag::from_texts`](super::Dag::from_texts)
-/// reads a set of them.
+/// one. [`Dag::from_texts`](super::Dag::from_texts) reads a set of them.
 ///
 /// The text comes as bytes, because a stranger can send bytes that are no
 /// text. The name is the name of these bytes also where they are no object.
@@ -75,7 +74,7 @@ pub fn decode<E: Schema>(
 /// # Errors
 ///
 /// [`Unread::NotText`] where the bytes are not UTF-8, and
-/// [`Unread::Unparsed`] with the refusal of [`parse_canonical`].
+/// [`Unread::Unparsed`] where they are not the canonical print of an object.
 pub fn read_text<E: Schema>(
     schema: &E::Vocabulary,
     text: &[u8],

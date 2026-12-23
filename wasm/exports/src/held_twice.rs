@@ -10,9 +10,16 @@ use crate::husk::letter::{Letter, LetterVocabulary, Part};
 use crate::husk::wrote;
 use crate::{cases, Opening, Refusal, Replica};
 
-/// One write: the genesis it names, of the two held, or none, and the minute
-/// of what it writes.
-type Write = (Option<usize>, u32);
+/// One write: the genesis it names, of the two held, or none, and what it
+/// writes.
+type Write = (Option<usize>, Wrote);
+
+#[derive(Debug, Clone, Copy)]
+enum Wrote {
+    /// An event of this minute.
+    Event(u32),
+    Snapshot,
+}
 
 fn geneses() -> [Envelope<Letter>; 2] {
     ["0", "1"].map(|digit| {
@@ -38,10 +45,15 @@ fn alone(writes: &[Write]) -> Replica<Letter> {
 }
 
 /// What `replica` answers to one write.
-fn write(replica: &mut Replica<Letter>, (genesis, minute): Write) -> Result<String, Refusal> {
+fn write(replica: &mut Replica<Letter>, (genesis, what): Write) -> Result<String, Refusal> {
     let genesis = genesis.map(|at| seal_hash(&geneses()[at]).to_hex());
-    let event = wrote(minute, Part::Clear(format!("m{minute}")));
-    crate::append(replica, &canonical(&event), genesis)
+    match what {
+        Wrote::Event(minute) => {
+            let event = wrote(minute, Part::Clear(format!("m{minute}")));
+            crate::append(replica, &canonical(&event), genesis)
+        }
+        Wrote::Snapshot => crate::snapshot(replica, genesis),
+    }
 }
 
 fn readings(replica: &Replica<Letter>) -> (String, String) {
@@ -64,7 +76,13 @@ proptest! {
         steps in prop::collection::vec(
             (
                 any::<prop::sample::Index>(),
-                prop::option::of((prop::option::of(0..2usize), 0..6u32)),
+                prop::option::of((
+                    prop::option::of(0..2usize),
+                    prop_oneof![
+                        3 => (0..6u32).prop_map(Wrote::Event),
+                        1 => Just(Wrote::Snapshot),
+                    ],
+                )),
             ),
             1..10,
         ),
