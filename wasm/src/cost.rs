@@ -20,11 +20,11 @@ use prodrome::change::mk_change;
 use prodrome::event::{
     canonical_envelope, mk_completed, mk_created, mk_spec_revised, seal_hash, Envelope, TodoEvent,
 };
-use prodrome::fpl::{self, instant_of};
+use prodrome::fpl::{self, instant_of, print_term};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::term::Term;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 type Object = Envelope<TodoEvent<prodrome::reference::Todo>>;
 
@@ -77,28 +77,53 @@ fn price(todo: usize, lcg: &mut Lcg) -> Term {
 
 /// The prints of a store of `todos` todos, a JSON list.
 fn objects(todos: usize) -> String {
+    Value::from(generated(todos, usize::MAX).prints).to_string()
+}
+
+/// A generated store.
+pub(crate) struct Generated {
+    /// The print of each object: the genesis, then one change for each event.
+    pub(crate) prints: Vec<String>,
+    /// The last todo whose price holds a reference, if one does.
+    pub(crate) referring: Option<String>,
+}
+
+/// The store of the first `todos` todos, cut after `events` events.
+pub(crate) fn generated(todos: usize, events: usize) -> Generated {
     let genesis: Object = Envelope::Genesis(mk_genesis("cost", &"0".repeat(32)).expect("ok"));
     let root = seal_hash(&genesis);
-    let mut sent = vec![json!(canonical_envelope(&genesis))];
+    let mut prints = vec![canonical_envelope(&genesis)];
+    let mut referring = None;
     let mut lcg = Lcg(7);
     for todo in 0..todos {
+        if prints.len() > events {
+            break;
+        }
         let id = format!("todo-{todo}");
-        let mut events = vec![
+        let price = price(todo, &mut lcg);
+        let refers = print_term(&price).contains("Ref(");
+        let mut written = vec![
             mk_created(&id, day(todo), "ada", "a todo", "").expect("an event"),
-            mk_spec_revised(&id, day(todo + 1), "ada", price(todo, &mut lcg), "").expect("ok"),
+            mk_spec_revised(&id, day(todo + 1), "ada", price, "").expect("ok"),
         ];
         if todo % 3 == 0 {
-            events.push(mk_completed(&id, day(todo + 2), "ada", "").expect("an event"));
+            written.push(mk_completed(&id, day(todo + 2), "ada", "").expect("an event"));
         }
         let mut deps = Vec::new();
-        for event in events {
+        for (place, event) in written.into_iter().enumerate() {
+            if prints.len() > events {
+                break;
+            }
             let change: Object = Envelope::Change(mk_change(root, deps, event).expect("ok"));
             let name = seal_hash(&change);
-            sent.push(json!(canonical_envelope(&change)));
+            prints.push(canonical_envelope(&change));
             deps = vec![name];
+            if refers && place == 1 {
+                referring = Some(id.clone());
+            }
         }
     }
-    Value::Array(sent).to_string()
+    Generated { prints, referring }
 }
 
 fn median(mut times: Vec<Duration>) -> Duration {
@@ -106,7 +131,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
     times[times.len() / 2]
 }
 
-fn ok<T, E>(answer: Result<T, E>) -> T {
+pub(crate) fn ok<T, E>(answer: Result<T, E>) -> T {
     answer.unwrap_or_else(|_| panic!("the export refused"))
 }
 
