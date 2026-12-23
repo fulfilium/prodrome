@@ -8,14 +8,14 @@ module Window (whole, windows) where
 import qualified Data.Set as S
 
 import Env (nothingBound)
-import Literal (Span, Time)
+import Literal (Time)
 import Meaning
 import Series
 import Term
 
 -- | The power mean of a term of the exact fragment over a window.
-whole :: Span -> Double -> Term -> Time -> Value
-whole width p t now
+whole :: Length -> Double -> Closed -> Time -> Value
+whole (Length width) p t now
   | width == 0 = f now
   | null pieces = Nothing
   | otherwise = Just (toRational (from' (sum [w * m | (w, m) <- pieces] / sum (map fst pieces))))
@@ -42,5 +42,5 @@ whole width p t now
       | otherwise = u ** (p + 1) / (p + 1)
 
 -- | Each window of a term whose inside is exact, at any depth.
-windows :: Term -> [(Span, Double, Term)]
-windows t = [(w, p, inner) | Within w p inner <- [layer t], exact inner] ++ concatMap windows (children t)
+windows :: Closed -> [(Length, Double, Closed)]
+windows t = [(w, p, inner) | Term (Within w p inner) <- [t], exact inner] ++ concatMap windows (children t)

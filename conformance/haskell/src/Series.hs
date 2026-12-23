@@ -2,6 +2,7 @@
 -- what a view shows.
 module Series (exact, breaks, Break (..), instant, series, Rounding (..), Observation (..), observe, NextChange (..), nextChange) where
 
+import Data.Foldable (toList)
 import Data.List (tails)
 import qualified Data.Set as Set
 
@@ -18,49 +19,33 @@ instant :: Break -> Time
 instant = \case { Bend t -> t; Jump t -> t }
 
 -- | The exact fragment: between two breakpoints the term is a line.
-exact :: Term -> Bool
-exact t = steady t || case layer t of
-  Decay {} -> True
-  Curve _ -> True
-  Offset _ inner -> exact inner
-  Shift _ inner -> exact inner
-  Least members -> all exact members
-  Piecewise h ps -> all exact (h : map piece ps)
-  _ -> False
-
--- | A composite of constants, read at the instant of the reading alone.
-steady :: Term -> Bool
-steady t = case layer t of
-  Flat _ -> True
-  Absent -> True
-  Conj ts _ -> all steady ts
-  Least ts -> all steady ts
-  Mean ms _ -> all (steady . member) ms
-  Offset _ inner -> steady inner
-  OffsetBy d inner -> steady d && steady inner
-  Gate g b -> steady g && steady b
-  Importance _ inner -> steady inner
+exact :: Closed -> Bool
+exact t = steady t || case t of
+  Term (Decay {}) -> True
+  Term (Curve _) -> True
+  Term (Offset _ inner) -> exact inner
+  Term (Shift _ inner) -> exact inner
+  Term (Least members) -> all exact members
+  Term (Piecewise h ps) -> all exact (h : map (.term) (toList ps))
   _ -> False
 
 -- | The breakpoints. A schedule has those of each piece, in force or not. A
 -- term outside the exact fragment has none of its own.
-breaks :: Term -> [Break]
-breaks t
-  | steady t = []
-  | otherwise = case layer t of
-      Decay _ _ ends lead starts -> Jump (onAxis (ends - lead)) : Bend ends : maybe [] (pure . Jump) starts
-      Curve ps -> map (Bend . pointAt) ps
-      Offset _ inner | exact inner -> breaks inner
-      Shift d inner | exact inner -> map (moved (negate d)) (breaks inner)
-      Piecewise h ps -> map (Jump . from) ps ++ concatMap breaks (h : map piece ps)
-      Least members | exact t -> let own = concatMap breaks members in own ++ crossings members (map instant own)
-      _ -> []
-  where
-    moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
+breaks :: Closed -> [Break]
+breaks t | steady t = []
+breaks t = case t of
+  Term (Decay _ _ end (Length lead) start) -> Jump (onAxis (end - lead)) : Bend end : map Jump (toList start)
+  Term (Curve points) -> Bend . (.at) <$> toList points
+  Term (Offset _ inner) | exact inner -> breaks inner
+  Term (Shift (Reach d) inner) | exact inner -> moved (negate d) <$> breaks inner
+  Term (Piecewise h ps) -> map (Jump . (.at)) (toList ps) ++ concatMap breaks (h : map (.term) (toList ps))
+  Term (Least members) | exact t -> let own = concatMap breaks members in own ++ crossings (toList members) (map instant own)
+  _ -> []
+  where moved d = \case { Bend i -> Bend (onAxis (i + d)); Jump i -> Jump (onAxis (i + d)) }
 
 -- | The first whole microsecond at or after each instant where the lines of
 -- two members cross, inside each stretch between two breakpoints.
-crossings :: [Term] -> [Time] -> [Break]
+crossings :: [Closed] -> [Time] -> [Break]
 crossings members own =
   [ Bend (a + ceiling x)
   | (a, b) <- zip edges (drop 1 edges), b - a > 1
@@ -72,7 +57,7 @@ crossings members own =
 -- | The knots over a window: its two ends, each breakpoint inside, and the
 -- second before each jump. A term that is not exact has 97 equally spaced
 -- samples besides.
-series :: (Time -> Value) -> Term -> Time -> Time -> [(Time, Value)]
+series :: (Time -> Value) -> Closed -> Time -> Time -> [(Time, Value)]
 series value t start end = [(i, value i) | i <- Set.toAscList (Set.filter inside instants)]
   where
     inside i = start <= i && i <= end
@@ -100,7 +85,7 @@ data NextChange = ChangesAt Time | Never | Bounded
 -- | The first instant after an instant where the observed value differs. In a
 -- stretch the value is a line, so once its observation differs it stays so,
 -- and halving the stretch finds the first instant.
-nextChange :: Observation -> Term -> Time -> NextChange
+nextChange :: Observation -> Closed -> Time -> NextChange
 nextChange how t now
   | not (exact t) = Bounded
   | otherwise = go (Set.toAscList (Set.fromList (snd axis + 1 : [instant b | b <- breaks t, instant b > now]))) (now + 1)

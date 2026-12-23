@@ -1,212 +1,264 @@
-{-# LANGUAGE DeriveTraversable #-}
--- | SPEC §7: the syntax of FPL, its normal form, and its hash (§7.4).
+{-# LANGUAGE NoFieldSelectors #-}
+-- | SPEC §7: the syntax of FPL. Each constructor is a shape, and a language is
+-- a list of shapes: its declaration is its literal form, field by field.
 module Term
-  ( TermF (..), Term (..), CurvePoint (..), Piece (..), Member (..), Argument (..), Finding (..)
-  , cata, layerOf, term, termAsStored, piecewise, leastOf, normalize, depth, deepest
-  , hashOf, hashOfLiteral, own, layers, children, findingsIn
-  , flat, absent
+  ( Flat (..), Decay (..), Curve (..), CurvePoint (..), Conj (..), Offset (..), Gate (..), Shift (..), Within (..)
+  , Importance (..), After (..), Recur (..), Periodic (..), Piecewise (..), Piece (..), OffsetBy (..), Least (..)
+  , Mean (..), Member (..), Absent (..), Ref (..), RefIn (..), Call (..), Argument (..), Unexpanded (..), Finding (..)
+  , Unit (..), Delta (..), Exponent (..), Weight (..), Reach (..), Length (..), Period (..), Label (..), Digest (..), Rising (..)
+  , Kernel, Closed, Term, Expanded, Tree (..), pattern Is, cata
+  , term, smart, piecewise, leastOf, depth, deepest
+  , hashOf, hashOfLiteral, own, layers, children
+  , flat, absent, lastBy
   ) where
 
+import Data.Bits (bit, shiftR)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Builder as Builder
-import qualified Data.ByteString.Lazy as L
 import qualified Data.ByteString.Char8 as C
+import qualified Data.ByteString.Lazy as L
 import qualified Crypto.Hash.SHA256 as SHA256
-import Data.Foldable (toList)
-import Data.List (nub, sort)
-import Data.Bits (bit, shiftR)
 import Data.Char (isHexDigit, isUpper)
+import Data.Coerce (coerce)
+import Data.Foldable (toList)
+import Data.Functor.Foldable (cata, embed, project)
+import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (listToMaybe)
+import Data.SOP (All)
+import Data.String (IsString)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
+import GHC.Generics (Generic)
+import GHC.Records (HasField (getField))
 
 import Form
 import Literal
+import Union
 
--- | One layer of a term. 'Leaf' is the layer that stands for a call that did
--- not expand (§7.5). No literal holds it.
-data TermF a
-  = Flat { value :: Double }
-  | Decay { start, end :: Double, endDate :: Time, leadUp :: Span, startDate :: Maybe Time }
-  | Curve { points :: [CurvePoint] }
-  | Conj { terms :: [a], p :: Double }
-  | Offset { shift :: Double, inner :: a }
-  | Gate { gate, body :: a }
-  | Shift { delta :: Span, inner :: a }
-  | Within { window :: Span, p :: Double, inner :: a }
-  | Importance { w :: Double, inner :: a }
-  | After { event :: Text, anchor :: Time, inner, pending :: a, needs :: Maybe Span }
-  | Recur { todo :: Text, anchor :: Time, inner, pending :: a }
-  | Periodic { period :: Span, anchor :: Time, inner :: a }
-  | Piecewise { before :: a, pieces :: [Piece a] }
-  | OffsetBy { by, inner :: a }
-  | Least { terms :: [a] }
-  | Mean { members :: [Member a], p :: Double }
-  | Ref { todo :: Text }
-  | RefIn { store, todo :: Text }
-  | Absent
-  | Call { definition :: Text, args :: [Argument a] }
-  | Leaf Finding
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+-- * The languages
 
-data CurvePoint = CurvePoint { pointAt :: Time, pointValue :: Double, label :: Text }
-  deriving (Eq, Ord, Show)
+-- | The shapes of a term that names nothing outside itself.
+type Kernel =
+  '[ Flat, Decay, Curve, Conj, Offset, Gate, Shift, Within, Importance, After
+   , Recur, Periodic, Piecewise, OffsetBy, Least, Mean, Absent ]
 
-data Piece a = Piece { from :: Time, piece :: a }
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+-- | A term with a meaning (§7.2).
+type Closed = Tree Kernel
 
-data Member a = Member { weight :: Double, member :: a }
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+-- | A term as a store holds it, with references and calls.
+type Term = Tree (Call : Ref : RefIn : Kernel)
 
-data Argument a = ATerm a | ANumber Double | AnInstant Time | ASpan Span | AnEntity Text
+-- | A term after its calls (§7.5): one that did not expand leaves a finding.
+type Expanded = Tree (Unexpanded : Ref : RefIn : Kernel)
+
+-- * The shapes
+
+data Flat a = Flat { value :: Unit }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Decay a = Decay { start, end :: Unit, endDate :: Time, leadUp :: Length, startDate :: Maybe Time }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Curve a = Curve { points :: Rising NonEmpty CurvePoint }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data CurvePoint = CurvePoint { at :: Time, value :: Unit, label :: Label }
+  deriving (Eq, Ord, Generic)
+instance Written CurvePoint
+
+data Conj a = Conj { terms :: [a], p :: Exponent }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Offset a = Offset { delta :: Delta, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Gate a = Gate { gate, body :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Shift a = Shift { delta :: Reach, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Within a = Within { window :: Length, p :: Double, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Importance a = Importance { w :: Double, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data After a = After { event :: Text, anchor :: Time, term, pending :: a, needs :: Maybe Reach }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Recur a = Recur { todo :: Text, anchor :: Time, term, pending :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Periodic a = Periodic { period :: Period, anchor :: Time, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Piecewise a = Piecewise { head :: a, pieces :: Rising [] (Piece a) }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Piece a = Piece { at :: Time, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+instance Written a => Written (Piece a)
+
+data OffsetBy a = OffsetBy { delta, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Least a = Least { terms :: NonEmpty a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Mean a = Mean { members :: NonEmpty (Member a), p :: Exponent }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Member a = Member { weight :: Weight, term :: a }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+instance Written a => Written (Member a)
+
+data Absent a = Absent
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Ref a = Ref { todo :: Text }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data RefIn a = RefIn { store, entity :: Text }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Call a = Call { definition :: Digest, args :: [Argument a] }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+data Unexpanded a = Unexpanded Finding
+  deriving (Eq, Ord, Functor, Foldable, Traversable)
+
+-- | What a call gives for a parameter.
+data Argument a
+  = ATerm a
+  | ANumber Double
+  | AnInstant Time
+  | ASpan Span
+  | AnEntity Text
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
 -- | Why a call did not expand (§7.5).
-data Finding = Undefined Text | Unfit Text Why | TooLarge Text Integer | TooDeep Text
+data Finding
+  = Undefined Text
+  | Unfit Text Why
+  | TooLarge Text Integer
+  | TooDeep Text
   deriving (Eq, Ord, Show)
 
--- | A term is the fixed point of its layer.
-newtype Term = Term { layer :: TermF Term }
-  deriving (Eq, Ord)
+-- * What a field holds
 
-instance Show Term where show = T.unpack . printed term
+newtype Unit = Unit Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Unit where form = coerce (realIn 0 1)
 
-cata :: (TermF a -> a) -> Term -> a
-cata algebra = algebra . fmap (cata algebra) . layer
+newtype Delta = Delta Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Delta where form = coerce (realIn (-1) 1)
 
-flat :: Double -> Term
+newtype Exponent = Exponent Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Exponent where form = coerce (realIn (-32) 0)
+
+newtype Weight = Weight Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Weight where form = coerce (refine real \x -> if x > 0 then Nothing else Just "must be more than 0")
+
+-- | A span that 64 bits of microseconds hold.
+newtype Reach = Reach Span deriving newtype (Eq, Ord, Show, Num)
+instance Written Reach where form = coerce (refine timespan \s -> if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
+
+newtype Length = Length Span deriving newtype (Eq, Ord, Show, Num)
+instance Written Length where form = coerce (atLeast 0)
+
+newtype Period = Period Span deriving newtype (Eq, Ord, Show, Num)
+instance Written Period where form = coerce (atLeast 1)
+
+atLeast :: Span -> Form Reach
+atLeast low = refine form \s -> if s >= Reach low then Nothing else Just ("must be at least " <> render (TimeDelta low))
+
+-- | A text that a literal can leave out where it is empty.
+newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)
+instance Written Label where { form = coerce text; omitted = Just "" }
+
+newtype Digest = Digest Text deriving newtype (Eq, Ord, Show, IsString)
+instance Written Digest where
+  form = coerce (refine text \s -> if T.length s == 64 && T.all lowerHex s then Nothing else Just "must be 64 hex digits")
+    where lowerHex c = isHexDigit c && not (isUpper c)
+
+-- | Rows in the order of their instants, each later than the one before.
+newtype Rising t a = Rising (t a)
+  deriving stock (Functor, Foldable, Traversable)
+  deriving newtype (Eq, Ord)
+instance (Foldable t, HasField "at" a Time, Written (t a)) => Written (Rising t a) where
+  form = coerce (refine (form @(t a)) \rows -> let ts = getField @"at" <$> toList rows in
+    if and (zipWith (<) ts (drop 1 ts)) then Nothing else Just "must have increasing instants")
+
+instance Written a => Written (Argument a) where
+  form = Form
+    (\case ATerm a -> write form a; ANumber x -> Float x; AnInstant t -> DateTime t; ASpan s -> TimeDelta s; AnEntity s -> Str s)
+    \place -> \case
+      Float x -> Right (ANumber x)
+      Int n -> Right (ANumber (fromInteger n))
+      DateTime t -> Right (AnInstant t)
+      TimeDelta s -> Right (ASpan s)
+      Str s -> Right (AnEntity s)
+      x -> ATerm <$> readAt form place x
+
+-- * Terms
+
+flat :: Flat :< fs => Unit -> Tree fs
 flat = Term . Flat
 
-absent :: Term
+absent :: Absent :< fs => Tree fs
 absent = Term Absent
 
--- * The literal
-
--- | The form of a term. Its parser builds each 'Piecewise' in normal form.
+-- | The form of a term. Its parser builds each 'Piecewise' in normal form,
+-- where that of 'Written' keeps it as the literal has it.
 term :: Form Term
-term = Form (write termAsStored) (\place x -> cata (\case Piecewise h ps -> piecewise h ps; other -> Term other) <$> readAt termAsStored place x)
+term = Form (write form) \place x -> cata @Term smart <$> readAt form place x
 
--- | The form of a term as its literal has it, before the normal form.
-termAsStored :: Form Term
-termAsStored = Form (write layers' . layer) (\place x -> Term <$> readAt layers' place x)
-  where layers' = layerOf termAsStored
-
-layerOf :: (Eq a, Show a) => Form a -> Form (TermF a)
-layerOf child = variants
-  [ ("Flat", Flat <$> field "value" unit value)
-  , ("Decay", Decay <$> field "start" unit start <*> field "end" unit end <*> field "end_date" instant endDate
-      <*> field "lead_up" (atLeast 0) leadUp <*> optionalField Nothing "start_date" (orNone instant) startDate)
-  , ("Curve", Curve <$> field "points" (tupleOf point) points `suchThat` increasing "Curve.points" (map pointAt . points) `suchThat` some "Curve" points)
-  , ("Conj", Conj <$> field "terms" (tupleOf child) terms <*> field "p" exponents p)
-  , ("Offset", Offset <$> field "delta" (realIn (-1) 1) shift <*> field "term" child inner)
-  , ("Gate", Gate <$> field "gate" child gate <*> field "body" child body)
-  , ("Shift", Shift <$> field "delta" span64 delta <*> field "term" child inner)
-  , ("Within", Within <$> field "window" (atLeast 0) window <*> field "p" real p <*> field "term" child inner)
-  , ("Importance", Importance <$> field "w" real w <*> field "term" child inner)
-  , ("After", After <$> field "event" text event <*> field "anchor" instant anchor <*> field "term" child inner
-      <*> field "pending" child pending <*> optionalField Nothing "needs" (orNone span64) needs)
-  , ("Recur", Recur <$> field "todo" text todo <*> field "anchor" instant anchor <*> field "term" child inner
-      <*> field "pending" child pending)
-  , ("Periodic", Periodic <$> field "period" (atLeast 1) period <*> field "anchor" instant anchor <*> field "term" child inner)
-  , ("Piecewise", Piecewise <$> field "head" child before <*> field "pieces" (tupleOf row) pieces
-      `suchThat` increasing "Piecewise.pieces" (map from . pieces))
-  , ("OffsetBy", OffsetBy <$> field "delta" child by <*> field "term" child inner)
-  , ("Least", Least <$> field "terms" (tupleOf child) terms `suchThat` some "Least" terms)
-  , ("Mean", Mean <$> field "members" (tupleOf weighed) members <*> field "p" exponents p `suchThat` some "Mean" members)
-  , ("Ref", Ref <$> field "todo" text todo)
-  , ("RefIn", RefIn <$> field "store" text store <*> field "entity" text todo)
-  , ("Absent", pure Absent)
-  , ("Call", Call <$> field "definition" hashText definition <*> field "args" (tupleOf argument) args)
-  ]
-  where
-    unit = realIn 0 1
-    exponents = realIn (-32) 0
-    row = only "Piece" (Piece <$> field "at" instant from <*> field "term" child piece)
-    weighed = only "Member" (Member <$> field "weight" (refine real (\x -> if x > 0 then Nothing else Just "must be more than 0")) weight <*> field "term" child member)
-    point = only "CurvePoint" (CurvePoint <$> field "at" instant pointAt <*> field "value" unit pointValue <*> optionalField "" "label" text label)
-    argument = Form
-      (\case ATerm a -> write child a; ANumber x -> Float x; AnInstant t -> DateTime t; ASpan s -> TimeDelta s; AnEntity s -> Str s)
-      (\place -> \case
-        Float x -> Right (ANumber x)
-        Int n -> Right (ANumber (fromInteger n))
-        DateTime t -> Right (AnInstant t)
-        TimeDelta s -> Right (ASpan s)
-        Str s -> Right (AnEntity s)
-        x -> ATerm <$> readAt child place x)
-    atLeast low = refine span64 (\s -> if s >= low then Nothing else Just ("must be at least " <> render (TimeDelta low)))
-    span64 = refine timespan (\s -> if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
-    some name get x = if null (get x) then Just (name <> " needs a member") else Nothing
-    increasing name get x = let ts = get x in if and (zipWith (<) ts (drop 1 ts)) then Nothing else Just (name <> " must have increasing instants")
-    hashText = Form Str $ \place x -> do
-      s <- readAt text place x
-      if T.length s == 64 && T.all (\c -> isHexDigit c && not (isUpper c)) s then Right s else Left (place <> " must be 64 hex digits")
-
--- * The normal form
+-- | A layer, with a 'Piecewise' in normal form.
+smart :: (All Functor fs, Piecewise :< fs, Eq (Tree fs)) => Union fs (Tree fs) -> Tree fs
+smart = \case
+  Is (Piecewise h ps) -> piecewise h (toList ps)
+  l -> embed l
 
 -- | @mk_piecewise@: nested schedules are spliced, no two neighbours are equal,
--- and a schedule without a piece is its head. A schedule that holds a finding
--- keeps its shape (§7.5).
-piecewise :: Term -> [Piece Term] -> Term
-piecewise h ps
-  | any stuck (h : map piece ps) = Term (Piecewise h ps)
-  | otherwise = case dedupe start0 later of
-      [] -> start0
-      kept -> Term (Piecewise start0 kept)
+-- and a schedule without a piece is its head.
+piecewise :: (Piecewise :< fs, Eq (Tree fs)) => Tree fs -> [Piece (Tree fs)] -> Tree fs
+piecewise h ps = case dedupe start later of
+  [] -> start
+  kept -> Term (Piecewise start (Rising kept))
   where
-    (start0, first) = open h
-    ends = map (Just . from) (drop 1 ps) ++ [Nothing]
-    later = clip Nothing (fmap from (safeHead ps)) first ++ concat (zipWith splice ps ends)
-    splice (Piece at t) endsAt = let (h', inside) = open t in
-      Piece at (lastOf at h' inside) : clip (Just at) endsAt inside
-    lastOf at h' inside = maybe h' piece (safeHead (reverse (takeWhile ((<= at) . from) inside)))
-    clip after until' = filter (\q -> maybe True (< from q) after && maybe True (> from q) until')
-    open t = case layer t of
-      Piecewise h' ps' -> (h', ps')
-      _ -> (t, [])
-    dedupe previous (q : qs) | piece q == previous = dedupe previous qs
-                             | otherwise = q : dedupe (piece q) qs
+    (start, first) = open h
+    ends = map (Just . (.at)) (drop 1 ps) ++ [Nothing]
+    later = clip Nothing ((.at) <$> listToMaybe ps) first ++ concat (zipWith splice ps ends)
+    splice (Piece at t) end = let (h', inside) = open t in
+      Piece at (maybe h' (.term) (lastBy (.at) at inside)) : clip (Just at) end inside
+    clip after until' = filter \q -> maybe True (< q.at) after && maybe True (> q.at) until'
+    open = \case
+      Term (Piecewise h' (Rising ps')) -> (h', ps')
+      t -> (t, [])
     dedupe _ [] = []
-    safeHead xs = case xs of { x : _ -> Just x; [] -> Nothing }
+    dedupe previous (q : qs)
+      | q.term == previous = dedupe previous qs
+      | otherwise = q : dedupe q.term qs
 
-stuck :: Term -> Bool
-stuck = not . null . findingsIn
+-- | The least of several demands: one alone is itself, and none is absent.
+leastOf :: (Least :< fs, Absent :< fs, Eq (Tree fs)) => [Tree fs] -> Tree fs
+leastOf several = case nub several of
+  [] -> absent
+  [one] -> one
+  t : ts -> Term (Least (t :| ts))
 
--- | The findings of the calls that did not expand, in the order of the fields.
-findingsIn :: Term -> [Finding]
-findingsIn = cata (\case Leaf finding -> [finding]; other -> concat other)
-
--- | Push each pointwise layer under the schedules of its children, and move
--- the instants of a schedule under a 'Shift'. The meaning stays.
-normalize :: Term -> Term
-normalize = cata $ \case
-  Piecewise h ps -> piecewise h ps
-  Shift d t | Piecewise h ps <- layer t ->
-    let moved = [(from q - d, Term (Shift d (piece q))) | q <- ps]
-     in piecewise (Term (Shift d h)) [Piece at q | (at, q) <- moved]
-  l | pointwise l, instants@(_ : _) <- sort (concatMap knots l) ->
-        piecewise (Term (fmap headOf l)) [Piece at (Term (fmap (inForce at) l)) | at <- distinct instants]
-    | otherwise -> Term l
-  where
-    pointwise l = case l of
-      Conj {} -> True; Least {} -> True; Mean {} -> True; Offset {} -> True
-      Gate {} -> True; Importance {} -> True; OffsetBy {} -> True
-      _ -> False
-    knots t = case layer t of { Piecewise _ ps -> map from ps; _ -> [] }
-    headOf t = case layer t of { Piecewise h _ -> h; _ -> t }
-    inForce at t = case layer t of
-      Piecewise h ps -> foldl (\u q -> if from q <= at then piece q else u) h ps
-      _ -> t
-    distinct (x : y : rest) | x == y = distinct (y : rest)
-    distinct (x : rest) = x : distinct rest
-    distinct [] = []
-
--- * Depth
+-- | The last of some rows, in the order of their instants, at or before an
+-- instant.
+lastBy :: (a -> Time) -> Time -> [a] -> Maybe a
+lastBy instantOf now = foldl (\found x -> if instantOf x <= now then Just x else found) Nothing
 
 -- | The depth of a layer is one more than that of its deepest child. A
 -- schedule has the depth of its deepest piece.
-depth :: Term -> Int
-depth = cata $ \case
-  Piecewise h ps -> maximum (h : map piece ps)
+depth :: (Piecewise :< fs, All Functor fs, All Foldable fs) => Tree fs -> Int
+depth = cata \case
+  Is (Piecewise h ps) -> maximum (h : map (.term) (toList ps))
   l -> if null l then 0 else 1 + maximum l
 
 deepest :: Int
@@ -215,11 +267,11 @@ deepest = 192
 -- * The hash (SPEC §7.4)
 
 -- | The children of a layer, in the order of their fields.
-children :: Term -> [Term]
-children = toList . layer
+children :: (All Functor fs, All Foldable fs) => Tree fs -> [Tree fs]
+children = toList . project
 
 hashOf :: Term -> Text
-hashOf = hashOfLiteral . write termAsStored
+hashOf = hashOfLiteral . write form
 
 -- | The hash of the literal of a term or of a body.
 hashOfLiteral :: Literal -> Text
@@ -268,10 +320,3 @@ own literal = case literal of
     build = L.toStrict . Builder.toLazyByteString
     bytesOfHex (a : b : rest) = read ("0x" ++ [a, b]) : bytesOfHex rest
     bytesOfHex _ = []
-
--- | The least of several demands: one alone is itself, and none is absent.
-leastOf :: [Term] -> Term
-leastOf several = case nub several of
-  [] -> absent
-  [one] -> one
-  distinct -> Term (Least distinct)

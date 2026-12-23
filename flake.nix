@@ -282,7 +282,7 @@
           src = ./conformance/haskell;
           isLibrary = false;
           isExecutable = true;
-          executableHaskellDepends = with haskell; [ QuickCheck base bytestring containers cryptohash-sha256 cryptohash-sha512 directory filepath process text ];
+          executableHaskellDepends = with haskell; [ QuickCheck base bytestring containers cryptohash-sha256 cryptohash-sha512 directory filepath generics-sop process recursion-schemes sop-core text ];
           license = with lib.licenses; [ mit asl20 ];
         };
       in
