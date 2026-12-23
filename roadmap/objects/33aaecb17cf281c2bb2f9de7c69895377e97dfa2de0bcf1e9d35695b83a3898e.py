@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('0d979385ad30b5deed72b4810da594fb10aa5fefe17dbd27b3be11214c98f360',), event=Cancelled(todo='peerchat', at=datetime(2026, 12, 23, 13, 20, 52, 323083), actor='assistant', note='Moved to the Prosopon store: the chat is a program with pages, on top of the framework and of this library.'))
