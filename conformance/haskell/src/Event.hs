@@ -55,10 +55,10 @@ event = variants
   , ("Authored", about Authored <*> field "kind" identifier kind <*> field "created" instant created <*> field "body" unblank body
       <*> field "spec" (orNone term) ownSpec <*> fieldOr [] "rationale" (tupleOf text) rationale <*> fieldOr "" "category" (blankOr identifier) category
       <*> fieldOr "" "waiting_on" text waitingOn <*> fieldOr "" "detail" text detail <*> fieldOr Nothing "source" (orNone sourced) source
-      <*> fieldOr [] "subtodos" (tupleOf subtodo) subtodos <*> fieldOr [] "notes" (tupleOf noteOn) notes <*> fieldOr "" "note" text note)
+      <*> fieldOr [] "subtodos" (tupleOf subtodo) subtodos <*> fieldOr [] "notes" (tupleOf noteOn) notes <*> noted)
   ]
   where about make = make <$> field "todo" todoId todo <*> field "at" instant at <*> field "actor" actorName actor
-        noted = field "note" text note
+        noted = fieldOr "" "note" text note
 
 effects :: Form Effects
 effects = variants

@@ -1130,14 +1130,14 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   the body of a record is, and the parse refuses blank words. The field
   `state` is the word `in_force` or `retired`. A todo has any number of
   entries. A later `EntryRevised` with the same `todo` and `entry` revises
-  the entry, and retires it where its `state` is `retired`. The print always
-  holds every field, and the parse refuses a missing `state`.
+  the entry, and retires it where its `state` is `retired`.
 - **The record kind**: `KIND(todo, at, actor, <the host's fields>)`.
 
 The eight kinds above are the TODO SCHEMA's: their fields are its semantics,
-and they are frozen here. Each is about the todo it names. A record is a
-todo's CONTENT, and content is a deployment's — so a host **payload**
-supplies
+and they are frozen here. Each is about the todo it names. A text can leave
+out the field `note` of each, and no other field: the note is then `''`, and
+the print holds it. A record is a todo's CONTENT, and content is a
+deployment's — so a host **payload** supplies
 
 - `KIND`, the constructor name, and the record's fields and their declared
   order, which together are the stored bytes and are frozen the same way;
@@ -2029,11 +2029,12 @@ closed term (§7.2) is the fixed point of `KernelF` alone. The split is a
 property of the reference's types and changes no print, byte, hash or
 reading.
 
-Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`. `∅` is NO VALUE: a note, a
-reference, a proposal nobody has priced has no claim on attention, and `∅` is
-not a number — an implementation's value type keeps it apart (the reference's
-is `Option<f64>`). It is the identity of composition: it neither raises nor
-lowers anything it is composed with.
+Semantics `⟦t⟧(now, env) ∈ [0, 1] ∪ {∅}`, over the real numbers. A program can
+round at any step, where its result is within the bound of law 8. `∅` is NO
+VALUE: a note, a reference, a proposal nobody has priced has no claim on
+attention, and `∅` is not a number — an implementation's value type keeps it
+apart (the reference's is `Option<f64>`). It is the identity of composition:
+it neither raises nor lowers anything it is composed with.
 
 - `Absent`: `∅` at every instant. It has no field; it prints `Absent()`.
 
@@ -2047,7 +2048,8 @@ lowers anything it is composed with.
   `Offset`: `x(1 − |δ|) + max(0, δ)`. `Gate`: `max(1 − ⟦gate⟧, ⟦body⟧)`; an
   absent gate is no gate, `⟦body⟧`, and an absent body is `∅`.
   `Shift`: `⟦a⟧(now + δ)`. `Within`: the power mean of those of the 65
-  samples over `[now, now + window]` that have a value, `∅` when none does.
+  samples `⟦a⟧(now + i·step)`, `i = 0 … 64`, that have a value, `∅` when none
+  does; `step` is `window / 64` to the nearest microsecond, a half to even.
   `Importance`: `⟦a⟧^w`. `Offset`, `Shift` and `Importance` take `∅` to `∅`.
 - `Least`: the minimum of the members that have a value, `∅` when none does,
   so `Absent` is its identity, as for `Conj`. `Least([t])` is `t`. It is commutative, associative and idempotent: a
@@ -2092,22 +2094,39 @@ lowers anything it is composed with.
   partition.
 - **Explain** is a decoration, `Cofree KernelF (value, notes)`: the term's shape
   with each node's fulfillment at the moment its parent used it — `∅` where
-  the node has none — plus notes (`Conj`: certifies, and shares over the
-  members that have a value, an absent member's 0, both omitted where the
-  conjunction is `∅`; `Within`: peak instant and share over the samples that
-  have a value, omitted where none does, the subterm then explained at `now`;
-  `Mean`: none, its members explained at `now`; `After`:
-  bound; `Recur`: bound — `pending` or `tended` — and, when tended, the last
-  tending and the hours since it; `Periodic`: the start of the cycle in
-  force; `Piecewise`: since, pieces). A serialization of one is the term's own
+  the node has none — plus notes. The SHARE of a member in a power mean of
+  clamped values `xᵢ` is `xᵢᵖ / Σ xⱼᵖ`, and 0 for an absent member.
+  - `Conj`: `shares`, and `certifies`, the least value that its worst member
+    can have, given the value of the conjunction and its count `n` of members
+    with a value: `(Σ xᵢᵖ − (n − 1))^(1/p)`, and `Π xᵢ` at `p = 0`. Both are
+    omitted where the conjunction is `∅`.
+  - `Within`: `peakAt` and `peakShare`, the sample with the largest share, the
+    first of equals. The subterm is explained there, and at `now` where no
+    sample has a value, without the notes.
+  - `After`: `bound`, one of `pending`, `completed`, `cancelled`. `term` is
+    explained at the slid instant where it is `completed`, else at `now`. Of
+    several candidate bindings, the note is of the one with the least reading,
+    the first of equals.
+  - `Recur`: `bound`, `pending` or `tended`, and when tended `tended`, the last
+    tending, and `agoHours`, the hours since it.
+  - `Periodic`: `cycleStart`, the start of the cycle in force.
+  - `Piecewise`: `pieces`, their count without the head, and `since`, the
+    instant of the piece in force, empty for the head.
+
+  A serialization of one is the term's own
   shape carrying those two at every node.
 - **Breakpoints**: the slope changes and jumps of the exact fragment (`Flat`,
-  `Decay`, `Curve`, `Absent`, `Piecewise` of exact parts, `Offset`, `Shift`,
-  `Least` of exact parts, constant composites). `Absent` is exact and has
-  none; a `Least`'s include the instants where two of its members cross. A series with a knot
-  at each and a second knot before each jump is the curve; a knot is `∅`
-  where the term has no value, and no line is drawn to or from one. Other
-  terms are sampled and say so.
+  `Decay`, `Curve`, `Absent`; `Piecewise`, `Least`, `Offset` and `Shift` of
+  exact parts; `OffsetBy` of one constant and one exact part; and `Conj`,
+  `Mean`, `Gate` and `Importance` of constants). They are those of the normal
+  form. `Absent` is exact and has none; a `Least`'s include the instants
+  where two of its members cross, each to the nearest microsecond, a half
+  up. A series over `[from, to]` with a knot at `from`, at `to` and at each breakpoint
+  between, and one a second before each jump, is the curve; a knot is `∅`
+  where the term has no value, and no line is drawn to or from one. The
+  series of any other term says that it is sampled: it has the knots of the
+  exact parts of its `Piecewise`s, and one at `from + i·step`, `i = 0 … 96`,
+  where `step` is `(to − from) / 96`, rounded as for `Within`.
 - **Next change** (`observe::next_change(term, now, env, observation)`): a
   view shows a value at a precision, so what it draws is a function of the
   OBSERVED value. An `Observation` is a quantisation: `[0, 1]` in `n ≥ 1`
@@ -2437,19 +2456,22 @@ of a term, built with the profile of the reference module for
 `wasm32-unknown-unknown`, returns at 725 levels, about 3.8 times the
 bound.
 
-**The standing at an instant.** `docs/design-loops-heal.md`, section 1.2,
-defines what a node reads at an instant `s`, and the link is a schedule
-that reads that definition at every instant (law 94). The definition walks
-the function of the node from its piece in force at `s`. A reference beneath
-`Shift`, `Within`, `Periodic`, or the `term` branch of `After` or `Recur`, is
-a MOVED read: the walk takes every piece of its target, and of everything
-the target reaches. Any other reference is a SAME-INSTANT read: the walk
-takes only the target's piece in force at `s`. A node is `OnLoop` at `s`
-where its walk returns to it. Otherwise it is `Unknown` with the nodes that
+**The standing at an instant.** The STANDING of a node at an instant `s` is
+what it reads there, and the link is a schedule that reads the standing at
+every instant (law 94). The WALK of a node at `s` follows the references of
+its function. It takes only the piece in force at `s` of each `Piecewise`,
+and a reference that it meets there is a SAME-INSTANT read: the walk goes on
+in the target's function in the same way. Beneath `Shift`, `Within`,
+`Periodic`, or the `term` branch of `After` or `Recur`, it takes every piece
+of each `Piecewise`, and a reference is a MOVED read: the walk takes every
+piece of its target, and of everything the target reaches. A node is
+`OnLoop` at `s` where its walk returns to it, by a read of either kind.
+Otherwise it is `Unknown` with the nodes that
 its walk meets and that `stores` does not hold, where there are any; the walk
 does not enter, by a same-instant read, a node that is on a loop at `s`.
 Otherwise the node reads the evaluation of its piece in force at `s`, with
 each reference to a node on a loop at the instant of the read reading `∅`.
+So a node that reads a loop, and is on none, keeps a value of its own.
 `loop_path(stores, node, s)` is the path of one loop through the node: the
 active chain of its walk when the walk first returns, each step marked
 same-instant or moved. `steps(stores, term, prodrome, s)` gives the first
@@ -2869,6 +2891,16 @@ does not expand where:
   refuses a value that the expansion gives it: `Unfit(hash, why)`;
 - its gas is more than `limit`: `TooLarge(hash, gas)`.
 
+Where several of these hold, or the call nests too deep (below), the finding
+is the first of: `Undefined` of the call; `Unfit` of its arguments, by their
+count, then a sort, then a value; `Undefined` of a callee that it reaches;
+`TooLarge`; and what the build of the expansion meets first, in declaration
+order with the children of a layer before the layer, of a node that is too
+deep and a refused value. `why` is `<a> arguments for <p> parameters`,
+`argument <i> is not of sort <sort>`, `argument <i>: a unit must be in [0, 1],
+got <x>`, or, for another refused value and for the refusal of a body, words
+of the program's own.
+
 A leaf with the finding takes the call's place. Only `link` reads it
 (§7.2), so a row whose walk reaches the leaf does not link, with the
 finding. A call whose PLAIN EXPANSION REACHES a callee that `bodies` does
@@ -2931,30 +2963,30 @@ or does not link (law 101).
 which each call stays a node above the expansion of its body. Each
 constructor, each reference and each call is one level, and a parameter
 takes the level of the place where it stands. A call of the term stands one
-level below its place: a call at depth `d` of the term is level `d + 1`. A
-call written in a term argument of another call continues the levels of
-that call. A call whose expansion has a node below level 192, the bound of
-§7 "Depth", does not expand: `TooDeep(hash)`, shown as `the call of
-definition <hash> nests deeper than 192 levels`, takes the place of the
-call of the term, outside every other call, whose expansion holds the node,
-and names its body. So an expanded term is no deeper than the bound. The
-nesting counts the calls, because a chain of calls that writes no layer is
-still a chain of steps for a program that expands it, and it counts each
-`Piecewise`, because a body can nest one `Piecewise` directly in another
-before the smart constructor splices them. The gas of a call (below) is
-computed from the bottom of the chain of bodies up, each body once, so a
-chain of any length costs it no depth of the call stack; a call whose
-chain reaches a body that the reading does not hold names that body
-(`Undefined`) at any depth, and a body that arrives turns such a call into
-a number or into the finding `TooLarge` or `TooDeep`, and never one number
-into another.
-`mk_call` refuses a call whose expansion holds a finding, and a call that
-is deeper than the bound as a term. `expand` checks the level of each node
-before it builds the node, so it builds nothing below the bound. A row
-whose walk reaches the leaf does not link, as for any other finding. **The default limit is 49,150 nodes**: the
-largest expansion of nested complements, 14 deep, that a reader built
-through the smart constructors and evaluated once within the time of one
-`prodrome list` of 1,000 todos, as the design note's section 3 measured.
+level below its place: a call at depth `d` of the term (§7, "Depth": a
+`Piecewise` above it adds none) is level `d + 1`. A call written in a term
+argument of another call continues the levels of that call. A call whose
+expansion has a node below level 192, the bound of §7 "Depth", does not
+expand: `TooDeep(hash)`, shown as `the call of definition <hash> nests deeper
+than 192 levels`, takes the place of the call of the term, outside every
+other call, whose expansion holds the node, and names its body. So an
+expanded term is no deeper than the bound. The nesting counts the calls,
+because a chain of calls that writes no layer is still a chain of steps for a
+program that expands it, and it counts each `Piecewise`, because a body can
+nest one `Piecewise` directly in another before the smart constructor splices
+them. The gas of a call (below) is computed from the bottom of the chain of
+bodies up, each body once, so a chain of any length costs it no depth of the
+call stack; a call whose chain reaches a body that the reading does not hold
+names that body (`Undefined`) at any depth, and a body that arrives turns
+such a call into a number or into the finding `TooLarge` or `TooDeep`, and
+never one number into another. `mk_call` refuses a call whose expansion holds
+a finding, and a call that is deeper than the bound as a term. `expand`
+checks the level of each node before it builds the node, so it builds nothing
+below the bound. A row whose walk reaches the leaf does not link, as for any
+other finding. **The default limit is 49,150 nodes**: the largest expansion
+of nested complements, 14 deep, that a reader built through the smart
+constructors and evaluated once within the time of one `prodrome list` of
+1,000 todos, as the design note's section 3 measured.
 
 **Where the limit lives.** The limit is a part of the reading's POLICY
 (§5): a policy gives it beside the standing of each event, and every policy
@@ -3260,12 +3292,13 @@ term whose references name the todos that are not groups. A group that is
 its own member, at any depth, also across stores, reads `∅` in its own place.
 The ROOT of a store is the one group of the store that no group of the store
 names as a member. Where a directory holds several prodromes, the command line
-takes the root of the one with the least genesis for every row. A group of another store does not count: only the groups
-of the store decide its root. A store has no root where it has no group,
-where each group is named, or where two or more groups are not named. The exponent −4 is the rule "all of", and the exponent 0 is the
-rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
-(`groups`) build the term of a group, read it back, and give the price of
-each open todo against the root.
+takes the root of the one with the least genesis for every row. A group of
+another store does not count: only the groups of the store decide its root. A
+store has no root where it has no group, where each group is named, or where
+two or more groups are not named. The exponent −4 is the rule "all of", and
+the exponent 0 is the rule "most of". The crates `prodrome-todo` (`group`)
+and `prodrome-reading` (`groups`) build the term of a group, read it back,
+and give the price of each open todo against the root.
 
 **The facts of a store.** Four facts give the state of the plan, and each has
 one register (§4).
@@ -4803,62 +4836,61 @@ instants and not at others.
 94. **The schedule is the definition.** For every generated set of stores
     whose links build no term deeper than the bound (§7.2, "Depth"),
     every node `x` and every instant `s`, `link(x)` read at `s` equals the
-    standing of `x` at `s` of `docs/design-loops-heal.md`, section 1.2: the
-    same case, the same set of unknown nodes and of the findings of the
-    calls that did not expand (§7.5), and, for a value, the same number to
-    1e-9 or `∅`. The instants fall on the knots of the generator's
-    grid, between them, and at each knot of the schedule and the microsecond
-    before it. Each named input of the note, sections 1 to 4, is a case.
+    standing of `x` at `s` (§7.2): the same case, the same set of unknown
+    nodes and of the findings of the calls that did not expand (§7.5), and,
+    for a value, the same number to 1e-9 or `∅`. The instants fall on the
+    knots of the generator's grid, between them, and at each knot of the
+    schedule and the microsecond before it. Each named input of the note,
+    sections 1 to 4, is a case.
     `link_laws.rs::a_link_reads_the_standing_at_every_instant` on
     `common::standing::a_set_with_loops()`, which draws moved reads on the
     scale of the grid of knots, and every test of `standing_cases.rs` and
-    `loop_vectors.rs`. `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link`
-    counts, over fixed draws, loops through a moved read and across the two
-    stores, two loops that share a node, a moved read that lands in an
-    interior stretch of its target, and a same-instant read of a node that
-    does not link on some stretches only. The stores hold bodies, and their
-    functions hold calls (`common::calls`): calls that link, a call of each
-    finding, a finding that spreads through a reference, a call on a node
-    on a loop, and a call of a body that only the other store holds, read
-    through a `RefIn`; the census counts each. The generator draws whole
-    histories, so the law runs at 20,000 cases before a change to the link
-    is ready.
-95. **A loop heals by a revise.** (i) Let a write at `r` give a todo `y` a
-    spec that holds no reference, and descend from every spec write of `y`
-    that the store holds. Then `y` is not `OnLoop` at any instant `s ≥ r`
-    before the next write that changes `y`'s spec. (ii) A todo that is not
-    `OnLoop` at `s` reads the evaluation of its piece in force at `s`: with
-    a checklist, a completion or a conflict, it reads what those give, and it
-    does not link where its walk meets an unknown node. On
+    `loop_vectors.rs`.
+    `link_laws.rs::the_set_generator_draws_the_shapes_of_the_link` counts,
+    over fixed draws, loops through a moved read and across the two stores,
+    two loops that share a node, a moved read that lands in an interior
+    stretch of its target, and a same-instant read of a node that does not
+    link on some stretches only. The stores hold bodies, and their functions
+    hold calls (`common::calls`): calls that link, a call of each finding, a
+    finding that spreads through a reference, a call on a node on a loop, and
+    a call of a body that only the other store holds, read through a `RefIn`;
+    the census counts each. The generator draws whole histories, so the law
+    runs at 20,000 cases before a change to the link is ready. 95. **A loop
+    heals by a revise.** (i) Let a write at `r` give a todo `y` a spec that
+    holds no reference, and descend from every spec write of `y` that the
+    store holds. Then `y` is not `OnLoop` at any instant `s ≥ r` before the
+    next write that changes `y`'s spec. (ii) A todo that is not `OnLoop` at
+    `s` reads the evaluation of its piece in force at `s`: with a checklist,
+    a completion or a conflict, it reads what those give, and it does not
+    link where its walk meets an unknown node. On
     `common::a_log_with_loops()` and on `common::two_writers_with_loops()`,
     synced, each then repaired by `common::a_repair()`.
     `fold_laws.rs::a_revise_with_no_reference_leaves_no_loop`. The law is
-    over sequences, so it runs at 20,000 cases before a change is ready.
-96. **A reading is local in time.** Replace a piece of a node's function,
+    over sequences, so it runs at 20,000 cases before a change is ready. 96.
+    **A reading is local in time.** Replace a piece of a node's function,
     where the walk of a row at `t` does not reach that piece (neither at `t`
-    by same-instant reads nor behind a moved read): the row's standing at
-    `t` stays the same.
+    by same-instant reads nor behind a moved read): the row's standing at `t`
+    stays the same.
     `link_laws.rs::a_piece_that_no_walk_reaches_decides_nothing`, which
     replaces every piece not in force at `t` of every function of a set with
     no moved read by a loop and an unknown todo, and
-    `fold_laws.rs::an_earlier_piece_decides_nothing`.
-97. **Readers agree.** Two readers who hold the same objects read, under the
-    same policy and at the same instant, the same standings and the same
-    loop paths, whatever the order in which the objects arrived: two
-    writers synced in either order, the union of two clones as files, and
-    any linear extension of the DAG (law 25).
-    `fold_laws.rs::readers_of_one_object_set_read_one_loop`. The law is over
-    sequences, so it runs at 20,000 cases before a change is ready. The
-    command line and the WebAssembly module, two readers of the directory
-    `core/tests/fixtures/todos-defined`, read each row alike, calls and the
-    findings of calls that do not expand included:
+    `fold_laws.rs::an_earlier_piece_decides_nothing`. 97. **Readers agree.**
+    Two readers who hold the same objects read, under the same policy and at
+    the same instant, the same standings and the same loop paths, whatever
+    the order in which the objects arrived: two writers synced in either
+    order, the union of two clones as files, and any linear extension of the
+    DAG (law 25). `fold_laws.rs::readers_of_one_object_set_read_one_loop`.
+    The law is over sequences, so it runs at 20,000 cases before a change is
+    ready. The command line and the WebAssembly module, two readers of the
+    directory `core/tests/fixtures/todos-defined`, read each row alike, calls
+    and the findings of calls that do not expand included:
     `wasm/src/defined.rs::the_module_reads_each_row_as_the_command_line`,
-    `verbs.rs::a_store_with_definitions_lists_as_recorded`.
-98. **A store with no loop reads as before.** Where the link of release 0.10
-    links a term (no loop and no unknown todo in any piece of any function
-    that it reaches), `link` gives one `Term` stretch with the same closed
-    term, byte for byte, and every row reads as in 0.10. The tests keep the
-    substitution of 0.10 as their oracle (`common::standing::link_010`).
+    `verbs.rs::a_store_with_definitions_lists_as_recorded`. 98. **A store
+    with no loop reads as before.** Where the link of release 0.10 links a
+    term (no loop and no unknown todo in any piece of any function that it
+    reaches), `link` gives one `Term` stretch with the same closed term, byte
+    for byte, and every row reads as in 0.10. The tests keep the substitution
+    of 0.10 as their oracle (`common::standing::link_010`).
     `link_laws.rs::a_set_with_no_loop_links_as_before`,
     `fold_laws.rs::a_store_with_no_loop_reads_as_before`.
 

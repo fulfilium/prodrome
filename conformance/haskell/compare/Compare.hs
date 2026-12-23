@@ -4,6 +4,7 @@ module Compare (Prodrome, against, Difference (..), seeds) where
 
 import qualified Data.ByteString as B
 import Control.Exception (finally)
+import Data.Either (isRight, rights)
 import Data.List (nub, sort)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -25,13 +26,14 @@ import qualified Form
 import Generate
 import Goals hiding (reading)
 import Json
-import Link (Lack (..), loopPath)
+import Link (Lack (..), Stores (..), functionOf, inForce, loopPath)
+import qualified Link
 import Literal
 import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Piece (piece), TermF (Least, Piecewise), Term (layer), absent, term)
+import Term (Piece (piece), TermF (Decay, Least, Piecewise, Ref, RefIn, endDate), Term (layer), absent, term)
 import Todo (Register (Entry), effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -48,7 +50,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (3, 50), (4, 5088), (5, 5768), (6, 5093), (7, 2065)]
+seeds = [(1, 4674), (3, 50), (5, 5768), (6, 5093), (7, 2065), (9, 7179)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -93,10 +95,31 @@ against prodrome directory s = do
     known =
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
       , (3, ["price", "level"], loops (asked s))
-      , (4, ["price", "level"], or [ns /= nub ns | Group ms _ <- M.elems (groups plan), let ns = [n | (_, _, n) <- ms]])
       , (5, ["conflicts"], any (any (isEntry . fst) . conflicting) rows)
       , (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
-      , (7, ["price", "level"], any loops (0 : instants)) ]
+      , (7, ["price", "level"], any loops (0 : instants))
+      , (9, ["price", "level"], or [decays [] n | e <- rows, let n = node e, not (isDecay (functionOf stores n))]) ]
+    -- Whether the function of a todo reads as a decay that ended: a reference
+    -- stands for the function of its todo, and a function that changed stands
+    -- for its piece in force where it is not clean.
+    decays seen n = n `notElem` seen && case layer t of
+        Decay { endDate = ends } -> ends <= asked s
+        Ref _ -> next
+        RefIn _ _ -> next
+        _ -> False
+      where
+        f = functionOf stores n
+        t = case layer f of
+          Piecewise h ps | not (clean n) -> inForce (asked s) h ps
+          _ -> f
+        next = or [decays (n : seen) m' | Right m' <- inForceOf stores n (asked s)]
+    isDecay t = case layer t of Decay {} -> True; _ -> False
+    -- Whether every todo that a function reaches, at any instant, is there and
+    -- on no loop.
+    clean n = all (\m' -> all isRight (reads' m') && stands m' && m' `notElem` closure (rights (reads' m'))) (closure [n])
+    stands (g, x) = maybe False (M.member x . Link.functions) (M.lookup g (prodromes stores))
+    closure ns = let more = nub (ns ++ concatMap (rights . reads') ns) in if length more == length ns then ns else closure more
+    reads' n = nub (concat [inForceOf stores n t | t <- 0 : instants])
     instants = [t | o <- M.elems dag, t <- timesIn (Form.write object o)]
     timesIn = \case DateTime t -> [t]; Tuple xs -> concatMap timesIn xs; Apply _ xs -> concatMap (timesIn . snd) xs; _ -> []
     loops t = or [isJust (loopPath stores (node e) t) | e <- rows]
@@ -109,7 +132,7 @@ against prodrome directory s = do
     isEntry = \case Entry _ -> True; _ -> False
     plan = goals limitByDefault M.empty dag m
     -- The command line prices each todo against the root of the prodrome whose
-    -- genesis has the least name (QUESTIONS.md, "The root of a directory").
+    -- genesis has the least name (SPEC §7.6).
     top = case roots plan (minimum [g | n <- [0, 1], let g = nameOf (genesisOf n), M.member g (graph s)]) of [x] -> Just x; _ -> Nothing
     levelOf e = let o = objective plan (node e) in tree o (level o (asked s) M.empty (\_ _ -> 1)) (asked s)
     rowValue e = case value e of Reads v _ -> v; Unlinked _ -> Nothing
