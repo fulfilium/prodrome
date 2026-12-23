@@ -53,6 +53,23 @@ constructor's fields never change, in any release.
 - **Fixed: one row with an invalid name made every reading of a page refuse,
   and a false row that came first under a name hid the true row.**
 
+### Changed: a row names an entry register in conflict
+
+- **The `conflicts` of a row holds each register of the todo that two or more
+  writes hold, an entry register among them** (SPEC section 6, law 6). Its
+  name is `entry:` and the id of the entry in lowercase hex. `prodrome show`
+  prints the line `conflict:entry:<id>` with the names of the writes, and the
+  `registers` of a reading in the wasm holds the register under the same name.
+  Before this change a row had no sign of such a conflict. No stored byte
+  changes.
+- **`Kind::Entry(Hash)` names the register of an entry**, so
+  `Product::registers` and `Product::conflicts` of a todo hold it, and
+  `Write::kind` gives it for an entry revision. `Registers::entry_conflicts`
+  is removed. `Kind::ALL` is now `Kind::FIXED`, the four registers that each
+  todo has. `Kind::as_str` is replaced by `Display`. `Json::register` of
+  `prodrome-wasm-exports` returns a `Cow<str>`. See entry 14 of
+  `docs/UPGRADING.md`.
+
 ### Added: a second implementation, in Haskell
 
 - **`conformance/haskell/` holds an executable definition of the library.** Its

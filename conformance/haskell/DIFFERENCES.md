@@ -41,15 +41,6 @@ input is written without the fields that have no effect.
   the plan.
 - **Judgement:** the text is unclear (question 43). It supports the price 1.
 
-## 5. A conflict on an entry
-
-- **Input** (seed 5768): two concurrent `EntryRevised` of one entry of one todo.
-- **The command line:** the row has `conflicts` of `{}`.
-- **This program:** `conflicts` holds the entry with its two candidates.
-- **The SPEC:** §6 says that a row shows such a register whole.
-- **Judgement:** the Rust is wrong by the text. A reader of the row sees no sign
-  that two writers disagree.
-
 ## 7. A loop that exists at another time
 
 - **Input** (seed 2065): `a = Mean((Member(0.5, Ref(d)),), p=0.0)`, `d = Ref(b)`,
