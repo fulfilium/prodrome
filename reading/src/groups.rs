@@ -387,7 +387,8 @@ impl Plan {
     /// The account of the level of the todo `at` of `set`: its level is
     /// [`Plan::level`]. The level of a group is the mean over [`Plan::shape`]
     /// of the levels of its members, so its account holds theirs. `None`
-    /// where `set` holds no todo at `at` that counts.
+    /// where `at` is no group and no situation of `moves`, which has no
+    /// level.
     ///
     /// # Errors
     ///

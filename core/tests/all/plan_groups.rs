@@ -15,9 +15,11 @@ use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, Bound, Effects, Level, Likelihood,
     Move, Share, TodoEvent,
 };
-use prodrome::fpl::{self, mk_flat, mk_mean, mk_offset, mk_ref, Env, Instant, Prodrome, Stores};
+use prodrome::fpl::{
+    self, mk_flat, mk_mean, mk_offset, mk_piecewise, mk_ref, Env, Instant, Prodrome, Stores,
+};
 use prodrome::group::{Edge, Group, Referent, ALL_OF};
-use prodrome::groups::{in_force, Groups, Located, Moves, Plan, Root, Step};
+use prodrome::groups::{in_force, Accounted, Cause, Groups, Located, Moves, Plan, Root, Step};
 use prodrome::plan::{self, Action, Objective, PLAN_EXPONENT};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo as Payload};
@@ -1151,5 +1153,150 @@ proptest! {
                 }
             }
         }
+    }
+}
+
+/// The todos `bills`, `paid`, `late` and `weekly`, and the group `all` of
+/// `root` and `bills`. Only the last three todos move `bills`, which starts
+/// at 0.1, so each case has each cause of a step: `paid` raises it to at
+/// least `floor` and is completed on the day `done`, the deadline of `late`
+/// passes on the day `deadline` and caps it at `missed`, and `weekly` recurs
+/// and closes `share` of what remains.
+fn three_causes(done: u32, deadline: u32, floor: f64, missed: f64, share: f64) -> Vec<Event> {
+    let bound = Move {
+        bound: Bound::AtLeast {
+            level: Level::new(floor).expect("a level"),
+        },
+        likelihood: Likelihood::CERTAIN,
+    };
+    let due = Effects::Due {
+        deadline: common::at(deadline, 12, 0),
+        moves: [(
+            id("bills"),
+            mk_outcome(bound, Level::new(missed).expect("a level")).expect("valid"),
+        )]
+        .into(),
+    };
+    let weekly = Effects::Open {
+        moves: [(
+            id("bills"),
+            Move {
+                bound: Bound::Closes {
+                    share: Share::new(share).expect("a share"),
+                },
+                likelihood: Likelihood::CERTAIN,
+            },
+        )]
+        .into(),
+    };
+    let raise = Effects::Open {
+        moves: [(id("bills"), bound)].into(),
+    };
+    let mut log = vec![
+        written("bills", mk_flat(0.1).expect("valid")),
+        written("all", group(vec![edge("root", 0.0), edge("bills", 0.0)])),
+    ];
+    log.extend(acting("paid", raise));
+    log.push(mk_completed("paid", common::at(done, 12, 0), "ada", "").expect("valid"));
+    log.extend(acting("late", due));
+    log.push(written("weekly", recurring("weekly")));
+    log.push(mk_effects_revised("weekly", common::at(2, 12, 0), "ada", weekly, "").expect("valid"));
+    log
+}
+
+/// A function of the todo `todo` that recurs. It reads 0.2 until the day 4
+/// and 0.7 after it, so a link to it has a factor that is not 1.
+fn recurring(todo: &str) -> Term {
+    let flat = |level| mk_flat(level).expect("valid");
+    let day = |day| fpl::instant_of(common::at(day, 12, 0));
+    let pending = mk_piecewise(flat(0.2), vec![(day(4), flat(0.7))]).expect("valid");
+    fpl::mk_recur(todo.to_owned(), day(1), flat(0.5), pending).expect("a recur")
+}
+
+/// Each account below `account` is the account of its todo, and has the level
+/// that `plan` gives the todo.
+fn members_agree(
+    account: &Accounted<Located>,
+    plan: &Plan,
+    of: &impl Fn(&Located) -> Option<Accounted<Located>>,
+) -> Result<(), TestCaseError> {
+    match account {
+        Accounted::Todo(_) => Ok(()),
+        Accounted::Group { members, .. } => members.iter().try_for_each(|(member, below)| {
+            let alone = of(member);
+            prop_assert_eq!(Some(below), alone.as_ref());
+            prop_assert_eq!(below.level(), plan.level(member));
+            members_agree(below, plan, of)
+        }),
+    }
+}
+
+proptest! {
+    #![proptest_config(common::cases::cases(256))]
+
+    /// Law 257: for each todo and each group of a set, the level of
+    /// `Plan::account_with` is `Plan::level`, and the account of a group holds
+    /// the account of each member. Each case has a step of each cause, and the
+    /// actions `book`, `pay`, `pack` and `ask` add random effects on the small
+    /// tree. Each of them can be completed, and can recur.
+    #[test]
+    fn law_257_an_account_ends_at_the_level(
+        effects in prop::collection::vec((some_effects(), any::<bool>()), 4),
+        done in prop::collection::vec(
+            (prop::sample::select(vec!["book", "pay", "pack", "ask"]), 1u32..10),
+            0..4,
+        ),
+        (paid, deadline) in (2u32..9, 3u32..9),
+        (floor, missed, share) in (4u32..10, 0u32..=5, 1u32..=10),
+    ) {
+        let mut log = log(&[], 0.5);
+        log.extend(three_causes(
+            paid,
+            deadline,
+            f64::from(floor) / 10.0,
+            f64::from(missed) / 100.0,
+            f64::from(share) / 10.0,
+        ));
+        for (todo, (effects, recurs)) in ["book", "pay", "pack", "ask"].into_iter().zip(effects) {
+            let spec = if recurs { recurring(todo) } else { mk_flat(0.5).expect("valid") };
+            log.push(written(todo, spec));
+            log.push(
+                mk_effects_revised(todo, common::at(2, 12, 0), "ada", effects, "").expect("valid"),
+            );
+        }
+        for (todo, day) in done {
+            log.push(mk_completed(todo, common::at(day, 12, 0), "ada", "").expect("valid"));
+        }
+
+        let situations = ["flights", "hotel", "home", "bills"];
+        let (rows, now, moves, stores) = rows_of(&log, &situations);
+        let plan = Plan::read_unpriced(&rows, now, &moves, &stores).expect("builds");
+        let of = |todo: &Located| {
+            Plan::account_with(&rows, todo, now, &moves, &stores).expect("accounts")
+        };
+        for row in &rows {
+            let todo = (Prodrome::Legacy, row.key.clone());
+            let account = of(&todo);
+            prop_assert_eq!(account.as_ref().and_then(Accounted::level), plan.level(&todo));
+            if let Some(account) = &account {
+                members_agree(account, &plan, &of)?;
+            }
+        }
+
+        let Some(Accounted::Todo(bills)) = of(&at("bills")) else {
+            return Err(TestCaseError::fail("bills has the account of a todo"));
+        };
+        let cause = |by: &str| {
+            let by = at(by);
+            bills.steps.iter().find(|step| step.by == by).map(|step| step.cause)
+        };
+        let day = |day| fpl::instant_of(common::at(day, 12, 0));
+        prop_assert_eq!(cause("paid"), Some(Cause::Done(day(paid))));
+        prop_assert_eq!(cause("late"), Some(Cause::Missed(day(deadline))));
+        prop_assert_eq!(cause("weekly"), Some(Cause::Recurs));
+        let all = of(&at("all"));
+        let is_group = matches!(&all, Some(Accounted::Group { .. }));
+        prop_assert!(is_group);
+        prop_assert!(all.is_some_and(|all| all.moved()));
     }
 }
