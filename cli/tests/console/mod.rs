@@ -4,13 +4,14 @@
 //! A line that begins with `$ ` is a command, and a line that ends with
 //! ` \` continues on the next line. The lines after a command, up to the
 //! next command, are its output. A `prodrome` command runs through
-//! `Cli::try_parse_from` and `run`, as in `verbs.rs`; any other command runs
-//! under `sh` in the given directory. [`check`] runs each step in order.
+//! `Cli::try_parse_from` and `run`, as in `verbs.rs`. `cd DIR` and `export
+//! NAME=VALUE` change the working directory and the environment of the
+//! process, as they change those of a reader's shell. Any other command runs
+//! under `sh`. [`check`] runs each step in order.
 //! Where the document shows an output, the command must print exactly that.
 //! Where it shows none, the command must succeed, and its output is not
 //! compared, because a write prints the names of new objects.
 
-use std::path::Path;
 use std::process::Command;
 
 use clap::Parser;
@@ -96,20 +97,34 @@ fn words(command: &str) -> Vec<String> {
     words
 }
 
-/// The command's output, and whether it succeeded.
-pub fn perform(dir: &Path, command: &str) -> (String, bool) {
+/// The command's output, and whether it succeeded. The output of a refused
+/// `prodrome` command is the line that the binary writes on the standard
+/// error. The output does not hold a warning of a command that succeeds.
+pub fn perform(command: &str) -> (String, bool) {
+    if let Some(dir) = command.strip_prefix("cd ") {
+        return match std::env::set_current_dir(dir) {
+            Ok(()) => (String::new(), true),
+            Err(e) => (e.to_string(), false),
+        };
+    }
+    if let Some((name, value)) = command
+        .strip_prefix("export ")
+        .and_then(|setting| setting.split_once('='))
+    {
+        std::env::set_var(name, value);
+        return (String::new(), true);
+    }
     let argv = words(command);
     if argv.first().map(String::as_str) == Some("prodrome") {
         let cli = Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{command}: {e}"));
         match run(&cli) {
             Ok(outcome) => (outcome.text, outcome.ok),
-            Err(e) => (e.to_string(), false),
+            Err(e) => (format!("prodrome: {e}"), false),
         }
     } else {
         let out = Command::new("sh")
             .arg("-c")
             .arg(command)
-            .current_dir(dir)
             .output()
             .unwrap_or_else(|e| panic!("{command}: sh does not run: {e}"));
         let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -118,16 +133,16 @@ pub fn perform(dir: &Path, command: &str) -> (String, bool) {
     }
 }
 
-/// Run each step of `steps` in `dir`, which is the working directory of the
-/// process, and compare each shown output with what the command prints.
+/// Run each step of `steps` in the working directory of the process, and
+/// compare each shown output with what the command prints.
 ///
 /// # Panics
 ///
 /// A command whose output differs from the shown output, or a command with
 /// no shown output that fails.
-pub fn check(dir: &Path, steps: &[Step]) {
+pub fn check(steps: &[Step]) {
     for step in steps {
-        let (text, ok) = perform(dir, &step.command);
+        let (text, ok) = perform(&step.command);
         if step.shown.is_empty() {
             assert!(ok, "line {}: `{}` failed:\n{text}", step.line, step.command);
         } else {

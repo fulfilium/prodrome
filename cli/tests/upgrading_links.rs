@@ -48,6 +48,6 @@ fn check_entry(number: &str, next: &str, store: &str) {
         .expect("a start");
     let steps = console::steps(entry);
     assert!(steps.len() >= 3, "the commands of the entry are read");
-    console::check(&dir, &steps);
+    console::check(&steps);
     let _ = std::fs::remove_dir_all(&dir);
 }
