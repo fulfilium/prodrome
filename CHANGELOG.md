@@ -21,6 +21,17 @@ constructor's fields never change, in any release.
 - **`tags::membership::writers` gives the presence of each pair with the
   actors whose writes hold it.**
 
+### Changed: what many todos do for their goals is one reading
+
+- **Breaking: `Plan::moved_with` takes the todos to read and answers for each
+  of them, by candidate of its effects.** A caller that lists many todos
+  built the groups and the state of the set again for each todo. It now builds
+  them once (SPEC §7.6, law 266). A caller with one todo passes `[entry]`.
+  Where two writers revised the effects, the answer holds both candidates. See
+  `docs/UPGRADING.md`, entry 15.
+- **Breaking: `Moved` has the new field `left`,** the level that a goal reads
+  just after the deadline where nothing more is done.
+
 ### Added: a page writes a snapshot
 
 - **Each class of a page has `snapshot(genesis)`.** It writes the stored

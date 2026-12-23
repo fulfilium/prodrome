@@ -2,6 +2,7 @@
 -- todos of some prodromes state.
 module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
 
+import Data.Foldable (toList)
 import Data.List (insertBy, nub)
 import Data.Map (Map)
 import qualified Data.Map as M
@@ -25,7 +26,7 @@ import View hiding (Reading (..))
 import qualified View as V
 
 -- | A mean of other todos, each with its weight and its offset.
-data Group = Group { members :: [(Double, Double, Node)], rule :: Double } deriving (Eq, Show)
+data Group = Group { members :: [(Weight, Delta, Node)], rule :: Exponent } deriving (Eq, Show)
 
 -- | What the todos of a set of prodromes state. Each todo is a group or a
 -- situation. A todo that acts has one action for each candidate of its effects.
@@ -72,7 +73,7 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
           Done t : _ -> Just (DoneAt t)
           Dropped t : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
           _ -> Nothing
-    recurs t = case layer t of Recur {} -> True; _ -> False
+    recurs = \case Term (Recur {}) -> True; _ -> False
 
     -- The stores in which someone tends a todo once more.
     tended (g, x) pass = stores { prodromes = M.adjust (\p -> p { env = more (env p) }) g (prodromes stores) }
@@ -82,8 +83,8 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
 readAt :: Stores -> Node -> Time -> Value
 readAt stores n t = case valueAt stores n t of V.Reads x _ -> x; V.Unlinked _ -> Nothing
 
-pieceAt :: Time -> Term -> Term
-pieceAt t f = case layer f of Piecewise h ps -> maybe h piece (lastBy from t ps); _ -> f
+pieceAt :: Time -> Expanded -> Expanded
+pieceAt t = \case Term (Piecewise h (Rising ps)) -> maybe h (.term) (lastBy (.at) t ps); f -> f
 
 targets :: Effects -> [Text]
 targets = \case Open ms -> map fst ms; Due _ ms -> map fst ms
@@ -92,38 +93,39 @@ keeping :: (Text -> Bool) -> Effects -> Effects
 keeping p = \case Open ms -> Open (filter (p . fst) ms); Due ends ms -> Due ends (filter (p . fst) ms)
 
 -- | The instant at which a function is due.
-dueAt :: Term -> Maybe Time
-dueAt t = case layer t of Decay {endDate = ends} -> Just ends; _ -> Nothing
+dueAt :: Expanded -> Maybe Time
+dueAt = \case Term (Decay {endDate = ends}) -> Just ends; _ -> Nothing
 
 -- | The effects of a todo that also raises itself to 1. A todo whose effects
 -- move no todo has the deadline of its course.
-raising :: Text -> Term -> Effects -> Effects
+raising :: Text -> Expanded -> Effects -> Effects
 raising x own' = \case
   e | null (targets e), Just ends <- dueAt own' -> Due ends [(x, Outcome done1 1)]
   Due _ [] -> Open [(x, done1)]
   Open ms -> Open (put done1 ms)
   Due ends ms -> Due ends (put (Outcome done1 1) ms)
   where done1 = Move (AtLeast 1) 1
+        put :: a -> [(Text, a)] -> [(Text, a)]
         put a = insertBy (comparing fst) (x, a)
 
 -- * Groups
 
 -- | A mean over references to distinct todos, each bare or under an offset in
 -- [0, 1].
-groupIn :: Stores -> Name -> Term -> Maybe Group
-groupIn stores home t = case layer t of
-  Mean ms p | not (null ms) -> do
-    found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) ms
+groupIn :: Stores -> Name -> Expanded -> Maybe Group
+groupIn stores home = \case
+  Term (Mean ms p) -> do
+    found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) (toList ms)
     let nodes = [n | (_, _, n) <- found]
     if nub nodes == nodes then Just (Group found p) else Nothing
   _ -> Nothing
   where
-    part u = case layer u of
-      Offset d v | d >= 0 -> (,) d <$> named v
-      _ -> (,) 0 <$> named u
-    named u = case layer u of
-      Ref x -> Just (home, x)
-      RefIn s x -> Just (M.findWithDefault s s (names stores), x)
+    part = \case
+      Term (Offset d v) | d >= 0 -> (,) d <$> named v
+      u -> (,) 0 <$> named u
+    named = \case
+      Term (Ref (TodoId x)) -> Just (home, x)
+      Term (RefIn (TodoId s) (Segment x)) -> Just (M.findWithDefault s s (names stores), x)
       _ -> Nothing
 
 -- | The reading of a node: the level of a situation, or the mean of the members

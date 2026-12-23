@@ -5,6 +5,7 @@
 module Json (json, termJson) where
 
 import Data.Char (isDigit, isSpace)
+import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Numeric (readHex)
@@ -12,9 +13,9 @@ import Numeric (readHex)
 import Env
 import Explain
 import Folds (as)
-
+import Form (Form (readAt), Written (form), printed, snake)
 import Literal
-import Term
+import Term (Closed, Kernel, term)
 import Terms (agree, envRow)
 import Vector
 
@@ -58,14 +59,13 @@ json text = case value' (T.unpack text) of
 termJson :: Literal -> Check
 termJson file = check "term-json.json" (row "" (get "terms" (listOf (row "" (do
   env <- get "env" states
-  t <- get "term" (as term)
+  t <- get "term" (as (term @Kernel))
   shape <- get "json" shaped
   at <- get "explain_at" iso'
   explained <- get "explain" explanation
-  let name = T.take 60 (render (write' t))
+  let name = T.take 60 (printed form t)
   pure (expect (name <> ": shape") t shape ++ agree (name <> ": explain") explained (explain env at t)))))) file) concat
   where
-    write' = Str . T.pack . show . layer
     states = \case
       Apply _ rows -> envRow <$> traverse one rows
       _ -> Left "an environment is an object"
@@ -74,21 +74,23 @@ termJson file = check "term-json.json" (row "" (get "terms" (listOf (row "" (do
       (Just x, Apply "Cancelled" [(_, at)]) -> (,) x . Dropped <$> iso' at
       _ -> Left "a todo of an environment is completed or cancelled"
 
--- | A term from its shape. The file holds these kinds.
-shaped :: Literal -> Either Why Term
-shaped x = Term <$> case constructorOf x of
-  "flat" -> row "flat" (Flat <$> get "value" num) x
-  "decay" -> row "decay" (Decay <$> get "start" num <*> get "end" num <*> get "endDate" iso' <*> get "leadUpHours" hours <*> may "startDate" iso') x
-  "curve" -> row "curve" (Curve <$> get "points" (listOf (row "" ((\at v l -> CurvePoint at v (maybe "" id l)) <$> get "at" iso' <*> get "value" num <*> may "label" str)))) x
-  "conj" -> row "conj" (Conj <$> get "terms" (listOf shaped) <*> get "p" num) x
-  "offset" -> row "offset" (Offset <$> get "delta" num <*> get "term" shaped) x
-  "gate" -> row "gate" (Gate <$> get "gate" shaped <*> get "body" shaped) x
-  "shift" -> row "shift" (Shift <$> get "deltaHours" hours <*> get "term" shaped) x
-  "within" -> row "within" (Within <$> get "windowHours" hours <*> get "p" num <*> get "term" shaped) x
-  "importance" -> row "importance" (Importance <$> get "w" num <*> get "term" shaped) x
-  "after" -> row "after" ((\y anchor' u q -> After y anchor' u q Nothing) <$> get "event" str <*> get "anchor" iso' <*> get "term" shaped <*> get "pending" shaped) x
-  "piecewise" -> row "piecewise" (Piecewise <$> get "head" shaped <*> get "pieces" (listOf (row "" (Piece <$> get "at" iso' <*> get "term" shaped)))) x
-  _ -> Left "this kind is in no row of the file"
+-- | A term from its shape, by way of its literal: the names in the shape are
+-- those of the literal in another spelling, a span is in hours, and an instant
+-- is a text.
+shaped :: Literal -> Either Why Closed
+shaped shape = literal shape >>= readAt form ""
+  where
+    literal = \case
+      Apply kind' fields -> Apply (constructor kind' fields) <$> traverse part fields
+      Tuple xs -> Tuple <$> traverse literal xs
+      x -> Right x
+    constructor "" fields = if isJust (lookup (Just "term") fields) then "Piece" else "CurvePoint"
+    constructor kind' _ = T.toTitle kind'
+    part (key, x)
+      | x == None = Right (snake <$> key, None)
+      | Just stem <- key >>= T.stripSuffix "Hours" = (Just (snake stem),) . TimeDelta <$> hours x
+      | key `elem` map Just ["at", "anchor", "endDate", "startDate"] = (snake <$> key,) . DateTime <$> iso' x
+      | otherwise = (snake <$> key,) <$> literal x
 
 -- | An explanation from its shape: the terms below are under the names of their
 -- fields, and every other field is a note.

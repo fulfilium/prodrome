@@ -6,8 +6,12 @@
 module Generate (Script (..), Act (..), Write (..), Damage (..), script, smaller, graph, genesisOf, universe, closed, world, instantIn) where
 
 import Control.Monad (foldM)
+import Data.Coerce (Coercible, coerce)
+import Data.Foldable (toList)
 import qualified Data.Map as M
 import Data.List (nub, sort)
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as NE
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -23,9 +27,9 @@ import Form hiding (suchThat)
 import Literal
 import Object (Name, Object (Genesis), nameOf)
 import qualified Store
-import Term hiding (Call, event)
-import qualified Term
+import Term
 import Todo (todos)
+import Union (split)
 
 -- | What one of the two writers does.
 data Act = Say Bool Write | Meet Bool | Attest Bool deriving (Eq, Show)
@@ -71,17 +75,21 @@ instantIn = do
   extra <- frequency [(8, pure 0), (1, choose (-2, 2)), (1, choose (0, 6 * hour))]
   pure (fromCivil (2026, 1, 1) + quarter * 6 * hour + extra)
 
-spanIn :: Gen Span
-spanIn = frequency [(1, pure 1), (6, (* (12 * hour)) <$> choose (1, 14)), (1, choose (1, 5 * day))]
+-- The generators of a number, a span and a name give the type of the field.
+spanIn :: Coercible Span a => Gen a
+spanIn = coerce <$> frequency @Span [(1, pure 1), (6, (* (12 * hour)) <$> choose (1, 14)), (1, choose (1, 5 * day))]
 
-share :: Gen Double
-share = frequency [(1, pure 0), (1, pure 1), (6, (/ 100) . fromInteger <$> choose (1, 99)), (1, choose (0, 1))]
+share :: Coercible Double a => Gen a
+share = coerce <$> frequency @Double [(1, pure 0), (1, pure 1), (6, (/ 100) . fromInteger <$> choose (1, 99)), (1, choose (0, 1))]
 
 positive :: Gen Double
 positive = share `suchThat` (> 0)
 
-exponentIn :: Gen Double
-exponentIn = elements [-4, -4, 0, -1, -0.5, -2.5, -12, -32]
+exponentIn :: Coercible Double a => Gen a
+exponentIn = coerce <$> elements @Double [-4, -4, 0, -1, -0.5, -2.5, -12, -32]
+
+some' :: Gen a -> Gen (NonEmpty a)
+some' g = choose (1, 3) >>= \n -> liftA2 (:|) g (vectorOf (n - 1) g)
 
 -- * Terms
 
@@ -94,37 +102,38 @@ termIn home known size
   | size <= 0 = leaf
   | otherwise = frequency
       [ (3, leaf)
-      , (2, t <$> (Mean <$> some' (Member <$> elements [1, 1, 2, 0.5] <*> part) <*> exponentIn))
+      , (2, Term <$> (Mean <$> some' (Member <$> elements [1, 1, 2, 0.5] <*> part) <*> exponentIn))
       , (2, conj)
-      , (1, t . Least <$> some' part)
-      , (2, t <$> (Offset <$> (subtract 1 . (* 2) <$> share) <*> part))
-      , (2, t <$> (Gate <$> part <*> part))
-      , (2, t <$> (OffsetBy <$> part <*> part))
-      , (1, t <$> (Importance <$> elements [5.0e-324, 0.5, 1, 2, 3] <*> part))
-      , (2, t <$> (Shift <$> oneof [spanIn, negate <$> spanIn] <*> part))
-      , (1, t <$> (Within <$> spanIn <*> elements [-32, -4, -1, 0, 1, 32] <*> part))
-      , (2, t <$> (After <$> entity' <*> instantIn <*> part <*> part <*> oneof [pure Nothing, Just <$> spanIn]))
-      , (2, t <$> (Recur <$> entity' <*> instantIn <*> part <*> part))
-      , (2, t <$> (Periodic <$> spanIn <*> instantIn <*> part))
+      , (1, Term . Least <$> some' part)
+      , (2, Term <$> (Offset <$> (subtract 1 . (* 2) <$> share) <*> part))
+      , (2, Term <$> (Gate <$> part <*> part))
+      , (2, Term <$> (OffsetBy <$> part <*> part))
+      , (1, Term <$> (Importance <$> elements [5.0e-324, 0.5, 1, 2, 3] <*> part))
+      , (2, Term <$> (Shift <$> oneof [spanIn, negate <$> spanIn] <*> part))
+      , (1, Term <$> (Within <$> spanIn <*> elements [-32, -4, -1, 0, 1, 32] <*> part))
+      , (2, Term <$> (After <$> entity' <*> instantIn <*> part <*> part <*> oneof [pure Nothing, Just <$> spanIn]))
+      , (2, Term <$> (Recur <$> entity' <*> instantIn <*> part <*> part))
+      , (2, Term <$> (Periodic <$> spanIn <*> instantIn <*> part))
       , (2, schedule)
       , (if null known then 0 else 4, call)
       ]
   where
-    t = Term
     part = termIn home known (size `div` 2)
-    some' g = choose (1, 3) >>= (`vectorOf` g)
-    conj = t <$> (Conj <$> (choose (0, 3) >>= (`vectorOf` part)) <*> exponentIn)
-    entity' = elements (universe home)
-    schedule = piecewise <$> part <*> (nub . sort <$> some' instantIn >>= traverse (\at -> Piece at <$> part))
+    conj = Term <$> (Conj <$> (choose (0, 3) >>= (`vectorOf` part)) <*> exponentIn)
+    entity' :: Coercible Text a => Gen a
+    entity' = coerce <$> elements (universe home)
+    schedule = piecewise <$> part <*> (toList <$> rows (\at -> Piece at <$> part))
+    rows :: (Time -> Gen a) -> Gen (NonEmpty a)
+    rows make = NE.nub . NE.sort <$> some' instantIn >>= traverse make
     leaf = frequency
       [ (3, flat <$> share)
-      , (3, t <$> (Decay <$> (min 0.98 <$> share) <*> share <*> instantIn <*> spanIn <*> oneof [pure Nothing, Just <$> instantIn]))
-      , (1, some' instantIn >>= \ats -> t . Curve <$> traverse (\at -> CurvePoint at <$> share <*> elements ["", "it's"]) (nub (sort ats)))
+      , (3, Term <$> (Decay <$> (min 0.98 <$> share) <*> share <*> instantIn <*> spanIn <*> oneof [pure Nothing, Just <$> instantIn]))
+      , (1, Term . Curve . Rising <$> rows (\at -> CurvePoint at <$> share <*> elements ["", "it's"]))
       , (1, pure absent)
-      , (4, t . Ref <$> frequency [(12, entity'), (1, pure "nobody")])
-      , (1, t <$> (elements [0, 1] >>= \n -> RefIn <$> frequency [(9, pure (nameOf (genesisOf n))), (1, pure "elsewhere")] <*> elements (universe n)))
+      , (4, Term . Ref <$> frequency [(12, entity'), (1, pure "nobody")])
+      , (1, Term <$> (elements [0, 1] >>= \n -> RefIn . TodoId <$> frequency [(9, pure (nameOf (genesisOf n))), (1, pure "elsewhere")] <*> (Segment <$> elements (universe n))))
       ]
-    call = elements known >>= \(name, sorts') -> t . Term.Call name <$> traverse argument sorts'
+    call = elements known >>= \(name, sorts') -> Term . Call (Digest name) <$> traverse argument sorts'
     argument = \case
       "unit" -> ANumber <$> share
       "real" -> ANumber <$> elements [-4, -1, 0, 0.5]
@@ -134,8 +143,11 @@ termIn home known size
       _ -> ATerm <$> part
 
 -- | A term without a reference or a call, which has a meaning by itself.
-closed :: Gen Term
-closed = cata (\case { Ref _ -> flat 0.5; RefIn _ _ -> absent; Piecewise h ps -> piecewise h ps; other -> Term other }) <$> (choose (0, 8) >>= termIn 0 [])
+closed :: Gen Closed
+closed = cata (called . split) <$> (choose (0, 8) >>= termIn 0 [])
+  where
+    called = either (\(Call _ _) -> absent) (referred . split)
+    referred = either (\(Ref _) -> flat 0.5) (either (\(RefIn _ _) -> absent) smart . split)
 
 -- | What a term can read of the world.
 world :: Gen Env
@@ -154,7 +166,7 @@ bodyIn known = oneof [elements fixed, drawn `suchThatMap` id]
       , "Decay(start=0.55, end=0.05, end_date=Arg(index=0, sort='instant'), lead_up=Arg(index=1, sort='span'), start_date=None)"
       , "Recur(todo=Arg(index=0, sort='entity'), anchor=datetime(2026, 1, 3, 0, 0, 0), term=Flat(value=Arg(index=1, sort='unit')), pending=Arg(index=2, sort='term'))" ]]
     drawn = do
-      literal <- write term <$> (choose (0, 4) >>= termIn 0 known)
+      literal <- write form <$> (choose (0, 4) >>= termIn 0 known)
       (abstracted, _) <- replaced [] literal
       pure (either (const Nothing) Just (admitBody abstracted))
     replaced sorts' = \case
@@ -206,13 +218,13 @@ eventIn home known = do
   frequency
     [ (3, pure (Created x at' by' ("do " <> x) says)), (2, to Completed), (1, to Cancelled), (1, to Reopened), (2, to Tended)
     , (9, (\t -> SpecRevised x at' by' t says) <$> aTerm)
-    , (3, (\ms -> SpecRevised x at' by' (Term (Mean ms (-4))) says) <$> (choose (1, 3) >>= (`vectorOf` (Member <$> elements [1, 2] <*> grouped))))
+    , (3, (\ms -> SpecRevised x at' by' (Term (Mean ms (-4))) says) <$> some' (Member <$> elements [1, 2] <*> grouped))
     , (5, (\e -> EffectsRevised x at' by' e says) <$> effectsIn)
     , (1, (\k w s -> EntryRevised x at' by' (T.replicate 64 "a") k w s says) <$> elements [ANote, ADecision, ARule] <*> elements ["so", "é\"'\n"] <*> elements [InForce, Retired])
     , (2, (\t subs -> Authored x at' by' "Note" at' "text" t [] "" "" "" Nothing subs [] says) <$> oneof [pure Nothing, Just <$> aTerm] <*> (choose (0, 2) >>= (`vectorOf` (SubTodo <$> elements ["one", "two"] <*> arbitrary))))
     ]
   where
-    grouped = elements (universe home) >>= \x -> oneof [pure (Term (Ref x)), (\d -> Term (Offset d (Term (Ref x)))) <$> share]
+    grouped = TodoId <$> elements (universe home) >>= \x -> oneof [pure (Term (Ref x)), (\d -> Term (Offset d (Term (Ref x)))) <$> share]
     effectsIn = do
       xs <- chosen <$> vectorOf (length (universe home)) arbitrary
       oneof [Open <$> traverse (\x -> (,) x <$> moveIn) xs, Due <$> instantIn <*> traverse (\x -> (,) x <$> outcomeIn) xs]
@@ -248,7 +260,7 @@ simpler = \case
   Apply c fields | c /= "Arg" -> concat
     [ [inner | c `notElem` ["Piece", "Member"], (_, x) <- fields, inner@(Apply _ _) <- [x]]
     , [inner | (_, Tuple xs) <- fields, x <- xs, inner <- case x of Apply k ys | k `elem` ["Piece", "Member"] -> map snd ys; _ -> [x]]
-    , [Apply "Flat" [(Just "value", Float 0.5)] | isJust (either (const Nothing) Just (readAt term "" (Apply c fields))), c /= "Flat", c /= "Absent"]
+    , [Apply "Flat" [(Just "value", Float 0.5)] | isJust (either (const Nothing) Just (readAt (form @Term) "" (Apply c fields))), c /= "Flat", c /= "Absent"]
     , [Apply c (before ++ (key, x') : after) | (before, (key, x) : after) <- splits fields, x' <- simpler x] ]
   Tuple xs -> Tuple <$> shrinkList simpler xs
   Float x -> Float <$> [y | y <- [0.5, 0, 1, -4, fromIntegral (round (x * 10) :: Integer) / 10], y `plainer` x]
