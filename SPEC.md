@@ -1463,7 +1463,8 @@ order: it parses; it is its own canonical print, every set (events and
 registers by name, alternatives, covers, writes) sorted, so its name is the
 hash of its text as an object's is; its names are unique, and no event's is
 an envelope's or the grammar's own, nor, where a field is a term, the name of
-a constructor of §7; every event has the key field, a text;
+a constructor of §7, no event writes one register twice, and no pair of
+`covers` repeats; every event has the key field, a text;
 every event has `at`, an instant, and `actor`, a text; every
 `Reference(to)` names an event of the schema, and every register is
 written, by existing fields of one type, the type its order reads; every
@@ -1606,7 +1607,8 @@ entity's.
 which a write supersedes in, and its tendings. An `EffectsRevised` writes the
 effects register, and no other kind does. The orders of the first four are
 discrete, a value being the event that wrote it, so a reading is its
-CANDIDATES, the distinct events of its frontier, exactly as before, and
+CANDIDATES, the distinct events of its frontier, exactly as before, in the
+order of the names of the objects that hold them, and
 twins (§3) are one candidate; the tendings are a grow-only set, ordered by
 inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
@@ -1669,7 +1671,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    write either half.
 2. `specs(t, policy)`: the candidate specs of each todo's spec register,
    written by a record's payload (whoever wrote it) or a `SpecRevised` the
-   policy binds.
+   policy binds. A record with no spec does not write the register.
 3. `content(t)`: the candidate records of each todo's content register,
    whoever wrote them — no policy parameter: content renders, and §6.7 marks
    the row instead.
@@ -1697,7 +1699,9 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    registers; its log is the log less the other candidates of those
    registers. The term in each piece is `Least` (§7) over the worlds in force
    at that piece's instant, each world's term as above, so one world is the
-   term above byte for byte. Low is urgent, so a conflict rises and never
+   term above byte for byte. The worlds where `x` is open come before those
+   where it is resolved, then they are in the order of the specs, and then of
+   the content records. Of equal terms the first stays. Low is urgent, so a conflict rises and never
    sinks, and nothing picks a winner. Taking the most urgent spec and the
    most urgent state separately could build a combination no writer wrote; a
    world is always a reading some writer's view contains. The worlds are the
@@ -1735,7 +1739,8 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    `confirmed` the registers under the policy: `outcome` is the todo's
    candidate bindings, one member where nothing conflicts; `claim` is the
    candidate bindings under everything-binds, where their kinds differ from
-   `outcome`'s, absent where they agree; `spec = flatten(…)[todo]`, `Absent`
+   `outcome`'s, absent where they agree, and a row prints a claim of "open"
+   alone as no claim; `spec = flatten(…)[todo]`, `Absent`
    (§7) where the todo has none, and `value` the standing at `t` of
    `link(node, stores)` (§7.2) under `confirmed`'s environment, where the
    node is the todo's prodrome and key and `stores` holds `flatten(…)` over
@@ -1763,12 +1768,16 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    todo that content records alone make, with no `Created`, exists from its
    first record. A list of what exists at `t` (an open list, a closed list)
    keeps exactly the rows that exist at `t`, so a list and a todo's own row
-   name one set of todos (law 87). A row whose outcome binds at `t` exists
+   name one set of todos (law 87). The open list holds a row whose one
+   candidate is "open", and no row in conflict with an outcome. A row whose outcome binds at `t` exists
    at `t`. A
    LIST of entries is in one order, defined here and by no host: ascending
    in value, ties by `(genesis, id)`, then every row with no number, `absent`
    or not linking, by `(genesis, id)`. A reader may give a tie key: it
-   compares after the number and before `(genesis, id)`.
+   compares after the number and before `(genesis, id)`. The key `order` of a
+   JSON row is this order. The table of the command line is in the same order
+   of the number that it prints first, the price where there is one root
+   (§7.6).
    THE WORDS OF A ROW name each call of its `spec` (§7.5) by the names of
    its own prodrome (§6, "The registers of a name"), read under the policy
    over every write; they change no value, and a name of another prodrome
@@ -3069,10 +3078,11 @@ gives no event:
 An event at the instant of the judgment is before the judgment, except an
 event of the plan, which always counts. At one instant, the floors of
 `AtLeast` come first, then the shares, and then the costs and the missed
-levels. A deadline passes right after its instant.
+levels. A deadline passes right after its instant, and a deadline at the
+instant of the judgment does not count.
 
 An action that recurs gives its links a state at the instant `t`, and not an
-event. Let `f(t)` be the fulfillment of `a` under the plan. The judgment
+event. Its other moves have an event for a pass of the plan alone. Let `f(t)` be the fulfillment of `a` under the plan. The judgment
 already counts what was done of `a` at its instant, so let `φ` be the
 fulfillment of `a` at `J(s)`, read without the plan, or 0 where the program
 gives no judgment. The FACTOR of the link is
@@ -3238,7 +3248,7 @@ action with a likelihood below 1, the price mixes the worlds of `x` alone, and
 it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
-todos, its members. A member is a `Ref` to a todo of the store of the group,
+distinct todos, its members. A member is a `Ref` to a todo of the store of the group,
 or a `RefIn` to a todo of another store (§7.2). Each reference is bare, or
 under an `Offset` with `δ` in `[0, 1]`. The members of
 a group are its PARTS. A group holds no level of its own: a level that
@@ -3249,7 +3259,8 @@ a group stands for the term of that group, and so the tree of a group is a
 term whose references name the todos that are not groups. A group that is
 its own member, at any depth, also across stores, reads `∅` in its own place.
 The ROOT of a store is the one group of the store that no group of the store
-names as a member. A group of another store does not count: only the groups
+names as a member. Where a directory holds several prodromes, the command line
+takes the root of the one with the least genesis for every row. A group of another store does not count: only the groups
 of the store decide its root. A store has no root where it has no group,
 where each group is named, or where two or more groups are not named. The exponent −4 is the rule "all of", and the exponent 0 is the
 rule "most of". The crates `prodrome-todo` (`group`) and `prodrome-reading`
@@ -3269,9 +3280,10 @@ one register (§4).
 So a judgment and a link write registers of different entities, and they
 commute (law 246).
 
-Each todo that is not a group is a situation. An open todo has its function
-as its course, and it is not counted in the tree where that function does not
-link. A todo that is not open reads 1 at every instant of a plan. The moves of
+Each todo that an event names and that is not a group is a situation, also
+before it exists (§6). An open todo has its function
+as its course. Where that function does not link, the todo is no situation
+and does not raise itself, and its moves of other todos stay. A todo that is not open reads 1 at every instant of a plan. The moves of
 an action that name such a todo are left out of the state that the plan
 values, so no work, no missed deadline and no cost moves a completed or a
 cancelled goal, and no action gains through it (law 248). The other moves of
@@ -3286,9 +3298,10 @@ written (law 253).
 A todo is an action where its effects in force move a todo, and its moves are
 those effects. The set of the MOVED todos holds the todos that the effects in
 force of the open todos move, or it is a set that the program chooses. An
-open todo outside that set also raises itself to 1, beside its effects. The
-deadline of the action is the instant of the deadline of its effects, and
-where it has no effects, it is the deadline of its course. So a store with no
+open todo outside that set also raises itself to 1, beside its effects, and
+its own missed level is 1. The deadline of the action is the deadline of its
+effects, or none for an `Open`. Where its effects move no todo, it is the
+deadline of its course. So a store with no
 effects is the tree of todos above. The settlement of a todo decides the
 fulfillment of its action:
 
@@ -3302,7 +3315,7 @@ fulfillment of its action:
 - a todo that was cancelled at or before its deadline, or that had none, is no
   action.
 
-Each open todo that is an action has a price. A todo whose effects register
+Each open todo that exists at `t` and is an action has a price. A todo whose effects register
 holds several candidates is in conflict, and its price is the least price
 over its candidates. The other actions read their first candidate while a
 candidate is priced. An action whose moves the tree does not name has the
@@ -3365,9 +3378,9 @@ and the courses that the objective holds. Between two changes that the level
 counts, the course is a line where its term is exact, and each change maps
 it by a monotone piecewise linear function. So the level bends only where a
 change falls, where the course bends, and where the course reaches a bend of
-one of the maps: the level `c` of `AtLeast c`, the level `d` of
-`AtMost d`, and `1 − 1/k` of `Times k` with `k > 1`, each taken back through
-the changes before it. The series is EXACT where each term that the reading
+one of the maps: the level of an `AtLeast`, an `AtMost` or a missed deadline,
+and `1 − 1/k` of a factor `k > 1`, each taken back through the changes before
+it. The series is EXACT where each term that the reading
 reads is exact and no action that recurs closes a share of a situation.
 Otherwise the series holds the samples of a sampled term too, and it says so.
 A jump of a situation's level has a knot on each side in both cases (law
