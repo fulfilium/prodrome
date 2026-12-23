@@ -22,14 +22,15 @@
 //! The functions take rows and a set of stores to read them against, and no
 //! handle that can append: a reading of other stores writes nothing.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome_data::instant::FplError;
+use prodrome_data::instant::{instant_of, FplError};
 use prodrome_fpl::breaks::Series;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
-use prodrome_fpl::plan::{self as kernel, Objective, PLAN_EXPONENT};
+use prodrome_fpl::plan::{self as kernel, Action, Objective, PLAN_EXPONENT};
 pub use prodrome_fpl::plan::{Account, Cause, Gap, Happened, Step, Unshared};
-use prodrome_term::fpl::mk_absent;
+use prodrome_term::fpl::{advance, mk_absent, Delta};
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
 use prodrome_todo::event::{Effects, Level, Share, TodoEvent, TodoId};
 use prodrome_todo::group::Group;
@@ -194,10 +195,13 @@ pub struct Moved {
     pub done: Option<f64>,
     /// The level that the goal does not exceed once the deadline of the todo
     /// passed with the todo not done, where the todo has a deadline. It is a
-    /// ceiling and not the level that the goal reaches:
-    /// [`Plan::level_series_with`] at an instant after the deadline gives that
-    /// level.
+    /// ceiling and not the level that the goal reaches, which
+    /// [`Moved::left`] gives just after the deadline.
     pub missed: Option<Level>,
+    /// The level that the goal reads just after that deadline where nothing
+    /// more is done, `None` where no deadline is ahead. It is the reading of
+    /// the goal, and [`Moved::missed`] is the level that the link states.
+    pub left: Option<f64>,
 }
 
 /// The term in force at `now` of the function `spec` of a todo.
@@ -307,48 +311,43 @@ impl Plan {
         ))
     }
 
-    /// Each goal that the effects of `todo` move, with its levels: the inverse
+    /// What each todo of `todos` does for its goals, from one reading of
+    /// `set`: for each candidate of its effects, in the order of the register,
+    /// each goal that the candidate moves, with its levels. It is the inverse
     /// of the writer of links, which turns a level into a share
     /// ([`Plan::share_with`]). A writer shows these levels to a person, and an
-    /// editor of links starts from them. Where two writers revised the
-    /// effects, the function reads the first candidate. It names no goal that
-    /// is a group, and none that is not open.
+    /// editor of links starts from them. It names no goal that is a group, and
+    /// none that is not open.
     ///
     /// # Errors
     ///
     /// The refusals of [`Plan::read_with`].
-    pub fn moved_with<P: Payload>(
+    pub fn moved_with<'e, P: Payload + 'e>(
         set: &[Entry<TodoEvent<P>>],
-        todo: &Entry<TodoEvent<P>>,
+        todos: impl IntoIterator<Item = &'e Entry<TodoEvent<P>>>,
         now: Instant,
         moves: &Moves,
         against: &Stores,
-    ) -> Result<BTreeMap<TodoId, Moved>, FplError> {
+    ) -> Result<BTreeMap<Located, Vec<BTreeMap<TodoId, Moved>>>, FplError> {
         let world = World::of(set, now, moves, against)?;
-        let (store, _) = located(todo);
-        let action = key_of(&located(todo));
-        let (none, done) = (kernel::Plan::new(), [(action.clone(), 0)].into());
-        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
-        let objective = world.objective(&tree, &world.state.actions);
-        let missed: Vec<(&TodoId, Option<Level>)> = match todo.reading.effects.first() {
-            None => Vec::new(),
-            Some(Effects::Open { moves }) => moves.keys().map(|goal| (goal, None)).collect(),
-            Some(Effects::Due { moves, .. }) => moves
-                .iter()
-                .map(|(goal, outcome)| (goal, Some(outcome.missed())))
-                .collect(),
-        };
-        Ok(missed
+        Ok(todos
             .into_iter()
-            .map(|(goal, missed)| (goal, key_of(&(store.clone(), goal.clone())), missed))
-            .filter(|(_, key, _)| world.state.actions.moves(&action, key))
-            .map(|(goal, key, missed)| {
-                let moved = Moved {
-                    now: objective.level(&none, &key, now),
-                    done: objective.level(&done, &key, now),
-                    missed,
+            .map(|todo| {
+                let at = located(todo);
+                let key = key_of(&at);
+                let moved = match world.state.candidates.get(&key) {
+                    // No candidate of the todo moves a todo.
+                    None => vec![BTreeMap::new(); todo.reading.effects.len()],
+                    Some(candidates) => candidates
+                        .iter()
+                        .enumerate()
+                        .map(|(place, (effects, action))| {
+                            let actions = world.holding(&key, place, action);
+                            world.moved(&actions, &at, effects)
+                        })
+                        .collect(),
                 };
-                (goal.clone(), moved)
+                (at, moved)
             })
             .collect())
     }
@@ -516,6 +515,59 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The actions of the state where the todo `key` holds the candidate at
+    /// `place`, whose action is `action`.
+    fn holding(
+        &self,
+        key: &kernel::Key,
+        place: usize,
+        action: &Action,
+    ) -> Cow<'_, kernel::Actions> {
+        match place {
+            0 => Cow::Borrowed(&self.state.actions),
+            _ => Cow::Owned(self.state.actions.replacing(key, action.clone())),
+        }
+    }
+
+    /// Each goal of `effects`, which the todo `at` holds in `actions`, with
+    /// its levels.
+    fn moved(
+        &self,
+        actions: &kernel::Actions,
+        at: &Located,
+        effects: &Effects,
+    ) -> BTreeMap<TodoId, Moved> {
+        let action = key_of(at);
+        let (none, done) = (kernel::Plan::new(), [(action.clone(), 0)].into());
+        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
+        let objective = self.objective(&tree, actions);
+        let goals: Vec<(&TodoId, Option<(Instant, Level)>)> = match effects {
+            Effects::Open { moves } => moves.keys().map(|goal| (goal, None)).collect(),
+            Effects::Due { deadline, moves } => moves
+                .iter()
+                .map(|(goal, outcome)| (goal, Some((instant_of(*deadline), outcome.missed()))))
+                .collect(),
+        };
+        goals
+            .into_iter()
+            .map(|(goal, missed)| (goal, key_of(&(at.0.clone(), goal.clone())), missed))
+            .filter(|(_, key, _)| actions.moves(&action, key))
+            .map(|(goal, key, missed)| {
+                let left = missed
+                    .map(|(deadline, _)| advance(deadline, Delta::microseconds(1)))
+                    .filter(|after| *after > self.now)
+                    .and_then(|after| objective.level(&none, &key, after));
+                let moved = Moved {
+                    now: objective.level(&none, &key, self.now),
+                    done: objective.level(&done, &key, self.now),
+                    missed: missed.map(|(_, level)| level),
+                    left,
+                };
+                (goal.clone(), moved)
+            })
+            .collect()
+    }
+
     /// The tree below `at` as the kernel reads it.
     fn tree_of(&self, at: &Located) -> Result<Expanded, FplError> {
         let term = shape(&self.groups, at, &mut Vec::new()).term()?;
@@ -534,9 +586,10 @@ impl<'a> World<'a> {
         let prices = objective.prices_of(&none, &lefts);
         let mut least = BTreeMap::new();
         for ((at, key), price) in self.state.priced.iter().zip(&keys).zip(prices) {
-            let rivals = self.state.rivals.get(key).into_iter().flatten();
-            let price = rivals.fold(price, |least, rival| {
-                let actions = self.state.actions.replacing(key, rival.clone());
+            let candidates = self.state.candidates.get(key).into_iter().flatten();
+            let rivals = candidates.enumerate().skip(1);
+            let price = rivals.fold(price, |least, (place, (_, rival))| {
+                let actions = self.holding(key, place, rival);
                 let price = self.objective(&tree, &actions).price(&none, key);
                 least.min(price)
             });

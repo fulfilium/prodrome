@@ -499,6 +499,13 @@ fn composed(
     Ok(events)
 }
 
+/// A second candidate for the effects of a todo: its work, the goals that it
+/// names, and whether the register holds it first.
+fn a_rival() -> impl Strategy<Value = (Work, &'static [&'static str], bool)> {
+    let goals = prop::sample::select(vec![&[GOAL][..], &[]]);
+    (a_work_of_any_pull(), goals, any::<bool>())
+}
+
 /// Some of the situations of [`an_effects`].
 fn some_goals() -> impl Strategy<Value = Vec<TodoId>> {
     prop::sample::subsequence(common::TODOS.to_vec(), 0..=common::TODOS.len())
@@ -548,9 +555,10 @@ proptest! {
         let now = common::at(today, 12, 0);
         let moved = reading_on(today, &chain_of(&linked), |rows, stores| {
             let entry = rows.iter().find(|row| row.key == id(todo)).expect("a row");
-            Plan::moved_with(rows, entry, fpl::instant_of(now), &Moves::of(rows), stores)
+            let now = fpl::instant_of(now);
+            Plan::moved_with(rows, [entry], now, &Moves::of(rows), stores)
         })
-        .expect("reads")[&id(GOAL)];
+        .expect("reads")[&located(todo)][0][&id(GOAL)];
         linked.push(mk_completed(todo, now, "ada", "").expect("valid"));
         let read = level_on(today, &chain_of(&linked));
         prop_assert!((read - to).abs() < 1e-9, "{read}: from {before} to {to}");
@@ -594,7 +602,8 @@ proptest! {
             };
             let (left, done) = (BTreeSet::new(), BTreeSet::from([located(todo)]));
             let entry = rows.iter().find(|row| row.key == id(todo)).expect("a row");
-            let moved = &Plan::moved_with(rows, entry, now, &moves, stores).expect("reads")[&id(GOAL)];
+            let moved = &Plan::moved_with(rows, [entry], now, &moves, stores).expect("reads")
+                [&located(todo)][0][&id(GOAL)];
             prop_assert_eq!((moved.now, moved.done), (line(GOAL, &left, 0), line(GOAL, &done, 0)));
             let mean = |done: &BTreeSet<Located>| {
                 let days = HORIZON.iter().filter_map(|&day| {
@@ -605,6 +614,69 @@ proptest! {
             let plan = Plan::read_with(rows, &located(ROOT), now, &moves, stores).expect("builds");
             let price = plan.price(&located(todo)).expect("an open todo");
             prop_assert!((price - mean(&left) / mean(&done)).abs() < 1e-9);
+            Ok(())
+        })?;
+    }
+
+    /// Law 265: what many todos do for their goals, read at once, is what each
+    /// candidate of each todo does where the todo holds that candidate alone.
+    /// The level just after a deadline is the one that the line of the goal
+    /// has there.
+    #[test]
+    fn law_265_todos_read_at_once_are_the_todos_read_alone(
+        first in 0.0f64..0.99,
+        judgments in some_judgments(),
+        works in prop::collection::vec(a_work_of_any_pull(), 1..=TODOS.len()),
+        rivals in prop::collection::vec(a_rival(), TODOS.len()),
+        day in 2..=NOW,
+    ) {
+        let mut log = opening(first, &TODOS[..works.len()]);
+        log.extend(later(&judgments, &works).into_iter().flatten());
+        let log: Vec<Event> = log.into_iter().filter(|event| event.at() <= common::at(day, 12, 0)).collect();
+        reading_on(day, &chain_of(&log), |rows, stores| {
+            let now = fpl::instant_of(common::at(day, 12, 0));
+            let mut rows = rows.to_vec();
+            for (todo, (work, goals, first)) in TODOS.iter().zip(&rivals) {
+                if let Some(row) = rows.iter_mut().find(|row| row.key == id(todo)) {
+                    let rival = work.effects(goals);
+                    let place = if *first { 0 } else { row.reading.effects.len() };
+                    row.reading.effects.insert(place, rival);
+                }
+            }
+            let moves = Moves::of(&rows);
+            let read = |rows: &[Entry<Event>], todos: &[Entry<Event>]| {
+                Plan::moved_with(rows, todos, now, &moves, stores).expect("reads")
+            };
+            let at_once = read(&rows, &rows);
+            for (place, row) in rows.iter().enumerate().filter(|(_, row)| row.is_open()) {
+                let each = &at_once[&located(row.key.as_str())];
+                prop_assert_eq!(each.len(), row.reading.effects.len());
+                for (moved, effects) in each.iter().zip(&row.reading.effects) {
+                    let mut alone = rows.clone();
+                    alone[place].reading.effects = vec![effects.clone()];
+                    let one = read(&alone, &alone[place..=place]);
+                    prop_assert_eq!(&one[&located(row.key.as_str())], &vec![moved.clone()]);
+                    let Effects::Due { deadline, .. } = effects else { continue };
+                    let after = fpl::instant_of(*deadline) + chrono::Duration::microseconds(1);
+                    for (goal, moved) in moved {
+                        let goal = located(goal.as_str());
+                        let line = (after > now).then(|| {
+                            Plan::level_series_with(
+                                &alone,
+                                (&goal, &BTreeSet::new()),
+                                (after, after),
+                                now,
+                                &moves,
+                                stores,
+                                |_, _| fpl::Env::new(),
+                            )
+                        });
+                        let line = line.transpose().expect("reads");
+                        let line = line.and_then(|line| line.knots.last()?.value);
+                        prop_assert_eq!(moved.left, line);
+                    }
+                }
+            }
             Ok(())
         })?;
     }
