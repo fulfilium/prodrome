@@ -3276,6 +3276,15 @@ candidate is priced. An action whose moves the tree does not name has the
 price 1 (law 198). A group, a todo that is not open, and an open todo of the
 moved set that has no effects have no price.
 
+**What a todo does for its goals.** `Plan::moved_with` takes a set of todos
+and reads the store once. For each todo it gives one answer for each
+candidate of its effects, in the order of the register. The answer of a
+candidate is the answer where the todo holds that candidate alone (law 265).
+For each goal that the candidate moves, it gives the level of the goal now,
+the level with the todo done now, and the missed level of the candidate. Where
+the deadline of the candidate is ahead, it also gives the level of the goal
+just after the deadline where nothing more is done.
+
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
 a genesis and a key of that store. The key of a situation or of an action in
@@ -3347,7 +3356,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257 and 262.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 265.
 
 ## 8. Types an implementation must have
 
@@ -6374,7 +6383,7 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 250, 253 and 254 are the goals of a store and the work on them (§7.6), over
+Laws 244 to 250, 253, 254 and 265 are the goals of a store and the work on them (§7.6), over
 goals with several linked todos, judgments, completions, cancellations and
 deadlines. The mean of a group reads each member at 0.001 or above, and the
 laws compare the levels up to that bound and up to `1e-9`.
@@ -6565,6 +6574,14 @@ change to the wanted order.
     stop.
     `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
     `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
+
+265. **Todos read at once are the todos read alone.** Read what the todos of
+    a set do for their goals in one call (§7.6). For each candidate of the
+    effects of an open todo, the answer is the answer of a reading where the
+    todo holds that candidate alone. The level just after a deadline is the
+    level that the series of the goal with no todo done has at that instant
+    (law 256).
+    `goal_work.rs::law_265_todos_read_at_once_are_the_todos_read_alone`.
 
 ## 10. Non-goals
 
