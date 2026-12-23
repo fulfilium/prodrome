@@ -1,0 +1,18 @@
+cabal-version:      2.4
+name:               prodrome-conformance
+version:            0
+synopsis:           An executable definition of Prodrome, written from SPEC.md
+license:            MIT OR Apache-2.0
+build-type:         Simple
+
+common shared
+  default-language:   Haskell2010
+  default-extensions: LambdaCase, OverloadedStrings
+  ghc-options:        -O1 -Wall -Wno-x-partial
+  build-depends:      base, bytestring, containers, cryptohash-sha256, filepath, text
+
+executable prodrome-conformance
+  import:         shared
+  hs-source-dirs: src, check
+  main-is:        Main.hs
+  other-modules:  Form, Hashes, Literal, Term, Vector

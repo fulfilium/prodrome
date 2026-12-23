@@ -50,3 +50,10 @@ outside this crate.
 once from the SPEC alone, with a second implementation of the hash, the
 substitution and the evaluator that does not use this crate. That
 implementation is not kept, so no program generates the rows.
+
+## The second implementation
+
+`haskell/` holds a second implementation of the library, which its author
+wrote from `SPEC.md` without reading the Rust code. It checks the vector
+files too, and it never writes them. Its
+[README](haskell/README.md) says how to run it.

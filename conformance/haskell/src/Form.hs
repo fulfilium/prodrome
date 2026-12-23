@@ -1,0 +1,132 @@
+-- | SPEC §2: how a type of values is written as literals.
+--
+-- A 'Form' is a printer and a parser of one type. A constructor is written
+-- once, as the list of its fields, and the print and the parse both come from
+-- that list. So @parse form (print form x) == Right x@ for each form here.
+module Form
+  ( Form (..), printed, parsed
+  , Fields, field, optionalField, suchThat, variants, only
+  , boolean, integer, real, realIn, text, instant, timespan, tupleOf, orNone
+  ) where
+
+import Control.Monad (ap, liftM, unless)
+import Data.List (find)
+import Data.Text (Text)
+import qualified Data.Text as T
+
+import Literal
+
+-- | The parser takes the name of the place, for the sentence of a refusal.
+data Form a = Form { write :: a -> Literal, readAt :: Text -> Literal -> Either Why a }
+
+printed :: Form a -> a -> Text
+printed form = render . write form
+
+parsed :: Form a -> Text -> Either Why a
+parsed form source = parse source >>= readAt form ""
+
+-- | The fields of a constructor of @r@, which together give an @a@. The
+-- printer gives each field of an @r@, and the parser takes the named
+-- arguments and leaves those that it does not read.
+data Fields r a = Fields [Text] (r -> [Literal]) (Reader a)
+
+newtype Reader a = Reader { runReader :: (Text, [(Text, Literal)]) -> Either Why (a, [(Text, Literal)]) }
+
+instance Functor Reader where fmap = liftM
+instance Applicative Reader where { pure a = Reader (\(_, args) -> Right (a, args)); (<*>) = ap }
+instance Monad Reader where
+  Reader m >>= f = Reader (\(name, args) -> m (name, args) >>= \(a, rest) -> runReader (f a) (name, rest))
+
+instance Functor (Fields r) where fmap f (Fields names out into) = Fields names out (fmap f into)
+instance Applicative (Fields r) where
+  pure a = Fields [] (const []) (pure a)
+  Fields ns out f <*> Fields ns' out' a = Fields (ns ++ ns') (\r -> out r ++ out' r) (f <*> a)
+
+-- | One field: its name, its form, and its value in the whole.
+field :: Text -> Form a -> (r -> a) -> Fields r a
+field name form get = fieldOr name (\place -> Left (place <> " is missing")) form get
+
+-- | A field that a literal can leave out. The print always has it.
+optionalField :: a -> Text -> Form a -> (r -> a) -> Fields r a
+optionalField value name = fieldOr name (const (Right value))
+
+fieldOr :: Text -> (Text -> Either Why a) -> Form a -> (r -> a) -> Fields r a
+fieldOr name absent form get = Fields [name] (\r -> [write form (get r)]) $ Reader $ \(constructor, args) ->
+  let place = constructor <> "." <> name
+      (before, rest) = break ((== name) . fst) args
+   in case rest of
+        (_, x) : after -> (\a -> (a, before ++ after)) <$> readAt form place x
+        [] -> (\a -> (a, args)) <$> absent place
+
+-- | Refuse a value that breaks a rule. The rule gives the sentence.
+infixl 3 `suchThat`
+
+suchThat :: Fields r a -> (a -> Maybe Why) -> Fields r a
+suchThat (Fields names out (Reader into)) rule = Fields names out $ Reader $ \input -> do
+  (a, rest) <- into input
+  maybe (Right (a, rest)) Left (rule a)
+
+-- | A sum type. The name of a constructor in a literal is its name in Haskell,
+-- which is the first word that 'show' gives.
+variants :: Show r => [(Text, Fields r r)] -> Form r
+variants table = Form out into
+  where
+    out r = case find ((== nameOf r) . fst) table of
+      Just (name, Fields names values _) -> Apply name (zip (map Just names) (values r))
+      Nothing -> error ("a constructor without a form: " ++ T.unpack (nameOf r))
+    nameOf = T.takeWhile (`notElem` (" {" :: String)) . T.pack . show
+    into place literal = case literal of
+      Apply name args | Just (Fields names _ (Reader reader)) <- lookup name table -> do
+        (r, rest) <- align name names args >>= \named -> reader (name, named)
+        unless (null rest) (Left (name <> " has no field " <> fst (head rest)))
+        Right r
+      _ -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
+    -- Positional arguments take the first fields, in declared order.
+    align name names args
+      | length positional > length names = Left (name <> " takes " <> T.pack (show (length names)) <> " fields")
+      | otherwise = Right (zip names (map snd positional) ++ [(key, x) | (Just key, x) <- keyed])
+      where (positional, keyed) = span ((== Nothing) . fst) args
+
+only :: Show r => Text -> Fields r r -> Form r
+only name fields = variants [(name, fields)]
+
+-- * The forms of the plain values
+
+plain :: Text -> (a -> Literal) -> (Literal -> Maybe a) -> Form a
+plain kind out into = Form out $ \place x -> maybe (Left (T.concat [place, " must be ", kind, ", got ", T.take 40 (render x)])) Right (into x)
+
+boolean :: Form Bool
+boolean = plain "True or False" Bool (\case Bool b -> Just b; _ -> Nothing)
+
+integer :: Form Integer
+integer = plain "an integer" Int (\case Int n -> Just n; _ -> Nothing)
+
+-- | A finite float. An integer is a number too (§7.5, \"A call\").
+real :: Form Double
+real = plain "a number" Float (\case Float x -> Just x; Int n -> Just (fromInteger n); _ -> Nothing)
+
+realIn :: Double -> Double -> Form Double
+realIn low high = Form (write real) $ \place x -> do
+  value <- readAt real place x
+  if low <= value && value <= high then Right value else Left (T.concat
+    [place, " must be in [", brief low, ", ", brief high, "], got ", brief value])
+  where brief x = let s = T.pack (renderFloat x) in maybe s id (T.stripSuffix ".0" s)
+
+text :: Form Text
+text = plain "a text" Str (\case Str s -> Just s; _ -> Nothing)
+
+instant :: Form Time
+instant = plain "an instant" DateTime (\case DateTime t -> Just t; _ -> Nothing)
+
+timespan :: Form Span
+timespan = plain "a span" TimeDelta (\case TimeDelta s -> Just s; _ -> Nothing)
+
+tupleOf :: Form a -> Form [a]
+tupleOf form = Form (Tuple . map (write form)) $ \place -> \case
+  Tuple xs -> traverse (readAt form place) xs
+  x -> Left (T.concat [place, " must be a tuple, got ", T.take 40 (render x)])
+
+orNone :: Form a -> Form (Maybe a)
+orNone form = Form (maybe None (write form)) $ \place -> \case
+  None -> Right Nothing
+  x -> Just <$> readAt form place x
