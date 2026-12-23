@@ -10,8 +10,7 @@ import Env
 import Event
 import Fold
 import Object (Name)
-import Term (Term, TermF (Conj, OffsetBy), absent, flat, leastOf)
-import qualified Term (Term (Term))
+import Term (Conj (..), OffsetBy (..), Term, Tree (Term), absent, flat, leastOf)
 
 type Todos = Log Event Register
 
@@ -68,13 +67,14 @@ flatten l m x
       | s <- orElse [StillOpen] (sort (nub (map binding (now State)))) ]
   where
     demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 (length . subtodos)]
+    standing :: Eq a => (Register -> [Event]) -> Register -> a -> (Event -> a) -> [a]
     standing now r none get = orElse [none] (nub (map get (orElse (firstRead l m x r) (now r))))
 
 -- | The demand of a spec with a number of items to do.
 checklist :: Maybe Term -> Int -> Maybe Term
 checklist own 0 = own
-checklist own n = Just (maybe items (\s -> Term.Term (OffsetBy s items)) own)
-  where items = Term.Term (Conj (replicate n (flat 0.5)) (-4))
+checklist own n = Just (maybe items (\s -> Term (OffsetBy s items)) own)
+  where items = Term (Conj (replicate n (flat 0.5)) (-4))
 
 -- | The effects that each candidate gives. A todo without a revision moves
 -- nothing.
