@@ -6478,12 +6478,12 @@ events the verb `migrate-work` appends.
     of a group holds the account that each member has alone.
     `plan_groups.rs::law_257_an_account_ends_at_the_level`.
 258. **The lines of a level give the price.** Take the series of a goal with no
-   todo done, and the series with one todo done now (§7.6). At the instant of
-   the reading they hold the levels `now` and `done` that `Plan::moved_with`
-   gives for the goal. Take a root, and a todo whose effects have one candidate
-   and only certain moves. The price of the todo is then the mean of the first
-   series over the days of the plan, divided by the mean of the second.
-   `goal_work.rs::law_258_the_lines_of_a_level_give_the_price`.
+    todo done, and the series with one todo done now (§7.6). At the instant of
+    the reading they hold the levels `now` and `done` that `Plan::moved_with`
+    gives for the goal. Take a root, and a todo whose effects have one candidate
+    and only certain moves. The price of the todo is then the mean of the first
+    series over the days of the plan, divided by the mean of the second.
+    `goal_work.rs::law_258_the_lines_of_a_level_give_the_price`.
 
 ## 10. Non-goals
 
