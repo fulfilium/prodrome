@@ -29,9 +29,14 @@ them:
 - `absent/*.py` (SPEC law 18), from the generators in
   `core/tests/common/terms.rs` and from `a_log_with_absence`.
 
-The second implementation, described below, checks these rows from outside. It
-differs from them only for one todo of `absent/view.py`, which its
-`DIFFERENCES.md` describes.
+The second implementation, described below, checks these rows from outside.
+
+A person corrected six values of `absent/view.py` by hand: the value and the
+function of the todo `beta` of seed 27, at three instants. The second record of
+that todo takes the items of its first record away, and it has no spec. The rows
+held the value of the old items. A record in force that states no demand has the
+term `Absent` (SPEC section 6, item 4), so the value is `∅` and the function has
+an `Absent` piece.
 
 The generators have changed since then, so a draw from them today gives
 different rows. The files do not depend on the generators, and a change to a

@@ -7,9 +7,10 @@ import Data.Text (Text)
 import Case
 import Flow
 import Fold (Moment (time))
-import Link (Link (Closed), Node, functionOf, link)
+import Link (Node, Standing (Closed), functionOf, link)
 import Literal (Time)
-import Term
+import Term (Decay (..))
+import Union
 import Verify (Finding (kind))
 import View
 
@@ -34,7 +35,8 @@ hidesItsEnd c n = isNothing (endOf (functionOf c.stores n)) && case link c.store
   [(_, Closed t)] -> any (<= c.moment.time) (endOf t)
   _ -> False
 
-endOf :: Term -> Maybe Time
+-- | The end of a decay.
+endOf :: Decay :< fs => Tree fs -> Maybe Time
 endOf = \case
   Term Decay { endDate = ends } -> Just ends
   _ -> Nothing

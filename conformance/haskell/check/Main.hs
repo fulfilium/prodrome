@@ -7,7 +7,6 @@
 module Main (main) where
 
 import Control.Monad (forM, unless)
-import Data.List (partition)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO.Utf8 as Utf8
@@ -65,17 +64,6 @@ files dagFile =
   , ("absent/series.py", knots)
   ]
 
--- | The rows that disagree with this program. @DIFFERENCES.md@ says for each
--- one why this program keeps its answer. A listed row that agrees is a failure
--- too, so the list stays exact.
-disagreements :: [(FilePath, [Text])]
-disagreements =
-  [ ( "absent/view.py"
-    , [ T.concat ["a view: 27: 27 at datetime(", at, "), beta: ", field]
-      | at <- ["2026, 10, 11, 21, 40, 49", "2026, 10, 9, 16, 30, 51", "2029, 12, 14, 0, 0, 0"]
-      , field <- ["value", "spec"] ] )
-  ]
-
 main :: IO ()
 main = getArgs >>= \case
   directory : chosen -> do
@@ -102,16 +90,11 @@ load path = reader <$> Utf8.readFile path
 -- | Print what a file gives, and count what differs.
 report :: FilePath -> Check -> IO Int
 report path outcomes = do
-  Utf8.putStrLn $ T.concat
-    [ T.pack path, ": ", count outcomes, " comparisons, ", count failures, " differ"
-    , if null known then "" else T.concat [", and ", count known, " differ as DIFFERENCES.md lists"] ]
+  Utf8.putStrLn (T.concat [T.pack path, ": ", count outcomes, " comparisons, ", count failures, " differ"])
   mapM_ (\(at, why) -> Utf8.putStrLn (T.concat ["  ", at, "\n      the file ", why])) (take 12 failures)
   pure (length failures)
   where
-    listed = concat (lookup path disagreements)
-    (known, new) = partition (fst &. (`elem` listed)) (failing outcomes)
-    failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- gone]
-    gone = filter (`notElem` map fst known) listed
+    failures = failing outcomes
     count :: [a] -> Text
     count = length &. show &. T.pack
 
