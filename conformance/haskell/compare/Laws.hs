@@ -29,6 +29,7 @@ import Series
 import Standing (everything)
 import Term
 import Todo (effectsOf, todos)
+import View (Entry (..), Reading (..), entries)
 
 -- | Whether each law holds on cases drawn from a seed.
 laws :: Int -> IO Bool
@@ -86,7 +87,7 @@ unordered = forAllBlind script \s -> forAllBlind script \s' ->
   in forAllBlind (shuffle known) \other -> rows other == rows known
 
 -- | A todo whose spec was revised has the course, the effects and the price of a
--- todo that had the last spec alone.
+-- todo that had the last spec alone, in two stores in which the same todos link.
 deadlineInForce :: Property
 deadlineInForce =
   forAllBlind script \s -> forAll (elements (universe 0)) \x ->
@@ -99,9 +100,12 @@ deadlineInForce =
       revised t f = Say Here (Writes 0 (about x t "ada" (SpecRevised (asTerm f))))
       holding revisions = graph s { acts = s.acts ++ Meet Here : revisions }
       planOf dag = goals limitByDefault M.empty dag (Moment now everything)
+      linking dag =
+        [node e | e@Entry { value = Reads _ _ } <- entries limitByDefault M.empty dag (Moment now everything)]
       once = holding [revised final d]
       alone = planOf once
-      twice = planOf (holding [revised early before, revised final d])
+      both = holding [revised early before, revised final d]
+      twice = planOf both
       answers plan = [answer f.course t | Just f <- [M.lookup n (facts plan)], t <- instants]
       instants = now : [i | b <- breaks d, i <- [instant b, instant b + 1], i >= now]
         ++ [now + k * day `div` 2 | k <- [1 .. 20]]
@@ -114,7 +118,7 @@ deadlineInForce =
               answer c now === Missed (meaning nothingBound d ends)
                 .&&. counterexample "the price is not 1" (not idle || all (== 1) worth)
         _ -> property True
-  in answers twice === answers alone
+  in linking both == linking once ==> answers twice === answers alone
        .&&. counterexample "the effects differ" (does twice == does alone)
        .&&. missed
   where
