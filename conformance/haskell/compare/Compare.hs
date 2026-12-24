@@ -1,231 +1,236 @@
 -- | Every answer that the command line gives about a store, beside the answer
 -- of this program.
-module Compare (Prodrome, against, Difference (..), seeds) where
+module Compare (against, Difference (..)) where
 
+import Control.Exception (evaluate, finally)
+import Control.Monad (forM_)
 import qualified Data.ByteString as B
-import Control.Exception (finally)
-import Data.List (nub, sort)
+import Data.List (nub, sort, (\\))
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (encodeUtf8)
 import System.Directory
-import System.Exit
-import System.Process
+import System.FilePath ((</>))
 
-import Body (limitByDefault)
-import Definition (definitions)
+import Case
+import Command
 import Env
-import Event (Completed (..), Effects (..), about)
+import Event (Completed (..), about)
 import Explain (isoText)
-import Fold
+import Flow
 import qualified Form
-import Generate
-import Goals hiding (reading)
+import Fold (Moment (..), streams)
+import Hex
 import Json
-import Link (Lack (..), link)
-import qualified Link
+import Known (known)
+import Link (Home, Lack (..))
 import Literal
-import Object
-import Plan (Action (effects), Objective (tree), Situation (course), days, level, reads_)
-import Standing
-import qualified Store
-import Term (Decay (..), Tree (Term))
+import Meaning (Value)
+import Script
+import Store
 import Todo (effectsOf, todos)
-import Verify (Finding (..), verify)
-import qualified Verify
 import Vector
+import Verify (Finding (..))
 import View
 import Words
-
--- | The path of the command line.
-type Prodrome = FilePath
 
 -- | The answer that differs, the two answers, and the numbers of the entries of
 -- DIFFERENCES.md that explain it.
 data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] } deriving (Eq, Show)
 
--- | A seed for each entry of DIFFERENCES.md that a random store can show.
-seeds :: [(Int, Int)]
-seeds = [(9, 3756), (10, 1), (12, 132526)]
-
 -- | Write the store of a script into a new directory, ask the command line
--- about it, and remove the directory.
+-- about it, and remove the directory. The length needs every comparison, so no
+-- comparison keeps its store after this.
 against :: Prodrome -> FilePath -> Script -> IO [Difference]
 against prodrome directory s = do
-  createDirectoryIfMissing True (directory ++ "/objects")
-  (do mapM_ (\(path, bytes) -> B.writeFile (directory ++ "/" ++ T.unpack path) bytes) files
-      map difference . failing . concat <$> sequence
-        (if null found then [verified, listed, concat <$> mapM one (universe 0 ++ universe 1), written] else [verified, refused])
-    ) `finally` removeDirectoryRecursive directory
+  createDirectoryIfMissing True (directory </> "objects")
+  found <- (write >> differences) `finally` removeDirectoryRecursive directory
+  found <$ evaluate (length found)
   where
-    files = damaged (damage s) [(path name, Form.printed object o) | (name, o) <- M.toList (graph s)]
-    path name = "objects/" <> name <> ".py"
-    -- A store that verifies has lost whole objects, and nothing that rests on one.
-    dag = M.filterWithKey (\name _ -> path name `elem` map fst files) (graph s)
-    difference (what, why) = Difference about (what <> " " <> why) [n | (n, answers, True) <- known, about `elem` answers]
-      where about = fst (T.breakOn " of " what)
-    found = verify (beside todos definitions) (policy m) (M.fromList [(path, Verify.Bytes bytes) | (path, bytes) <- files])
+    c = caseOf s
+    write = forM_ c.held \(path, bytes) -> B.writeFile (directory </> T.unpack path) bytes
+    differences = sequence questions &> concat &. failing &. map (difference c)
+    questions
+      | null c.found =
+          [verified c ask, listed c dated]
+            ++ map (one c dated) (universe 0 ++ universe 1)
+            ++ [written c directory ask dated]
+      | otherwise = [verified c ask, refused dated]
+    ask = asking prodrome directory s.doubted
+    dated args = ask (args ++ ["--at", T.unpack (isoText s.asked)])
 
-    ask args = do
-      (code, out, err) <- readCreateProcessWithExitCode (proc prodrome (args ++ ["--store", directory] ++ (if doubted s then ["--untrusted", "bob"] else []))) { env = Just [("PRODROME_ACTOR", "ada")] } ""
-      pure (case code of ExitSuccess -> 0; ExitFailure n -> n, T.pack out, T.pack err)
-    dated args = ask (args ++ ["--at", T.unpack (isoText (asked s))])
+difference :: Case -> (Text, Text) -> Difference
+difference c (what, why) = Difference answer (what <> " " <> why) [n | (n, answers) <- known c, answer `elem` answers]
+  where answer = fst (T.breakOn " of " what)
 
-    -- The findings of verify, each with its sentence.
-    verified = do
-      (code, out, _) <- ask ["verify"]
-      let said = [l | l <- T.lines out, not ("ok: " `T.isPrefixOf` l)]
-      pure (expect "verify" code (if null found then 0 else 1 :: Int)
-        ++ expect "number of findings" (length said) (length found)
-        ++ concat [holds ("a sentence of verify: " <> w) (any (w `T.isPrefixOf`) said) | Finding _ _ (Just w) <- found])
+-- * verify
 
-    m = Moment (asked s) (if doubted s then reference ["bob"] else everything)
-    rows = entries limitByDefault M.empty dag m
-    here = filter (exists (asked s)) rows
-    l' = sideOf todos dag
-    stores = storesOf limitByDefault M.empty dag l' m
-    words' = namesOf (sideOf definitions dag) (policy m)
+-- | The findings of verify, each with its sentence.
+verified :: Case -> Ask -> IO Check
+verified c ask = ask ["verify"] &> \a ->
+  let said = filter (not . T.isPrefixOf "ok: ") (T.lines a.out)
+  in expect "verify" a.code (if null c.found then 0 else 1)
+       ++ expect "number of findings" (length said) (length c.found)
+       ++ concat [ holds ("a sentence of verify: " <> sentence) (any (T.isPrefixOf sentence) said)
+                 | Finding { says = Just sentence } <- c.found ]
 
-    -- The entries of DIFFERENCES.md: the answers that each one changes, and
-    -- whether the store holds its case.
-    known =
-      [ (9, ["price", "level"], any (revisedMiss . node) rows)
-      , (10, ["price", "level"], any missOfNothing (concat (M.elems (M.mapWithKey (\(g, _) -> map ((,) g . effects)) (works plan)))))
-      , (12, ["price", "level"], any (\e -> M.member (node e) (groups plan) && not (null (callsOf (function e)))) rows) ]
-    -- Whether a todo missed the deadline of its spec in force, where its link is
-    -- no decay over the whole of time.
-    revisedMiss n = maybe False ((<= asked s) . fst) (deadlineAt (asked s) (link stores n)) && case link stores n of
-      [(_, Link.Closed (Term Decay {}))] -> False
-      _ -> True
-    -- Whether a deadline passes, on a day that a price reads, over a situation
-    -- that reads no value on that day.
-    missOfNothing (g, does) = case does of
-      Open _ -> False
-      Due ends ms -> or [ isNothing (reads_ (course fact) t) | x <- M.keys ms, Just fact <- [M.lookup (g, x) (facts plan)], d <- days, let t = asked s + d * day, ends < t ]
-    plan = goals limitByDefault M.empty dag m
-    -- The command line prices each todo against the root of the prodrome whose
-    -- genesis has the least name (SPEC §7.6).
-    top = case roots plan (minimum [g | n <- [0, 1], let g = nameOf (genesisOf n), M.member g (graph s)]) of [x] -> Just x; _ -> Nothing
-    levelOf e = let o = objective plan (node e) in tree o (level o (asked s) M.empty (\_ _ -> 1)) (asked s)
-    rowValue e = case value e of Reads v _ -> v; Unlinked _ -> Nothing
-    -- The number of a row in a list: its price, or its level where it has none.
-    column e = maybe (levelOf e) Just (priceIn e)
-    priceIn e = top >>= \r -> priceOf 0.5 plan (asked s) r (node e)
+-- | A store that does not verify gives no row.
+refused :: Ask -> IO Check
+refused dated = dated ["list", "--json"] &> \a ->
+  expect "exit of list, where the store does not verify" a.code 4
 
-    -- A store that does not verify gives no row.
-    refused = do
-      (code, _, _) <- dated ["list", "--json"]
-      pure (expect "exit of list, where the store does not verify" code 4)
+-- * list
 
-    listed = do
-      (code, out, err) <- dated ["list", "--json"]
-      let open = [e | e <- here, all (== StillOpen) (outcome e)]
-      pure (expect ("exit of list: " <> err) code 0 ++ check "rows of list" (json out) (\x ->
-        expect "todos of list" (sort (textsOf "order" x)) (sort (map (snd . node) open))
-        ++ holds "order of list: ascending in value, ties by name, then the todos without a number" (ascends (concatMap rowsOf (textsOf "order" x)))))
+listed :: Case -> Ask -> IO Check
+listed c dated = dated ["list", "--json"] &> \a ->
+  expect ("exit of list: " <> a.err) a.code 0
+    ++ check "rows of list" (json a.out) \x ->
+         let order = textsOf "order" x
+         in expect "todos of list" (sort order) (sort (map (node &. snd) open))
+              ++ holds ascending (ascends (concatMap (rowsOf c) order))
+  where
+    open = [e | e <- c.rows, exists c.moment.time e, all (== StillOpen) (outcome e)]
+    ascending = "order of list: ascending in value, ties by name, then the todos without a number"
 
-    rowsOf x = [e | e <- rows, snd (node e) == x]
-    -- Numbers of two functions that agree to 1e-9 can differ in the last digit of the command line, so they stand in either order.
-    ascends es = and (zipWith before es (drop 1 es))
+-- | Whether rows stand in the order of a list. Numbers of two functions that
+-- agree to 1e-9 can differ in the last digit of the command line, so they stand
+-- in either order.
+ascends :: [Entry] -> Bool
+ascends es = and (zipWith before es (drop 1 es))
+  where
     before a b = case (rowValue a, rowValue b) of
       (Just v, Just w) | function a == function b, v == w -> node a < node b
                        | otherwise -> v <= w + 1e-9
       (Nothing, Nothing) -> node a < node b
       (v, _) -> isJust v
 
-    one x = do
-      (code, out, err) <- dated ["show", T.unpack x, "--json"]
-      pure $ case [e | e <- rows, snd (node e) == x] of
-        [] -> expect ("exit of show, where no event names " <> x <> ": " <> err) code 3
-        e : _ -> expect ("exit of show " <> x <> ": " <> err) code 0
-          ++ (case json out >>= rowOf of Left why -> expect ("row of " <> x) (Left why) (Right ()); Right r -> [o { place = place o <> " of " <> x } | o <- theRow e r])
-      where rowOf answer' = case field' "entries" answer' of
-              Just (Tuple [r]) -> Right (answer', r)
-              _ -> Left "not one row"
+rowValue :: Entry -> Value
+rowValue e = case value e of
+  Reads v _ -> v
+  Unlinked _ -> Nothing
 
-    theRow e (whole, r) = concat
-      [ text "todo" (Str (snd (node e)))
-      , text "state" (Str (T.intercalate "|" (map (kindOf) (outcome e))))
-      , text "claimed" (Str (maybe "" claimedAs (claim e)))
-      , text "begun" (Str (isoText (begun e)))
-      , text "stream" (Tuple (map Str (stream e)))
-      , text "content" (case content e of [] -> None; [c] -> Str c; cs -> Tuple (map Str cs))
-      , text "unconfirmed" (Bool (refusesClaim (confidence e) || unconfirmed (confidence e)))
-      , text "spec" (Str (Form.printed Form.form (function e)))
-      , text "shown" (Str (shown (words' (fst (node e))) (function e)))
-      , expect "conflicts" (maybe 0 size (field' "conflicts" r)) (length (conflicting e))
-      , case value e of
-          Reads v path -> number "value" v ++ expect "loop" (isNull "loop" r) (path == Nothing) ++ expect "links" (isNull "unlinked" r) True
-          Unlinked _ -> text "value" None ++ expect "links" (isNull "unlinked" r) False
-      , expect "calls" [h | Just (Tuple cs) <- [field' "calls" r], c <- cs, Just (Str h) <- [field' "definition" c]] (callsOf (function e))
-      , case value e of
-          Unlinked _ -> []
-          _ -> expect "waits" (sort (listIn "waits" r)) (sort [write' g x | (g, x) <- nub (map (either lacking id) (inForceOf stores (node e) (asked s)))])
-      , expect "effects" (textsOf "effects" whole) (map (Form.printed Form.form) (effectsOf l' m (fst' e, snd (node e))))
-      , if exists (asked s) e then numbers else []
-      ]
-      where
-        -- A list shows no row before the todo exists, and law 207 gives none a number.
-        numbers = (case (field' "price" r, top) of
-          (Nothing, Nothing) -> []
-          (Just None, Just _) -> expect "price" Nothing (column e)
-          (Just _, Just _) -> number "price" (column e)
-          (has, _) -> expect "price" (show has) (show top))
-          ++ if isNothing (field' "level" r) then near' "level" (rowValue e) (levelOf e) else number "level" (levelOf e)
-        fst' = fst . node
-        lacking = \case LacksEntity g x -> (g, x); LacksStore s' x -> (s', x)
-        write' g x = Tuple [if g == fst (node e) then None else Str g, Str x]
-        listIn key r' = [Tuple [fromMaybe None (field' "store" w), fromMaybe None (field' "entity" w)] | Just (Tuple ws) <- [field' key r'], w <- ws]
-        text key want = expect key (fromMaybe (Str "no key") (field' key r)) want
-        number key v = case field' key r of
-          Just (Str "absent") -> expect key Nothing v
-          Just x | Right d <- num x -> [o | o <- expect key (T.pack (show d)) (T.pack (show (shortly v))), not (close d v)]
-          x -> expect key (T.pack (show x)) (T.pack (show v))
-        close d = maybe False (\v -> abs (toRational d - v) <= 1e-9)
-        near' key a b = [o | maybe (b /= Nothing) (\v -> not (close v b)) (shortly a), o <- expect key (shortly a) (shortly b)]
-        shortly = fmap fromRational :: Maybe Rational -> Maybe Double
+-- * show
 
-    -- What a completion adds, and then what a snapshot of the whole adds.
-    written = case [g | n <- [0, 1], let g = nameOf (genesisOf n), M.member g dag] of
-      [g] | x : _ <- [x | (_, x) <- M.keys (streams l')] -> do
-        before <- objects
-        (code, _, err) <- dated ["done", T.unpack x]
-        after' <- objects
-        let made = Store.append todos g (about x (asked s) "ada" Completed) dag
-            dag' = case made of Right (name, Just o) -> M.insert name o dag; _ -> dag
-        (code', _, err') <- ask ["snapshot"]
-        last' <- objects
-        let attested = Store.snapshot g dag'
-        pure (expect ("exit of done: " <> err) code 0 ++ expect "the completion" (filter (`notElem` before) after') (added made)
-          ++ expect ("exit of snapshot: " <> err') code' 0 ++ expect "the snapshot" (filter (`notElem` after') last') (added attested))
-      _ -> pure []
-    added = \case Right (name, Just _) -> [name]; _ -> []
-    objects = sort . map (T.dropEnd 3 . T.pack) <$> listDirectory (directory ++ "/objects")
+one :: Case -> Ask -> Text -> IO Check
+one c dated x = dated ["show", T.unpack x, "--json"] &> \a -> case rowsOf c x of
+  [] -> expect ("exit of show, where no event names " <> x <> ": " <> a.err) a.code 3
+  e : _ -> expect ("exit of show " <> x <> ": " <> a.err) a.code 0
+    ++ case json a.out >>= rowIn of
+         Left why -> expect ("row of " <> x) (Left why) (Right ())
+         Right (whole, row) -> [o { place = o.place <> " of " <> x } | o <- theRow c e whole row]
+  where
+    rowIn whole = case at "entries" whole of
+      Just (Tuple [row]) -> Right (whole, row)
+      _ -> Left "not one row"
+
+-- | Each field of a row, beside the field of the entry.
+theRow :: Case -> Entry -> Literal -> Literal -> Check
+theRow c e whole row = concat
+  [ text "todo" (Str x)
+  , text "state" (Str (kinds (outcome e)))
+  , text "claimed" (Str (maybe "" claimedAs (claim e)))
+  , text "begun" (Str (isoText (begun e)))
+  , text "stream" (Tuple (name <$> stream e))
+  , text "content" case content e of
+      [] -> None
+      [record] -> name record
+      records -> Tuple (name <$> records)
+  , text "unconfirmed" (Bool (refusesClaim (confidence e) || unconfirmed (confidence e)))
+  , text "spec" (Str (Form.printed Form.form (function e)))
+  , text "shown" (Str (foldMap (\g -> shown (namesOf c.words' c.moment.policy g) (function e)) home))
+  , expect "conflicts" (maybe 0 size (at "conflicts" row)) (length (conflicting e))
+  , case value e of
+      Reads v path -> concat
+        [ number "value" row v
+        , expect "loop" (isNull "loop" row) (isNothing path)
+        , expect "links" (isNull "unlinked" row) True
+        , expect "waits" (sort waits) (sort [store g x' | (g, x') <- reads']) ]
+      Unlinked _ -> text "value" None ++ expect "links" (isNull "unlinked" row) False
+  , expect "calls" [h | call <- partsOf "calls" row, Just (Str h) <- [at "definition" call]] (digits <$> callsOf (function e))
+  , expect "effects" (textsOf "effects" whole)
+      (Form.printed Form.form <$> foldMap (\g -> effectsOf c.writes c.moment (g, x)) home)
+  , if exists now e then numbers c e row else []
+  ]
+  where
+    (home, x) = node e
+    now = c.moment.time
+    text key want = expect key (fromMaybe (Str "no key") (at key row)) want
+    name = digits &. Str
+    kinds = map kindOf &. T.intercalate "|"
+    waits = [(fromMaybe None (at "store" w), fromMaybe None (at "entity" w)) | w <- partsOf "waits" row]
+    reads' = nub (either lacking (\(g, x') -> (label g, x')) <$> inForceOf c.stores (node e) now)
+    lacking = \case
+      LacksEntity g x' -> (label g, x')
+      LacksStore g x' -> (g, x')
+    store g x' = (if g == label home then None else Str g, Str x')
+
+label :: Home -> Text
+label = foldMap digits
+
+-- | The price and the level of a row. A list shows no row before the todo
+-- exists, and law 207 gives none a number.
+numbers :: Case -> Entry -> Literal -> Check
+numbers c e row = price ++ level
+  where
+    price = case (at "price" row, c.top) of
+      (Nothing, Nothing) -> []
+      (Just None, Just _) -> expect "price" Nothing (column c e)
+      (Just _, Just _) -> number "price" row (column c e)
+      (has, _) -> expect "price" (show has) (show c.top)
+    level
+      | isJust (at "level" row) = number "level" row (levelOf c e)
+      | otherwise = near "level" (fromRational <$> rowValue e) (levelOf c e)
+
+number :: Text -> Literal -> Value -> Check
+number key row v = case at key row of
+  Just (Str "absent") -> expect key Nothing v
+  Just x | Right d <- Form.readAt Form.form "" x -> near key (Just d) v
+  x -> expect key (T.pack (show x)) (T.pack (show v))
+
+-- * done and snapshot
+
+-- | What a completion adds, and then what a snapshot of the whole adds.
+written :: Case -> FilePath -> Ask -> Ask -> IO Check
+written c directory ask dated = case (geneses c.dag, map snd (M.keys c.writes.streams)) of
+  ([g], x : _) -> do
+    (done, made) <- adds (dated ["done", T.unpack x])
+    (attested, snap) <- adds (ask ["snapshot"])
+    let completed = write (append todos g (about x c.moment.time "ada" Completed)) c.dag
+        whole = write (snapshot g) completed
+    pure $ concat
+      [ expect ("exit of done: " <> done.err) done.code 0
+      , expect "the completion" made (new c.dag completed)
+      , expect ("exit of snapshot: " <> attested.err) attested.code 0
+      , expect "the snapshot" snap (new completed whole) ]
+  _ -> pure []
+  where
+    write what dag = either (const dag) id (wrote dag what)
+    new old dag = map digits (M.keys dag \\ M.keys old)
+    adds run = do
+      before <- objectsIn directory
+      a <- run
+      after <- objectsIn directory
+      pure (a, after \\ before)
+
+-- * The fields of an answer
+
+at :: Text -> Literal -> Maybe Literal
+at key = \case
+  Apply _ fields -> lookup (Just key) fields
+  _ -> Nothing
+
+partsOf :: Text -> Literal -> [Literal]
+partsOf key x = [part | Just (Tuple xs) <- [at key x], part <- xs]
 
 textsOf :: Text -> Literal -> [Text]
-textsOf key x = [t | Just (Tuple xs) <- [field' key x], Str t <- xs]
-
-field' :: Text -> Literal -> Maybe Literal
-field' key = \case Apply _ fields -> lookup (Just key) fields; _ -> Nothing
+textsOf key x = [t | Str t <- partsOf key x]
 
 isNull :: Text -> Literal -> Bool
-isNull key = (== Just None) . field' key
+isNull key = at key &. (== Just None)
 
 size :: Literal -> Int
-size = \case Apply _ xs -> length xs; Tuple xs -> length xs; _ -> 0
-
--- | The files of a store after each damage.
-damaged :: [Damage] -> [(Text, Text)] -> [(Text, B.ByteString)]
-damaged harms files = foldl harm [(path, encodeUtf8 source) | (path, source) <- files] harms
-  where
-    harm fs = \case
-      Lost n -> zap n (const Nothing) fs
-      Changed n -> zap n (Just . (<> "\n")) fs
-      Torn n -> zap n (Just . B.dropEnd 1) fs
-      Stray -> ("objects/stray.txt", "") : filter ((/= "objects/stray.txt") . fst) fs
-    zap _ _ [] = []
-    zap n f fs = case splitAt (n `mod` length fs) fs of
-      (before, (path, bytes) : after') -> before ++ [(path, bytes') | Just bytes' <- [f bytes]] ++ after'
-      (before, []) -> before
+size = \case
+  Apply _ xs -> length xs
+  Tuple xs -> length xs
+  _ -> 0

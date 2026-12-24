@@ -3,7 +3,8 @@
 -- A view composes the folds with the links. Each field of an entry is one of
 -- them at one entity.
 module View
-  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf, kindOf, claimedAs
+  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf
+  , kindOf, claimedAs
   ) where
 
 import Data.List (nub, sort, sortOn)
@@ -21,7 +22,8 @@ import Fold
 import Link
 import Literal
 import Meaning
-import Object (Name, Object (Genesis))
+import Object
+import Union
 import Standing
 import Term (Term)
 import Todo hiding (Entry)
@@ -47,12 +49,11 @@ data Reading = Reads Value (Maybe [Step]) | Unlinked Missing deriving (Eq, Show)
 -- record that the entry shows.
 data Confidence = Confidence { refusesClaim :: Bool, unconfirmed :: Bool } deriving (Eq, Show)
 
--- | A todo as a node of a link. A legacy chain has no genesis, so its nodes have
--- the empty name.
+-- | A todo as a node of a link. A legacy chain has no genesis.
 nodeOf :: Dag -> Entity -> Node
 nodeOf dag (g, t) = case M.lookup g dag of
-  Just (Genesis _ _) -> (g, t)
-  _ -> ("", t)
+  Just (Is Genesis {}) -> (Just g, t)
+  _ -> (Nothing, t)
 
 -- | The functions of every prodrome of a graph, as they stand at a moment.
 storesOf :: Integer -> Map Text Name -> Dag -> Todos -> Moment -> Stores

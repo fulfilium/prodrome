@@ -1,49 +1,49 @@
+{-# LANGUAGE NoFieldSelectors #-}
 -- | @husk.py@: how a keeper reads the bytes under a name (SPEC §3).
-module Husks (huskFile) where
+module Husks (husks) where
 
 import Data.Text (Text)
+import GHC.Generics (Generic)
 
-import Form
-import Husk
-import Literal
-import Todo (todos)
 import Fold (Schema (events))
+import Form
+import Husk hiding (husks)
+import Literal
+import Object (Name)
+import Todo (todos)
 import Vector
 
-huskFile :: Literal -> Check
-huskFile file = check "husk.py" (row "Husks" (get "cases" (listOf huskCase)) file) concat
+newtype Husks = Husks { cases :: [HuskCase] } deriving (Generic) deriving anyclass (Written)
 
-huskCase :: Literal -> Either Why Check
-huskCase = row "HuskCase" $ do
-  why <- get "why" str
-  name <- get "name" str
-  source <- get "print" str
-  forLetters <- get "letter" str
-  forTodos <- get "todo" str
-  pure $ expect (why <> ": letter") forLetters (answer (kept (letter AsWritten) (Just (Husking (letter AsHusk) "Dropped")) name source))
-    ++ expect (why <> ": todo") forTodos (answer (kept (events todos) (Nothing :: Maybe (Husking Letter)) name source))
+-- | The bytes under a name, and the answer of each of two readers.
+data HuskCase = HuskCase { why :: Text, name :: Name, print :: Text, letter, todo :: Text }
+  deriving (Generic, Written)
+
+husks :: Literal -> Check
+husks = rows @Husks "husk.py" \file -> concatMap huskCase file.cases
+
+huskCase :: HuskCase -> Check
+huskCase c = expect (c.why <> ": letter") c.letter (answer (kept (form @(Letter Sealed)) (Just emptied) c.name c.print))
+  ++ expect (c.why <> ": todo") c.todo (answer (kept todos.events none c.name c.print))
+  where
+    emptied = Husking (form @(Letter Emptied)) "Dropped"
+    none = Nothing :: Maybe (Husking ())
 
 answer :: Kept whole husk -> Text
-answer = \case { Whole _ _ -> "whole"; Husk _ _ -> "husk"; Tampered -> "tampered"; Unparsed _ -> "unparsed" }
+answer = \case
+  Whole {} -> "whole"
+  Husk {} -> "husk"
+  Tampered -> "tampered"
+  Unparsed {} -> "unparsed"
 
--- | The letter schema of the file, which has parts that are sealed.
-data Letter
-  = Wrote { of_ :: Text, at :: Time, actor :: Text, body :: [Part] }
-  | Titled { of_ :: Text, at :: Time, actor :: Text, title :: Text }
-  deriving (Eq, Show)
+-- | The letter schema of the file. A letter as it was written holds sealed
+-- parts, and its husk holds emptied ones: the shape is the same.
+data Letter part
+  = Wrote { _letter :: Text, _at :: Time, _actor :: Text, _body :: [part] }
+  | Titled { _letter :: Text, _at :: Time, _actor :: Text, _title :: Text }
+  deriving Generic
 
-data Part = Boxed { key, box :: Text } | Dropped { key :: Text } | Clear { words_ :: Text }
-  deriving (Eq, Show)
+instance Written part => Written (Letter part)
 
-data Kind = AsWritten | AsHusk
-
--- | A letter as it was written, or as a husk: its sealed parts are boxes in the
--- one and dropped in the other.
-letter :: Kind -> Form Letter
-letter how = variants
-  [ ("Wrote", Wrote <$> field "letter" text of_ <*> field "at" instant at <*> field "actor" text actor <*> field "body" (tupleOf part) body)
-  , ("Titled", Titled <$> field "letter" text of_ <*> field "at" instant at <*> field "actor" text actor <*> field "title" text title) ]
-  where
-    part = variants [case how of { AsWritten -> sealed; AsHusk -> gone }, ("Clear", Clear <$> field "text" text words_)]
-    sealed = ("Boxed", Boxed <$> field "key" text key <*> field "box" text box)
-    gone = ("Dropped", Dropped <$> field "key" text key)
+data Sealed = Boxed { _key, _box :: Text } | Clear { _text :: Text } deriving (Generic, Written)
+data Emptied = Dropped { _key :: Text } | Clear' { _text :: Text } deriving (Generic, Written)

@@ -7,7 +7,7 @@
 -- so a parameter reads as the meaning of its argument, and no node is walked
 -- once for each place that names it.
 module Body
-  ( Body (sorts), Bodies, admitBody, bodyForm, expand, Plain (..), plainOf
+  ( Body (sorts), Bodies, admitBody, expand, Plain (..), plainOf
   , findingsIn, limitByDefault, says ) where
 
 import Control.Applicative ((<|>))
@@ -23,6 +23,7 @@ import qualified Data.Text as T
 
 import Flow
 import Form
+import Hex
 import Literal
 import Object (Name)
 import Term
@@ -47,8 +48,7 @@ admitBody literal = do
   pure (Body sorts' literal)
   where places = placesOf literal
 
-bodyForm :: Form Body
-bodyForm = Form syntax (const admitBody)
+instance Written Body where form = Form syntax (const admitBody)
 
 -- | A body with a value in place of each parameter and of each number, instant
 -- and span, and with a member in place of none. The values are inside every
@@ -269,10 +269,11 @@ expand bodies limit = go 0
 -- | The sentence of a finding.
 says :: Finding -> Text
 says = \case
-  Undefined h -> "definition not held: " <> h
-  Unfit h why -> T.concat ["the call does not fit definition ", h, ": ", why]
-  TooLarge h n -> T.concat ["the call of definition ", h, " costs ", showT n, " nodes, more than the limit"]
-  TooDeep h -> T.concat ["the call of definition ", h, " nests deeper than 192 levels"]
+  Undefined h -> "definition not held: " <> digits h
+  Unfit h why -> T.concat ["the call does not fit definition ", digits h, ": ", why]
+  TooLarge h n -> T.concat [calling h, " costs ", showT n, " nodes, more than the limit"]
+  TooDeep h -> T.concat [calling h, " nests deeper than 192 levels"]
+  where calling h = "the call of definition " <> digits h
 
 showT :: Show a => a -> Text
 showT = T.pack . show

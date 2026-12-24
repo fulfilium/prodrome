@@ -12,10 +12,12 @@ import qualified Data.Set as S
 import Data.Text (Text)
 
 import Dag
+import Flow
 import Fold (Moment (..), sideOf)
 import Link
-import Object (Name, Object (Genesis))
+import Object
 import Todo (todos)
+import Union
 import View
 
 -- | A place that serves objects, and the genesis that the host expects there.
@@ -24,8 +26,11 @@ data Address = Address { pin :: Maybe Name, objects :: Dag }
 -- | The histories of the stores. An address without the genesis of its pin is
 -- in no store.
 sharing :: [Address] -> [Dag]
-sharing addresses = foldr merge [] [h | Address p objects' <- addresses, let h = history objects', maybe True (`M.member` h) p]
-  where merge h stores = let (same, others) = partition (not . S.disjoint (rootsIn h) . rootsIn) stores in M.unions (h : same) : others
+sharing addresses = foldr merge [] [h | (pin, h) <- held, all (`M.member` h) pin]
+  where
+    held = [(address.pin, history address.objects) | address <- addresses]
+    merge h stores = M.unions (h : same) : others
+      where (same, others) = partition (rootsIn &. S.disjoint (rootsIn h) &. not) stores
 
 -- | The prodromes that a history holds. A legacy chain is known by its root.
 rootsIn :: Dag -> S.Set Name
@@ -34,9 +39,11 @@ rootsIn h = S.fromList [g | Just g <- map (rootOf h) (M.keys h)]
 -- | The history that the list shows: every part, but no legacy chain where two
 -- stores or more hold one.
 shownOf :: [Dag] -> Dag
-shownOf stores = if length (filter (not . M.null . legacy) stores) > 1 then M.unions [M.difference h (legacy h) | h <- stores] else M.unions stores
-  where legacy h = M.filterWithKey (\name _ -> maybe True (not . isGenesis h) (rootOf h name)) h
-        isGenesis h g = case M.lookup g h of Just Genesis {} -> True; _ -> False
+shownOf stores
+  | length (filter (legacy &. M.null &. not) stores) > 1 = M.unions [h M.\\ legacy h | h <- stores]
+  | otherwise = M.unions stores
+  where
+    legacy h = M.filterWithKey (\name _ -> null [() | Just g <- [rootOf h name], Just (Is Genesis {}) <- [M.lookup g h]]) h
 
 -- | What a reference in force waits for: a row, a key that a shown prodrome
 -- does not hold, or a store that the list does not show.

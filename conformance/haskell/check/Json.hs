@@ -1,120 +1,145 @@
+{-# LANGUAGE NoFieldSelectors #-}
 -- | @wasm/conformance/term-json.json@: the shape that a boundary carries a term
 -- in, which SPEC §7 leaves to the boundary. The file holds terms with their
 -- prints and their explanations, so this program reads the shape and compares
 -- what it means.
 module Json (json, termJson) where
 
-import Data.Char (isDigit, isSpace)
-import Data.Maybe (isJust)
+import Control.Monad ((>=>))
+import Data.Char (isDigit)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
+import GHC.Generics (Generic)
 import Numeric (readHex)
+import Text.ParserCombinators.ReadP
+import Text.Read (readMaybe)
 
 import Env
 import Explain
-import Folds (as)
-import Form (Form (readAt), Written (form), printed, snake)
+import Flow
+import Form hiding (Count (..), from)
 import Literal
-import Term (Closed, Kernel, term)
-import Terms (agree, envRow)
+import Term (Closed)
+import Terms (agree)
 import Vector
 
 -- | A JSON text as a literal: an array is a tuple, and an object with a kind is
 -- the constructor of that name.
 json :: Text -> Either Why Literal
-json text = case value' (T.unpack text) of
-  Just (x, rest) | all isSpace rest -> Right x
+json text = case readP_to_S (value <* skipSpaces <* eof) (T.unpack text) of
+  [(x, "")] -> Right x
   _ -> Left "this is not JSON"
+
+value :: ReadP Literal
+value = skipSpaces *> (object <++ array <++ (Str <$> quoted) <++ word)
   where
-    value' s = case dropWhile isSpace s of
-      '{' : rest -> between '}' pair rest >>= \(ps, rest') -> Just (object' ps, rest')
-      '[' : rest -> between ']' value' rest >>= \(xs, rest') -> Just (Tuple xs, rest')
-      '"' : rest -> (\(inside, rest') -> (Str (T.pack inside), rest')) <$> quoted rest
-      s' -> let (word, rest) = break (`elem` (",]} \n" :: String)) s' in case word of
-        "null" -> Just (None, rest)
-        "true" -> Just (Bool True, rest)
-        "false" -> Just (Bool False, rest)
-        _ | all isDigit (dropWhile (== '-') word), [(n, "")] <- reads word -> Just (Int n, rest)
-          | [(x, "")] <- reads word -> Just (Float x, rest)
-          | otherwise -> Nothing
-    quoted = \case
-      '"' : rest -> Just ("", rest)
-      '\\' : 'u' : a : b : c : d : rest | [(n, "")] <- readHex [a, b, c, d] -> first' (toEnum n) <$> quoted rest
-      '\\' : c : rest -> first' (maybe c id (lookup c [('n', '\n'), ('t', '\t'), ('r', '\r'), ('b', '\b'), ('f', '\f')])) <$> quoted rest
-      c : rest -> first' c <$> quoted rest
-      "" -> Nothing
-      where first' c (inside, rest) = (c : inside, rest)
-    pair s = value' s >>= \case
-      (Str key, rest) | ':' : rest' <- dropWhile isSpace rest -> value' rest' >>= \(x, rest'') -> Just ((key, x), rest'')
-      _ -> Nothing
-    between close item s = case dropWhile isSpace s of
-      c : rest | c == close -> Just ([], rest)
-      _ -> item s >>= \(x, rest) -> case dropWhile isSpace rest of
-        ',' : rest' -> between close item rest' >>= \(xs, rest'') -> Just (x : xs, rest'')
-        c : rest' | c == close -> Just ([x], rest')
-        _ -> Nothing
-    object' ps = Apply (case lookup "kind" ps of Just (Str k) -> k; _ -> "") [(Just key, x) | (key, x) <- ps, key /= "kind" || not (isKind x)]
-    isKind = \case Str _ -> True; _ -> False
+    array = Tuple <$> listed '[' value ']'
+    object = named <$> listed '{' ((,) <$> (skipSpaces *> quoted) <* mark ':' <*> value) '}'
+    listed open item close = between (char open) (mark close) (item `sepBy` mark ',')
+    mark c = skipSpaces *> char c
+    word = munch1 (`notElem` (",]} \n" :: String)) >>= \case
+      "null" -> pure None
+      "true" -> pure (Bool True)
+      "false" -> pure (Bool False)
+      digits | all isDigit (dropWhile (== '-') digits) -> maybe pfail (pure . Int) (readMaybe digits)
+             | otherwise -> maybe pfail (pure . Float) (readMaybe digits)
+
+-- | An object: its kind is the name of the constructor.
+named :: [(Text, Literal)] -> Literal
+named fields = case lookup "kind" fields of
+  Just (Str kind) -> Apply kind [(Just key, x) | (key, x) <- fields, key /= "kind"]
+  _ -> Apply "" [(Just key, x) | (key, x) <- fields]
+
+quoted :: ReadP Text
+quoted = between (char '"') (char '"') (T.pack . concat <$> many piece)
+  where
+    piece = munch1 (`notElem` ("\"\\" :: String)) <++ (char '\\' *> escape)
+    escape = get >>= \case
+      'u' -> count 4 get >>= maybe pfail (pure . pure . toEnum . fst) . listToMaybe . readHex
+      c -> pure [maybe c id (lookup c [('n', '\n'), ('t', '\t'), ('r', '\r'), ('b', '\b'), ('f', '\f')])]
+
+-- | An object of the file, under the name that a declaration has.
+data Shape = Shape
+  { env :: Literal
+  , term :: Print Closed
+  , json :: Literal
+  , explainAt :: Literal
+  , explain :: Literal
+  } deriving (Generic, Written)
 
 termJson :: Literal -> Check
-termJson file = check "term-json.json" (row "" (get "terms" (listOf (row "" (do
-  env <- get "env" states
-  t <- get "term" (as (term @Kernel))
-  shape <- get "json" shaped
-  at <- get "explain_at" iso'
-  explained <- get "explain" explanation
-  let name = T.take 60 (printed form t)
-  pure (expect (name <> ": shape") t shape ++ agree (name <> ": explain") explained (explain env at t)))))) file) concat
+termJson file = check "term-json.json" (cases file) concat
   where
-    states = \case
-      Apply _ rows -> envRow <$> traverse one rows
-      _ -> Left "an environment is an object"
-    one = \case
-      (Just x, Apply "Completed" [(_, at)]) -> (,) x . Done <$> iso' at
-      (Just x, Apply "Cancelled" [(_, at)]) -> (,) x . Dropped <$> iso' at
+    cases = \case
+      Apply "" [(Just "terms", Tuple shapes)] -> traverse (under >=> shapeCase) shapes
+      _ -> Left "the file is an object that holds terms"
+    under = \case
+      Apply "" fields -> readAt form "" (Apply "Shape" fields)
+      _ -> Left "a case is an object"
+
+shapeCase :: Shape -> Either Why Check
+shapeCase Shape { env = states, term = Print t, json = shape, explainAt, explain = node } = do
+  env <- candidates states
+  shape' <- shaped shape
+  at <- iso explainAt
+  explained <- explanation node
+  let name = T.take 60 (printed form t)
+  pure (expect (name <> ": shape") t shape' ++ agree (name <> ": explain") explained (explain env at t))
+
+-- | An environment from its shape: the state of each todo is under its id.
+candidates :: Literal -> Either Why Env
+candidates = \case
+  Apply _ states -> statesOf <$> traverse state states
+  _ -> Left "an environment is an object"
+  where
+    state = \case
+      (Just x, Apply kind [(_, at)]) -> Bound x <$> readAt form "" (Str kind) <*> iso at
       _ -> Left "a todo of an environment is completed or cancelled"
 
 -- | A term from its shape, by way of its literal: the names in the shape are
 -- those of the literal in another spelling, a span is in hours, and an instant
 -- is a text.
 shaped :: Literal -> Either Why Closed
-shaped shape = literal shape >>= readAt form ""
+shaped = literal >=> readAt form ""
   where
     literal = \case
-      Apply kind' fields -> Apply (constructor kind' fields) <$> traverse part fields
+      Apply kind fields -> Apply (constructor kind fields) <$> traverse part fields
       Tuple xs -> Tuple <$> traverse literal xs
       x -> Right x
     constructor "" fields = if isJust (lookup (Just "term") fields) then "Piece" else "CurvePoint"
-    constructor kind' _ = T.toTitle kind'
+    constructor kind _ = T.toTitle kind
     part (key, x)
       | x == None = Right (snake <$> key, None)
       | Just stem <- key >>= T.stripSuffix "Hours" = (Just (snake stem),) . TimeDelta <$> hours x
-      | key `elem` map Just ["at", "anchor", "endDate", "startDate"] = (snake <$> key,) . DateTime <$> iso' x
+      | key `elem` map Just instants = (snake <$> key,) . DateTime <$> iso x
       | otherwise = (snake <$> key,) <$> literal x
+    instants = ["at", "anchor", "endDate", "startDate"]
 
 -- | An explanation from its shape: the terms below are under the names of their
--- fields, and every other field is a note.
+-- fields, and every other field is a note. The value of a 'Flat' is both.
 explanation :: Literal -> Either Why Explained
 explanation = \case
-  Apply kind' fields -> do
-    let named key = [x | (Just key', x) <- fields, key == key']
-        beneath = concatMap named ["gate", "body", "term", "pending"] ++ concat [xs | Tuple xs <- named "terms"]
-    worth' <- traverse num (filter (/= None) (named "value"))
-    Explained kind' (case worth' of v : _ -> Just (toRational v); [] -> Nothing)
-      [(key, note x) | (Just key, x) <- fields, key `notElem` ["gate", "body", "term", "pending", "terms"], key /= "value" || kind' == "flat"]
-      <$> traverse explanation beneath
+  Apply kind fields ->
+    Explained kind
+      <$> (fmap toRational . listToMaybe <$> traverse (readAt (form @Double) "") (filter (/= None) (at "value")))
+      <*> pure [(key, note x) | (Just key, x) <- fields, key `notElem` "terms" : single, key /= "value" || kind == "flat"]
+      <*> traverse explanation (concatMap at single ++ concat [xs | Tuple xs <- at "terms"])
+    where at key = [x | (Just key', x) <- fields, key == key']
   _ -> Left "an explanation is an object"
   where
+    single = ["gate", "body", "term", "pending"]
     note = \case
-      Tuple xs | ps@(_ : _) <- [[(key, x) | (Just key, x) <- pairs] | Apply "" pairs <- xs] -> Rows ps
+      Tuple xs | rows@(_ : _) <- [[(key, x) | (Just key, x) <- pairs] | Apply "" pairs <- xs] -> Rows rows
                | otherwise -> Many xs
       x -> One x
 
-iso' :: Literal -> Either Why Time
-iso' x = str x >>= \s -> case traverse (parse . strip) (T.split (`elem` ("-T:" :: String)) s) of
-  Right parts | [Int y, Int m, Int d, Int h, Int mi, Int s'] <- parts -> Right (fromCivil (y, m, d) + h * hour + (mi * 60 + s') * second)
-  _ -> Left (s <> " is not an instant")
-  where strip part = let short = T.dropWhile (== '0') part in if T.null short then "0" else short
+-- | An instant of the form @2026-09-08T03:49:56@.
+iso :: Literal -> Either Why Time
+iso x = readAt text "" x >>= \s ->
+  case traverse (T.unpack &. readMaybe) (T.split (`elem` ("-T:" :: String)) s) of
+    Just [y, m, d, h, minute, s'] -> Right (fromCivil (y, m, d) + h * hour + (minute * 60 + s') * second)
+    _ -> Left (s <> " is not an instant")
 
 hours :: Literal -> Either Why Span
-hours x = round . (* fromInteger hour) . toRational <$> num x
+hours x = round . (* fromInteger hour) . toRational <$> readAt (form @Double) "" x
