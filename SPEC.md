@@ -3494,7 +3494,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262, 266 and 268.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 266 to 268.
 
 ## 8. Types an implementation must have
 
