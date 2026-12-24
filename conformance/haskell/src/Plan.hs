@@ -118,7 +118,7 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
       happenings a act m miss =
         [ Happening (i, rank m.bound) (a, WasDone i) (partly held (apply m.bound))
         | held > 0, not (isState a act m), (i, True) <- doneAt ]
-        ++ [ Happening (ends, 2) (a, WentPast ends) (partly (if null doneAt then 1 else 1 - held) (atMost low))
+        ++ [ Happening (ends, 2) (a, WentPast ends) (partly (if null doneAt then 1 else 1 - held) (fmap (min (toRational low))))
            | Just (ends, low) <- [miss], ends < t, isAfter ends, null doneAt || held < 1 ]
         where
           held = world a m
@@ -154,7 +154,8 @@ changed l = \case
 rank :: Bound -> Int
 rank = \case AtLeast _ -> 0; Closes _ -> 1; AtMost _ -> 2
 
--- | A gain reads no value as 0. A cost takes it as the identity of the least.
+-- | A gain reads no value as 0. A cost takes it as the identity of the least. A
+-- missed deadline is no move: it gives no number to a situation without one.
 apply :: Bound -> Value -> Value
 apply = \case
   AtLeast d -> Just . max (toRational d) . fromMaybe 0

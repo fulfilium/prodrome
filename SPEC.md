@@ -3425,8 +3425,8 @@ a `Decay` and the link holds `d` at every instant from there up to and at the
 end of `d`. The deadline is that end, and no other term gives one. The course
 is then `Missable`: its term is the link with `d` in force from the deadline
 on. So the todo is MISSED where the end of its spec in force is before the
-instant of the plan, and it then reads the end level of that spec. A spec that
-is no longer in force has no deadline that counts:
+instant of the plan, and it then reads what that spec reads at its end. A spec
+that is no longer in force has no deadline that counts:
 
 | The writes of the todo | Its deadline |
 |---|---|
@@ -6841,8 +6841,8 @@ change to the wanted order.
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
     value of the term, and `∅` on a loop or where the todo does not link. A
-    course with a deadline reads the end level of the spec in force from the
-    deadline on.
+    course with a deadline reads, from the deadline on, what the spec in
+    force reads there.
     `course_laws.rs::law_268_a_plan_reads_the_link_of_a_todo_at_every_instant`,
     `link_laws.rs::law_268_the_whole_link_reads_the_standing_at_every_instant`.
 
