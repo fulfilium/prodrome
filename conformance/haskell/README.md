@@ -396,22 +396,22 @@ rustc 1.97.1 and node v24.19.0:
 
 | events | program | first reading, ms | after one more event, ms |
 |--:|---|--:|--:|
-| 1000 | Haskell native | 169.2 | 14.3 |
-| 1000 | Haskell wasm | 1229.1 | 96.8 |
-| 1000 | Rust native | 32.8 | 15.6 |
-| 10000 | Haskell native | 1842.3 | 292.8 |
-| 10000 | Haskell wasm | 9601.8 | 1043.1 |
-| 10000 | Rust native | 313.4 | 205.9 |
+| 1000 | Haskell native | 151.9 | 12.8 |
+| 1000 | Haskell wasm | 1101.6 | 94.2 |
+| 1000 | Rust native | 18.7 | 12.7 |
+| 10000 | Haskell native | 1563.7 | 231.0 |
+| 10000 | Haskell wasm | 8946.3 | 957.2 |
+| 10000 | Rust native | 226.0 | 176.9 |
 
-A second run of the whole measurement gave times up to 30% higher, so a small
-difference between two rows means nothing. The Rust parses the first store on
+The run before it gave times up to 11% higher, and runs at other hours up to 75%
+higher, so a small difference between two rows means nothing. The Rust parses the first store on
 several threads, and the Haskell on one.
 
 The Haskell and the Rust keep different things. The Rust keeps the parsed
 objects, and computes each row again, as `core/benches/plan_read.rs` does. The
 Haskell keeps the parsed objects and the three tables. With the objects and
 without the tables, the second Haskell native reading of 10,000 events takes
-883 ms, and with the tables 285 ms (best of five).
+808 ms, and with the tables 255 ms (best of five).
 
 **The lines.** The counts leave out blank lines, comments and tests:
 
@@ -424,9 +424,9 @@ without the tables, the second Haskell native reading of 10,000 events takes
 The two sides of the first row do not do the same work. The Rust also reports
 what each lookup found, removes entries above a capacity, joins two tables and
 reports where they differ, and walks a deep tree without the call stack. The
-Haskell does none of the first three, and GHC grows its stack on the heap. The count excludes `file.rs` of
-`memo/src/` (507 lines), which keeps a table in a file, and `balance.rs` and
-`front.rs` (85 lines).
+Haskell does none of the first three, and GHC grows its stack on the heap. The
+count excludes `file.rs` of `memo/src/` (507 lines), which keeps a table in a
+file, and `balance.rs` and `front.rs` (85 lines).
 
 **The verdict.**
 
@@ -435,8 +435,8 @@ Haskell does none of the first three, and GHC grows its stack on the heap. The c
 3. In Haskell a fold through a table takes 15 lines, because `elgot` exists and an algebra is a value.
 4. Haskell is lazy, so `Again` describes every row and computes only the rows that no table holds.
 5. Most of the 491 lines of Rust are work that the Haskell does not do. This measurement cannot split the rest.
-6. The second reading is 6 to 12 times faster than the first in native Haskell, and 9 to 13 times in wasm.
-7. The Rust is as fast at 1,000 events and 1.4 times faster at 10,000, and it keeps no row.
-8. The first native reading costs 5 to 6 times the Rust one.
+6. The second reading is 7 to 12 times faster than the first in native Haskell, and 9 to 12 times in wasm.
+7. The Rust is as fast at 1,000 events and 1.3 times faster at 10,000, and it keeps no row.
+8. The first native reading costs 7 to 8 times the Rust one, and 5 times in some other runs.
 9. A program that is mostly Rust would load a second module of 633 kB (brotli), of which 285 kB is the runtime of GHC.
 10. It would also pass each print and each row as text, and hold a second copy of the parsed store.
