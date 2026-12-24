@@ -106,9 +106,10 @@ impl Observation {
 /// a next change is never late).
 ///
 /// Where `exact` is `true`, `at` is the next step, or `None` as a proof that
-/// no step comes. Where `exact` is `false`, `at` is a bound that is never
-/// later than the next step and can be earlier. An early answer costs a redraw
-/// that changes nothing, and a late one would show a stale number.
+/// no step comes. Where `exact` is `false`, `at` is a bound: the observed
+/// value is constant before it, and the search stopped there, at a horizon or
+/// where the term costs too much to search further. An early answer costs a
+/// redraw that changes nothing, and a late one would show a stale number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NextChange {
     pub at: Option<Instant>,
@@ -149,9 +150,10 @@ impl NextChange {
 ///
 /// On the exact fragment the bisection runs against the evaluator itself, so
 /// the answer agrees with [`crate::fpl::fulfillment`] bit for bit. Elsewhere
-/// the answer is early where the enclosure is loose, for example where members
-/// move in opposite directions. The search looks 2⁵⁵ µs (about a thousand
-/// years) ahead, and answers that horizon if nothing ends sooner.
+/// the search passes each stretch of time whose enclosure is the one observed
+/// value, and reads the evaluator at the microsecond where it stops, so its
+/// answer is exact too. It looks 2⁵⁵ µs (about a thousand years) ahead, and
+/// its work is limited. Past either limit the answer is a bound.
 ///
 /// The enclosure applies the evaluator's own float operations to bounds, so
 /// it is sound only where those operations are monotone. `+`, `·`, `/`, `min`
@@ -172,9 +174,10 @@ pub fn next_change(term: &Closed, now: Instant, env: &Env, observation: Observat
 ///
 /// - If `plain` is before `before`, the answer is `plain`.
 /// - Otherwise the answer is not before `before` and not after `plain`. Off
-///   the exact fragment the search stops at `before`, and the answer is
-///   `before` as a bound that is not exact. On the exact fragment the answer
-///   is `plain`, because the step function costs little to build.
+///   the exact fragment the search looks no further than `before`: the answer
+///   is exact where the change is at `before`, and otherwise `before` as a
+///   bound that is not exact. On the exact fragment the answer is `plain`,
+///   because the step function costs little to build.
 ///
 /// So for every answer `held` at `before`, `held.sooner(answer)` equals
 /// `held.sooner(plain)`, including its `exact` flag where `plain` falls at
@@ -207,7 +210,7 @@ pub fn next_change_before(
 /// microsecond where the value changes.
 ///
 /// `None` where the term cut to the instants from `from` on ([`onward`]) is
-/// off the exact fragment, where only the bound of [`next_change`] is known.
+/// off the exact fragment, where [`next_change`] finds one change at a time.
 /// The function reads each breakpoint on its own, because a jump or a
 /// crossing lands on it.
 #[must_use]
@@ -262,9 +265,8 @@ impl Seen {
 /// The first instant after `now` at which what `observation` sees of
 /// `linked` differs from what it sees at `now` (law 38). Inside a `Term`
 /// stretch it is the [`next_change`] of the closed term; at a knot of the
-/// schedule it is a change only where the seen value changes there. Where
-/// the closed term of a stretch is off the exact fragment, the answer is a
-/// bound that is never late, as for a closed term.
+/// schedule it is a change only where the seen value changes there. The
+/// answer is exact or a bound as it is for a closed term.
 #[must_use]
 pub fn linked_next_change(
     linked: &Linked,

@@ -2239,14 +2239,20 @@ it neither raises nor lowers anything it is composed with.
   differs from its value at `now`, or none for never. EXACT on the exact
   fragment: affine between its breakpoints, so the step inside each
   stretch is found by bisection against the evaluator itself, and constant
-  past the last. CONSERVATIVE elsewhere: the first instant at which an
-  enclosure of the term over `[now, t]` (each atom's range, monotone
-  composites on their children's bounds, a `Within` over its widened span,
-  `After` and `Recur` split where a binding or tending comes into force,
-  `Periodic` folded onto one cycle) stops being one observed value. Never
-  later than the true change, possibly earlier; an enclosure over all time
-  that is one value proves never, which is exact. `exact` is a fact about
-  the behaviour, not the term's syntax. On the exact fragment the observed
+  past the last. SEARCHED elsewhere, and exact too. An enclosure of the term
+  over a stretch of time holds every value that the term takes in it: each
+  atom's range, monotone composites on their children's bounds, a `Within`
+  sample by sample (over a large child, over its widened span), `After` and
+  `Recur` split where a binding or tending comes into force, and `Periodic`
+  folded onto one cycle. A member of a `Mean` with no value anywhere in the
+  stretch is no member of the mean. A stretch whose enclosure is the one
+  observed value holds no change, and the search halves any other stretch.
+  At a single microsecond the search reads the evaluator, so the first one
+  that differs is the change. An enclosure over all time that is one value
+  proves never, which is exact. The search looks about a thousand years
+  ahead, and its work is limited. Past either limit the answer is a bound
+  that is not exact: no change comes before it. `exact` is a fact about the
+  answer, not the term's syntax. On the exact fragment the observed
   value from `now` on is itself a schedule, a knot at every step, and the
   answer is its first knot after `now` whose value differs. The environment is a snapshot, read as
   evaluation reads it: a binding or tending dated after `now` comes into
@@ -2255,9 +2261,10 @@ it neither raises nor lowers anything it is composed with.
   `before`, to `observe::next_change_before` and
   `observe::linked_next_change_before`. An answer before `before` is the
   answer without a horizon. Any other answer is not before `before` and not
-  after the answer without a horizon. Off the exact fragment the search stops
-  at `before`, and the answer is `before` as a bound that is not exact. On
-  the exact fragment the answer is the one without a horizon. Without a
+  after the answer without a horizon. Off the exact fragment the search looks
+  no further than `before`: the answer is exact where the change is at
+  `before`, and otherwise `before` as a bound that is not exact. On the exact
+  fragment the answer is the one without a horizon. Without a
   horizon, the two functions are `next_change` and `linked_next_change`.
   `NextChange::sooner` is the earlier of two answers, where none is later
   than every instant, and where the two name one instant the result is exact
@@ -2278,7 +2285,8 @@ it neither raises nor lowers anything it is composed with.
   the term at the instant that it reads from before it answers, so
   `next_change`, `next_change_before`, `observed` and their `linked_` forms
   read no piece that ends before that instant: such a piece adds no cost,
-  and a piece off the exact fragment there does not make the answer a bound.
+  and a piece off the exact fragment there does not take the term off the
+  fragment.
   The cut is a value that a reader computes. No store holds it, and it does
   not change the hash of a term.
 - **The time axis.** A term is read at the instants of the time axis: the
@@ -4045,11 +4053,14 @@ and observations.
     `[now, at)`; where the answer is exact it differs at `at`; it is never
     later than the first change an hourly sampling finds; and it is a
     function of its arguments, so every instant of an exact step answers
-    that step's end.
+    that step's end. A mean with a member that has no value answers as the
+    mean without that member.
     `observe.rs::every_term_is_constant_until_its_answer`,
     `observe.rs::an_exact_term_answers_its_next_step`,
     `observe.rs::the_answer_is_never_later_than_a_sampled_change`,
-    `observe.rs::every_instant_of_a_step_answers_its_end`.
+    `observe.rs::every_instant_of_a_step_answers_its_end`,
+    `observe.rs::a_mean_with_an_absent_member_answers_its_step`,
+    `observe.rs::a_member_with_no_value_changes_no_next_change`.
 
 Law 39 is the design's law 10: nests of histories, over generated nests of
 two and three levels.
