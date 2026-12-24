@@ -5,10 +5,11 @@ module Goals
   ) where
 
 import Data.Foldable (toList)
-import Data.List (nub)
+import Data.List (nub, sortOn)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe)
+import Data.Ord (Down (..))
 import qualified Data.Set as S
 import Data.Text (Text)
 
@@ -78,12 +79,13 @@ goals limit named dag m = Goals
       where
         does | M.member n waiting && S.notMember n moved = map (raising x (functionOf n)) (stated M.! n)
              | otherwise = stated M.! n
-        settled = case outcome row of
+        settled = case sortOn (Down . fst) [(t, o) | o <- outcome row, t <- settledAt o] of
           _ | M.member n open, recurs (inForce n) -> Just (Recurs \pass -> readAt (tended n pass) n)
             | M.member n open -> Just Pending
-          Done t : _ -> Just (DoneAt t)
-          Dropped t : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
+          (_, Done t) : _ -> Just (DoneAt t)
+          (_, Dropped t) : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
           _ -> Nothing
+        settledAt = \case Done t -> [t]; Dropped t -> [t]; StillOpen -> []
     recurs = \case Term (Recur {}) -> True; _ -> False
 
     -- The stores in which someone tends a todo once more.

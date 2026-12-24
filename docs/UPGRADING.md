@@ -39,7 +39,8 @@ todo.
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 | Any of these, with an entry that two copies revised apart | 14 |
-| Any of these, with a todo without a spec whose later record dropped every item | 16 |
+| Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
+| Any of these, with a todo without a spec whose later record dropped every item | 17 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -53,7 +54,8 @@ A program that links the library also reads these entries:
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
-| Any version that calls `History::moment` | 16 |
+| Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
+| Any version that calls `History::moment` | 17 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entry 13.
@@ -697,7 +699,73 @@ candidate.
 | one call for each todo of a list | one call with all the todos |
 | `Moved { now, done, missed }` | `Moved { now, done, missed, left }` |
 
-## 16. A checklist that was taken away stops counting
+## 16. A plan reads the whole function of a todo
+
+**What changed.** The course of an open todo in a plan is its function at every
+instant. Before, a plan took the term in force at the instant of the reading,
+and kept it for the 32 days of the plan. The two differ where a loop of
+references, or a node that does not link, exists at some instants only.
+
+**What an old store reads as.** A store where no loop and no unknown node
+exists at any instant reads as before. In any other store, the prices of a plan
+change in two cases:
+
+- A todo that is on a loop at the instant of the reading has a price. Before,
+  `list` printed `∅` for it. The todo itself still reads `∅` there, and `list`
+  still prints `[on a loop]`.
+- A todo that goes on a loop later in the plan, or that does not link there,
+  reads `∅` from that instant on. Before, it kept the reading of today. So its
+  price, and the price of each todo of the same group, can change.
+
+**The steps.** No stored byte changes, and no verb moves the store.
+
+1. Run `prodrome list`, and look at the rows that print `[on a loop]`.
+2. `prodrome show TODO` names the todos of a loop. To end the loop, revise one
+   of them to remove its reference.
+
+A small store before and after: the store of `cli/tests/fixtures/loops-form/`
+holds the group `release` of the todos `report`, `slides` and `tests`. The todo
+`slides` is priced as `report`. The todo `report` reads 0.6 until 2026-12-10,
+and it is priced as `slides` from 2026-12-10T09:00:00 on. So the two are on a
+loop from that instant on:
+
+```console
+$ prodrome list --at 2026-12-03T12:00:00
+4 open at 2026-12-03T12:00:00 — standing behind every writer — priced against the root release
+0.831  tests    write the tests
+0.906  report   write the report
+0.906  slides   make the slides
+0.600  release  an application release
+defined: from_day
+$ prodrome list --at 2026-12-10T12:00:00
+4 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root release
+0.600  tests    write the tests
+0.867  report   write the report  [on a loop]
+0.867  slides   make the slides  [on a loop]
+0.600  release  an application release
+defined: from_day
+```
+
+On 2026-12-03, the build before this change printed 0.918 for `report`,
+`slides` and `tests`. On 2026-12-10, it printed `∅` for `report` and `slides`.
+A write that removes one reference ends the loop, and then both builds print
+the same list:
+
+```console
+$ prodrome revise slides --priority 60 --actor ada --at 2026-12-10T13:00:00
+$ prodrome list --at 2026-12-10T14:00:00
+4 open at 2026-12-10T14:00:00 — standing behind every writer — priced against the root release
+0.918  report   write the report
+0.918  slides   make the slides
+0.918  tests    write the tests
+0.600  release  an application release
+defined: from_day
+```
+
+**What a program changes.** No call is removed or changed. The new method
+`Linked::whole` gives a link as one term over the whole time axis.
+
+## 17. A checklist that was taken away stops counting
 
 **What changed.** Take a todo that has no spec of its own. One of its records
 holds a checklist, and a later record holds no item. From that record on, no
