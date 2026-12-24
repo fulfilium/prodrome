@@ -3,6 +3,7 @@
 module Context (Context, context, cut) where
 
 import qualified Data.ByteString as B
+import Data.Coerce (coerce)
 import Data.List (sort)
 import qualified Data.Map as M
 import qualified Data.Set as S
@@ -12,10 +13,11 @@ import Data.Text.Encoding (encodeUtf8)
 import Event
 import Fold
 import Goals (Goals (..), Group (..), targets)
+import Term (Term)
 import Todo
 
 -- | Entries, each with the ancestor that carries it and its distance.
-type Context = [(Int, Text, Event)]
+type Context = [(Int, Text, EntryRevised Term)]
 
 -- | The entries of each generation, nearest first. A todo stands in the first
 -- generation that reaches it.
@@ -32,4 +34,4 @@ context l m gs (g, x) = concat (zipWith level [0 ..] (generations S.empty [x]))
 -- | The longest prefix whose words hold at most some bytes.
 cut :: Int -> Context -> Context
 cut budget entries' = map fst (takeWhile ((<= budget) . snd) (zip entries' (drop 1 (scanl (+) 0 (map size entries')))))
-  where size (_, _, e) = B.length (encodeUtf8 (saying e))
+  where size (_, _, e) = B.length (encodeUtf8 (coerce e.words))

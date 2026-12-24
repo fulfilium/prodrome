@@ -1,61 +1,78 @@
 -- | SPEC §6: the folds of the todo schema.
 module Todo
-  ( Todos, Register (..), todos, environment, specs, flatten, effectsOf, entriesOf ) where
+  ( Todos, Register (..), Writes (..), todos, environment, specs, flatten, effectsOf, entriesOf ) where
 
+import Data.Foldable (toList)
 import Data.List (nub, sort)
-import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import qualified Data.Text as T
 
 import Env
 import Event
 import Fold
+import Form (OrEmpty (..))
+import Literal (Time)
 import Object (Name)
-import Term (Conj (..), OffsetBy (..), Term, Tree (Term), absent, flat, leastOf)
+import Term (Conj (..), OffsetBy (..), Term, absent, flat, leastOf)
+import Union
 
 type Todos = Log Event Register
 
-data Register = Content | Spec | State | Moves | Entry Name deriving (Eq, Ord, Show)
+data Register = Content | Spec | State | Moves | Entry EntryId deriving (Eq, Ord, Show)
 
--- | The registers that an event writes. A record without a spec writes no
--- spec, so the spec before it stays in force.
-registersOf :: Event -> [Register]
-registersOf = \case
-  Created {} -> []
-  Completed {} -> [State]
-  Cancelled {} -> [State]
-  Reopened {} -> [State]
-  Tended {} -> []
-  SpecRevised {} -> [Spec]
-  EffectsRevised {} -> [Moves]
-  EntryRevised {entry = e} -> [Entry e]
-  Authored {ownSpec = s} -> Content : [Spec | isJust s]
+-- | What a payload writes. The term that a payload holds is its spec, so no
+-- instance names that register. A record without a spec writes none, and the
+-- spec before it stays in force.
+class Writes p where
+  -- | The state that it gives the todo at an instant.
+  binding :: Time -> p a -> Maybe Binding
+  binding _ _ = Nothing
 
--- | A policy is asked about every event but a record, which renders whoever
--- wrote it.
+  -- | The register that it writes beside its state and its spec.
+  other :: p a -> Maybe Register
+  other _ = Nothing
+
+  -- | Whether a policy is asked about it.
+  claims :: p a -> Bool
+  claims _ = True
+
+instance Writes Created
+instance Writes Completed where binding t _ = Just (Done t)
+instance Writes Cancelled where binding t _ = Just (Dropped t)
+instance Writes Reopened where binding _ _ = Just StillOpen
+instance Writes Tended
+instance Writes SpecRevised
+instance Writes EffectsRevised where other _ = Just Moves
+instance Writes EntryRevised where other e = Just (Entry e.entry)
+-- | A record renders whoever wrote it.
+instance Writes Authored where { other _ = Just Content; claims _ = False }
+
 todos :: Schema Event Register
 todos = Schema
-  { events = event, entity = todo, stamped = \e -> (at e, actor e)
-  , asks = \case Authored {} -> False; _ -> True
-  , writing = registersOf, order = const Discrete
+  { events = event, entity = (.todo), stamped = \e -> (e.at, e.actor)
+  , asks = over @Writes claims . (.payload)
+  , writing = \e -> toList (over @Writes other e.payload) ++ [State | isJust (stateOf e)] ++ [Spec | isJust (specOf e)]
+  , order = const Discrete
   , called = T.toLower . T.pack . show, cites = const [] }
+
+stateOf :: Event -> Maybe Binding
+stateOf e = over @Writes (binding e.at) e.payload
+
+-- | A payload holds one term at most.
+specOf :: Event -> Maybe Term
+specOf = listToMaybe . toList . (.payload)
 
 -- | §6.1. The candidates of the state, and the tendings.
 environment :: Todos -> Moment -> Name -> Env
-environment l m g = Env (\t -> unbound (states l m (g, t))) (\t -> sort (nub [at e | (_, e@Tended {}) <- joined l m (g, t)]))
+environment l m g = Env (\t -> unbound (states l m (g, t))) (\t -> sort (nub [e.at | (_, e@About {payload = Is Tended}) <- joined l m (g, t)]))
   where unbound bs = if bs == [StillOpen] then [] else bs
 
 states :: Todos -> Moment -> Entity -> [Binding]
-states l m x = sort (nub (map binding (candidates l m x State)))
-
-binding :: Event -> Binding
-binding = \case Completed {at = t} -> Done t; Cancelled {at = t} -> Dropped t; _ -> StillOpen
+states l m x = sort (nub (mapMaybe stateOf (candidates l m x State)))
 
 -- | §6.2. The candidate specs.
 specs :: Todos -> Moment -> Entity -> [Term]
 specs l m x = nub (mapMaybe specOf (candidates l m x Spec))
-
-specOf :: Event -> Maybe Term
-specOf = \case SpecRevised {spec = s} -> Just s; Authored {ownSpec = s} -> s; _ -> Nothing
 
 -- | §6.4. The function of a todo: the least over the worlds in force, where a
 -- world is a state, a spec and a record. A todo that nothing demands is absent.
@@ -64,11 +81,14 @@ flatten l m x
   | all isNothing (demands (const [])) = absent
   | otherwise = overTime l m x [State, Spec, Content] $ \now -> leastOf $ concat
       [ case s of StillOpen -> map (fromMaybe absent) (demands now); _ -> [flat 1]
-      | s <- orElse [StillOpen] (sort (nub (map binding (now State)))) ]
+      | s <- orElse [StillOpen] (sort (nub (mapMaybe stateOf (now State)))) ]
   where
-    demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 (length . subtodos)]
+    demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 itemsOf]
     standing :: Eq a => (Register -> [Event]) -> Register -> a -> (Event -> a) -> [a]
     standing now r none get = orElse [none] (nub (map get (orElse (firstRead l m x r) (now r))))
+
+itemsOf :: Event -> Int
+itemsOf e = case e.payload of Is record -> length (record :: Authored Term).subtodos.given; _ -> 0
 
 -- | The demand of a spec with a number of items to do.
 checklist :: Maybe Term -> Int -> Maybe Term
@@ -79,9 +99,9 @@ checklist own n = Just (maybe items (\s -> Term (OffsetBy s items)) own)
 -- | The effects that each candidate gives. A todo without a revision moves
 -- nothing.
 effectsOf :: Todos -> Moment -> Entity -> [Effects]
-effectsOf l m x = orElse [Open []] [f | EffectsRevised {moved = f} <- candidates l m x Moves]
+effectsOf l m x = orElse [Open mempty] [f | About {payload = Is (EffectsRevised f)} <- candidates l m x Moves]
 
 -- | The entries in force, in the order of their ids.
-entriesOf :: Todos -> Moment -> Entity -> [Event]
+entriesOf :: Todos -> Moment -> Entity -> [EntryRevised Term]
 entriesOf l m x =
-  [ e | r@(Entry _) <- registersIn l m x, e@EntryRevised {state = InForce} <- candidates l m x r ]
+  [ e | r@(Entry _) <- registersIn l m x, About {payload = Is e@EntryRevised {state = InForce}} <- candidates l m x r ]

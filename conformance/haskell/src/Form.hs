@@ -8,17 +8,23 @@
 -- of a type off its declaration, with the form of each field from its type.
 module Form
   ( Form (..), printed, parsed, refine
-  , Fields, field, fieldOr, optionalField, leftOut, suchThat, variants, sumOf, only, canonical
+  , Fields (..), tag, from, field, fieldOr, optionalField, suchThat, anyOf, oneOf, variants, only, canonical
   , boolean, integer, real, number, within, text, identifier, todoId, actorName, instant, timespan, tupleOf, orNone
-  , Written (..), Variants (..), Arguments, named, snake
+  , Written (..), Variants (..), fromDeclaration, oneWord, OrNone (..), OrEmpty (..), OrBlank (..), LeftOut (..), snake
   ) where
 
-import Control.Monad (ap, liftM)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Reader (ReaderT (..))
+import Control.Monad.Trans.State.Strict (StateT (..))
+import Data.Coerce (coerce)
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit, isUpper, toLower)
-import Data.List (find)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Foldable (toList)
-import Data.SOP
+import Data.Functor.Compose (Compose (..))
+import Data.SOP hiding (Compose)
+import Data.String (IsString)
+import Data.Map (Map)
+import qualified Data.Map as M
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified GHC.Generics as GHC
@@ -43,26 +49,38 @@ refine form rule = Form (write form) $ \place x -> do
   a <- readAt form place x
   maybe (Right a) (\why -> Left (T.unwords [place, why])) (rule a)
 
--- | The fields of a constructor of @r@, which together give an @a@. The
--- printer gives each field of an @r@, and the parser takes the named
--- arguments and leaves those that it does not read.
-data Fields r a = Fields [Text] (r -> [(Text, Literal)]) (Reader a)
+-- | The fields of a value of @r@, which together give an @a@: what they write
+-- of an @r@, and for each constructor that they can have, how to read them.
+--
+-- A constructor is its name and then its fields, one after the other. Where one
+-- of these is itself a sum, the whole has a constructor for each of its own.
+data Fields r a = Fields (r -> (Text, [(Text, Literal)])) [(Text, Arguments a)]
 
-newtype Reader a = Reader { runReader :: (Text, [(Text, Literal)]) -> Either Why (a, [(Text, Literal)]) }
+-- | A reader of named arguments, which knows the names that it takes. It has
+-- the name of the constructor, for the sentences, and leaves what it does not
+-- take.
+type Arguments = Compose ((,) [Text]) (ReaderT Text (StateT [(Text, Literal)] (Either Why)))
 
-instance Functor Reader where fmap = liftM
-instance Applicative Reader where { pure a = Reader (\(_, args) -> Right (a, args)); (<*>) = ap }
-instance Monad Reader where
-  Reader m >>= f = Reader (\(name, args) -> m (name, args) >>= \(a, rest) -> runReader (f a) (name, rest))
-
-instance Functor (Fields r) where fmap f (Fields names out into) = Fields names out (fmap f into)
+instance Functor (Fields r) where fmap f (Fields out into) = Fields out (fmap f <$$> into)
 instance Applicative (Fields r) where
-  pure a = Fields [] (const []) (pure a)
-  Fields ns out f <*> Fields ns' out' a = Fields (ns ++ ns') (\r -> out r ++ out' r) (f <*> a)
+  pure a = Fields mempty [("", pure a)]
+  Fields out f <*> Fields out' a =
+    Fields (out <> out') [(name <> name', g <*> x) | (name, g) <- f, (name', x) <- a]
+
+(<$$>) :: (Functor f, Functor g) => (a -> b) -> f (g a) -> f (g b)
+(<$$>) = fmap . fmap
+
+-- | The name of a constructor.
+tag :: Text -> Fields r ()
+tag name = Fields (const (name, [])) [(name, pure ())]
+
+-- | The fields of a part, as fields of the whole.
+from :: (r -> s) -> Fields s a -> Fields r a
+from part (Fields out into) = Fields (out . part) into
 
 -- | One field: its name, its form, and its value in the whole.
 field :: Text -> Form a -> (r -> a) -> Fields r a
-field name form get = fieldElse name (\place -> Left (place <> " is missing")) form get
+field name = fieldElse name \place -> Left (place <> " is missing")
 
 -- | A field with a default: a literal can leave it out. The print always has it.
 fieldOr :: a -> Text -> Form a -> (r -> a) -> Fields r a
@@ -71,69 +89,60 @@ fieldOr value name = fieldElse name (const (Right value))
 -- | A field of a term with a default: a literal can leave it out, or write
 -- @None@ in its place. The print always has it.
 optionalField :: a -> Text -> Form a -> (r -> a) -> Fields r a
-optionalField value name form = fieldOr value name $ Form (write form) $ \place -> \case
+optionalField value name form = fieldOr value name $ Form (write form) \place -> \case
   None -> Right value
   x -> readAt form place x
 
--- | A field that the print leaves out where it has no value.
-leftOut :: Text -> Form a -> (r -> Maybe a) -> Fields r (Maybe a)
-leftOut name form get = Fields names (\r -> [(name, write form a) | Just a <- [get r]]) into
-  where Fields names _ into = optionalField Nothing name (Form (const None) (\place x -> Just <$> readAt form place x)) get
-
 fieldElse :: Text -> (Text -> Either Why a) -> Form a -> (r -> a) -> Fields r a
-fieldElse name absent form get = Fields [name] (\r -> [(name, write form (get r))]) $ Reader $ \(constructor, args) ->
-  let place = constructor <> "." <> name
-      (before, rest) = break ((== name) . fst) args
-   in case rest of
-        (_, x) : after -> (\a -> (a, before ++ after)) <$> readAt form place x
-        [] -> (\a -> (a, args)) <$> absent place
+fieldElse name absent form get = Fields (\r -> ("", [(name, write form (get r))])) [("", taken)]
+  where
+    taken = Compose ([name], ReaderT \constructor -> StateT \args ->
+      let place = constructor <> "." <> name in case break ((== name) . fst) args of
+        (before, (_, x) : after) -> (, before ++ after) <$> readAt form place x
+        _ -> (, args) <$> absent place)
 
 -- | Refuse a value that breaks a rule. The rule gives the sentence.
 infixl 3 `suchThat`
 
 suchThat :: Fields r a -> (a -> Maybe Why) -> Fields r a
-suchThat (Fields names out (Reader into)) rule = Fields names out $ Reader $ \input -> do
-  (a, rest) <- into input
-  maybe (Right (a, rest)) Left (rule a)
+suchThat (Fields out into) rule = Fields out (kept <$$> into)
+  where kept (Compose (names, reader)) = Compose (names, reader >>= \a -> maybe (pure a) (lift . lift . Left) (rule a))
+
+-- | The form of a value from its constructors.
+anyOf :: Fields r r -> Form r
+anyOf fields@(Fields out _) = oneOf (\r -> let (name, args) = out r in Apply name [(Just key, x) | (key, x) <- args]) [fields]
+
+-- | A sum type, from its printer and the constructors that a literal can have.
+oneOf :: (r -> Literal) -> [Fields q r] -> Form r
+oneOf out constructors = Form out \place -> \case
+  Apply name args | Just arguments <- lookup name table -> runArguments arguments name args
+  Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
+  literal -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
+  where table = concat [into | Fields _ into <- constructors]
+
+-- | A type of one constructor, under a name.
+only :: Text -> Fields r r -> Form r
+only name fields = anyOf (tag name *> fields)
 
 -- | A sum type. The name of a constructor in a literal is its name in Haskell,
 -- which is the first word that 'show' gives.
 variants :: Show r => [(Text, Fields r r)] -> Form r
-variants = sumOf (T.pack . takeWhile (`notElem` (" {" :: String)) . show)
-
--- | A type of one constructor, under a name.
-only :: Text -> Fields r r -> Form r
-only name fields = sumOf (const name) [(name, fields)]
-
--- | A sum type, with the name of the constructor of each value.
-sumOf :: (r -> Text) -> [(Text, Fields r r)] -> Form r
-sumOf nameOf table = named out [(name, runFields fields) | (name, fields) <- table]
+variants table = oneOf (\r -> write (formOf (constructorOf r)) r) [tag name *> fields | (name, fields) <- table]
   where
-    out r = case find ((== nameOf r) . fst) table of
-      Just (name, Fields _ values _) -> Apply name [(Just key, x) | (key, x) <- values r]
-      Nothing -> error ("a constructor without a form: " ++ T.unpack (nameOf r))
+    constructorOf = T.pack . takeWhile (`notElem` (" {" :: String)) . show
+    formOf name = maybe (error ("a constructor without a form: " ++ T.unpack name)) (only name) (lookup name table)
 
-type Arguments = [(Maybe Text, Literal)]
-
--- | The parser of a constructor, from its name and its arguments.
-runFields :: Fields r a -> Text -> Arguments -> Either Why a
-runFields (Fields names _ (Reader reader)) name args = do
-  (a, rest) <- align args >>= \given -> reader (name, given)
+runArguments :: Arguments a -> Text -> [(Maybe Text, Literal)] -> Either Why a
+runArguments (Compose (names, reader)) name args = do
+  (a, rest) <- align >>= runStateT (runReaderT reader name)
   mapM_ (\(key, _) -> Left (name <> " has no field " <> key)) (take 1 rest)
   Right a
   where
     -- Positional arguments take the first fields, in declared order.
-    align args
+    align
       | length positional > length names = Left (name <> " takes " <> T.pack (show (length names)) <> " fields")
       | otherwise = Right (zip names (map snd positional) ++ [(key, x) | (Just key, x) <- keyed])
-      where (positional, keyed) = span ((== Nothing) . fst) args
-
--- | A sum type, from its printer and the parser of each constructor.
-named :: (r -> Literal) -> [(Text, Text -> Arguments -> Either Why r)] -> Form r
-named out parsers = Form out \place -> \case
-  Apply name args | Just parser <- lookup name parsers -> parser name args
-  Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
-  literal -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
+    (positional, keyed) = span ((== Nothing) . fst) args
 
 -- | The literals of a form, each in its canonical spelling.
 canonical :: Form a -> Form Literal
@@ -202,44 +211,60 @@ orNone form = Form (maybe None (write form)) $ \place -> \case
 class Written a where
   form :: Form a
   default form :: Variants a => Form a
-  form = named out parsers
+  form = anyOf cases
 
-  -- | The value of a field of this type that a literal leaves out.
-  omitted :: Maybe a
-  omitted = Nothing
+  -- | A field of this type, under a name.
+  asField :: Text -> Fields a a
+  asField name = field name form id
 
--- | A sum, open: the printer, and the parser of each constructor.
+-- | The constructors of a type, each with its fields.
 class Variants r where
-  out :: r -> Literal
-  parsers :: [(Text, Text -> Arguments -> Either Why r)]
+  cases :: Fields r r
 
-instance {-# OVERLAPPABLE #-}
-  (GHC.Generic r, GFrom r, GTo r, GDatatypeInfo r, All2 Written (GCode r)) => Variants r where
-  out = hcollapse . hczipWith (Proxy @(All Written)) (\given -> K . print' given) (infoOf @r) . unSOP . gfrom
-    where print' given r = Apply (T.pack (constructorName given)) [(Just key, x) | (key, x) <- values r]
-            where Fields _ values _ = declared given
-  parsers = hcollapse (hczipWith (Proxy @(All Written)) parserOf (infoOf @r) injections)
-    where parserOf given (Fn put) = K (parser given (gto . SOP . unK . put))
-          parser given whole = (T.pack (constructorName given), runFields (whole <$> declared given))
+instance {-# OVERLAPPABLE #-} Declared r => Variants r where cases = fromDeclaration
 
-infoOf :: forall r. GDatatypeInfo r => NP ConstructorInfo (GCode r)
-infoOf = constructorInfo (gdatatypeInfo (Proxy @r))
+type Declared r = (GHC.Generic r, GFrom r, GTo r, GDatatypeInfo r, All2 Written (GCode r))
 
--- | The fields of a constructor, each with the form of its type. A name such
--- as @endDate@ is written @end_date@.
-declared :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
-declared given =
-  hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> one key (unI . get . K)) names projections)
+-- | The constructors that a declaration has.
+fromDeclaration :: forall r. Declared r => Fields r r
+fromDeclaration = Fields
+  (hcollapse . hczipWith (Proxy @(All Written)) written infos . unSOP . gfrom)
+  (concat (hcollapse (hczipWith (Proxy @(All Written)) parsers infos injections)))
   where
-    one key = maybe (field name) (`optionalField` name) omitted form
-      where name = snake (T.pack key)
+    infos = constructorInfo (gdatatypeInfo (Proxy @r))
+
+    written :: All Written xs => ConstructorInfo xs -> NP I xs -> K (Text, [(Text, Literal)]) xs
+    written given = let Fields out _ = constructor given in K . out
+
+    parsers :: All Written xs => ConstructorInfo xs -> Injection (NP I) (GCode r) xs -> K [(Text, Arguments r)] xs
+    parsers given (Fn put) = let Fields _ into = constructor given in K (fmap (gto . SOP . unK . put) <$$> into)
+
+-- | One constructor. A name such as @endDate@ is written @end_date@.
+constructor :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
+constructor given = tag (literalName (constructorName given)) *>
+  hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> from (unI . get . K) (asField key)) names projections)
+  where
     names = case given of
-      Record _ fields -> hmap (\(FieldInfo key) -> K key) fields
+      Record _ fields -> hmap (\(FieldInfo key) -> K (snake (literalName key))) fields
       _ -> hpure (K "")
 
--- | The name of a field in a literal, from its name in Haskell.
+-- | The name in a literal, from the name in Haskell. A prime at the end keeps
+-- two names of Haskell apart, and a literal has none.
+literalName :: String -> Text
+literalName = T.dropWhileEnd (== '\'') . T.pack
+
 snake :: Text -> Text
-snake = T.concatMap \c -> T.pack (if isUpper c then ['_', toLower c] else [c])
+snake = T.dropWhile (== '_') . T.concatMap \c -> T.pack (if isUpper c then ['_', toLower c] else [c])
+
+-- | The form of a type whose constructors are words: @InForce@ is written
+-- @'in_force'@.
+oneWord :: (Show a, Eq a, Bounded a, Enum a) => Form a
+oneWord = Form (Str . word) \place -> \case
+  Str s | Just a <- lookup s [(word a, a) | a <- every] -> Right a
+  _ -> Left (place <> " must be one of " <> T.intercalate ", " (map word every))
+  where
+    every = [minBound .. maxBound]
+    word = snake . literalName . show
 
 -- * The forms of the plain types
 
@@ -249,7 +274,44 @@ instance Written Bool where form = boolean
 instance Written Text where form = text
 instance Written Time where form = instant
 instance Written a => Written [a] where form = tupleOf form
-instance Written a => Written (Maybe a) where { form = orNone form; omitted = Just Nothing }
+instance Written a => Written (Maybe a) where { form = orNone form; asField name = fieldOr Nothing name form id }
+
+-- | A value or @None@, which a literal always states.
+newtype OrNone a = OrNone (Maybe a)
+  deriving stock (Functor, Foldable, Traversable)
+  deriving newtype (Eq, Ord, Show)
+instance Written a => Written (OrNone a) where form = coerce (form @(Maybe a))
+
+-- | A map from the ids of todos, as its pairs in the order of the ids.
+instance Written a => Written (Map Text a) where
+  form = Form (write (tupleOf pair) . M.toAscList) \place x -> M.fromDistinctAscList <$> readAt sorted place x
+    where
+      sorted = refine (tupleOf pair) \pairs -> let ids = map fst pairs in
+        if and (zipWith (<) ids (drop 1 ids)) then Nothing else Just "must be sorted by situation, with each situation once"
+      pair = Form (\(s, a) -> Tuple [Str s, write form a]) \place -> \case
+        Tuple [s, x] -> (,) <$> readAt todoId place s <*> readAt form place x
+        _ -> Left (place <> " must hold pairs of a situation and a move")
+
+-- | A value that a literal can leave out, and is then empty.
+newtype OrEmpty a = OrEmpty { given :: a } deriving newtype (Eq, Ord, Show, Semigroup, Monoid, IsString)
+instance (Monoid a, Written a) => Written (OrEmpty a) where
+  form = coerce (form @a)
+  asField name = fieldOr (OrEmpty mempty) name form id
+
+-- | A value that a literal can leave out, and @''@ where there is none.
+newtype OrBlank a = OrBlank (Maybe a) deriving newtype (Eq, Ord, Show)
+instance Written a => Written (OrBlank a) where
+  form = Form (\(OrBlank a) -> maybe (Str "") (write form) a) \place -> \case
+    Str "" -> Right (OrBlank Nothing)
+    x -> OrBlank . Just <$> readAt form place x
+  asField name = fieldOr (OrBlank Nothing) name form id
+
+-- | A value that the print leaves out where there is none.
+newtype LeftOut a = LeftOut (Maybe a) deriving newtype (Eq, Ord, Show)
+instance Written a => Written (LeftOut a) where
+  form = coerce (form @(Maybe a))
+  asField name = Fields (\(LeftOut a) -> ("", [(name, write form x) | Just x <- [a]])) into
+    where Fields _ into = fieldOr (LeftOut Nothing) name form id
 
 -- | The sentence of an empty one names its constructor, and not its field.
 instance Written a => Written (NonEmpty a) where

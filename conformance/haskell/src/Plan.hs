@@ -19,7 +19,7 @@ import qualified Data.Set as S
 import Data.Text (Text)
 
 import Env (nothingBound)
-import Event (Bound (..), Effects (..), Move (..), Outcome (..))
+import Event (Bound (..), Effects (..), Level, Move (..), Outcome (..), Portion)
 import Link (Node)
 import Literal (Span, Time, day)
 import Meaning
@@ -104,7 +104,7 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
   Just (Situation c judged) -> Account b (changed b (zip (map what events) (drop 1 folded) ++ zip [(a, Recurred) | (a, _) <- factors] (map closed products)))
     where
       b = reads_ c t
-      movers = [(a, act, m, miss) | (a@(g, _), act) <- M.toList (actions o), g == home, (m, miss) <- moveOn name (effects act)]
+      movers = [(a, act, m, miss) | (a@(g, _), act) <- M.toList (actions o), g == home, Just (m, miss) <- [moveOn name (effects act)]]
       events = sortOn place [e | (a, act, m, miss) <- movers, e <- happenings a act m miss, fst (place e) <= t]
       folded = scanl (\l e -> does e l) b events
       factors = [(a, f) | (a, act, m, _) <- movers, Just f <- [factor a act m], f /= 1]
@@ -112,7 +112,7 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
       closed r = Just (max 0 (1 - (1 - fromMaybe 0 (last folded)) * r))
 
       happenings a act m miss =
-        [ Happening (i, rank (bound m)) (a, WasDone i) (partly held (apply (bound m)))
+        [ Happening (i, rank m.bound) (a, WasDone i) (partly held (apply m.bound))
         | held > 0, not (isState a act m), (i, True) <- doneAt ]
         ++ [ Happening (ends, 2) (a, WentPast ends) (partly (if null doneAt then 1 else 1 - held) (atMost low))
            | Just (ends, low) <- [miss], ends < t, isAfter ends, null doneAt || held < 1 ]
@@ -126,9 +126,9 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
 
       -- A share of an action that recurs is a state and not an event. An action
       -- that moves itself is done once, whatever its function.
-      isState a act m = case (bound m, doing act) of (Closes _, Recurs _) -> a /= s; _ -> False
+      isState a act m = case (m.bound, doing act) of (Closes _, Recurs _) -> a /= s; _ -> False
 
-      factor a act m = case (bound m, doing act) of
+      factor a act m = case (m.bound, doing act) of
         (Closes c, Recurs f) | a /= s -> Just (mix (world a m) (factorAt Nothing) (factorAt pass))
           where
             phi = maybe 0 (fulfilled Nothing) judged
@@ -157,7 +157,7 @@ apply = \case
   Closes c -> \l -> Just (1 - (1 - fromMaybe 0 l) * (1 - toRational c))
   AtMost d -> atMost d
 
-atMost :: Double -> Value -> Value
+atMost :: Level -> Value -> Value
 atMost d = Just . maybe (toRational d) (min (toRational d))
 
 -- | The mean of the level before a change and the level after it.
@@ -168,10 +168,10 @@ mix :: Rational -> Rational -> Rational -> Rational
 mix w x y = x + w * (y - x)
 
 -- | The move of an action on a situation, and what a miss does to it.
-moveOn :: Text -> Effects -> [(Move, Maybe (Time, Double))]
+moveOn :: Text -> Effects -> Maybe (Move, Maybe (Time, Level))
 moveOn s = \case
-  Open ms -> [(m, Nothing) | (s', m) <- ms, s' == s]
-  Due ends ms -> [(done m, Just (ends, missed m)) | (s', m) <- ms, s' == s]
+  Open ms -> (, Nothing) <$> M.lookup s ms
+  Due ends ms -> (\m -> (m.done, Just (ends, m.missed))) <$> M.lookup s ms
 
 inTime :: Action -> Time -> Bool
 inTime act i = case effects act of Open _ -> True; Due ends _ -> i <= ends
@@ -197,10 +197,10 @@ value :: Double -> Objective -> Time -> Plan -> World -> Value
 value p o now plan world = valueOf p now (tree o (level o now plan world))
 
 -- | The worlds of an action: a weight, and the least likelihood that holds.
-worldsOf :: Action -> [(Rational, Double)]
+worldsOf :: Action -> [(Rational, Portion)]
 worldsOf act = [(w, q) | (above', q, below') <- zip3 (1 : map toRational qs) (2 : qs) (map toRational qs ++ [0]), let w = above' - below', w > 0]
-  where qs = reverse (sort (nub (map likelihood moves)))
-        moves = case effects act of Open ms -> map snd ms; Due _ ms -> map (done . snd) ms
+  where qs = reverse (sort (nub (map (.likelihood) moves)))
+        moves = case effects act of Open ms -> M.elems ms; Due _ ms -> map (.done) (M.elems ms)
 
 -- | The price of some actions together: the value of the plan over the expected
 -- value with each of them done now.
@@ -211,7 +211,7 @@ price p o now plan xs = case (value p o now plan everyMove, sum <$> traverse wei
   where
     worlds = traverse (\x -> [(x, w, q) | (w, q) <- maybe [(1, 0)] worldsOf (M.lookup x (actions o))]) (nub xs)
     plan' = M.union (M.fromList [(x, 0) | x <- xs]) plan
-    weighed world = (product [w | (_, w, _) <- world] *) <$> value p o now plan' (\a m -> if and [likelihood m >= q | (x, _, q) <- world, x == a] then 1 else 0)
+    weighed world = (product [w | (_, w, _) <- world] *) <$> value p o now plan' (\a m -> if and [m.likelihood >= q | (x, _, q) <- world, x == a] then 1 else 0)
 
 -- * The gaps
 
@@ -240,5 +240,5 @@ gaps p step o now plan = M.mapWithKey gap (situations o)
     -- Each action that the plan does not do now, and that can be done now.
     new = S.fromList [a | (a, act) <- M.toList (actions o), M.lookup a plan /= Just 0, inTime act now, open (doing act)]
     open = \case Pending -> True; Recurs _ -> True; _ -> False
-    averaged a m | S.member a new = case bound m of AtMost _ -> 0; _ -> toRational (likelihood m)
+    averaged a m | S.member a new = case m.bound of AtMost _ -> 0; _ -> toRational m.likelihood
                  | otherwise = 1

@@ -73,8 +73,8 @@ entries limit named dag m = map entry (M.toList (streams l))
       , content = records
       , conflicting = conflicts l m x
       , stream = causal (ancestry l) (map fst writes)
-      , begun = minimum [at e | (_, e) <- writes]
-      , confidence = Confidence (kinds (states m) /= kinds claimed) (or [not (policy m (actor e)) | (name, e) <- writes, name `elem` records])
+      , begun = minimum [e.at | (_, e) <- writes]
+      , confidence = Confidence (kinds (states m) /= kinds claimed) (or [not (policy m e.actor) | (name, e) <- writes, name `elem` records])
       }
       where
         states m' = orElse [StillOpen] (bindings (environment l m' g) t)

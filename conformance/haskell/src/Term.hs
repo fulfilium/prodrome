@@ -180,7 +180,7 @@ instance Written Exponent where form = coerce (within (-32) 0 number)
 
 -- | The exponent of a 'Conj', which a literal can leave out.
 newtype Sharpness = Sharpness Exponent deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Sharpness where { form = coerce (form @Exponent); omitted = Just (-4) }
+instance Written Sharpness where { form = coerce (form @Exponent); asField name = optionalField (-4) name form id }
 
 -- | The exponent of a 'Within'.
 newtype Power = Power Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
@@ -203,7 +203,7 @@ instance Written Length where
 
 -- | The length of a decay, which a literal can leave out.
 newtype LeadUp = LeadUp Length deriving newtype (Eq, Ord, Show, Num)
-instance Written LeadUp where { form = coerce (form @Length); omitted = Just (LeadUp (Length (7 * day))) }
+instance Written LeadUp where { form = coerce (form @Length); asField name = optionalField (LeadUp (Length (7 * day))) name form id }
 
 newtype TodoId = TodoId Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written TodoId where form = coerce todoId
@@ -221,7 +221,7 @@ instance Written Segment where
 
 -- | A text that a literal can leave out where it is empty.
 newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)
-instance Written Label where { form = coerce text; omitted = Just "" }
+instance Written Label where { form = coerce text; asField name = optionalField "" name form id }
 
 newtype Digest = Digest Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Digest where

@@ -24,7 +24,7 @@ common shared
   ghc-options:        -O1 -Wall -Wno-x-partial -Wno-name-shadowing
   build-depends:      base, bytestring, containers, cryptohash-sha256,
                       cryptohash-sha512, filepath, generics-sop,
-                      recursion-schemes, sop-core, text
+                      recursion-schemes, sop-core, text, transformers
 
 executable prodrome-conformance
   import:         shared

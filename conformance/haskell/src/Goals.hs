@@ -3,17 +3,16 @@
 module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
 
 import Data.Foldable (toList)
-import Data.List (insertBy, nub)
+import Data.List (nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe, mapMaybe)
-import Data.Ord (comparing)
 import qualified Data.Set as S
 import Data.Text (Text)
 
 import Dag
 import Env
-import Event (Bound (AtLeast), Effects (..), Event (at), Move (..), Outcome (..))
+import Event (About (at), Bound (AtLeast), Effects (..), Move (..), Outcome (..))
 import Fold hiding (reading)
 import Link
 import Literal (Time)
@@ -53,7 +52,7 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
     inForce = pieceAt (time m) . functionOf
 
     situation n (x, row)
-      | M.member n open = Situation (courseOf n) (Just (maximum (orElse [begun row] (map at (candidates l m x Spec)))))
+      | M.member n open = Situation (courseOf n) (Just (maximum (orElse [begun row] (map (.at) (candidates l m x Spec)))))
       | otherwise = Situation (progress 1) Nothing
 
     -- A function that is a decay is due at its end, so its course can be missed
@@ -87,10 +86,13 @@ pieceAt :: Time -> Expanded -> Expanded
 pieceAt t = \case Term (Piecewise h (Rising ps)) -> maybe h (.term) (lastBy (.at) t ps); f -> f
 
 targets :: Effects -> [Text]
-targets = \case Open ms -> map fst ms; Due _ ms -> map fst ms
+targets = \case Open ms -> M.keys ms; Due _ ms -> M.keys ms
 
 keeping :: (Text -> Bool) -> Effects -> Effects
-keeping p = \case Open ms -> Open (filter (p . fst) ms); Due ends ms -> Due ends (filter (p . fst) ms)
+keeping p = \case Open ms -> Open (kept ms); Due ends ms -> Due ends (kept ms)
+  where
+    kept :: Map Text a -> Map Text a
+    kept = M.filterWithKey (\s _ -> p s)
 
 -- | The instant at which a function is due.
 dueAt :: Expanded -> Maybe Time
@@ -100,13 +102,11 @@ dueAt = \case Term (Decay {endDate = ends}) -> Just ends; _ -> Nothing
 -- move no todo has the deadline of its course.
 raising :: Text -> Expanded -> Effects -> Effects
 raising x own' = \case
-  e | null (targets e), Just ends <- dueAt own' -> Due ends [(x, Outcome done1 1)]
-  Due _ [] -> Open [(x, done1)]
-  Open ms -> Open (put done1 ms)
-  Due ends ms -> Due ends (put (Outcome done1 1) ms)
+  e | null (targets e), Just ends <- dueAt own' -> Due ends (M.singleton x (Outcome done1 1))
+  Due _ ms | null ms -> Open (M.singleton x done1)
+  Open ms -> Open (M.insert x done1 ms)
+  Due ends ms -> Due ends (M.insert x (Outcome done1 1) ms)
   where done1 = Move (AtLeast 1) 1
-        put :: a -> [(Text, a)] -> [(Text, a)]
-        put a = insertBy (comparing fst) (x, a)
 
 -- * Groups
 
