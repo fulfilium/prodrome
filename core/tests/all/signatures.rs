@@ -282,6 +282,50 @@ proptest! {
         prop_assert_eq!(&proofs(&joined.held().expect("reads").dag), &whole);
     }
 
+    /// Law 276: the proof of a history that grew, piece by piece in any
+    /// order, is the proof of the whole at every piece, under both
+    /// registrars. A piece can bring a signature before the object that it
+    /// signs, and a key after what the key signed. An object of the first
+    /// piece can be held as a husk.
+    #[test]
+    fn law_276_a_proof_that_grows_is_the_proof_of_the_whole(
+        history in a_signed_history(),
+        draws in prop::collection::vec(any::<prop::sample::Index>(), 1..24),
+        cuts in prop::collection::vec(1..6_usize, 1..24),
+        husks in prop::collection::vec(any::<prop::sample::Index>(), 0..4),
+        first in 0..12_usize,
+    ) {
+        let whole = history.dag();
+        let mut names: Vec<Hash> = whole.objects().keys().copied().collect();
+        names = shuffled(&names, &draws);
+        let start = names.drain(..first.min(names.len()));
+        let mut grown: Dag<Event> = start
+            .map(|name| (name, whole.get(&name).expect("held").clone()))
+            .collect();
+        let held: Vec<Hash> = grown.objects().keys().copied().collect();
+        if !held.is_empty() {
+            grown.hold_husks(husks.iter().map(|husk| *husk.get(&held)));
+        }
+        grown = grown.interior();
+        let mut union = whole.clone();
+        union.hold_husks(grown.husks().iter().copied());
+        let mut proof = proofs(&grown);
+        let mut cuts = cuts.into_iter().cycle();
+        while !names.is_empty() {
+            let at = cuts.next().expect("a cycle").min(names.len());
+            let piece: Vec<Hash> = names.drain(..at).collect();
+            let arrived = piece
+                .iter()
+                .map(|name| (*name, whole.get(name).expect("held").clone()))
+                .collect();
+            let taken = grown.grow(arrived);
+            proof.0.grow(&grown, &taken);
+            proof.1.grow(&grown, &taken);
+            prop_assert_eq!(&proof, &proofs(&grown));
+        }
+        prop_assert_eq!(&proof, &proofs(&union.interior()));
+    }
+
     /// Signatures and keys change no reading under a policy that does not
     /// ask for them: every entry, claim, price and confidence of the
     /// history reads as the history without them.

@@ -11,7 +11,7 @@ by hand, and the edit follows these rules:
 1. Change only the rows whose meaning changes. A diff of a vector file
    shows no other byte.
 2. Give the reason for each changed row in the description of the pull
-   request, and in the `CHANGELOG.md` entry of the change. If a change moves
+   request, and in the changelog entry of the change (`CONTRIBUTING.md`). If a change moves
    many values, list them in a table, as the entry for the loops change does.
 3. Change the law in `SPEC.md` in the same pull request, and name the test
    that reads the file.
@@ -29,9 +29,14 @@ them:
 - `absent/*.py` (SPEC law 18), from the generators in
   `core/tests/common/terms.rs` and from `a_log_with_absence`.
 
-The second implementation, described below, checks these rows from outside. It
-differs from them only for one todo of `absent/view.py`, which its
-`DIFFERENCES.md` describes.
+The second implementation, described below, checks these rows from outside.
+
+A person corrected six values of `absent/view.py` by hand: the value and the
+function of the todo `beta` of seed 27, at three instants. The second record of
+that todo takes the items of its first record away, and it has no spec. The rows
+held the value of the old items. A record in force that states no demand has the
+term `Absent` (SPEC section 6, item 4), so the value is `∅` and the function has
+an `Absent` piece.
 
 The generators have changed since then, so a draw from them today gives
 different rows. The files do not depend on the generators, and a change to a

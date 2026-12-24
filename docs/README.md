@@ -22,7 +22,8 @@ specification.
   what a store in the old form reads as, and the steps to move it.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
-  and which changes affect the stored format.
+  and which changes affect the stored format. The files in `changelog.d/`
+  list the changes since the last release.
 
 ## For contributors
 
@@ -111,6 +112,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-two-owners.md`](design-two-owners.md): a design for how two
   people's programs send each other objects, for whose word binds in a store
   of two, for how the two people meet, and for what carries the objects.
+- [`design-exchange.md`](design-exchange.md): the design of the exchange in
+  the library: what one holder of a store knows about another, what it owes
+  it, and who may say what another holds.
 - [`design-shape-first.md`](design-shape-first.md): a design, with
   measurements, for what a new copy of a store takes first, and an answer to
   whether a text that is not fetched yet is a dropped text.

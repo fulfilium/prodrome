@@ -226,7 +226,7 @@ pub use prodrome_memo as memo;
 // The readings, from `prodrome-dag`, at the paths that a program has always
 // named. `fold` re-exports the readings of `prodrome-dag` with the readings
 // of a todo.
-pub use prodrome_dag::{answers, dag, policy, registers, sign};
+pub use prodrome_dag::{answers, dag, exchange, policy, registers, sign};
 
 // The store and the attestation of a snapshot, from `prodrome-store`; the
 // sealed slots, from `prodrome-slot`; the

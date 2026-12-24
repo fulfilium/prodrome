@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 17 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 19 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -40,6 +40,7 @@ todo.
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 | Any of these, with an entry that two copies revised apart | 14 |
 | Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
+| Any of these, with a todo without a spec whose later record dropped every item | 17 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -54,10 +55,11 @@ A program that links the library also reads these entries:
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
-| Any version before entry 17, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 17 |
+| Any version that calls `History::moment` | 17 |
+| Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
-`prodrome_wasm_exports`, also reads entry 13.
+`prodrome_wasm_exports`, also reads entries 13 and 18.
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -764,7 +766,75 @@ defined: from_day
 **What a program changes.** No call is removed or changed. The new method
 `Linked::whole` gives a link as one term over the whole time axis.
 
-## 17. A record with a sum field is a `Sum`
+## 17. A checklist that was taken away stops counting
+
+**What changed.** Take a todo that has no spec of its own. One of its records
+holds a checklist, and a later record holds no item. From that record on, no
+record in force states a demand. An earlier build priced the todo by the
+items of its first checklist. The new build prices it `∅`, and the function of
+the todo has a piece `Absent()` there. No stored byte changes, so no store
+needs a move.
+
+**What an old store reads as.** Take a todo `docs` with three open items,
+which a later record replaced with no item. An earlier build lists it at
+`0.500`. The new build lists it at `∅`:
+
+```console
+$ prodrome list --at 2026-12-04T00:00:00
+1 open at 2026-12-04T00:00:00 — standing behind every writer
+  ∅    docs  Write the docs
+```
+
+When two copies each wrote a record of one todo, and neither saw the other,
+and only one of the two records holds an item, the function is a `Least` over
+both, with `Absent()` among its terms. Its price is the price of the
+checklist, as before.
+
+**What you decide.** If the todo asks for nothing, you have nothing to do. If
+it must have a price again, state one. The command line writes no checklist,
+so give it a priority:
+
+```console
+$ prodrome revise docs --priority 40 --actor ada --at 2026-12-05T09:00:00
+$ prodrome list --at 2026-12-06T00:00:00
+1 open at 2026-12-06T00:00:00 — standing behind every writer
+0.400  docs  Write the docs
+```
+
+A program that writes records can write a record with the items again instead.
+
+**What a program changes.** `History::moment(now, first, head)` of
+`prodrome-reading` is `History::moment(now, first)`. Remove the third
+argument.
+
+## 18. A page refuses a stranger's text that is not canonical
+
+**What changed.** A page that is opened on a stranger's texts takes an object
+only where the text is the canonical print, the one form that Prodrome writes.
+Before, it also took a text with one more space, a line break at the end or a
+comment, as an object under the hash of that text. One object could then have
+two names.
+
+**What an old store reads as now.** Each text that a release or a commit of
+`main` wrote is canonical, so a page reads it as before. A store reads its own
+files as before, and so do `prodrome` and `fromKeeper`. Only a text that
+another program or a person changed by hand reads differently, and only in
+`new Todos(texts)`, `new Declared(schema, texts)` and the other constructors
+for a stranger. There, `verify` reports it as `unparsed`, with the words "the
+text is not the canonical print of the object that it parses to". `excluded`
+names it with the objects that rest on it.
+
+**How to find such a text.** The Rust function `prodrome::store::verify_prints`
+reports each file of a store that is not canonical, with the kind
+`uncanonical`. No command changes the file, because its name is the hash of
+its text, and other objects can name it. If a page must show such a store,
+open it with `fromKeeper`.
+
+**What a program changes.** A program that sends what `since`, `append` or
+`sign` answered changes nothing. A program that adds a line break to a text
+before it sends it stops doing so.
+
+## 19. A record with a sum field is a `Sum`
 
 **What changed.** `#[derive(Literal)]` writes `codec::Sum` for a record with a
 field marked `#[literal(sum)]`, so a variant of an enum can hold the record.

@@ -35,19 +35,15 @@ pub struct Reading {
 /// its checklist, one term per WORLD, one candidate from each register.
 impl<P: Payload> Price for TodoEvent<P> {
     fn terms(registers: &Registers<'_, P>) -> Result<Vec<Term>, FplError> {
-        worlds(registers, &Registers::default(), None)
+        worlds(registers, &Registers::default())
     }
 }
 
 /// A todo's price is a function of time: a register unwritten yet reads as
-/// first written, and a world that prices nothing there prices as the head.
+/// first written.
 impl<P: Payload> History for TodoEvent<P> {
-    fn moment(
-        now: &Registers<'_, P>,
-        first: &Registers<'_, P>,
-        head: Option<&Term>,
-    ) -> Result<Vec<Term>, FplError> {
-        worlds(now, first, head)
+    fn moment(now: &Registers<'_, P>, first: &Registers<'_, P>) -> Result<Vec<Term>, FplError> {
+        worlds(now, first)
     }
 }
 
@@ -107,11 +103,12 @@ fn kinds(candidates: &Candidates) -> BTreeSet<&'static str> {
 
 /// The price of each world in force at `now`, one candidate from each register,
 /// falling back to `first` where a register is unwritten yet: a flat 1.0
-/// while resolved, else `checklist(spec, items)`, else `head`.
+/// while resolved, else `checklist(spec, items)`, and `Absent` where that is
+/// no term. A reading in which no world has a term has no price, and gives
+/// none.
 fn worlds<P: Payload>(
     now: &Registers<'_, P>,
     first: &Registers<'_, P>,
-    head: Option<&Term>,
 ) -> Result<Vec<Term>, FplError> {
     let mut specs: Vec<Option<&Term>> = or_first(now.specs(), first.specs())
         .into_iter()
@@ -128,20 +125,25 @@ fn worlds<P: Payload>(
         items.push(0);
     }
     let closed: BTreeSet<bool> = now.outcomes().iter().map(Option::is_some).collect();
-    let mut terms = Vec::new();
+    let mut demands = Vec::new();
     for closed in closed {
         for spec in &specs {
             for items in &items {
-                let term = if closed {
+                demands.push(if closed {
                     Some(fpl::mk_flat(1.0)?)
                 } else {
-                    fpl::checklist(spec.cloned(), *items)?.or_else(|| head.cloned())
-                };
-                terms.extend(term);
+                    fpl::checklist(spec.cloned(), *items)?
+                });
             }
         }
     }
-    Ok(terms)
+    if demands.iter().all(Option::is_none) {
+        return Ok(Vec::new());
+    }
+    Ok(demands
+        .into_iter()
+        .map(|demand| demand.unwrap_or_else(fpl::mk_absent))
+        .collect())
 }
 
 /// `mine`, or `theirs` where `mine` is empty.

@@ -6,4 +6,4 @@
 - **Breaking: `codec::tailed` is gone.** Only the derive called it.
 - **Breaking: a program that wrote `Sum` or `Record` by hand for such a record
   must delete that impl.** It now conflicts with the derived `Sum`.
-  `docs/UPGRADING.md`, entry 17, says what to change.
+  `docs/UPGRADING.md`, entry 19, says what to change.

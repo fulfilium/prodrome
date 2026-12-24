@@ -153,6 +153,12 @@ since this grammar has tuples and no mapping.
     order, and the bytes `R` are the encoding of `sB − SHA-512(R ‖ A ‖
     message)·A`, with no cofactor. So a second encoding of the point `R` is
     refused, and one of `A` is not.
+    A key also signs bytes that are no object, under another word. The
+    signed bytes of a report (§3, "An exchange") are `prodrome report `, the
+    key of its reader, a space and the report's print. Those of an
+    application's own bytes are `prodrome bytes ` and the bytes. No two of the
+    three words begin alike, so a signature of one kind verifies as no other
+    (law 275).
     Signing is deterministic, so one key signing one object writes one
     `Signed`, byte for byte, however often it signs. Its prodrome is its
     object's, which is why it names no genesis.
@@ -1033,6 +1039,60 @@ since this grammar has tuples and no mapping.
   on, parents first. A name that the replica does not hold is passed over.
   The `since` of a replica in a page answers with these three, and each
   object as `{hash, text}` (law 264).
+- **A stranger's text** is an object only where it is the object's canonical
+  print, byte for byte. `read_text` takes a text and answers its name, the
+  hash of its bytes, with the object or the reason that it is none. A text
+  that parses and is not canonical (a space or a comment more) is refused: it
+  would give one object two names. Where a schema's reader keeps less of an
+  event than the print holds (law 209), the event counts as printed when the
+  literal that was read prints as the text. `Dag::from_texts` and a page that
+  is opened on a stranger's texts read each text so (law 274). A keeper's own
+  file that is not canonical still reads.
+- **An exchange** of two holders of one store is the join of their two sets.
+  Each sends the other LETTERS. A letter is a report and prints. A *report*
+  states what its writer holds, as two lists of names, and each name speaks
+  for its object and all that the object rests on. `both` covers what the
+  writer holds under the names of the reader's last report. `more` holds the
+  other tips of the writer's history, and the other tips of the objects in
+  the letter. A holder keeps, for each other holder, the last report that it
+  heard and every name that a report stated: the *reached* names.
+  - What a holder OWES is a function of its set and of the last report. It
+    owes nothing where the report covers, with `both` alone, everything that
+    the holder can send and everything that it holds under the report's
+    names, and where the holder has each object that `both` names. A report
+    that names objects and has an empty `both` is its writer's first, and it
+    is always answered. A holder that heard no report owes a letter.
+  - A letter carries the prints of the sendable part that the last report
+    does not cover, parents first, up to a number of bytes that the caller
+    gives, and at least one where one is lacking. The number does not count
+    the report. Before a report is heard, the reached names stand in for it.
+  - A report replaces the last one. The reached names only grow (law 271).
+    So a holder that lost its store reports less and gets again what it
+    lacks (law 272).
+  - A program sends its letter when its transport connects, owed or not.
+    After it hears or writes, it sends the letter that it owes. A letter from
+    before a loss of a store can arrive after the loss and look like an
+    answer. Both holders then owe nothing until the next connection.
+  - An answer that is equal to the last letter that its writer sent is not
+    sent as an answer. The program sends it when its own clock says so. With
+    this rule the answers end also where each holder refuses objects of the
+    other (law 269). Without it, each would answer the other for ever,
+    because each keeps owing what the other does not take.
+  - A report can be SIGNED by its writer for one reader. It then states its
+    key, and only the reader that it was signed for can open it (law 273).
+    The binding to a reader is needed because `both` is a statement about one
+    reader: where several programs read one line, a report for another one
+    would be answered, and the programs would answer each other for ever.
+  - The canonical print of a letter is `Letter(report=…, prints=(…))`, where
+    the report is `Report(both=(…), more=(…))` or
+    `SignedReport(report=…, key=…, signature=…)`. A text that is not the
+    canonical print is no letter. No letter is stored.
+  - The exchange has no clock, counter or list of what was sent. The writer
+    of the last letter owes it still, until it hears again. The caller
+    decides when to send it again.
+  - A holder can refuse an object that arrives. No report states a refusal,
+    so the other offers the object again, with all that rests on it. Where
+    those prints fill a letter, the objects after them do not go.
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
@@ -1713,7 +1773,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    no other write to their register precedes; at every moment a spec, a
    checklist length or the bound state changed there is a `Piece(at, term)`:
    a flat 1.0 while resolved, else `checklist(spec in force, items in
-   force)`; assembled by `mk_piecewise`. "Spec" and "items" are the
+   force)`, or `Absent` where that is no term; assembled by `mk_piecewise`. "Spec" and "items" are the
    payload's two readings (§4) and the whole of what a record contributes. A
    `Tended` puts no piece: it is care and not a transition, and the terms
    that read tendings read them from the environment (§7.3), so no stored
@@ -3906,7 +3966,10 @@ through the entry; its law 6 is law 22.
     one priced candidate is the price written as it, and otherwise the
     price's value at every instant is the least of the candidates' values,
     `∅` the top: below each, and attained. A todo's moment with nothing
-    first written and no head is its reading's terms.
+    first written is its reading's terms. A todo's function, where it has
+    one, reads at the instant `flatten` folds at as the price of the reading
+    there, and as `∅` where the reading has none.
+    `fold_laws.rs::the_entry_is_the_composition_of_the_folds_it_names`,
     `schema_laws.rs::a_todo_conflict_prices_as_the_least_of_its_candidates`,
     `schema_laws.rs::a_review_conflict_prices_as_the_least_of_its_candidates`,
     `declared_links.rs::a_declared_conflict_prices_as_the_least_of_its_candidates`.
@@ -6748,6 +6811,7 @@ change to the wanted order.
     after the deadline, the level with a todo that is done once done is the
     level now.
     `goal_work.rs::law_267_a_missed_todo_reads_as_done_at_its_deadline`.
+
 268. **A plan reads the link of a todo at every instant.** Take an open todo
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
@@ -6755,6 +6819,68 @@ change to the wanted order.
     course with a deadline reads its value at the deadline from then on.
     `course_laws.rs::law_268_a_plan_reads_the_link_of_a_todo_at_every_instant`,
     `link_laws.rs::law_268_the_whole_link_reads_the_standing_at_every_instant`.
+
+269. **Letters that arrive again join the two sets.** Take two holders of
+    parts of one history, husks and waiting objects included, and letters of
+    any size limit that are lost, repeated and reordered while both write.
+    Let each holder refuse some of the objects, or all of them. Once the
+    transport of each connects and each letter arrives, the answers end (§3,
+    "An exchange"). Each then holds what it held joined with all that it takes
+    of the sendable part of the other. Where a holder refuses objects, the
+    limit must have room for these objects, for all that rests on them, and
+    for one print more. Where neither refuses, the set is the one that `sync`
+    in both directions gives.
+    `exchange.rs::law_269_letters_that_arrive_again_join_the_two_sets`,
+    `exchange.rs::law_269_two_clones_exchange_as_they_sync`.
+
+270. **Two that want nothing end.** Two holders of one set of whole objects
+    exchange at most two letters, and then the reader of the last one owes
+    nothing. The first letter carries prints, because its writer heard no
+    report. The second carries none.
+    `exchange.rs::law_270_two_that_want_nothing_end`.
+
+271. **What is reached only grows.** No report removes an object from the
+    reached part of a set that keeps its objects. The reached names are the
+    union of the names of the reports, in any order. To hear a report twice
+    is to hear it once.
+    `exchange.rs::law_271_what_is_reached_only_grows`.
+
+272. **A lost store is sent again.** When a holder loses its store and
+    starts empty, its next report says less. Once the letters arrive, it holds
+    again each object that the other can send. An old letter that arrives
+    after the loss can leave both owing nothing. The next connection of
+    either one starts the exchange again.
+    `exchange.rs::law_272_a_lost_store_is_sent_again`,
+    `exchange.rs::law_272_an_old_letter_can_hide_a_loss`.
+
+273. **A signed report opens for its reader and names its writer.** It opens
+    with the key of the reader that it was signed for, and with no other. A
+    change of the report, the key or the signature closes it. It gives the key
+    that signed, so a report by a third writer is not one of the other
+    holder's. A letter parses from its print and from no other text.
+    `exchange.rs::law_273_a_report_opens_for_its_reader_and_names_its_writer`.
+
+274. **A stranger's text is read in its one form.** `read_text` answers an
+    object exactly for the object's canonical print, under the hash of the
+    text. A page opened on a stranger's texts takes the same texts. An object
+    that a reader keeps in part is taken, and an exchange sends the print that
+    was taken.
+    `exchange.rs::law_274_a_strangers_text_is_read_in_its_one_form`,
+    `wasm/exports/src/stranger.rs::a_page_takes_the_texts_that_the_library_takes`,
+    `wasm/exports/src/lossy.rs::an_exchange_sends_the_text_that_a_lossy_reader_took`.
+
+275. **A signature under one word verifies under no other.** A signature of
+    an object, of a report or of bytes verifies as none of the other two,
+    also where the bytes are the name of the object or the print of the
+    report.
+    `exchange.rs::law_275_a_signature_under_one_word_verifies_under_no_other`.
+
+276. **A proof that grows is the proof of the whole.** Take a history that
+    grows in any order and in parts of any size, key objects, revocations and
+    signatures among them. `Proof::grow` with the names that `Dag::grow`
+    answers gives, after each part, the proof that `Proof::of` gives of the
+    whole set.
+    `signatures.rs::law_276_a_proof_that_grows_is_the_proof_of_the_whole`.
 
 ## 10. Non-goals
 
