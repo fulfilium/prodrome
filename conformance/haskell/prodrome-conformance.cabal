@@ -41,11 +41,11 @@ executable prodrome-conformance
 -- `compare` comes first in the list, because `check` holds a `Main.hs` too.
 executable prodrome-compare
   import:         shared
-  hs-source-dirs: compare, src, check
+  hs-source-dirs: compare, kept, src, check
   main-is:        Main.hs
-  other-modules:  Body, Case, Chain, Command, Compare, Dag, Definition, Ed25519,
-                  Env, Event, Explain, Flow, Fold, Folds, Form, Generate, Goals,
-                  Hex, Join, Json, Known, Laws, Link, Literal, Meaning, Object,
+  other-modules:  Again, Body, Case, Chain, Command, Compare, Dag, Definition,
+                  Ed25519, Env, Event, Explain, Flow, Fold, Folds, Form, Generate,
+                  Goals, Hex, Join, Json, Kept, Known, Laws, Link, Literal, Meaning, Object,
                   Plan, Script, Series, Smaller, Standing, Store, Term, Terms,
                   Todo, Union, Vector, Verify, View, Words
   build-depends:  QuickCheck, directory, process
