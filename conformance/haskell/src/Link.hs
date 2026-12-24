@@ -8,7 +8,7 @@
 module Link
   ( Stores (..), Prodrome (..), prodrome, Node, Standing (..), Missing (..), Linked
   , Step (..), How (..), Lack (..), Snapshot (..), Unsnapped (..)
-  , link, linkTerm, standingAt, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
+  , link, linkTerm, standingAt, turns, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
   ) where
 
 import Data.Foldable (fold, toList)
@@ -16,6 +16,7 @@ import Data.List (nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust)
+import Data.SOP (All)
 import qualified Data.Set as S
 import Data.Text (Text)
 
@@ -29,7 +30,7 @@ import Literal
 import Meaning (axis)
 import Object (Name)
 import Term
-import Union (Union, split)
+import Union (Union, split, type (:<))
 
 -- | The prodromes of a reading, each by its genesis, and the names that a host
 -- declares for them. The legacy chain has the empty name.
@@ -223,8 +224,11 @@ someInstant = \case (Just lo, _) -> lo; (_, Just hi) -> hi - 1; _ -> 0
 
 -- | The knots of every function that a node reaches.
 knots :: Stores -> Node -> [Time]
-knots stores x = reached stores x & concatMap (functionOf stores &. cata inside) & distinct
-  where inside = \case { l@(Is (Piecewise _ ps)) -> ((.at) <$> toList ps) <> fold l; l -> fold l }
+knots stores x = reached stores x & concatMap (functionOf stores &. starts) & distinct
+
+-- | The start of each piece in a term.
+starts :: (Piecewise :< fs, All Functor fs, All Foldable fs) => Tree fs -> [Time]
+starts = cata \case { l@(Is (Piecewise _ ps)) -> ((.at) <$> toList ps) <> fold l; l -> fold l }
 
 -- | A node and every node that some piece of its function reaches.
 reached :: Stores -> Node -> [Node]
@@ -266,6 +270,10 @@ schedule = \case
 
 standingAt :: Linked -> Time -> Standing
 standingAt linked s = last [standing | (lo, standing) <- linked, maybe True (<= s) lo]
+
+-- | The instants at which a link can turn to another term.
+turns :: Linked -> [Time]
+turns linked = distinct ([lo | (Just lo, _) <- linked] ++ concat [starts t | (_, Closed t) <- linked])
 
 -- | The name of a node, as a reader in one prodrome says it.
 nodeName :: Name -> Node -> Text

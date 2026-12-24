@@ -1,7 +1,7 @@
 -- | SPEC §7.6, "The facts of a store" and "A set of stores": the plan that the
 -- todos of some prodromes state.
 module Goals
-  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets
+  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets, deadlineAt
   ) where
 
 import Data.Foldable (toList)
@@ -25,6 +25,7 @@ import Object (Name)
 import Plan
 import Term
 import Todo (Register (Spec), effectsOf, todos)
+import Union (type (:<))
 import View hiding (Reading (..))
 import qualified View as V
 
@@ -60,15 +61,18 @@ goals limit named dag m = Goals
     grouped = M.mapMaybeWithKey (\n _ -> groupIn stores (fst n) (inForce n)) open
     functionOf (g, x) = M.findWithDefault absent x (functions (prodromes stores M.! g))
     inForce = pieceAt (time m) . functionOf
+    -- The deadline of each open todo that has one, and the spec that states it.
+    deadlines = M.mapMaybeWithKey (\n _ -> deadlineAt (time m) (link stores n)) waiting
 
     situation n (x, row)
       | M.member n open = Situation (courseOf n) (Just (maximum judged))
       | otherwise = Situation (progress 1) Nothing
       where judged = candidates l m x Spec &> (.at) & orElse [begun row]
 
-    -- A function that is a decay is due at its end, so its course can be missed
-    -- (QUESTIONS.md, "The course of a todo with a deadline").
-    courseOf n = maybe Lasting (flip Missable) (dueAt (functionOf n)) (readAt stores n)
+    -- From the deadline on, a todo reads the spec that states the deadline.
+    courseOf n = case M.lookup n deadlines of
+      Just (ends, d) -> Missable (\t -> if t < ends then readAt stores n t else meaning nothingBound d t) ends
+      Nothing -> Lasting (readAt stores n)
 
     stated = M.map (\(x, _) -> effectsOf l m x) rows
     moved = S.fromList [(g, s) | ((g, _), fs) <- M.toList (M.intersection stated open), s <- concatMap targets fs]
@@ -77,7 +81,7 @@ goals limit named dag m = Goals
       | all (null . targets) does = Nothing
       | otherwise = settled &> \how -> [Action (keeping (\s -> M.member (g, s) waiting) f) how | f <- does]
       where
-        does | M.member n waiting && S.notMember n moved = map (raising x (functionOf n)) (stated M.! n)
+        does | M.member n waiting && S.notMember n moved = map (raising x (fst <$> M.lookup n deadlines)) (stated M.! n)
              | otherwise = stated M.! n
         settled = case sortOn (Down . fst) [(t, o) | o <- outcome row, t <- settledAt o] of
           _ | M.member n open, recurs (inForce n) -> Just (Recurs \pass -> readAt (tended n pass) n)
@@ -96,7 +100,7 @@ goals limit named dag m = Goals
 readAt :: Stores -> Node -> Time -> Value
 readAt stores n t = case valueAt stores n t of V.Reads x _ -> x; V.Unlinked _ -> Nothing
 
-pieceAt :: Time -> Expanded -> Expanded
+pieceAt :: Piecewise :< fs => Time -> Tree fs -> Tree fs
 pieceAt t = \case Term (Piecewise h (Rising ps)) -> maybe h (.term) (lastBy (.at) t ps); f -> f
 
 targets :: Effects -> [Text]
@@ -108,15 +112,20 @@ keeping p = \case Open ms -> Open (kept ms); Due ends ms -> Due ends (kept ms)
     kept :: Map Text a -> Map Text a
     kept = M.filterWithKey (\s _ -> p s)
 
--- | The instant at which a function is due.
-dueAt :: Expanded -> Maybe Time
-dueAt = \case Term (Decay {endDate = ends}) -> Just ends; _ -> Nothing
+-- | The deadline of a todo at an instant, and the decay that states it: the end
+-- of the decay that the link holds from the instant up to that end. Where the end
+-- is before the instant, the todo missed its deadline.
+deadlineAt :: Time -> Linked -> Maybe (Time, Closed)
+deadlineAt now linked = case held now of
+  Closed d@(Term (Decay {endDate = ends})) | all ((== Closed d) . held) [t | t <- turns linked, now < t, t <= ends] -> Just (ends, d)
+  _ -> Nothing
+  where held t = case standingAt linked t of Closed f -> Closed (pieceAt t f); other -> other
 
 -- | The effects of a todo that also raises itself to 1. A todo whose effects
 -- move no todo has the deadline of its course.
-raising :: Text -> Expanded -> Effects -> Effects
-raising x own' = \case
-  e | null (targets e), Just ends <- dueAt own' -> Due ends (M.singleton x (Outcome done1 1))
+raising :: Text -> Maybe Time -> Effects -> Effects
+raising x deadline = \case
+  e | null (targets e), Just ends <- deadline -> Due ends (M.singleton x (Outcome done1 1))
   Due _ ms | null ms -> Open (M.singleton x done1)
   Open ms -> Open (M.insert x done1 ms)
   Due ends ms -> Due ends (M.insert x (Outcome done1 1) ms)

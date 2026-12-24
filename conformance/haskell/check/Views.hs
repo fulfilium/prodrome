@@ -50,7 +50,7 @@ entryRow = row "Row" $ do
   pure (x, \name e ->
     let place = name <> ", " <> x <> ": " in concat
       [ expect (place <> "state") [state] [(kindOf b, since b) | b <- outcome e]
-      , expect (place <> "claimed") [claimed] (maybe [""] (map (wordOf . kindOf)) (claim e))
+      , expect (place <> "claimed") claimed (maybe "" claimedAs (claim e))
       , case (number, value e) of
           (None, Unlinked _) -> holds (place <> "value") True
           (Str "absent", Reads v _) -> near (place <> "value") Nothing v
@@ -61,11 +61,6 @@ entryRow = row "Row" $ do
       , expect (place <> "content") (maybe [] pure record) (content e)
       , expect (place <> "spec") spec (function e)
       , expect (place <> "stream") names (stream e) ])
-
--- | A row writes no word for a claim that the todo is open, so its @claimed@
--- does not tell that claim from no claim.
-wordOf :: Text -> Text
-wordOf kind = if kind == "open" then "" else kind
 
 since :: Binding -> Text
 since = \case

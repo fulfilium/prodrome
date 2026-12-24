@@ -31,7 +31,7 @@ executable prodrome-conformance
   hs-source-dirs: src, check
   main-is:        Main.hs
   other-modules:  Bodies, Body, Book, Chain, Changes, Context, Dag, Dags,
-                  Declared, Declareds, Definition, Ed25519, Env, Event, Explain,
+                  Deadlines, Declared, Declareds, Definition, Ed25519, Env, Event, Explain,
                   Findings, Flow, Fold, Folds, Form, Goals, Hashes, Husk, Husks, Join,
                   Json, Link, Links, Literal, Meaning, Object, Plan, Series,
                   Standing, Store, Term, Terms, Todo, Union, Vector, Verify,

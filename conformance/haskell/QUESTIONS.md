@@ -21,19 +21,3 @@ run for the comparison after the choice was made.
     of `Gate`s of constants, is. This program asks the normal form both
     questions. The vectors show it for the knots of a sampled series, and hold no
     term for which the two readings disagree on "sampled".
-
-## Section 7.6, plans and prices
-
-39. **The course of a todo with a deadline.** An open todo "has its function as
-    its course", and law 154 gives a decay a course that can be missed. The text
-    does not say which function is such a decay. This program takes a function
-    that is a `Decay` as it is stored. The command line takes a linked term that
-    is a `Decay` (`DIFFERENCES.md`, entry 9). The text does not state either
-    rule, because under both of them a deadline that was revised once is never
-    missed: its function is a `Piecewise`. The rule to state is probably that the
-    spec in force is a `Decay`, and neither program has it.
-49. **A miss over a reading of `∅`.** A todo that raises itself is missed at 1, and
-    `Least(∅, 1)` is 1. So a todo that states nothing reads 1 after its deadline,
-    and a group over it rises because the deadline was missed. Both programs do
-    this, and it follows from the text. The question stays, because a miss that
-    reads as a success is probably not what the author intended.
