@@ -186,6 +186,25 @@ fn the_dating_finding() {
 }
 
 #[test]
+fn a_missing_parent_hides_no_date() {
+    let root = scratch("dating-broken");
+    let genesis = write(&root, &created(None, "bob", 5));
+    let behind = write(&root, &created(Some(&genesis), "triage", 3));
+    let absent = "0".repeat(64);
+    write(&root, &created(Some(&absent), "bob", 7));
+    assert_eq!(
+        findings(&root),
+        vec![
+            format!("chain broke at {absent}: missing object {absent}"),
+            format!(
+                "untrusted event {behind} is dated 2026-09-03T12:00:00, behind its predecessor \
+                 (2026-09-05T12:00:00)"
+            ),
+        ]
+    );
+}
+
+#[test]
 fn the_unreadable_directory_findings() {
     let root = scratch("io");
     fs::remove_dir_all(root.join("objects")).expect("rmdir");
