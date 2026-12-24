@@ -158,7 +158,7 @@ minutes. The package is not a flake check, and no CI job builds it.
 
 The WebAssembly modules do not export the same functions:
 
-- `prodrome-wasm` exports 22 functions and two classes (`Todos` and
+- `prodrome-wasm` exports 19 functions and two classes (`Todos` and
   `Declared`), so it does much more than the Haskell modules.
 - The Haskell module `todos` exports one function: from the prints of a store
   and an instant, the todos with their values.
