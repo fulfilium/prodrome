@@ -16,7 +16,7 @@ use prodrome::fpl::{self, Instant, Library, Prodrome, Standing, Stores};
 use prodrome::group::{Edge, Group, Referent};
 use prodrome::groups::{Located, Moves, Plan};
 use prodrome::policy::Untrusted;
-use prodrome::reference::Todo as Payload;
+use prodrome::reference::{mk_authored, mk_subtodo, Todo as Payload};
 use prodrome::schedule::Schedule;
 use prodrome::term::{Closed, KernelF, Term};
 use prodrome::view::{entries_with, stores_with, Entry};
@@ -562,8 +562,7 @@ fn a_todo_revised_to_a_recur_recurs() {
 
 /// Law 277: a todo that reads a missed todo by a `Ref` is missed with it, also
 /// where a loop begins after the deadline. A todo that reads a `Recur` by a
-/// `Ref` is not missed, and neither is a todo with sub-todos, whose function is
-/// an `OffsetBy` over them.
+/// `Ref` is not missed, and neither is a todo that reads an `OffsetBy`.
 #[test]
 fn a_reference_has_the_deadline_of_the_term_it_reads() {
     let recurs = ok(fpl::mk_recur(
@@ -590,4 +589,37 @@ fn a_reference_has_the_deadline_of_the_term_it_reads() {
     );
     let over = ok(fpl::mk_offset_by(decay(-1), flat(0.4)));
     assert_ne!(read(over).price(&alpha), Some(1.0));
+}
+
+/// Law 277: a todo with sub-todos has no deadline, because its function is an
+/// `OffsetBy` over them. The same todo without them is missed.
+#[test]
+fn a_todo_with_sub_todos_has_no_deadline() {
+    let price = |items: &[&str]| {
+        let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
+        let subtodos = items
+            .iter()
+            .map(|item| mk_subtodo(*item, false).expect("valid"));
+        let alpha = mk_authored(
+            "alpha",
+            at.clone(),
+            "ada",
+            "todo",
+            at,
+            "Write the docs",
+            Some(decay(-1)),
+            vec![],
+            "",
+            "",
+            "",
+            None,
+            subtodos.collect(),
+            vec![],
+            "",
+        )
+        .expect("valid");
+        plan_of(vec![alpha], &["alpha"]).price(&located("alpha"))
+    };
+    assert_eq!(price(&[]), Some(1.0));
+    assert!(price(&["Write the summary"]).is_some_and(|price| price < 1.0));
 }
