@@ -12,7 +12,7 @@ module Link
   ) where
 
 import Data.Foldable (fold, toList)
-import Data.List (nub, sort)
+import Data.List (nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust)
@@ -22,6 +22,7 @@ import Data.Text (Text)
 import Body (Bodies, expand)
 import Chain
 import Env
+import Flow
 import Form (form, printed)
 import Fold (Entity)
 import Literal
@@ -128,25 +129,29 @@ steps stores home s t = [e | (r, target) <- targets stores home (Just s) t, e <-
   Lacked l -> [Left l]
   Failed _ -> []]
 
+-- | What the function of a node reads: at the instant, or at any instant where
+-- the step to the node moves it.
+onward :: Stores -> Time -> Step -> [(How, Target)]
+onward stores s (Step y r) = targets stores (fst y) (if r == Moved then Nothing else Just s) (functionOf stores y)
+
 -- | The path of one loop through a node: the walk to where it first returns.
 loopPath :: Stores -> Node -> Time -> Maybe [Step]
 loopPath stores x s = either Just (const Nothing) (visit [] S.empty (Step x SameInstant))
   where
-    visit chain seen (Step y r) = go seen
-      [Step z r' | (r', Held z) <- targets stores (fst y) (if r == Moved then Nothing else Just s) (functionOf stores y)]
+    visit chain seen step = go seen [Step z r | (r, Held z) <- onward stores s step]
       where
         go seen' [] = Right seen'
-        go seen' (step : rest)
-          | to step == x = Left (reverse (step : chain))
-          | S.member step seen' = go seen' rest
-          | otherwise = visit (step : chain) (S.insert step seen') step >>= (`go` rest)
+        go seen' (next : rest)
+          | to next == x = Left (reverse (next : chain))
+          | S.member next seen' = go seen' rest
+          | otherwise = visit (next : chain) (S.insert next seen') next >>= (`go` rest)
 
 -- | Every leaf that the walk of a node meets and that is no node. The walk
 -- does not enter, at the same instant, a node that is on a loop there.
 met :: Stores -> Node -> Time -> [Target]
 met stores x s = snd (visit S.empty (Step x SameInstant))
   where
-    visit seen (Step y r) = foldl next (seen, []) (targets stores (fst y) (if r == Moved then Nothing else Just s) (functionOf stores y))
+    visit seen step = foldl next (seen, []) (onward stores s step)
     next (seen, found) = \case
       (r, Held z) | S.member step seen || r == SameInstant && isJust (loopPath stores z s) -> (seen, found)
                   | otherwise -> (found ++) <$> visit (S.insert step seen) step
@@ -165,7 +170,7 @@ caseAt :: Stores -> Node -> Time -> Case
 caseAt stores x s
   | isJust (loopPath stores x s) = OfLoop
   | null unheld && null failed = OfTerm
-  | otherwise = OfMissing (sort (nub unheld)) (nub failed)
+  | otherwise = OfMissing (distinct unheld) (nub failed)
   where
     leaves = met stores x s
     unheld = [y | Unheld y <- leaves]
@@ -183,8 +188,10 @@ link stores x = linkOver stores x always
 -- | The link of a term that is no node's function. No reference names the empty
 -- id, so the term is the function of a node that nothing reads.
 linkTerm :: Stores -> Name -> Expanded -> Linked
-linkTerm stores g t = link stores { prodromes = M.insertWith (\_ p -> p { functions = M.insert "" t (functions p) }) g alone (prodromes stores) } (g, "")
-  where alone = Prodrome (M.singleton "" t) nothingBound
+linkTerm stores g t = link stores { prodromes = M.insertWith (const more) g alone (prodromes stores) } (g, "")
+  where
+    more p = p { functions = M.insert "" t (functions p) }
+    alone = Prodrome (M.singleton "" t) nothingBound
 
 -- | The link of a node over a stretch. The walk is the same between two knots
 -- of the functions that it reaches, so one instant answers for each part.
@@ -216,8 +223,8 @@ someInstant = \case (Just lo, _) -> lo; (_, Just hi) -> hi - 1; _ -> 0
 
 -- | The knots of every function that a node reaches.
 knots :: Stores -> Node -> [Time]
-knots stores x = S.toAscList (S.unions [cata inside (functionOf stores y) | y <- reached stores x])
-  where inside = \case { l@(Is (Piecewise _ ps)) -> S.fromList ((.at) <$> toList ps) <> fold l; l -> fold l }
+knots stores x = reached stores x & concatMap (functionOf stores &. cata inside) & distinct
+  where inside = \case { l@(Is (Piecewise _ ps)) -> ((.at) <$> toList ps) <> fold l; l -> fold l }
 
 -- | A node and every node that some piece of its function reaches.
 reached :: Stores -> Node -> [Node]
@@ -225,8 +232,10 @@ reached stores x = go [x] [x]
   where
     go seen = \case
       [] -> reverse seen
-      y : rest -> let new = nub [z | (_, Held z) <- targets stores (fst y) Nothing (functionOf stores y), z `notElem` seen]
-                   in go (reverse new ++ seen) (rest ++ new)
+      y : rest -> go (reverse new ++ seen) (rest ++ new)
+        where
+          new = nub [z | (_, Held z) <- everywhere, z `notElem` seen]
+          everywhere = targets stores (fst y) Nothing (functionOf stores y)
 
 -- | A function over a stretch, with each reference replaced by the term of its
 -- target: over the same stretch, or over all of time where the read is moved.

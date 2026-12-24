@@ -19,7 +19,7 @@ use prodrome::schema::Schema;
 use prodrome::store::Sender;
 use prodrome::store::{sync, MemoryStore, Replica};
 use prodrome::tags::alias::{self, Alias, AliasEvent, AliasVocabulary};
-use prodrome::tags::membership::{self, MembershipEvent, MembershipVocabulary};
+use prodrome::tags::membership::{self, MembershipEvent, MembershipVocabulary, Presence};
 use prodrome::tags::set::{Disagreement, TagSet};
 use prodrome::tags::Tagging;
 use proptest::prelude::*;
@@ -345,6 +345,28 @@ proptest! {
         c.take(a);
         for device in [a, b, c] {
             prop_assert_eq!(&device.read(), &left, "converged");
+        }
+    }
+
+    /// The writers of a pair are the actors of its frontier's adds, or of
+    /// its removals where the frontier holds no add.
+    #[test]
+    fn the_writers_are_those_of_the_frontier_s_presence(script in steps(3)) {
+        let mut devices = devices(3);
+        run(&mut devices, &script);
+        let device = union(&devices.iter().collect::<Vec<_>>());
+        let writers = membership::writers(&prodrome(&device.memberships));
+        for (pair, stream) in &prodrome(&device.memberships) {
+            let on = frontier(stream)
+                .iter()
+                .any(|stamp| canonical(&*stamp.event).starts_with("Added("));
+            let by: BTreeSet<Actor> = frontier(stream)
+                .iter()
+                .filter(|stamp| canonical(&*stamp.event).starts_with("Added(") == on)
+                .map(|stamp| stamp.event.actor().clone())
+                .collect();
+            let presence = if on { Presence::On } else { Presence::Off };
+            prop_assert_eq!(&writers[pair], &(presence, by));
         }
     }
 

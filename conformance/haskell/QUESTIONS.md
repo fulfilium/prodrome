@@ -15,6 +15,16 @@ run for the comparison after the choice was made.
     piece could be `Absent`, or there could be no piece. This program takes
     `Absent` (`DIFFERENCES.md`, entry 1).
 
+## Section 7, terms
+
+52. **A series that is sampled.** Section 7 says that the breakpoints are those
+    of the normal form. It does not say whether the normal form or the term
+    decides that a series is sampled. The two differ: a `Gate` of a `Piecewise`
+    of constants is not in the exact fragment, and its normal form, a `Piecewise`
+    of `Gate`s of constants, is. This program asks the normal form both
+    questions. The vectors show it for the knots of a sampled series, and hold no
+    term for which the two readings disagree on "sampled".
+
 ## Section 7.6, plans and prices
 
 39. **The course of a todo with a deadline.** An open todo "has its function as
