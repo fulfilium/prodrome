@@ -52,7 +52,7 @@ todos = Schema
   { events = event, entity = (.todo), stamped = \e -> (e.at, e.actor)
   , asks = over @Writes claims . (.payload)
   , writing = \e -> toList (over @Writes other e.payload) ++ [State | isJust (stateOf e)] ++ [Spec | isJust (specOf e)]
-  , order = const Discrete
+  , order = const discrete
   , called = T.toLower . T.pack . show, cites = const [] }
 
 stateOf :: Event -> Maybe Binding

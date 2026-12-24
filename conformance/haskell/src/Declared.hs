@@ -168,9 +168,9 @@ declared d = Fold.Schema
   , asks = const True
   , writing = \e -> [r | r <- d.registers, constructorOf e `elem` map (.event) r.writes]
   , order = \r -> let atMost a b = ranked r.order (valueOf r a) (valueOf r b) in case r.order of
-      Discrete -> Fold.Discrete
+      Discrete -> discrete
       _ | r.inflationary -> Fold.Inflationary atMost
-        | otherwise -> Fold.Ordered atMost
+        | otherwise -> Fold.Latest atMost
   , called = (.name)
   , cites = \e -> [ (f.name, n, cited) | k <- d.events, k.name == constructorOf e, f <- k.fields
                   , Reference (LeftOut (Just n)) <- [innermost f.type'], Str cited <- leaves (valueAt f.name e) ]

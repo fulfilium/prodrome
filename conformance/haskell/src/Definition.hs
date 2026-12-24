@@ -25,7 +25,7 @@ definitions = Schema
   { events = only "Defined" (Defined <$> field "name" word name <*> field "at" instant at <*> field "actor" actorName actor
       <*> field "body" bodyForm body <*> field "note" text note)
   , entity = name, stamped = \d -> (at d, actor d), asks = const True
-  , writing = const [()], order = const Discrete, called = const "definition", cites = const [] }
+  , writing = const [()], order = const discrete, called = const "definition", cites = const [] }
 
 -- | A word never has the form of a hash, because a call names a body by its
 -- hash.
