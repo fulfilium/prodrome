@@ -20,7 +20,8 @@ on a rule, cite the rule by its number.
 `SPEC.md` is the contract. Its section 9 lists the laws by number. A change
 of what a program can observe (a value, a stored byte, a result of `verify`)
 needs a change of `SPEC.md`, a law with a property test or a vector in
-`conformance/`, and an entry in `CHANGELOG.md`.
+`conformance/`, and an entry in the pull request's file in `changelog.d/`.
+Only a release changes `CHANGELOG.md`.
 
 ## Review as a panel
 

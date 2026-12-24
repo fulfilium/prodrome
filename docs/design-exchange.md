@@ -1,0 +1,411 @@
+# Design: the exchange of two holders of one store
+
+This note is stage 3 of [`design-two-owners.md`](design-two-owners.md). It
+describes the part of the `dag` crate with which two programs that hold one
+store tell each other what they lack. For what is implemented, see `SPEC.md`
+section 3, "An exchange", and the laws of section 9 that it names.
+
+Three terms from the SPEC are used throughout. A *store* is a set of objects,
+closed under parents: when it holds an object, it holds what the object rests
+on. A *tip* is an object that no other object of the set rests on. A *husk* is
+an object whose keeper erased its sealed content. A *sendable* object is whole
+and rests only on whole objects.
+
+## What it means
+
+Take two holders, `mine` and `theirs`. The aim of an exchange is that each one
+holds the union of the two sets. So the exchange of objects is a join of sets,
+and `Dag::grow` is that join. It needs nothing that is about an exchange: any
+text may come from anywhere, in any order, many times.
+
+What is left is knowledge. To send only what the other lacks, a holder must
+know what the other holds. It knows this only from what the other said. So the
+library needs one value for each other holder:
+
+- the last thing that the other said it holds;
+- everything that the other ever said it holds.
+
+That value does not contain the objects that we hold. They are an argument.
+One set of objects can then serve many others, as a server does, and the two
+values can change in any order.
+
+A list of names denotes the set of the objects that the names are or rest on.
+We write `↓names` for it. A name that the reader does not hold adds nothing to
+what the reader can use.
+
+### A report
+
+A *report* is what a holder says about sets. It has two lists of names:
+
+| Field | What it denotes |
+|---|---|
+| `both` | The objects that the writer knows both hold: `mine ∩ ↓(the last report of the reader)`. |
+| `more` | Other names whose objects the writer holds: the tips of its set, and the tips of the objects in this letter. |
+
+The writer holds `↓(both ∪ more)`. We call it what the report *holds*.
+
+Why the tips of the set are not enough: let both hold `c`, let ada add objects
+over `c`, and let bo add others. Each tip is a name that the other does not
+hold. Neither can read the report of the other, so each one sends its whole set
+again. When a letter has a limit, each one sends the first few objects of `c`
+again, and they do this for ever. The same occurs when a tip rests on a husk
+that the other never received. With `both` and the tips of what the letter
+itself carries, each letter names something that its reader can find. The part
+that the two know they share then grows with each letter.
+
+### What is owed
+
+`tell` is a function of what I hold and of what the other last said. It gives
+the letter that I owe, or none. It has no clock, counter or list of sent
+letters.
+
+- If I have heard nothing, I owe a letter. It says what I hold.
+- If the other's report names objects and has an empty `both`, it is the first
+  letter of its writer, who has not heard me. I owe a letter.
+- If the other's `both` covers what I can send and what I know both hold, and I
+  hold each object that it names, then the other knows all that I could tell
+  it. I owe nothing.
+- Otherwise I owe a letter: my report, and the objects that I can send and that
+  the other's report does not cover, in causal order, up to the limit.
+
+The second rule is needed because a program that starts again leaves out the
+objects that an earlier run saw reported. If I lost my store in the meantime, I
+must say so, or neither of us sends anything. The third rule asks whether I
+hold what `both` names for the same reason.
+
+Two holders that hold nothing end after one letter: the first sends an empty
+report, and the second has nothing to tell.
+
+`both` answers "did my objects arrive?". The writer does not need to remember
+what it sent, because the other says it.
+
+Each letter is a report, a request and an answer. A letter that is lost leaves
+the same letter owed. The holder that writes the last letter still owes
+it until it hears again. It cannot be otherwise: over a transport that loses
+letters, no holder can know that its last letter arrived.
+
+### When a program sends
+
+The library says what a letter holds, and the program says when it goes. The
+program keeps two rules:
+
+1. When the transport connects, it sends `letter`, owed or not. After it hears
+   or writes, it sends what `tell` gives.
+2. An answer that is equal to the last letter that it sent is not sent as an
+   answer. It waits for the clock of the program.
+
+The second rule makes the answers end where a reader refuses objects. Let each
+of two programs refuse an object of the other. Each then owes the other the
+same letter for ever, and each letter that arrives would cause the next. An
+equal letter tells the other nothing that the last one did not. It is of use
+only where the last one was lost, and a clock decides that. To sign one report
+twice gives the same signature, so a program can compare the texts that it
+sends.
+
+The five questions decide where the second rule lives. (1) The last letter that
+a program sent is a fact about its transport, and not about what the other
+holds. (2) A program already has the text, because it sends it. (3) `tell`
+stays a function of my set and of the last report, which law 269 needs. (4) A
+program that forgets the rule sends too many letters, and loses no object. (5)
+A value in the library would remove one field and one comparison from the
+example of the guide. It would add a call that changes a `Peer` beside `tell`,
+which does not. So the rule is a sentence in the guide and three lines of its
+example.
+
+### Which laws come free
+
+The set of objects is a join-semilattice: its join is commutative, associative
+and idempotent. The set of the names ever said is another. So loss, repeats and
+order change neither, once each letter arrived.
+
+What the other lacks is a residual: `sendable(mine) \ ↓said`. It is antitone in
+what the other said. A report that says less than the other holds makes me send
+too much, and never too little.
+
+The last report is the one value that is not a join. It must be able to shrink:
+when the other loses its store, its next report says less, and it gets the
+objects again. A report replaces the one before it. If an old report arrives
+late, I send objects again, or I wait until the next report. While both keep
+their stores, the next report of the other comes, because my own report shows
+the other that I lack something or that I am behind. After a loss it can stay
+away until the transport connects again: see "An old letter that hides a loss".
+
+## The types
+
+```rust
+/// What one holder says about what it holds.
+pub struct Report { pub both: BTreeSet<Hash>, pub more: BTreeSet<Hash> }
+
+/// A report, and the objects that its reader lacks, each as its text.
+pub struct Letter<R = Report> { pub report: R, pub prints: Vec<String> }
+
+/// What one other holder said.
+pub struct Peer { last: Last, reached: BTreeSet<Hash> }
+enum Last { Unheard, Said(Report) }
+
+impl Peer {
+    pub fn new(reached: impl IntoIterator<Item = Hash>) -> Peer;
+    pub fn tell(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Option<Letter>, _>;
+    pub fn letter(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Letter, _>;
+    pub fn hear(&mut self, report: Report) -> BTreeSet<Hash>;   // the names that are new
+    pub fn reached(&self, mine: &Dag<E>) -> Result<Reach, _>;
+}
+impl Extend<Hash> for Peer { … }   // names that another run of the program heard
+```
+
+`letter` is the letter as it stands, and `tell` is that letter where it is owed.
+A program that wrote a new object can take `letter` and keep only the new print
+in it: the report stays true.
+
+`tell` takes a function that gives the text of an object. A program must not
+print an object again that it read (law 209), because the reader of a schema
+may keep less than the text holds. `Dag::print` is that function where the
+reader keeps everything, and a store's `kept` is one for every schema.
+
+The limit counts the bytes of the texts. A letter that has something to send
+carries at least one object, so an object larger than the limit still arrives.
+The limit does not count the report. A transport with a largest message needs
+room for both.
+
+`new` takes the names that the other said before the program started. A program
+that keeps them shows "arrived" at once, and its first letter leaves out what
+they cover. They are a guess about today, and the first report replaces it.
+
+## Who may say what another holds
+
+Only that holder. In the first instance below, a third program can also write
+to the transport. The texts of objects need no trust: each has the name of its
+content, and its author signs it. A false *report* does harm: a holder that
+believes it does not send what the other lacks, and shows "arrived" for an
+object that did not arrive.
+
+So a report can be signed. `Letter::sign` signs the report of a whole letter.
+The `SignedReport` states the key of its writer, keeps its report private, and
+gives it only through `open(reader)`, which answers the key that signed and the
+report. The program has one `Peer` for each key that it knows, and gives the
+report to that one. A program that receives a letter with a false signature
+gives the texts to its set and gives nothing to a `Peer`.
+
+The signature covers the key of the reader, because `both` is a statement about
+one reader. Let three programs read one line. If bo hears ada's answer to a
+third program, its `both` is not about bo, so bo owes ada a letter. Each of the
+three then answers a letter that was not for it, and they do not end. With the
+binding, bo ignores that report, and the objects of the letter still join.
+
+A program can answer a writer that it does not know. It hears the report with a
+new `Peer`, tells once, and drops the `Peer`. It believes nothing about the
+other person from it.
+
+The signature is over the word `prodrome report `, the key of the reader and the
+text of the report. The signature of an object is over `prodrome object ` and
+its name. No text begins with both words, so no signature serves as the other. The
+same function signs bytes of the application, under the word `prodrome bytes `.
+
+A signed report has no protection against a repeat: a third program can send an
+old one again. This is the case of an old report above, and it heals.
+
+## Three users of one type
+
+| | Two people | A page and its server | Two clones |
+|---|---|---|---|
+| What one side holds | The set on a device | The page: its copy. The server: the store of record | A store |
+| Its `Peer`s | One: the other person | The page has one. The server has one for each page | One for each other clone |
+| Transport | Loses, repeats, reorders, and a third can write | Loses. The connection says who writes | A file system or git |
+| Report | Signed | Not signed | Not signed |
+| Limit | The size of one message, less the report | The size of one request, less the report | None |
+| "Settled" | The object is in `reached` | The object is in `reached` | The two sets are equal |
+
+**Two people.** The type was derived from an application of this kind, which
+wrote the exchange by hand. It fits. The rule for what is owed corrects a fault
+that the hand-written one has: when an answer is lost and the other sends its
+objects again, that program does not answer, because no object was new to it.
+
+**A page and its server.** Settled means "under the server's heads". The heads
+are a report by the server, so the settled objects are `reached`, and what the
+page has not sent is what the server lacks. One fact is missing: a server can
+*refuse* an object, by its own rule, and the page shows the reason. A refusal is
+no statement about what a holder has. It stays where it is, in `Dag::refuse`,
+and the transport carries it. A page takes a refused object out of what it
+offers. Otherwise each letter carries it, and refused objects that fill the
+limit stop the objects after them.
+
+**Two clones.** `prodrome sync` and `prodrome adopt` read both stores directly,
+or git moves the files. This is the exchange with no limit and with a
+transport that never fails: each side reads the other's set itself, so no report
+is needed. A `Peer` between the two gives the same union, and a test checks it.
+We do not change these verbs, because a letter adds nothing to a direct read.
+
+## A text from a stranger is parsed once
+
+`dag::read_text(schema, text)` gives the name of a text and either the object or
+the reason that it is none. It computes the name, so no caller hashes a text and
+no text comes with a claimed name. It refuses a text that is not the one
+canonical form of its object. Such a text would give one object two names, and
+its writer's signature covers only one of them.
+
+`Dag::from_texts` builds a set from texts through the same function, and the
+page's stranger constructors use it. So a page and a Rust program agree on
+which texts are objects.
+
+A keeper's own files are not a stranger's texts. A store can hold an old file in
+a form that is not canonical. `verify` reports it, and the store still reads.
+
+## A proof that grows
+
+`Proof` states which objects a registered key signed. A program that adds one
+message made the proof of all messages again.
+
+A proof is a fold over the set, and the facts that it needs only grow: which
+signatures verify, which key objects count, and which objects each revocation
+rests on. What an object rests on never changes. So the proof of the union
+follows from the proof of a part and the objects that joined:
+
+`proof(S).grow(S ∪ T, T) = proof(S ∪ T)`
+
+The objects to decide again are few: each new object, the object of each new
+signature, and, when a key object starts to count, each object that the key
+signed. The proof keeps these facts, and so it can grow in any order. `Proof::of` is the empty proof grown by the whole set, so there is one
+function that decides, and no cache. The names in `T` come from
+`Dag::grow`, which answers the objects that joined. A set that loses objects, or
+in which an object becomes a husk, needs a new proof.
+
+## Five questions for each concept
+
+**`Peer`.** (1) What one other holder said. (2) The set does not hold it: it is
+about another set. (3) `hear` is a join on `reached` and a replacement on the
+last report. `tell` is a function of both and of my set. (4) A program cannot
+keep a wrong "sent" list, because there is none. (5) The hand-written exchange
+of an application, and its rule for when to answer.
+
+**`Report`, with `both`.** (1) Two sets that its writer states. (2) `both`
+follows from my set and the last report. It must be in the report because the
+reader has neither. (3) `both ⊆ holds`, so the type stores the difference. (4)
+Two lists that overlap denote the same as two that do not, so no list from
+outside is invalid. (5) The answer to each letter that had something new, and
+the names of all unsendable objects in each letter.
+
+**`SignedReport`.** (1) A statement with its author. (2) An object's signature
+does not serve: a report is no object, and it must not be stored. (3) A
+signature for one word, reader or report verifies for no other. (4) The report
+is private until `open` checked it. (5) The second signature form that an
+application made for itself.
+
+**`read_text`.** (1) A partial function from a text to an object, with a total
+name. (2) The name is in the text. (3) It answers an object exactly when the
+text is the object's print. (4) No row has a claimed name. (5) The hash that
+each caller computed.
+
+**`Proof::grow`.** (1) The proof of the union. (2) `Dag::grow` already answers
+what joined. (3) The equation above, in every order. (4) `taken` is the answer
+of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
+
+## How each of these people would look at it
+
+- **Conal Elliott** asks what a letter means apart from when it is sent. It
+  means its report and its objects, and each is a set.
+- **Edward Kmett** asks which laws are free: those of the two joins, and the
+  antitone residual. Only the last report needs its own law.
+- **Alexis King** asks where a text becomes an object: in `read_text`, once. A
+  report that nobody checked has another type than one that was checked.
+- **Mark Miller** asks who may say what the other holds: the other, to this
+  reader. The program holds the other's key as a value.
+- **Leslie Lamport** asks what is true after any order of events. What I hold
+  and what was reached are the unions of what arrived. When letters arrive
+  again, both hold the same sendable part, and the exchange ends.
+- **Martin Kleppmann** asks what two devices see after a time apart. Each sends
+  what the other lacks from the last report that it heard, and one answer
+  corrects a report that is too old.
+- **The Pijul and git maintainers** ask that no stored byte changes. None does.
+  Git's protocol also sends "have" lines that the other side answers with those
+  it shares. `both` is that answer.
+- **Justin Le** asks that the parts compose. `Peer` does not know signatures,
+  and `SignedReport` does not know objects.
+- **The Rust maintainers** ask for the smallest interface. `tell` borrows, and
+  `hear` returns only what a program must keep.
+
+## The laws
+
+SPEC section 9 states them, with the test of each:
+
+- **269.** After any loss, repeat and order, and whatever each holder refuses,
+  the answers end once the transport connects and letters arrive again. Each
+  then holds all that it takes of the sendable part of the other. This holds for
+  any limit where nobody refuses, and otherwise for a limit with room for the
+  refused objects and what rests on them.
+- **270.** Two that hold the same whole set end after at most two letters.
+- **271.** What is reached only grows. It does not depend on whether a report or
+  the objects that it names came first. To hear a letter twice is to hear it
+  once.
+- **272.** The last report can shrink. When the other lost its store, it gets
+  again what it lacks.
+- **273.** A signed report opens for its reader alone and names its writer. So a
+  report by a third writer changes nothing that is known of the other.
+- **274.** A stranger's text is an object only in its canonical form, and the
+  page and Rust agree.
+- **275.** A signature under one word verifies under no other.
+- **276.** The proof of a set grown is the proof of the whole set.
+
+### An old letter that hides a loss
+
+The runs of law 269 found this case. Ada holds an object, and bo has said that
+bo holds it. Bo loses the store. Then an old letter arrives, which ada wrote
+when ada held nothing. Bo now holds nothing, and hears that ada holds nothing,
+so bo owes nothing. Ada still has bo's report from before the loss, so ada owes
+nothing. Both are silent.
+
+No function of the set and the letters can tell this from two empty holders
+that are done, because bo has the same set and has heard the same letter in
+both cases. A name for each run of a program would tell them apart, but each
+report would then need two more fields, and each program a source of names.
+The first rule of "When a program sends" ends the silence instead. A program
+that lost its store has started again, so its transport connects, and it sends
+its letter. If the old letter arrives after that, the next connection of either
+program ends the silence.
+
+## What it does not do
+
+- It does not tell the other that an object was refused. The writer offers the
+  object again in each letter, with all that rests on it. The answers end, by
+  the second rule of "When a program sends". But where these prints fill the
+  limit, the objects after them do not go. The runs of law 269 found this at
+  once with a limit of one print and a reader that refuses one object. A program
+  whose reader refuses objects tells its writer so by its own means, and the
+  writer removes them from what it offers. Two programs with different schemas
+  can be in this state.
+- It does not limit the names in a report. A report has one name for each tip.
+  Take a history in which each change is signed. If each next change rests only
+  on the change before it, each signature stays a tip. We measured a letter
+  with no print: 68,048 bytes at 1,000 signed changes and 680,048 at 10,000. If
+  each next change rests on the signature, the letter has 117 bytes at both. A
+  store's `append` rests a change on all tips. So a long report lasts only until
+  the next write that rests on the tips. A snapshot (stage 2 of the other note)
+  also makes it short.
+- It keeps no index, so each call of `tell` walks the whole set, and its time
+  grows with the set. On a small ARM machine with two cores, in a release build,
+  a `tell` that owes nothing takes 2.5 ms at 2,001 generated objects and 41 ms
+  at 20,001. With one new object it takes 4 ms and 65 ms. This serves two people,
+  and a server that calls it once for each page that it answers.
+- It does not resend by itself, and it does not know whether the other is there.
+
+## What replacing a hand-written exchange showed
+
+An application had written its exchange by hand, in Rust. We replaced it with
+this one in a copy of that program, and its 40 tests pass unchanged.
+
+| Lines of code, without comments and blank lines | Before | After |
+|---|---|---|
+| The file that holds the conversation | 331 | 314 |
+| Of these, the nine functions that exchange | 97 | 77 |
+| The file that holds the form of a letter | 97 | 37 |
+
+The two files together are 77 lines shorter, of 428. What went is the part with
+rules that are easy to get wrong: the function that computed what the other
+lacks, the check of each text and its name, the signature of a report and its
+form as text, and the cost of a new proof for each letter. The rest of the first
+file is about a conversation, and an exchange does not make it shorter. The
+function that hears letters grew from 28 lines to 32: it answers each writer
+from what that writer said, where it had one answer for all.
+
+The replacement also changed this design. The function `letter` beside `tell`,
+the signature on a whole letter, and the key inside the signed report came from
+the lines that the program still had to write without them.

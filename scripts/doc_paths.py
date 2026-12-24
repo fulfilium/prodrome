@@ -43,6 +43,8 @@ UNTRACKED = {
     "roadmap/.lock",
     "root/.lock",
     "index.json",
+    # Empty after a release, and git tracks no empty directory.
+    "changelog.d/",
     "target/",
     "result/web/",
     "result/nodejs/",

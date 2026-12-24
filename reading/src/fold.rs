@@ -98,9 +98,9 @@ pub fn content<P: Payload>(
 ///
 /// The function has a piece at every instant at which one of the entity's
 /// registers was written. The term of each piece is `Least` over the terms
-/// of [`History::moment`] at that instant. The head extends to −∞ and is the
-/// price of each register's earliest writes. An entity whose earliest writes
-/// have no price has no function.
+/// of [`History::moment`] at that instant, or `Absent` where there are none.
+/// The head extends to −∞ and is the price of each register's earliest
+/// writes. An entity whose earliest writes have no price has no function.
 ///
 /// # Errors
 ///
@@ -169,7 +169,7 @@ fn function<E: History>(
         .filter(|stamp| stamp.event.writes().next().is_some())
         .collect();
     let first = earliest(&written);
-    let Some(head) = least(E::moment(&E::Registers::default(), &first, None)?)? else {
+    let Some(head) = least(E::moment(&E::Registers::default(), &first)?)? else {
         return Ok(None);
     };
     // A piece at each write; a tending writes no register. A write to an
@@ -182,8 +182,8 @@ fn function<E: History>(
     let mut pieces = BTreeMap::new();
     for (m, now) in readings(stream, Some(at), policy).into_parts().1 {
         if moments.contains(&m) {
-            let term = least(E::moment(&now, &first, Some(&head))?)?;
-            pieces.insert(m, term.unwrap_or_else(|| head.clone()));
+            let term = least(E::moment(&now, &first)?)?;
+            pieces.insert(m, term.unwrap_or_else(fpl::mk_absent));
         }
     }
     Ok(Some(fpl::piecewise(Schedule::of(head, pieces))))

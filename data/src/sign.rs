@@ -4,6 +4,7 @@
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 
 use crate::event::{field, hashes, hashes_value, lower_hex, sorted_distinct, Actor, Hash};
+use crate::literal::codec::Literal;
 use crate::literal::{Call, ProdromeError, Value};
 use crate::payload::string_field;
 
@@ -29,6 +30,29 @@ impl PublicKey {
                     "a public key must be 64 lowercase hex encoding an Ed25519 point, got {text:?}"
                 ))
             })
+    }
+
+    /// Whether `signature` is a signature by this key of `bytes`, which
+    /// `Secret::sign_bytes` of the `dag` crate makes. A signature of an
+    /// object or of a report is none.
+    #[must_use]
+    pub fn verifies(&self, bytes: &[u8], signature: &Signature) -> bool {
+        self.verifies_said(&Said::Bytes(bytes), signature)
+    }
+
+    /// For this library's own code; no promise. Whether `signature` is a signature by this key
+    /// of `said`. The check is strict (SPEC §3), so that a forger cannot compute a second valid
+    /// encoding for one key and one message from the first.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn verifies_said(&self, said: &Said<'_>, signature: &Signature) -> bool {
+        let signature = bytes::<64>(signature.as_str())
+            .map(|bytes| ed25519_dalek::Signature::from_bytes(&bytes));
+        signature.is_some_and(|signature| {
+            self.verifying()
+                .verify_strict(&said.message(), &signature)
+                .is_ok()
+        })
     }
 
     fn verifying(&self) -> VerifyingKey {
@@ -82,12 +106,59 @@ pub fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// The signed bytes: `prodrome object ` and the object's name. The prefix keeps
-/// a key that signs objects from signing anything else by accident.
-fn message(object: &Hash) -> Vec<u8> {
-    let mut message = b"prodrome object ".to_vec();
-    message.extend_from_slice(object.to_hex().as_bytes());
-    message
+/// The literal of a public key is its text.
+impl Literal for PublicKey {
+    fn to_value(&self) -> Value {
+        Value::str(self.as_str())
+    }
+
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        PublicKey::new(String::from_value(value)?)
+    }
+}
+
+/// The literal of a signature is its text.
+impl Literal for Signature {
+    fn to_value(&self) -> Value {
+        Value::str(self.as_str())
+    }
+
+    fn from_value(value: Value) -> Result<Self, ProdromeError> {
+        Signature::new(String::from_value(value)?)
+    }
+}
+
+/// For this library's own code; no promise. What a key signs (SPEC §3). Each kind has its own
+/// word at the start of the signed bytes, and no word begins another, so a signature of one kind
+/// verifies as no other kind.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy)]
+pub enum Said<'s> {
+    /// The object of this name.
+    Object(&'s Hash),
+    /// A report for the holder of the key `reader`, by its print.
+    Report {
+        reader: &'s PublicKey,
+        print: &'s str,
+    },
+    /// Bytes of an application.
+    Bytes(&'s [u8]),
+}
+
+impl Said<'_> {
+    fn message(&self) -> Vec<u8> {
+        match self {
+            Said::Object(name) => [b"prodrome object ", name.to_hex().as_bytes()].concat(),
+            Said::Report { reader, print } => [
+                b"prodrome report ",
+                reader.as_str().as_bytes(),
+                b" ",
+                print.as_bytes(),
+            ]
+            .concat(),
+            Said::Bytes(bytes) => [b"prodrome bytes ", *bytes].concat(),
+        }
+    }
 }
 
 /// The detached signature by `key` of the object named `object` (SPEC §3).
@@ -99,19 +170,11 @@ pub struct Signed {
 }
 
 impl Signed {
-    /// Whether the signature verifies under its key over its object's name. The
-    /// check is strict (SPEC §3), so that a forger cannot compute a second valid
-    /// encoding for one key and one message from the first.
+    /// Whether the signature verifies under its key over its object's name.
     #[must_use]
     pub fn verifies(&self) -> bool {
-        let signature = bytes::<64>(self.signature.as_str())
-            .map(|bytes| ed25519_dalek::Signature::from_bytes(&bytes));
-        signature.is_some_and(|signature| {
-            self.key
-                .verifying()
-                .verify_strict(&message(&self.object), &signature)
-                .is_ok()
-        })
+        self.key
+            .verifies_said(&Said::Object(&self.object), &self.signature)
     }
 
     #[must_use]
@@ -224,12 +287,8 @@ pub fn public_of(secret: &SigningKey) -> PublicKey {
     PublicKey(hex(secret.verifying_key().as_bytes()))
 }
 
-/// For this library's own code; no promise. The signature by `secret` of the object `object`.
+/// For this library's own code; no promise. The signature by `secret` of `said`.
 #[doc(hidden)]
-pub fn signed_by(secret: &SigningKey, object: &Hash) -> Signed {
-    Signed {
-        object: *object,
-        key: public_of(secret),
-        signature: Signature(hex(&secret.sign(&message(object)).to_bytes())),
-    }
+pub fn signature_of(secret: &SigningKey, said: &Said<'_>) -> Signature {
+    Signature(hex(&secret.sign(&said.message()).to_bytes()))
 }

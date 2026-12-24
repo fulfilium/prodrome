@@ -24,7 +24,8 @@ pub use checks::Checks;
 /// A signing key of a device: a 32-byte seed that the host keeps where it
 /// decides, and never in an object.
 ///
-/// The `Debug` output shows only the public key.
+/// The `Debug` output shows only the public key. A clone is the same key.
+#[derive(Clone)]
 pub struct Secret(SigningKey);
 
 impl Secret {
@@ -53,7 +54,32 @@ impl Secret {
     /// name for which the DAG holds no such bytes.
     #[must_use]
     pub fn sign(&self, object: &Hash) -> Signed {
-        signed_by(&self.0, object)
+        Signed {
+            object: *object,
+            key: self.public(),
+            signature: signature_of(&self.0, &Said::Object(object)),
+        }
+    }
+
+    /// The signature by this key of `bytes`, which are no object. The
+    /// signed bytes begin with `prodrome bytes `, so the signature verifies
+    /// as no signature of an object or of a report.
+    /// [`PublicKey::verifies`] checks it.
+    #[must_use]
+    pub fn sign_bytes(&self, bytes: &[u8]) -> Signature {
+        signature_of(&self.0, &Said::Bytes(bytes))
+    }
+
+    /// The seed as [`Secret::new`] reads it. Whoever has this text can sign
+    /// as this key, so a program writes it only where it keeps the key.
+    #[must_use]
+    pub fn expose_seed(&self) -> String {
+        hex(self.0.as_bytes())
+    }
+
+    /// The signature by this key of `print`, a report for `reader`.
+    pub(crate) fn sign_report(&self, reader: &PublicKey, print: &str) -> Signature {
+        signature_of(&self.0, &Said::Report { reader, print })
     }
 }
 
@@ -122,12 +148,33 @@ pub enum Proved {
 /// Law 42: the proof depends only on the object set, not on the order of
 /// arrival. Law 77: no signature proves a husk, and no object from a party
 /// other than its keeper is proven unless the receiver hashed its bytes.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// A proof keeps the facts that it is read from, so that [`Proof::grow`]
+/// reads only the objects that a history gains.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proof {
+    registrar: Registrar,
+    /// For each signed object, the names of its verified signatures, each
+    /// with its key.
+    signatures: BTreeMap<Hash, BTreeMap<Hash, PublicKey>>,
+    /// The objects that each key signs.
+    signed: BTreeMap<PublicKey, BTreeSet<Hash>>,
+    /// The keys that the counted `KeyAdded` objects register.
+    keys: BTreeMap<(Genesis, Actor), BTreeSet<PublicKey>>,
+    /// The counted `KeyRevoked` objects of each actor.
+    revoked: BTreeMap<(Genesis, Actor), BTreeMap<Hash, Revoked>>,
     // Two sets of names and no third: an object in neither is unsigned.
     proven: BTreeSet<Hash>,
     vouched: BTreeSet<Hash>,
-    keyed: BTreeSet<(Genesis, Actor)>,
+}
+
+/// What one `KeyRevoked` object says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Revoked {
+    key: PublicKey,
+    /// What the object rests on. A signature of the key in this set stays
+    /// good.
+    past: BTreeSet<Hash>,
 }
 
 impl Proof {
@@ -151,71 +198,139 @@ impl Proof {
         registrar: &Registrar,
         verifies: impl Fn(&Signed) -> bool,
     ) -> Proof {
-        let mut signatures: BTreeMap<&Hash, Vec<(&Hash, &PublicKey)>> = BTreeMap::new();
-        for (name, object) in dag.objects() {
-            if let Envelope::Signed(signed) = object {
-                if verifies(signed) {
-                    signatures
-                        .entry(&signed.object)
-                        .or_default()
-                        .push((name, &signed.key));
-                }
-            }
-        }
-        let counts = |name: &Hash| match registrar {
-            Registrar::Anyone => true,
-            Registrar::Roots(roots) => signatures
-                .get(name)
-                .is_some_and(|by| by.iter().any(|(_, key)| roots.contains(*key))),
+        let mut proof = Proof {
+            registrar: registrar.clone(),
+            signatures: BTreeMap::new(),
+            signed: BTreeMap::new(),
+            keys: BTreeMap::new(),
+            revoked: BTreeMap::new(),
+            proven: BTreeSet::new(),
+            vouched: BTreeSet::new(),
         };
-        let mut keys: BTreeSet<(Genesis, &Actor, &PublicKey)> = BTreeSet::new();
-        let mut revoked: BTreeMap<(Genesis, &Actor, &PublicKey), Vec<BTreeSet<Hash>>> =
-            BTreeMap::new();
-        for (name, object) in dag.objects().iter().filter(|(name, _)| counts(name)) {
-            match object {
-                Envelope::KeyAdded(added) => {
-                    keys.insert((dag.prodrome(name, object), &added.actor, &added.key));
+        proof.join(dag, dag.objects().keys(), verifies);
+        proof
+    }
+
+    /// Makes this proof of a history the proof of `dag`, which is that
+    /// history after a [`Dag::grow`] that answered `taken`. It reads the
+    /// objects of `taken` and the objects whose answer they change, and no
+    /// other object.
+    ///
+    /// Law 276: the result equals [`Proof::of`] the grown history. A history
+    /// that lost an object, or that holds one as a husk that was whole,
+    /// needs a new proof.
+    pub fn grow<E: Schema>(&mut self, dag: &Dag<E>, taken: &[Hash]) {
+        self.join(dag, taken, Signed::verifies);
+    }
+
+    /// Adds the facts of the objects `taken` of `dag`, then decides again
+    /// each object whose facts changed.
+    fn join<'n, E: Schema>(
+        &mut self,
+        dag: &Dag<E>,
+        taken: impl IntoIterator<Item = &'n Hash>,
+        verifies: impl Fn(&Signed) -> bool,
+    ) {
+        let mut changed: BTreeSet<Hash> = BTreeSet::new();
+        for name in taken {
+            changed.insert(*name);
+            if let Some(Envelope::Signed(signed)) = dag.get(name) {
+                if verifies(signed) {
+                    changed.insert(signed.object);
+                    self.signatures
+                        .entry(signed.object)
+                        .or_default()
+                        .insert(*name, signed.key.clone());
+                    self.signed
+                        .entry(signed.key.clone())
+                        .or_default()
+                        .insert(signed.object);
                 }
-                Envelope::KeyRevoked(revocation) => revoked
-                    .entry((
-                        dag.prodrome(name, object),
-                        &revocation.actor,
-                        &revocation.key,
-                    ))
-                    .or_default()
-                    .push(dag.closure(revocation.deps.iter().cloned())),
-                _ => {}
             }
         }
-        let (vouched, proven): (BTreeSet<Hash>, BTreeSet<Hash>) = dag
-            .objects()
+        // A key object counts from its root's signature on, so a signature
+        // can change what an object says of a key, and the key what each
+        // object that it signed is.
+        let keys: BTreeSet<PublicKey> = changed
             .iter()
-            .filter(|(name, object)| {
-                let Some(event) = object.event() else {
-                    return false;
-                };
-                let genesis = dag.prodrome(name, object);
-                signatures.get(name).is_some_and(|by| {
-                    by.iter().any(|(signature, key)| {
-                        let whose = (genesis, event.actor(), *key);
-                        keys.contains(&whose)
-                            && revoked.get(&whose).is_none_or(|kept| {
-                                kept.iter().all(|past| past.contains(*signature))
-                            })
-                    })
-                })
-            })
-            .map(|(name, _)| *name)
-            .partition(|name| dag.husks().contains(name));
-        let keyed = keys
-            .into_iter()
-            .map(|(genesis, actor, _)| (genesis, actor.clone()))
+            .filter_map(|name| self.register(dag, name))
             .collect();
-        Proof {
-            proven,
-            vouched,
-            keyed,
+        for key in &keys {
+            changed.extend(self.signed.get(key).into_iter().flatten());
         }
+        for name in changed {
+            self.proven.remove(&name);
+            self.vouched.remove(&name);
+            if self.speaks(dag, &name) {
+                let husk = dag.husks().contains(&name);
+                let answer = if husk {
+                    &mut self.vouched
+                } else {
+                    &mut self.proven
+                };
+                answer.insert(name);
+            }
+        }
+    }
+
+    /// Records what the object `name` says of a key, and gives the key,
+    /// where the object is one that the registrar counts.
+    fn register<E: Schema>(&mut self, dag: &Dag<E>, name: &Hash) -> Option<PublicKey> {
+        let object = dag.get(name).filter(|_| self.counts(name))?;
+        let whose = |actor: &Actor| (dag.prodrome(name, object), actor.clone());
+        match object {
+            Envelope::KeyAdded(added) => {
+                let keys = self.keys.entry(whose(&added.actor)).or_default();
+                keys.insert(added.key.clone());
+                Some(added.key.clone())
+            }
+            Envelope::KeyRevoked(revocation) => {
+                let gone = Revoked {
+                    key: revocation.key.clone(),
+                    past: dag.closure(revocation.deps.iter().copied()),
+                };
+                let revoked = self.revoked.entry(whose(&revocation.actor)).or_default();
+                revoked.insert(*name, gone);
+                Some(revocation.key.clone())
+            }
+            Envelope::Sealed { .. }
+            | Envelope::Woven { .. }
+            | Envelope::Genesis(_)
+            | Envelope::Change(_)
+            | Envelope::Snapshot(_)
+            | Envelope::Signed(_) => None,
+        }
+    }
+
+    /// Whether the registrar counts the key object `name`.
+    fn counts(&self, name: &Hash) -> bool {
+        match &self.registrar {
+            Registrar::Anyone => true,
+            Registrar::Roots(roots) => self
+                .signatures
+                .get(name)
+                .is_some_and(|by| by.values().any(|key| roots.contains(key))),
+        }
+    }
+
+    /// Whether a key of the actor of the event `name` signed it, before
+    /// each revocation of that key.
+    fn speaks<E: Schema>(&self, dag: &Dag<E>, name: &Hash) -> bool {
+        let (Some(object), Some(by)) = (dag.get(name), self.signatures.get(name)) else {
+            return false;
+        };
+        let Some(event) = object.event() else {
+            return false;
+        };
+        let whose = (dag.prodrome(name, object), event.actor().clone());
+        let (keys, revoked) = (self.keys.get(&whose), self.revoked.get(&whose));
+        by.iter().any(|(signature, key)| {
+            keys.is_some_and(|keys| keys.contains(key))
+                && revoked
+                    .into_iter()
+                    .flat_map(BTreeMap::values)
+                    .all(|gone| gone.key != *key || gone.past.contains(signature))
+        })
     }
 
     /// Whether `object` is proven, vouched for as a husk, or unsigned.
@@ -242,6 +357,6 @@ impl Proof {
     /// reports an unsigned one.
     #[must_use]
     pub fn keyed(&self, genesis: &Genesis, actor: &Actor) -> bool {
-        self.keyed.contains(&(*genesis, actor.clone()))
+        self.keys.contains_key(&(*genesis, actor.clone()))
     }
 }

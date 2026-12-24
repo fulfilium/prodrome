@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) for its
 API. THE STORED BYTES ARE A SEPARATE PROMISE and a stricter one: a shipped
 constructor's fields never change, in any release.
 
+The entries since the last release are in the directory `changelog.d/`, one file for each pull request.
+
 ## [Unreleased]
 
 ### Added: the walks that a reader of a digest and a tag set wrote by hand
