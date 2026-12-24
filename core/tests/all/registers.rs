@@ -18,7 +18,7 @@ use common::vectors::{
     each, field, integer, maybe_text, moment, moment_at, strings, text, text_at, vectors,
 };
 use prodrome::change::mk_change;
-use prodrome::dag::Dag;
+use prodrome::dag::{Dag, Finding};
 use prodrome::event::{
     canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened,
     mk_sealed, parse_envelope, seal_hash, Actor, Bound, Effects, Envelope, Hash, TodoEvent, TodoId,
@@ -33,6 +33,7 @@ use prodrome::literal::{Datetime, Value};
 use prodrome::policy::{Everything, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::registers::{deps_for, extend, fold, since, Folded, Node};
+use prodrome::sign::Secret;
 use prodrome::store::EventStore;
 use prodrome::view;
 use proptest::prelude::*;
@@ -287,7 +288,10 @@ impl Prodrome {
     pub(crate) fn write(&mut self, deps: &[&Hash], event: TodoEvent<Todo>) -> Hash {
         let deps = deps.iter().map(|dep| *(*dep)).collect();
         let change = mk_change(self.genesis, deps, event).expect("a change");
-        let envelope = Envelope::Change(change);
+        self.hold(Envelope::Change(change))
+    }
+
+    pub(crate) fn hold(&mut self, envelope: Envelope<TodoEvent<Todo>>) -> Hash {
         let name = seal_hash(&envelope);
         let mut objects = self.dag.objects().clone();
         objects.insert(name, envelope);
@@ -364,6 +368,44 @@ fn deps_name_one_todo() {
             .is_empty(),
         "another prodrome's frontier is not mine"
     );
+}
+
+/// SPEC §3 and §6.6: a signature is not a write, so it is no path to the
+/// write that it signs. A change that names only the signature supersedes
+/// nothing, and `verify` reports the dep. A change that rests on `deps_for`
+/// supersedes the signed write.
+#[test]
+fn a_signature_is_no_path_to_the_signed_write() {
+    let mut p = Prodrome::new();
+    let older = p.write(&[], mk_completed("alpha", at(1), "bob", "").expect("valid"));
+    let secret = Secret::new(&"11".repeat(32)).expect("a seed");
+    let signature = p.hold(Envelope::Signed(secret.sign(&older)));
+    let newer = mk_reopened("alpha", at(2), "bob", "").expect("valid");
+    let frontier = |p: &Prodrome| {
+        let state = fold(&p.nodes());
+        let (_, stream) = state.entities().next().expect("alpha");
+        prodrome::fold::read(stream, None, &roster()).state.names()
+    };
+    let genesis = Some(p.genesis);
+    let deps =
+        deps_for(&fold(&p.nodes()), &genesis, &newer).expect("no register here is inflationary");
+    assert_eq!(deps, std::slice::from_ref(&older));
+
+    let mut beside = Prodrome {
+        genesis: p.genesis,
+        dag: p.dag.clone(),
+    };
+    let on_signature = beside.write(&[&signature], newer.clone());
+    let mut both = vec![older, on_signature];
+    both.sort();
+    assert_eq!(frontier(&beside), both);
+    assert!(beside.dag.verify(&Everything).contains(&Finding::Foreign {
+        change: on_signature,
+        dep: signature,
+    }));
+
+    let on_write = p.write(&[&older], newer);
+    assert_eq!(frontier(&p), [on_write]);
 }
 
 /// A MIXED STORE READS ONE TODO AS ONE STREAM. A legacy chain, and a change

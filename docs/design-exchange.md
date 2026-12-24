@@ -377,10 +377,11 @@ program ends the silence.
   Take a history in which each change is signed. If each next change rests only
   on the change before it, each signature stays a tip. We measured a letter
   with no print: 68,048 bytes at 1,000 signed changes and 680,048 at 10,000. If
-  each next change rests on the signature, the letter has 117 bytes at both. A
-  store's `append` rests a change on all tips. So a long report lasts only until
-  the next write that rests on the tips. A snapshot (stage 2 of the other note)
-  also makes it short.
+  each next change names the signature, the letter has 117 bytes at both. But a
+  signature is not a write: such a change does not replace the signed write, and
+  `verify` reports the dep as `foreign`. A store's `append` rests a change on the
+  heads of its entity (`registers::deps_for`). So a long report lasts until a
+  snapshot (stage 2 of the other note) rests on the tips.
 - It keeps no index, so each call of `tell` walks the whole set, and its time
   grows with the set. On a small ARM machine with two cores, in a release build,
   a `tell` that owes nothing takes 2.5 ms at 2,001 generated objects and 41 ms
