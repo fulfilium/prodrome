@@ -3143,7 +3143,7 @@ gives no event:
 | `a`, with `AtLeast(D)` on `s`, is done | the greater of `L` and `D` |
 | `a`, with `Closes(c)` on `s` and done once, is done | `1 − (1 − L) · (1 − c)` |
 | `a`, with `AtMost(D)` on `s`, is done | `Least(L, D)` |
-| the deadline of `a` passes, where `a` is not done by it or its move fails in the world | `Least(L, missed(a, s))` |
+| the deadline of `a` passes, where `a` is not done by it or its move fails in the world | the lesser of `L` and `missed(a, s)`, and `∅` where `L` is `∅` |
 
 An event at the instant of the judgment is before the judgment, except an
 event of the plan, which always counts. At one instant, the floors of
@@ -3197,7 +3197,8 @@ level, and the writer refuses the link.
 `Least` is the minimum of §7, and `∅` is its identity. A reference to `s`
 reads the level at the instant `t`. Where no event happens and no action
 recurs, the level is `b(t)`, and it is `∅` where `b(t)` is `∅`. Where a gain
-has an effect, a level of `∅` counts as 0. In a situation that the program
+has an effect, a level of `∅` counts as 0. A missed deadline gives no number to
+a level of `∅`, so a miss never raises a level. In a situation that the program
 gives no judgment, each event is after the judgment.
 
 An event changes the level that is there when it happens. So work after a
@@ -3356,10 +3357,34 @@ commute (law 246).
 Each todo that an event names and that is not a group is a situation, also
 before it exists (§6). An open todo has its function as its course: the
 course is the link of the todo (§7.2) over the whole time axis, and not only
-the term in force at the instant of the plan (law 268). An open todo that is
-on a loop at the instant of the plan is a situation that reads `∅` there, so
-it stays in the plan and it has a price. At any other instant of the plan
-where the todo does not link, its course reads `∅` too. An open todo that
+the term in force at the instant of the plan (law 268).
+
+The DEADLINE of an open todo comes from its spec in force: the term `d` that
+the link holds at the instant of the plan. The todo has a deadline where `d` is
+a `Decay` and the link holds `d` at every instant from there up to and at the
+end of `d`. The deadline is that end, and no other term gives one. The course
+is then `Missable`: its term is the link with `d` in force from the deadline
+on. So the todo is MISSED where the end of its spec in force is before the
+instant of the plan, and it then reads the end level of that spec. A spec that
+is no longer in force has no deadline that counts:
+
+| The writes of the todo | Its deadline |
+|---|---|
+| a `Decay`, revised to a `Decay` with another end, once or more | the end of the last one, also where an earlier end had passed at the revision, and also where the last end had passed when it was written |
+| a `Decay`, revised to a term that is not a `Decay` | none |
+| any term, revised to a `Recur` | none: the todo recurs |
+| `Ref(b)`, where `b` is a `Recur` | none: the todo reads `b`, and `b` recurs |
+| `Ref(d)`, where `d` is a `Decay` | the end of `d` |
+| `Ref(d)`, on a loop at another instant | the end of `d`, unless the loop begins at or before that end; none where the todo is on the loop at the instant of the plan |
+
+A `RefIn` to a `Recur` of another store links as one `Decay` for each
+occurrence (§7.2), so the deadline is that of the occurrence that is in force.
+Where two concurrent specs stand, the link holds their `Least`, which gives no
+deadline.
+
+An open todo that is on a loop at the instant of the plan is a situation that
+reads `∅` there, so it stays in the plan and it has a price. At any other
+instant of the plan where the todo does not link, its course reads `∅` too. An open todo that
 does not link at the instant of the plan is no situation and does not raise
 itself, and its moves of other todos stay. A todo that is
 not open reads 1 at every instant of a plan. The moves of
@@ -6049,9 +6074,9 @@ Laws 161 to 166 are the reading of a tree over situations that actions move
 (§7.6), over generated courses, actions, bounds, likelihoods, worlds,
 environments, plans and trees whose references name four situations. Laws
 161, 165 and 172 hold where every move of the action is a gain, and where
-each course reads a number at every instant. Where a course reads `∅`, an
-action that is not done holds the situation at its missed level, and doing
-the action then lowers the level to `∅`. Laws 161, 165 and 172 also hold where
+each course reads a number at every instant. Where a course reads `∅`, a
+mean leaves the situation out, and a gain gives it a number that the mean
+counts, which can lower the mean. Laws 161, 165 and 172 also hold where
 doing an action never lowers a reading of the tree, so their trees hold no
 situation under the gate of a `Gate`.
 
@@ -6094,8 +6119,8 @@ situation under the gate of a `Gate`.
 
 166. **A miss holds until a later gain.** An action with a deadline that is
     not done by its deadline, or whose move fails in the world, holds each
-    situation that it moves at or below its missed level at every instant
-    after the deadline, until a gain that is done after the deadline raises
+    situation that it moves at or below its missed level, or at `∅`, at every
+    instant after the deadline, until a gain that is done after the deadline raises
     the situation. The deadline is after the judgment of the situation, and no
     action that raises the situation recurs.
     `plan_laws.rs::law_166_a_miss_holds_until_a_later_gain`.
@@ -6574,7 +6599,8 @@ laws compare the levels up to that bound and up to `1e-9`.
 
 249. **A missed deadline takes the goal to the missed level.** Right after a
     deadline that passed undone, the goal reads the lesser of its level before
-    the deadline and the missed level, for every history before it. This holds
+    the deadline and the missed level, and `∅` where that level is `∅`, for
+    every history before it. This holds
     also where the todo is closed afterwards. A todo that is cancelled by its
     deadline changes nothing. The law is stated over todos that are done once:
     the factor of a todo that recurs applies after the miss, so where its
@@ -6752,7 +6778,8 @@ change to the wanted order.
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
     value of the term, and `∅` on a loop or where the todo does not link. A
-    course with a deadline reads its value at the deadline from then on.
+    course with a deadline reads the end level of the spec in force from the
+    deadline on.
     `course_laws.rs::law_268_a_plan_reads_the_link_of_a_todo_at_every_instant`,
     `link_laws.rs::law_268_the_whole_link_reads_the_standing_at_every_instant`.
 
