@@ -133,7 +133,6 @@ fn expand_record(core: &Core, target: &Target, record: &Record) -> TokenStream {
 fn expand_sum(core: &Core, target: &Target, variants: &[Variant]) -> TokenStream {
     let Core { codec, literal, .. } = core;
     let sum_impl = target.impl_of(&quote!(#codec::Sum));
-    let literal_impl = target.impl_of(&quote!(#codec::Literal));
     let parts: Vec<TokenStream> = variants
         .iter()
         .map(|variant| match &variant.arm {
@@ -156,6 +155,7 @@ fn expand_sum(core: &Core, target: &Target, variants: &[Variant]) -> TokenStream
         .iter()
         .any(|variant| matches!(variant.arm, Arm::Holds(_)))
         .then(|| distinct_check(core, target.ident, &table));
+    let literal_impl = literal_of_sum(core, target, &table);
     quote! {
         #distinct
 
@@ -183,6 +183,17 @@ fn expand_sum(core: &Core, target: &Target, variants: &[Variant]) -> TokenStream
             }
         }
 
+        #literal_impl
+    }
+}
+
+/// The impl of `Literal` for a type that is a `Sum`, with the constructors
+/// of `table`: the print is the call of the value's arm, and a read is
+/// `Sum::from_arm`.
+fn literal_of_sum(core: &Core, target: &Target, table: &TokenStream) -> TokenStream {
+    let Core { codec, literal, .. } = core;
+    let literal_impl = target.impl_of(&quote!(#codec::Literal));
+    quote! {
         #literal_impl {
             const CONSTRUCTORS: &'static [#codec::Constructor] = #table;
 
@@ -301,7 +312,7 @@ fn distinct_check(core: &Core, ident: &Ident, table: &TokenStream) -> TokenStrea
 
 fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
     let Core { codec, literal, .. } = core;
-    let literal_impl = target.impl_of(&quote!(#codec::Literal));
+    let sum_impl = target.impl_of(&quote!(#codec::Sum));
     let sum = &headed.sum.ty;
     let sum_member = &headed.sum.ident;
     let stored: Vec<(&Field, &Stored)> = headed
@@ -316,11 +327,9 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
     let names = |side: Side| on(side).map(|(_, stored)| &stored.name).collect::<Vec<_>>();
     let printed = |side: Side| {
         on(side)
-            .map(|(field, stored)| {
+            .map(|(field, _)| {
                 let member = &field.ident;
-                let name = &stored.name;
-                let value = print(core, field, &quote!(&self.#member));
-                quote!((#name, #value))
+                print(core, field, &quote!(&self.#member))
             })
             .collect::<Vec<_>>()
     };
@@ -339,32 +348,37 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
         &quote!(Self),
         &headed.build,
     );
+    let literal_impl = literal_of_sum(core, target, &table);
     quote! {
         #checks
 
-        #literal_impl {
-            const CONSTRUCTORS: &'static [#codec::Constructor] = #table;
-
-            fn to_value(&self) -> #literal::Value {
-                let (constructor, values) = <#sum as #codec::Sum>::arm(&self.#sum_member);
-                #codec::tailed(
-                    ::std::vec![#(#head),*],
-                    constructor,
+        #sum_impl {
+            fn arm(&self) -> (#codec::Constructor, ::std::vec::Vec<#literal::Value>) {
+                let values = ::std::vec![#(#head),*]
+                    .into_iter()
+                    .chain(<#sum as #codec::Sum>::arm(&self.#sum_member).1)
+                    .chain(::std::vec![#(#tail),*])
+                    .collect();
+                (
+                    <Self as #codec::Literal>::CONSTRUCTORS[<Self as #codec::Sum>::position(self)],
                     values,
-                    ::std::vec![#(#tail),*],
                 )
             }
 
-            fn from_value(
-                value: #literal::Value,
+            fn position(&self) -> usize {
+                <#sum as #codec::Sum>::position(&self.#sum_member)
+            }
+
+            fn from_arm(
+                call: &mut #literal::Call,
             ) -> ::std::result::Result<Self, #literal::ProdromeError> {
-                let mut call = #codec::call(value)?;
-                let call = &mut call;
                 let #sum_local = <#sum as #codec::Sum>::from_arm(call)?;
                 #reads
                 #build
             }
         }
+
+        #literal_impl
     }
 }
 

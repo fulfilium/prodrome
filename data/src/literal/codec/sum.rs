@@ -10,22 +10,24 @@
 use super::{Constructor, Literal, Record};
 use crate::literal::{Call, ProdromeError, Value};
 
-/// An enum whose variants are constructors.
+/// A type whose values each name one constructor of
+/// [`Literal::CONSTRUCTORS`]: an enum, or a record.
 pub trait Sum: Literal {
-    /// The constructor of the variant of `self`, and the values of the
-    /// variant's fields, in print order.
+    /// The constructor of `self`, and the values of its fields, in print
+    /// order.
     fn arm(&self) -> (Constructor, Vec<Value>);
 
     /// The place of the constructor of `self` in [`Literal::CONSTRUCTORS`].
     fn position(&self) -> usize;
 
-    /// Reads the variant named by `call`, and ignores a field that the
-    /// variant does not name. Each read removes its field from `call`.
+    /// Reads the value of the constructor that `call` names, and ignores a
+    /// field that the constructor does not name. Each read removes its field
+    /// from `call`.
     ///
     /// # Errors
     ///
-    /// No variant has the name of `call`, or a field is missing or does not
-    /// read.
+    /// No constructor has the name of `call`, or a field is missing or does
+    /// not read.
     fn from_arm(call: &mut Call) -> Result<Self, ProdromeError>;
 }
 

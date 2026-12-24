@@ -56,7 +56,8 @@ use syn::{parse_macro_input, DeriveInput};
 ///   `#[literal(tail)]` is not in front: it prints after the variant's
 ///   fields, so the order is the head fields, the variant's fields, then the
 ///   tail fields, each in declaration order. A read reads the variant first,
-///   so a call of an unknown name is refused before any field.
+///   so a call of an unknown name is refused before any field. The derive
+///   also writes `Sum`, so a variant of a sum can hold the record.
 ///
 /// Each field prints and reads through its type's `Literal` impl, whether
 /// that impl is derived or written by hand. A derived type is a `Literal`
