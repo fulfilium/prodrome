@@ -18,6 +18,12 @@ constructor's fields never change, in any release.
   `docs/UPGRADING.md`, entry 15.
 - **Breaking: `Moved` has the new field `left`,** the level that a goal reads
   just after the deadline where nothing more is done.
+- **Breaking: for an open todo past its deadline, `Moved::done` reads the todo
+  as done at its deadline.** It was the level now, because an action that is
+  done after its deadline is not done. An application can now say what a missed
+  todo gave its goal if it was done in time (SPEC §7.6, law 267). `prodrome
+  show` prints this level after `done`. The answer for a todo whose deadline is
+  ahead does not change.
 
 ### Added: a page writes a snapshot
 

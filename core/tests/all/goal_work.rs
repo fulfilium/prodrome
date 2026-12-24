@@ -15,7 +15,7 @@ use crate::common::{self, cases::cases, chain_of, effects::an_effects, terms::TO
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_effects_revised, mk_outcome, mk_sealed, mk_spec_revised,
-    seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, Share, TodoEvent, TodoId,
+    mk_tended, seal_hash, Bound, Effects, Hash, Level, Likelihood, Move, Share, TodoEvent, TodoId,
 };
 use prodrome::fpl::weighted_power_mean;
 use prodrome::fpl::{self, mk_decay, mk_flat, Prodrome, Stores};
@@ -679,6 +679,58 @@ proptest! {
             }
             Ok(())
         })?;
+    }
+
+    /// Law 267: for an open todo past its deadline, the level with the todo
+    /// done is the level of the goal in the store that also holds the doing at
+    /// the deadline: a completion, or a pass where the todo recurs. A
+    /// judgment after the deadline leaves a todo that is done once nothing to
+    /// add.
+    #[test]
+    fn law_267_a_missed_todo_reads_as_done_at_its_deadline(
+        (today, past) in a_past(),
+        work in a_work_of_any_pull(),
+        (late, share) in (1..NOW, 0.0f64..=1.0),
+        recurring in prop::option::of(1i64..30),
+    ) {
+        let index = past.2.len();
+        let todo = TODOS[index];
+        let due = 3 + late % (today - 3);
+        let missed = match work.done {
+            Done::Raises(level) => share * level,
+            Done::Closes(_) | Done::Lowers(_) => share,
+        };
+        let work = Work {
+            due: Some((due, missed)),
+            linked: FIRST,
+            fate: Fate::Open,
+            ..work
+        };
+        let mut log = log_with(&past, work);
+        if let Some(days) = recurring {
+            let anchor = common::at(FIRST, 0, 0);
+            let end = fpl::instant_of(anchor) + chrono::Duration::days(days);
+            let fall = mk_decay(0.98, 0.0, end, chrono::Duration::days(3), None).expect("a decay");
+            let term = fpl::mk_recur(todo.to_owned(), fpl::instant_of(anchor), fall, flat(0.0));
+            // The opening writes the goal, the group and then each todo.
+            log[2 + index] = authored(todo, term.expect("a recur"));
+        }
+        let now = fpl::instant_of(common::at(today, 12, 0));
+        let moved = reading_on(today, &chain_of(&log), |rows, stores| {
+            let entry = rows.iter().find(|row| row.key == id(todo)).expect("a row");
+            Plan::moved_with(rows, [entry], now, &Moves::of(rows), stores)
+        })
+        .expect("reads")[&located(todo)][0][&id(GOAL)];
+        prop_assert_eq!(moved.now, Some(level_on(today, &chain_of(&log))));
+        log.push(match recurring {
+            None => mk_completed(todo, deadline(due), "ada", "").expect("valid"),
+            Some(_) => mk_tended(todo, deadline(due), "ada", "").expect("valid"),
+        });
+        let done = level_on(today, &chain_of(&log));
+        prop_assert!((moved.done.expect("counts") - done).abs() < 1e-9, "{:?} != {done}", moved.done);
+        if recurring.is_none() && past.1.iter().any(|(day, _)| *day > due) {
+            prop_assert_eq!(moved.done, moved.now);
+        }
     }
 
     /// Law 245: a judgment ends the effect of all the work that was finished
