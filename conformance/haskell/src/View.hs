@@ -13,6 +13,7 @@ import Dag
 import Definition (bodiesOf, definitions)
 import Env
 import Event
+import Flow
 import Fold
 import Link
 import Literal
@@ -79,8 +80,8 @@ entries limit named dag m = map entry (M.toList (streams l))
       where
         states m' = orElse [StillOpen] (bindings (environment l m' g) t)
         claimed = states m { policy = everything }
-        records = sort (map fst (reading l m x Content))
-        kinds = nub . sort . map kindOf
+        records = reading l m x Content &> fst & sort
+        kinds = map kindOf &. distinct
 
 -- | What a node reads at an instant.
 valueAt :: Stores -> Node -> Time -> Reading

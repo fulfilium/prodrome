@@ -3,12 +3,13 @@ module Todo
   ( Todos, Register (..), Writes (..), todos, environment, specs, flatten, effectsOf, entriesOf ) where
 
 import Data.Foldable (toList)
-import Data.List (nub, sort)
+import Data.List (nub)
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import qualified Data.Text as T
 
 import Env
 import Event
+import Flow
 import Fold
 import Form (OrEmpty (..))
 import Literal (Time)
@@ -60,19 +61,21 @@ stateOf e = over @Writes (binding e.at) e.payload
 
 -- | A payload holds one term at most.
 specOf :: Event -> Maybe Term
-specOf = listToMaybe . toList . (.payload)
+specOf = (.payload) &. toList &. listToMaybe
 
 -- | §6.1. The candidates of the state, and the tendings.
 environment :: Todos -> Moment -> Name -> Env
-environment l m g = Env (\t -> unbound (states l m (g, t))) (\t -> sort (nub [e.at | (_, e@About {payload = Is Tended}) <- joined l m (g, t)]))
-  where unbound bs = if bs == [StillOpen] then [] else bs
+environment l m g = Env (\t -> unbound (states l m (g, t))) (\t -> distinct (tended (g, t)))
+  where
+    unbound bs = if bs == [StillOpen] then [] else bs
+    tended x = [e.at | (_, e@About {payload = Is Tended}) <- joined l m x]
 
 states :: Todos -> Moment -> Entity -> [Binding]
-states l m x = sort (nub (mapMaybe stateOf (candidates l m x State)))
+states l m x = candidates l m x State & mapMaybe stateOf & distinct
 
 -- | §6.2. The candidate specs.
 specs :: Todos -> Moment -> Entity -> [Term]
-specs l m x = nub (mapMaybe specOf (candidates l m x Spec))
+specs l m x = candidates l m x Spec & mapMaybe specOf & nub
 
 -- | §6.4. The function of a todo: the least over the worlds in force, where a
 -- world is a state, a spec and a record. A todo that nothing demands is absent.
@@ -81,11 +84,11 @@ flatten l m x
   | all isNothing (demands (const [])) = absent
   | otherwise = overTime l m x [State, Spec, Content] $ \now -> leastOf $ concat
       [ case s of StillOpen -> map (fromMaybe absent) (demands now); _ -> [flat 1]
-      | s <- orElse [StillOpen] (sort (nub (mapMaybe stateOf (now State)))) ]
+      | s <- now State & mapMaybe stateOf & distinct & orElse [StillOpen] ]
   where
     demands now = [checklist s n | s <- standing now Spec Nothing specOf, n <- standing now Content 0 itemsOf]
     standing :: Eq a => (Register -> [Event]) -> Register -> a -> (Event -> a) -> [a]
-    standing now r none get = orElse [none] (nub (map get (orElse (firstRead l m x r) (now r))))
+    standing now r none get = now r & orElse (firstRead l m x r) & map get & nub & orElse [none]
 
 itemsOf :: Event -> Int
 itemsOf e = case e.payload of Is record -> length (record :: Authored Term).subtodos.given; _ -> 0

@@ -8,10 +8,10 @@ module Series
 import Data.Foldable (toList)
 import Data.Functor.Foldable (zygo)
 import Data.List (tails)
-import qualified Data.Set as Set
 
 import Chain (normalize)
 import Env (nothingBound)
+import Flow
 import Literal (Time, second)
 import Meaning
 import Term
@@ -119,16 +119,16 @@ crossings members own =
   , f : others <- tails members, g <- others
   , Just d0 <- [(-) <$> f a <*> g a], Just d1 <- [(-) <$> f (b - 1) <*> g (b - 1)], d0 /= d1
   , let x = d0 * fromInteger (b - 1 - a) / (d0 - d1), x > 0, x < fromInteger (b - a) ]
-  where edges = Set.toAscList (Set.fromList (fst axis : snd axis : own))
+  where edges = distinct (fst axis : snd axis : own)
 
 -- | The knots over a window: its two ends, each breakpoint inside, and the
 -- second before each jump. A term that is not exact has 97 equally spaced
 -- samples besides.
 series :: (Time -> Value) -> Closed -> Time -> Time -> [(Time, Value)]
-series value t start end = [(i, value i) | i <- Set.toAscList (Set.filter within instants)]
+series value t start end = instants & filter within & distinct &> \i -> (i, value i)
   where
     within i = start <= i && i <= end
-    instants = Set.fromList ([start, end] ++ concatMap knot (breaks t) ++ [i | not (exact t), i <- grid])
+    instants = [start, end] ++ concatMap knot (breaks t) ++ [i | not (exact t), i <- grid]
     knot = \case { Bend i -> [i]; Jump i -> i : [i - second | i <= end] }
     grid = [start + k * equal 96 (end - start) | k <- [0 .. 96]]
 
@@ -155,7 +155,7 @@ data NextChange = ChangesAt Time | Never | Bounded
 nextChange :: Observation -> Closed -> Time -> NextChange
 nextChange how t now
   | not (exact t) = Bounded
-  | otherwise = go (Set.toAscList (Set.fromList (snd axis + 1 : [instant b | b <- breaks t, instant b > now]))) (now + 1)
+  | otherwise = go (breaks t &> instant & filter (> now) & (snd axis + 1 :) & distinct) (now + 1)
   where
     shown = observe how . meaning nothingBound t
     differs i = shown i /= shown now

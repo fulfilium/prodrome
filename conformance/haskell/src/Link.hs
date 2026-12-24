@@ -12,7 +12,7 @@ module Link
   ) where
 
 import Data.Foldable (fold, toList)
-import Data.List (nub, sort)
+import Data.List (nub)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust)
@@ -22,6 +22,7 @@ import Data.Text (Text)
 import Body (Bodies, expand)
 import Chain
 import Env
+import Flow
 import Form (form, printed)
 import Fold (Entity)
 import Literal
@@ -165,7 +166,7 @@ caseAt :: Stores -> Node -> Time -> Case
 caseAt stores x s
   | isJust (loopPath stores x s) = OfLoop
   | null unheld && null failed = OfTerm
-  | otherwise = OfMissing (sort (nub unheld)) (nub failed)
+  | otherwise = OfMissing (distinct unheld) (nub failed)
   where
     leaves = met stores x s
     unheld = [y | Unheld y <- leaves]
@@ -216,8 +217,8 @@ someInstant = \case (Just lo, _) -> lo; (_, Just hi) -> hi - 1; _ -> 0
 
 -- | The knots of every function that a node reaches.
 knots :: Stores -> Node -> [Time]
-knots stores x = S.toAscList (S.unions [cata inside (functionOf stores y) | y <- reached stores x])
-  where inside = \case { l@(Is (Piecewise _ ps)) -> S.fromList ((.at) <$> toList ps) <> fold l; l -> fold l }
+knots stores x = reached stores x & concatMap (functionOf stores &. cata inside) & distinct
+  where inside = \case { l@(Is (Piecewise _ ps)) -> ((.at) <$> toList ps) <> fold l; l -> fold l }
 
 -- | A node and every node that some piece of its function reaches.
 reached :: Stores -> Node -> [Node]

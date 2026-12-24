@@ -11,7 +11,7 @@ module Plan
   , days, value, price, Gap (..), gaps
   ) where
 
-import Data.List (nub, sort, sortOn)
+import Data.List (nub, sortOn)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, listToMaybe)
@@ -20,6 +20,7 @@ import Data.Text (Text)
 
 import Env (nothingBound)
 import Event (Bound (..), Effects (..), Level, Move (..), Outcome (..), Portion)
+import Flow
 import Link (Node)
 import Literal (Span, Time, day)
 import Meaning
@@ -101,14 +102,16 @@ level o now plan world s t = last (start a : map after (changes a))
 account :: Objective -> Time -> Plan -> World -> Node -> Time -> Account
 account o now plan world s@(home, name) t = case M.lookup s (situations o) of
   Nothing -> Account Nothing []
-  Just (Situation c judged) -> Account b (changed b (zip (map what events) (drop 1 folded) ++ zip [(a, Recurred) | (a, _) <- factors] (map closed products)))
+  Just (Situation c judged) -> Account b (changed b (happened ++ recurred))
     where
       b = reads_ c t
       movers = [(a, act, m, miss) | (a@(g, _), act) <- M.toList (actions o), g == home, Just (m, miss) <- [moveOn name (effects act)]]
       events = sortOn place [e | (a, act, m, miss) <- movers, e <- happenings a act m miss, fst (place e) <= t]
-      folded = scanl (\l e -> does e l) b events
+      folded = scanl (&) b (map does events)
+      happened = zip (map what events) (drop 1 folded)
+
       factors = [(a, f) | (a, act, m, _) <- movers, Just f <- [factor a act m], f /= 1]
-      products = drop 1 (scanl (*) 1 (map snd factors))
+      recurred = zip [(a, Recurred) | (a, _) <- factors] (map snd factors & scanl (*) 1 & drop 1 &> closed)
       closed r = Just (max 0 (1 - (1 - fromMaybe 0 (last folded)) * r))
 
       happenings a act m miss =
@@ -120,7 +123,7 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
           held = world a m
           -- Each instant at which the action is done in time, and whether the
           -- judgment leaves it to count. What the plan does always counts.
-          doneAt = filter (inTime act . fst) ([(i, True) | i <- planned a] ++ [(i, isAfter i) | DoneAt i <- [doing act]])
+          doneAt = [(i, True) | i <- planned a] ++ [(i, isAfter i) | DoneAt i <- [doing act]] & filter (fst &. inTime act)
 
       isAfter i = maybe True (< i) judged
 
@@ -198,8 +201,9 @@ value p o now plan world = valueOf p now (tree o (level o now plan world))
 
 -- | The worlds of an action: a weight, and the least likelihood that holds.
 worldsOf :: Action -> [(Rational, Portion)]
-worldsOf act = [(w, q) | (above', q, below') <- zip3 (1 : map toRational qs) (2 : qs) (map toRational qs ++ [0]), let w = above' - below', w > 0]
-  where qs = reverse (sort (nub (map (.likelihood) moves)))
+worldsOf act = zip weights (2 : qs) & filter (fst &. (> 0))
+  where qs = moves &> (.likelihood) & distinct & reverse
+        weights = zipWith (-) (1 : map toRational qs) (map toRational qs ++ [0])
         moves = case effects act of Open ms -> M.elems ms; Due _ ms -> map (.done) (M.elems ms)
 
 -- | The price of some actions together: the value of the plan over the expected
@@ -210,7 +214,7 @@ price p o now plan xs = case (value p o now plan everyMove, sum <$> traverse wei
   _ -> 1
   where
     worlds = traverse (\x -> [(x, w, q) | (w, q) <- maybe [(1, 0)] worldsOf (M.lookup x (actions o))]) (nub xs)
-    plan' = M.union (M.fromList [(x, 0) | x <- xs]) plan
+    plan' = M.fromSet (const 0) (S.fromList xs) <> plan
     weighed world = (product [w | (_, w, _) <- world] *) <$> value p o now plan' (\a m -> if and [m.likelihood >= q | (x, _, q) <- world, x == a] then 1 else 0)
 
 -- * The gaps
@@ -236,7 +240,7 @@ gaps p step o now plan = M.mapWithKey gap (situations o)
                               | v == 0 -> Nothing
                               | otherwise -> Just (v' / v)
             _ -> Just 1
-          expected = fromMaybe l (level o now (M.union (M.fromSet (const 0) new) plan) averaged s now)
+          expected = level o now (M.fromSet (const 0) new <> plan) averaged s now & fromMaybe l
     -- Each action that the plan does not do now, and that can be done now.
     new = S.fromList [a | (a, act) <- M.toList (actions o), M.lookup a plan /= Just 0, inTime act now, open (doing act)]
     open = \case Pending -> True; Recurs _ -> True; _ -> False

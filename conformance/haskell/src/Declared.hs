@@ -13,7 +13,8 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import GHC.Generics (Generic)
 
-import Fold hiding (Order (..), Schema (..))
+import Flow
+import Fold hiding (Schema)
 import qualified Fold
 import Form
 import Literal
@@ -169,8 +170,8 @@ declared d = Fold.Schema
   , writing = \e -> [r | r <- d.registers, constructorOf e `elem` map (.event) r.writes]
   , order = \r -> let atMost a b = ranked r.order (valueOf r a) (valueOf r b) in case r.order of
       Discrete -> discrete
-      _ | r.inflationary -> Fold.Inflationary atMost
-        | otherwise -> Fold.Latest atMost
+      _ | r.inflationary -> Inflationary atMost
+        | otherwise -> Latest atMost
   , called = (.name)
   , cites = \e -> [ (f.name, n, cited) | k <- d.events, k.name == constructorOf e, f <- k.fields
                   , Reference (LeftOut (Just n)) <- [innermost f.type'], Str cited <- leaves (valueAt f.name e) ]
@@ -243,5 +244,5 @@ priceOf d l m x
       leastOf [demand (valueOf r e) | r <- holding d, e <- orElse (firstRead l m x r) (now r)]
   where
     demand = \case
-      v@(Tuple _) -> leastOf (map demand (sortOn render (nub (leaves v))))
+      v@(Tuple _) -> leaves v & nub & sortOn render &> demand & leastOf
       v -> either (const absent) id (readAt term "" v)

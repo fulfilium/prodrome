@@ -16,11 +16,11 @@ import Data.Bifunctor (first)
 import Data.Bits (bit)
 import Data.Map (Map)
 import qualified Data.Map as M
-import Data.Maybe (isJust)
-import qualified Data.Set as S
+import Data.Maybe (mapMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Flow
 import Form
 import Literal
 import Object (Name)
@@ -99,7 +99,7 @@ parametersOf literals = do
   unless (map fst used == [0 .. length used - 1]) $ Left "the indices of the parameters must be 0 to n - 1, each with one sort"
   mapM_ (\s -> unless (s `elem` ["term", "unit", "real", "instant", "span", "entity"]) (Left ("no sort " <> s))) (map snd used)
   pure (map snd used)
-  where used = S.toAscList (S.fromList [q | Just q <- map parameter literals])
+  where used = literals & mapMaybe parameter & distinct
 
 -- | A parameter stands at a field of its sort.
 standing :: (Place, Literal) -> Either Why ()

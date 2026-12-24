@@ -14,6 +14,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 
 import Ed25519 (isPoint)
+import Flow
 import Form
 import Literal
 
@@ -86,7 +87,7 @@ eventId = sha256 . render
 -- | The edges an object names and the genesis it names. This is the causal
 -- order: each reading of the graph reads these and nothing else.
 parentsOf :: Object -> [Name]
-parentsOf = sort . nub . \case
+parentsOf = distinct . \case
   Genesis {} -> []
   Change g ds _ -> g : ds
   Snapshot g ts p -> g : maybeToList p ++ ts

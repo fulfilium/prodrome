@@ -6,13 +6,14 @@ import Data.Foldable (toList)
 import Data.List (nub)
 import Data.Map (Map)
 import qualified Data.Map as M
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (listToMaybe)
 import qualified Data.Set as S
 import Data.Text (Text)
 
 import Dag
 import Env
 import Event (About (at), Bound (AtLeast), Effects (..), Move (..), Outcome (..))
+import Flow
 import Fold hiding (reading)
 import Link
 import Literal (Time)
@@ -76,7 +77,7 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
 
     -- The stores in which someone tends a todo once more.
     tended (g, x) pass = stores { prodromes = M.adjust (\p -> p { env = more (env p) }) g (prodromes stores) }
-      where more e = e { tendings = \y -> S.toList (S.union (S.fromList [t | Just t <- [pass], y == x]) (S.fromList (tendings e y))) }
+      where more e = e { tendings = \y -> distinct ([t | Just t <- [pass], y == x] ++ tendings e y) }
 
 -- | What a node reads. A node that does not link reads no value.
 readAt :: Stores -> Node -> Time -> Value
@@ -161,5 +162,5 @@ priceOf p gs now top x
 
 -- | The price of each todo against the root of its own prodrome.
 pricesByRoot :: Double -> Goals -> Time -> Map Node Rational
-pricesByRoot p gs now = M.fromList (mapMaybe one (S.toList (priced gs)))
-  where one x = case roots gs (fst x) of [top] -> (,) x <$> priceOf p gs now top x; _ -> Nothing
+pricesByRoot p gs now = priced gs & M.fromSet one & M.mapMaybe id
+  where one x = case roots gs (fst x) of [top] -> priceOf p gs now top x; _ -> Nothing
