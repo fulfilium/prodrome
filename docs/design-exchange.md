@@ -381,7 +381,8 @@ program ends the silence.
   signature is not a write: such a change does not replace the signed write, and
   `verify` reports the dep as `foreign`. A store's `append` rests a change on the
   heads of its entity (`registers::deps_for`). So a long report lasts until a
-  snapshot (stage 2 of the other note) rests on the tips.
+  snapshot (stage 2 of the other note) rests on the tips, and the other holder
+  has received it and reported again.
 - It keeps no index, so each call of `tell` walks the whole set, and its time
   grows with the set. On a small ARM machine with two cores, in a release build,
   a `tell` that owes nothing takes 2.5 ms at 2,001 generated objects and 41 ms

@@ -370,9 +370,9 @@ fn deps_name_one_todo() {
     );
 }
 
-/// SPEC §3 and §6.6: a signature is not a write, so it is no path to the
-/// write that it signs. A change that names only the signature supersedes
-/// nothing, and `verify` reports the dep. A change that rests on `deps_for`
+/// SPEC §3 and §6.6: a signature is not a write to the entity, so the
+/// entity's ancestry does not pass through it to the write that it signs. A
+/// change that names only the signature supersedes nothing, and `verify` reports the dep. A change that rests on `deps_for`
 /// supersedes the signed write.
 #[test]
 fn a_signature_is_no_path_to_the_signed_write() {

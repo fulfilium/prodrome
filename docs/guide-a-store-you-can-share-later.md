@@ -883,15 +883,17 @@ Your application decides when a letter goes:
 Rest each change that you write on what `registers::deps_for` gives, as a
 store's `append` does. These are the newest writes to its entity that you hold.
 Do not add `Dag::tips` to them, and do not add a signature. A signature is not a
-write. A change that names a signature does not rest on the signed write, so it
-does not replace that write, and `verify` reports the dep as `foreign`
-(SPEC.md, section 3).
+write to the entity. A change that names only a signature therefore does not
+replace the signed write, and `verify` reports the dep as `foreign` (SPEC.md,
+section 3).
 
 A report has one name for each tip. No change rests on a signature, so each
 signature stays a tip, and the report grows by 68 bytes with each one. A
-snapshot rests on every tip of its prodrome, signatures included, so it makes
-the report short again (`store::snapshot::attest`). The limit that you give to
-`tell` counts the prints and not the report.
+snapshot rests on every tip of its prodrome, signatures included.
+`prodrome::snapshot::attest` gives one, and you add it to your objects. When the
+other program holds it and has sent a new report, the reports are short again,
+until you sign more changes. The limit that you give to `tell` counts the prints
+and not the report.
 
 If another program can write to your transport, sign the report. The objects
 need no trust in the transport, because each name is the hash of its text. A
