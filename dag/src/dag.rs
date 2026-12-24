@@ -703,12 +703,13 @@ impl<E: Schema> Dag<E> {
 
     /// The findings of SPEC §3, "`verify`": every print that is not an
     /// object, by name; then every parent that no object is, or
-    /// else a cycle, or else the dating rule; then the genesis, deps and
-    /// snapshot rules, object by object; then the inflationary registers;
-    /// then each reference of an event that the history does not meet.
+    /// else a cycle; then the genesis, deps and snapshot rules, object by
+    /// object; then the dating rule and the inflationary registers, both
+    /// over the history ([`Dag::interior`]); then each reference of an
+    /// event that the history does not meet.
     ///
-    /// The answer depends only on the prints, so the interior of a DAG
-    /// verifies as the DAG does.
+    /// The answer depends only on the prints and the group records, so the
+    /// interior of a DAG verifies as the DAG does.
     pub fn verify(&self, policy: &impl Policy<E>) -> Vec<Finding> {
         if !self.waiting.is_empty() {
             let mut held = self.clone();
@@ -740,10 +741,7 @@ impl<E: Schema> Dag<E> {
             })
             .collect();
         if broken.is_empty() {
-            match self.linearise() {
-                Ok(order) => findings.extend(self.dated(order, policy)),
-                Err(error) => findings.push(Finding::Cycle(error)),
-            }
+            findings.extend(self.linearise().err().map(Finding::Cycle));
         }
         findings.extend(broken);
         findings.extend(self.signature_findings());
@@ -770,23 +768,34 @@ impl<E: Schema> Dag<E> {
                 _ => {}
             }
         }
-        findings.extend(self.below_findings());
+        findings.extend(self.history_findings(policy));
         findings.extend(self.reference_findings());
         findings
     }
 
-    /// §6: each write to an inflationary register stands at or above the
-    /// reading of the writes it rests on, as the append requires
-    /// ([`below::findings`]). Of a DAG with no history (a cycle), it finds
-    /// nothing.
-    fn below_findings(&self) -> Vec<Finding> {
-        if !below::climbs(&self.known(), self.objects()) {
+    /// §3, the two rules that compare an event with everything it rests on,
+    /// over the history: `dated`, and §6's rule that each write to an
+    /// inflationary register stands at or above the reading of the writes it
+    /// rests on, as the append requires ([`below::findings`]).
+    fn history_findings(&self, policy: &impl Policy<E>) -> Vec<Finding> {
+        // A DAG with no group and with an order is its own interior.
+        let interior;
+        let history = if self.groups().is_empty() && self.linearise().is_ok() {
+            self
+        } else {
+            interior = self.interior();
+            &interior
+        };
+        // A history holds every parent and no cycle, so it has an order.
+        let Ok(order) = history.linearise() else {
             return Vec::new();
+        };
+        let mut findings = history.dated(order, policy);
+        if below::climbs(&history.known(), history.objects()) {
+            let nodes: Vec<Node<E>> = order.iter().filter_map(|name| history.node(name)).collect();
+            findings.extend(below::findings(&fold(&nodes)));
         }
-        match self.nodes().or_else(|_| self.interior().nodes()) {
-            Ok(nodes) => below::findings(&fold(&nodes)),
-            Err(_) => Vec::new(),
-        }
+        findings
     }
 
     /// §3 and §5: a signature that does not verify, and an object whose

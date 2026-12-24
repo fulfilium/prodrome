@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::change::mk_change;
-use prodrome::dag::{Dag, Finding};
+use prodrome::dag::{Dag, Finding, Group};
 use prodrome::declared::{Declaration, Declared};
 use prodrome::event::{parse_event, seal_hash, Actor, Envelope, Hash};
 use prodrome::genesis::mk_genesis;
@@ -300,5 +300,45 @@ proptest! {
             .iter()
             .any(|finding| matches!(finding, Finding::Broken { .. }));
         prop_assert_eq!(history.would_find(&arriving, &policy()).is_err(), broken);
+    }
+
+    /// Law 40: `verify` reads `dated` and `below` over the history, so its
+    /// findings of these two kinds are those of the history alone, whatever
+    /// objects are missing and whatever groups are incomplete.
+    #[test]
+    fn the_history_rules_read_the_interior(
+        draw in a_draw(),
+        dropped in prop::collection::btree_set(0usize..16, 0..4),
+        groups in prop::collection::vec(prop::collection::vec(0usize..16, 2..4), 0..3),
+    ) {
+        let schema = probes();
+        let objects = realise(&schema, &draw.0);
+        let mut held: Dag<Declared> = objects
+            .iter()
+            .enumerate()
+            .filter(|(place, _)| !dropped.contains(place))
+            .map(|(_, object)| object.clone())
+            .collect();
+        held.hold_groups(
+            groups
+                .iter()
+                .filter_map(|picks| {
+                    let members = picks.iter().map(|pick| objects[pick % objects.len()].0);
+                    Group::new(members.collect()).ok()
+                })
+                .collect(),
+        );
+        let history: Dag<Declared> = held
+            .interior()
+            .objects()
+            .iter()
+            .map(|(name, object)| (*name, object.clone()))
+            .collect();
+        let of_history = |dag: &Dag<Declared>| {
+            sorted(dag.verify(&policy()).into_iter().filter(|finding| {
+                matches!(finding, Finding::Dated { .. } | Finding::Below { .. })
+            }))
+        };
+        prop_assert_eq!(of_history(&held), of_history(&history));
     }
 }

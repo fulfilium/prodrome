@@ -180,4 +180,7 @@ instance Written Lines where
 -- | A text that holds more than white space.
 newtype Prose = Prose Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Prose where
-  form = coerce (text & must "not be blank" (not . T.null . T.strip))
+  -- White space is the Unicode property White_Space (SPEC §4).
+  form = coerce (text & must "not be blank" (not . T.all (`elem` whiteSpace)))
+    where whiteSpace = ['\x9' .. '\xD'] ++ ['\x20', '\x85', '\xA0', '\x1680'] ++ ['\x2000' .. '\x200A']
+            ++ ['\x2028', '\x2029', '\x202F', '\x205F', '\x3000']
