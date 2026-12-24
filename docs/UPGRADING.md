@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 16 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 18 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -39,6 +39,8 @@ todo.
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 | Any of these, with an entry that two copies revised apart | 14 |
+| Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
+| Any of these, with a todo without a spec whose later record dropped every item | 17 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -52,9 +54,11 @@ A program that links the library also reads these entries:
 | A commit of `main` after 0.13.0 | 9 and 11, and 10 if it calls `prodrome::link` |
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
+| Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
+| Any version that calls `History::moment` | 17 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
-`prodrome_wasm_exports`, also reads entries 13 and 15.
+`prodrome_wasm_exports`, also reads entries 13 and 18.
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -695,7 +699,114 @@ candidate.
 | one call for each todo of a list | one call with all the todos |
 | `Moved { now, done, missed }` | `Moved { now, done, missed, left }` |
 
-## 16. A page refuses a stranger's text that is not canonical
+## 16. A plan reads the whole function of a todo
+
+**What changed.** The course of an open todo in a plan is its function at every
+instant. Before, a plan took the term in force at the instant of the reading,
+and kept it for the 32 days of the plan. The two differ where a loop of
+references, or a node that does not link, exists at some instants only.
+
+**What an old store reads as.** A store where no loop and no unknown node
+exists at any instant reads as before. In any other store, the prices of a plan
+change in two cases:
+
+- A todo that is on a loop at the instant of the reading has a price. Before,
+  `list` printed `∅` for it. The todo itself still reads `∅` there, and `list`
+  still prints `[on a loop]`.
+- A todo that goes on a loop later in the plan, or that does not link there,
+  reads `∅` from that instant on. Before, it kept the reading of today. So its
+  price, and the price of each todo of the same group, can change.
+
+**The steps.** No stored byte changes, and no verb moves the store.
+
+1. Run `prodrome list`, and look at the rows that print `[on a loop]`.
+2. `prodrome show TODO` names the todos of a loop. To end the loop, revise one
+   of them to remove its reference.
+
+A small store before and after: the store of `cli/tests/fixtures/loops-form/`
+holds the group `release` of the todos `report`, `slides` and `tests`. The todo
+`slides` is priced as `report`. The todo `report` reads 0.6 until 2026-12-10,
+and it is priced as `slides` from 2026-12-10T09:00:00 on. So the two are on a
+loop from that instant on:
+
+```console
+$ prodrome list --at 2026-12-03T12:00:00
+4 open at 2026-12-03T12:00:00 — standing behind every writer — priced against the root release
+0.831  tests    write the tests
+0.906  report   write the report
+0.906  slides   make the slides
+0.600  release  an application release
+defined: from_day
+$ prodrome list --at 2026-12-10T12:00:00
+4 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root release
+0.600  tests    write the tests
+0.867  report   write the report  [on a loop]
+0.867  slides   make the slides  [on a loop]
+0.600  release  an application release
+defined: from_day
+```
+
+On 2026-12-03, the build before this change printed 0.918 for `report`,
+`slides` and `tests`. On 2026-12-10, it printed `∅` for `report` and `slides`.
+A write that removes one reference ends the loop, and then both builds print
+the same list:
+
+```console
+$ prodrome revise slides --priority 60 --actor ada --at 2026-12-10T13:00:00
+$ prodrome list --at 2026-12-10T14:00:00
+4 open at 2026-12-10T14:00:00 — standing behind every writer — priced against the root release
+0.918  report   write the report
+0.918  slides   make the slides
+0.918  tests    write the tests
+0.600  release  an application release
+defined: from_day
+```
+
+**What a program changes.** No call is removed or changed. The new method
+`Linked::whole` gives a link as one term over the whole time axis.
+
+## 17. A checklist that was taken away stops counting
+
+**What changed.** Take a todo that has no spec of its own. One of its records
+holds a checklist, and a later record holds no item. From that record on, no
+record in force states a demand. An earlier build priced the todo by the
+items of its first checklist. The new build prices it `∅`, and the function of
+the todo has a piece `Absent()` there. No stored byte changes, so no store
+needs a move.
+
+**What an old store reads as.** Take a todo `docs` with three open items,
+which a later record replaced with no item. An earlier build lists it at
+`0.500`. The new build lists it at `∅`:
+
+```console
+$ prodrome list --at 2026-12-04T00:00:00
+1 open at 2026-12-04T00:00:00 — standing behind every writer
+  ∅    docs  Write the docs
+```
+
+When two copies each wrote a record of one todo, and neither saw the other,
+and only one of the two records holds an item, the function is a `Least` over
+both, with `Absent()` among its terms. Its price is the price of the
+checklist, as before.
+
+**What you decide.** If the todo asks for nothing, you have nothing to do. If
+it must have a price again, state one. The command line writes no checklist,
+so give it a priority:
+
+```console
+$ prodrome revise docs --priority 40 --actor ada --at 2026-12-05T09:00:00
+$ prodrome list --at 2026-12-06T00:00:00
+1 open at 2026-12-06T00:00:00 — standing behind every writer
+0.400  docs  Write the docs
+```
+
+A program that writes records can write a record with the items again instead.
+
+**What a program changes.** `History::moment(now, first, head)` of
+`prodrome-reading` is `History::moment(now, first)`. Remove the third
+argument.
+
+## 18. A page refuses a stranger's text that is not canonical
 
 **What changed.** A page that is opened on a stranger's texts takes an object
 only where the text is the canonical print, the one form that Prodrome writes.

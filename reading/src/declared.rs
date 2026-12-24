@@ -18,19 +18,13 @@ use crate::schema::{Bind, History, Price};
 /// price.
 impl Price for Declared {
     fn terms(registers: &Registers<'_>) -> Result<Vec<Term>, FplError> {
-        Declared::moment(registers, &Registers::default(), None)
+        Declared::moment(registers, &Registers::default())
     }
 }
 
-/// A register that is not written yet reads as first written. Once a
-/// register whose values hold terms is written, every later moment has a
-/// candidate, so no moment prices as the head.
+/// A register that is not written yet reads as first written.
 impl History for Declared {
-    fn moment(
-        now: &Registers<'_>,
-        first: &Registers<'_>,
-        _head: Option<&Term>,
-    ) -> Result<Vec<Term>, FplError> {
+    fn moment(now: &Registers<'_>, first: &Registers<'_>) -> Result<Vec<Term>, FplError> {
         now.candidate_terms(first)
             .into_iter()
             .map(|terms| {

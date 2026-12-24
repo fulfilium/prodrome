@@ -809,6 +809,19 @@ fn branch(drafts: &[(Draft, i64)], note: &str) -> Vec<Event> {
         .collect()
 }
 
+/// `drafts` with no spec: each `Created`, `Authored` and `SpecRevised` draft
+/// is a record, and its items are its only demand, so a later or concurrent
+/// record with none takes them away.
+fn records_without_specs(mut drafts: Vec<(Draft, i64)>) -> Vec<(Draft, i64)> {
+    for (draft, _) in &mut drafts {
+        draft.spec = None;
+        if draft.roll < 4 {
+            draft.roll = 1;
+        }
+    }
+    drafts
+}
+
 /// A draft that writes exactly one register, from a writer the policy binds:
 /// `SpecRevised`, `Completed`, `Cancelled` or `Reopened`.
 fn a_single_write() -> impl Strategy<Value = (Draft, i64)> {
@@ -938,8 +951,11 @@ proptest! {
         mine in a_schedule(1..6),
         theirs in a_schedule(1..6),
         when in 0i64..WINDOW,
+        unspecified in any::<bool>(),
     ) {
         let policy = roster();
+        let [shared, mine, theirs] = [shared, mine, theirs]
+            .map(|drafts| if unspecified { records_without_specs(drafts) } else { drafts });
         let (_guard, store) =
             diverged(&realise(&shared, 0), &branch(&mine, "mine"), &branch(&theirs, "theirs"));
         let nodes = nodes_from(&store);
@@ -967,6 +983,15 @@ proptest! {
             prop_assert_eq!(row.claim.as_ref().map(|claim| &claim.outcome), disputed.then_some(&claimed), "claim");
             let spec = functions.get(&row.key).cloned().unwrap_or_else(fpl::mk_absent);
             prop_assert_eq!(row.spec(), &spec, "spec");
+            // Law 34: every write of the function is made at `t`, so it reads
+            // as the price of the reading, `Absent` where the reading has none.
+            if let Some(function) = functions.get(&row.key) {
+                let priced = prodrome::fold::price::<Event>(&registers).expect("a price");
+                let priced = priced.unwrap_or_else(fpl::mk_absent);
+                let [function, priced] = [function, &priced]
+                    .map(|term| fpl::fulfillment(&closed(term), now, &env));
+                prop_assert_eq!(function, priced, "the price of {:?}", row.key);
+            }
             // Law 18 (c): the row is the link of its node, read at `t`.
             let stores = common::standing::legacy_store(specs.clone(), env.clone());
             let node = fpl::Node::new(fpl::Prodrome::Legacy, row.key.as_str());

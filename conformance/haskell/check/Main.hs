@@ -7,7 +7,6 @@
 module Main (main) where
 
 import Control.Monad (forM, unless)
-import Data.List (partition)
 import qualified Data.Text as T
 import qualified Data.Text.IO.Utf8 as Utf8
 import System.Environment (getArgs)
@@ -63,14 +62,6 @@ files dagFile =
   , ("absent/series.py", seriesFile)
   ]
 
--- | The rows that disagree with this program. @DIFFERENCES.md@ says for each
--- one why this program keeps its answer. A listed row that agrees is a failure
--- too, so the list stays exact.
-disagreements :: [(FilePath, [T.Text])]
-disagreements =
-  [ ("absent/view.py", [ T.concat ["a view: 27: 27 at datetime(", at, "), beta: ", field]
-                       | at <- ["2026, 10, 11, 21, 40, 49", "2026, 10, 9, 16, 30, 51", "2029, 12, 14, 0, 0, 0"], field <- ["value", "spec"] ]) ]
-
 main :: IO ()
 main = getArgs >>= \case
   directory : chosen -> do
@@ -82,11 +73,8 @@ main = getArgs >>= \case
     dagFile <- load parse (directory </> "dag.py")
     bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] $ \(path, run) -> do
       outcomes <- either (\why -> check (T.pack path) (Left why) id) (\file -> run file ++ prints file) <$> load (if takeExtension path == ".json" then json else parse) (directory </> path)
-      let listed = concat (lookup path disagreements)
-          (known, new) = partition ((`elem` listed) . fst) (failing outcomes)
-          failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- listed, at `notElem` map fst known]
-      Utf8.putStrLn (T.pack (path ++ ": " ++ show (length outcomes) ++ " comparisons, " ++ show (length failures) ++ " differ"
-        ++ concat [", and " ++ show (length known) ++ " differ as DIFFERENCES.md lists" | not (null known)]))
+      let failures = failing outcomes
+      Utf8.putStrLn (T.pack (path ++ ": " ++ show (length outcomes) ++ " comparisons, " ++ show (length failures) ++ " differ"))
       mapM_ (\(at, why) -> Utf8.putStrLn ("  " <> at <> "\n      the file " <> why)) (take 12 failures)
       pure (length failures)
     load parse (directory </> "fpl.py") >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
