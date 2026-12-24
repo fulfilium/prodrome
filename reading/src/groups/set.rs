@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_fpl::fpl::{Instant, Lack, Prodrome, Stores};
-use prodrome_term::term::Term;
+use prodrome_term::term::{expand, Term};
 use prodrome_todo::event::{TodoEvent, TodoId};
 use prodrome_todo::group::{Group, Referent};
 use prodrome_todo::payload::Payload;
@@ -34,14 +34,14 @@ pub struct Groups {
 
 impl Groups {
     /// The groups among `terms`, each a todo with the term in force of its
-    /// spec. A todo whose term is not a [`Group`] is no group. A member that
+    /// spec. A todo that is no group ([`group_in`]) is left out. A member that
     /// `stores` does not hold, for a `RefIn` of a store or a todo that no
     /// member of `stores` holds, names no todo.
     pub fn of<'a>(stores: &Stores, terms: impl IntoIterator<Item = (Located, &'a Term)>) -> Groups {
         let groups: BTreeMap<Located, Held> = terms
             .into_iter()
             .filter_map(|(at, term)| {
-                let group = Group::of_term(term)?;
+                let group = group_in(stores, &at.0, term)?;
                 let members = group
                     .edges()
                     .iter()
@@ -115,6 +115,15 @@ impl Groups {
     pub fn groups_of(&self, at: &Located) -> impl Iterator<Item = &Located> {
         self.above.get(at).into_iter().flatten()
     }
+}
+
+/// The group that `term`, the term in force of a todo of the store `home`, is:
+/// the [`Group`] of its expansion under the bodies that `stores` holds for
+/// `home`. A term with a call that does not expand is no group.
+#[must_use]
+pub fn group_in(stores: &Stores, home: &Prodrome, term: &Term) -> Option<Group> {
+    let expanded = expand(term, stores.bodies(home), stores.limit());
+    Group::of_term(&expanded.stored()?)
 }
 
 /// The todo that `member` names in a group of the store `home`: a todo of

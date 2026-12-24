@@ -9,7 +9,7 @@ use prodrome_data::event::Hash;
 
 use super::depth;
 use super::fix::{self, infallible, Fix};
-use super::{Closed, KernelF, Sort, Stage};
+use super::{Closed, KernelF, Sort, Stage, Term, TermF};
 use crate::schedule::Schedule;
 
 /// One layer of an expanded term: a layer of the kernel, a reference, or the
@@ -224,6 +224,18 @@ impl Expanded {
         self.try_cata(|layer| match layer {
             ExpandedF::Kernel(layer) => Ok(Closed::new(layer)),
             ExpandedF::Ref { .. } | ExpandedF::Unexpanded(_) => Err(()),
+        })
+        .ok()
+    }
+
+    /// The expansion as a stored term without a call; `None` where a call did
+    /// not expand.
+    #[must_use]
+    pub fn stored(&self) -> Option<Term> {
+        self.try_cata(|layer| match layer {
+            ExpandedF::Kernel(layer) => Ok(Term::new(TermF::Kernel(layer))),
+            ExpandedF::Ref { store, entity } => Ok(Term::new(TermF::Ref { store, entity })),
+            ExpandedF::Unexpanded(_) => Err(()),
         })
         .ok()
     }

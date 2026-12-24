@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use prodrome_data::instant::{instant_of, FplError};
 use prodrome_fpl::fpl::{Instant, Prodrome, Standing};
 use prodrome_fpl::plan::{self as kernel, Action, Anchors, Course, Fulfillment};
-use prodrome_term::fpl::Outcome;
-use prodrome_term::term::{Closed, KernelF, TermF};
+use prodrome_term::fpl::{piecewise, Outcome};
+use prodrome_term::schedule::Schedule;
+use prodrome_term::term::{Closed, KernelF, Stage, TermF};
 use prodrome_todo::event::{Effects, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 
@@ -126,7 +127,9 @@ pub(super) fn state<P: Payload>(
         let outcome = settlement(entry);
         let course = match (outcome, entry.linked().at(now)) {
             (Some(_), _) => Some(kernel::progress(1.0)?),
-            (None, Standing::Term(_) | Standing::OnLoop) => Some(course(entry.linked().whole())),
+            (None, Standing::Term(_) | Standing::OnLoop) => {
+                Some(course(entry.linked().whole(), now))
+            }
             (None, Standing::Unknown(_)) => None,
         };
         let own = course
@@ -271,13 +274,36 @@ fn action_of(effects: &Effects, store: &Prodrome, settled: &BTreeSet<kernel::Key
     }
 }
 
-/// A decay is missed after its end date, as `plan::due` builds it. Every
-/// other function is ongoing at every instant.
-fn course(term: Closed) -> Course {
-    if let KernelF::Decay { end_date, .. } = term.out() {
-        let deadline = *end_date;
-        Course::Missable { term, deadline }
-    } else {
-        Course::Open(term)
+/// The course at `now` of a todo whose link is `whole`, over the whole time
+/// axis. A todo with a deadline is missed after it, and its course holds the
+/// decay in force from the deadline on, so a revision that is written after
+/// the deadline changes no reading of the missed todo. Every other todo is
+/// ongoing at every instant.
+fn course(whole: Closed, now: Instant) -> Course {
+    match deadline(&whole, now) {
+        Some((deadline, decay)) => Course::Missable {
+            term: piecewise(Schedule::of(whole, BTreeMap::from([(deadline, decay)]))),
+            deadline,
+        },
+        None => Course::Open(whole),
     }
+}
+
+/// The deadline at `now` of a todo whose link is `whole`: the end of the
+/// `Decay` that the link holds at `now`, with that decay, where the link holds
+/// it at every instant from `now` up to and at the end. An end before `now` is
+/// a deadline that passed. No other term gives a deadline (SPEC §7.6).
+fn deadline(whole: &Closed, now: Instant) -> Option<(Instant, Closed)> {
+    let schedule = whole
+        .clone()
+        .into_schedule()
+        .unwrap_or_else(Schedule::constant);
+    let held = schedule.at(now);
+    let KernelF::Decay { end_date, .. } = held.out() else {
+        return None;
+    };
+    schedule
+        .next_change(now)
+        .is_none_or(|change| change > *end_date)
+        .then(|| (*end_date, held.clone()))
 }

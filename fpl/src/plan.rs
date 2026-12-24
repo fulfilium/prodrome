@@ -254,7 +254,9 @@ impl Objective<'_> {
     /// - A floor takes the level up to its level, and a higher level stays.
     /// - A cost that is done takes the level down to the level of the cost, and
     ///   a deadline before `at` that passes with its action not done takes the
-    ///   level down to the missed level. A lower level stays.
+    ///   level down to the missed level. A lower level stays. A level that is
+    ///   `∅` becomes the level of a cost, and it stays `∅` under a missed
+    ///   deadline.
     ///
     /// The factor of a share whose action recurs is a state at `at` and no
     /// event, and it applies last. No change depends on when a move was
