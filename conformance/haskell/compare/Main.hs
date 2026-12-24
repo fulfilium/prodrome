@@ -11,7 +11,7 @@ module Main (main) where
 
 import Control.Concurrent
 import Control.Monad
-import Data.List (sortOn)
+import Data.List (intercalate, sortOn)
 import qualified Data.Map as M
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -59,7 +59,8 @@ storeOf seed = unGen script (mkQCGen seed) 30
 -- | The answers that differ where no entry explains it, each with the seed of
 -- each difference.
 unexplained :: [(Seed, [Difference])] -> M.Map Text [Seed]
-unexplained found = M.fromListWith (++) [(answer d, [seed]) | (seed, ds) <- found, d <- ds, null (explained d)]
+unexplained found = M.fromListWith (++)
+  [(answer d, [seed]) | (seed, ds) <- found, d <- ds, null (explained d)]
 
 isNew :: Text -> Difference -> Bool
 isNew what d = answer d == what && null (explained d)
@@ -67,9 +68,12 @@ isNew what d = answer d == what && null (explained d)
 -- | Print the smallest script whose answer differs, with its objects.
 smallest :: Text -> [Seed] -> (Script, [Difference]) -> IO ()
 smallest what at (small, ds) = do
-  putStrLn ("\n== " ++ T.unpack what ++ ": " ++ show (length at) ++ " differences, the first at seed " ++ show (minimum at))
+  putStrLn $ concat
+    [ "\n== ", T.unpack what, ": ", show (length at), " differences, the first at seed "
+    , show (minimum at) ]
   mapM_ print small.acts
-  putStrLn (concat (["asked at ", show small.asked] ++ [", bob untrusted" | small.doubted] ++ map (show &. (", " ++)) small.damage))
+  putStrLn $ intercalate ", " $
+    ("asked at " ++ show small.asked) : ["bob untrusted" | small.doubted] ++ map show small.damage
   forM_ (M.toList (graph small)) \(name, o) ->
     Utf8.putStrLn (T.take 8 (digits name) <> "  " <> printed object o)
   Utf8.putStrLn (T.unlines (map both ds))

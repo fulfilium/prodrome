@@ -8,7 +8,7 @@ module Script
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.Map as M
-import Data.Maybe (maybeToList)
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -109,5 +109,7 @@ files s = foldl harm whole s.damage
     stray = "objects/stray.txt"
 
     change _ _ [] = []
-    change n f held = before ++ [(path, b) | (path, bytes) <- take 1 rest, b <- maybeToList (f bytes)] ++ drop 1 rest
-      where (before, rest) = splitAt (n `mod` length held) held
+    change n f held = before ++ mapMaybe (traverse f) chosen ++ after
+      where
+        (before, rest) = splitAt (n `mod` length held) held
+        (chosen, after) = splitAt 1 rest

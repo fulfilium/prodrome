@@ -102,8 +102,9 @@ termIn home known size
       , (1, Term . Curve . Rising <$> rows (\at -> CurvePoint at <$> share <*> elements ["", "it's"]))
       , (1, pure absent)
       , (4, Term . Ref <$> frequency [(12, entity'), (1, pure "nobody")])
-      , (1, Term <$> (elements [0, 1] >>= \n -> RefIn . TodoId <$> storeIn n <*> (Segment <$> elements (universe n))))
+      , (1, elements [0, 1] >>= elsewhere)
       ]
+    elsewhere n = (\g x -> Term (RefIn (TodoId g) (Segment x))) <$> storeIn n <*> elements (universe n)
     storeIn n = frequency [(9, pure (digits (nameOf (genesisOf n)))), (1, pure "elsewhere")]
     call = elements known >>= \(name, sorts') -> Term . Call (Digest name) <$> traverse argument sorts'
     argument = \case
@@ -152,12 +153,17 @@ replaced :: [Text] -> Literal -> Gen (Literal, [Text])
 replaced before = \case
   Apply c fields -> do
     (fields', after) <- each (\ss (key, x) -> partOf c key ss x &> \(x', ss') -> ((key, x'), ss')) before fields
-    whole <- frequency [(5, pure False), (1, pure (isTerm c && null [() | Apply "Arg" _ <- map snd fields']))]
-    pure (if whole && length after == length before then parameter before "term" else (Apply c fields', after))
+    whole <- frequency [(5, pure False), (1, pure (isTerm c && all (snd &. isParameter &. not) fields'))]
+    pure if whole && length after == length before
+      then parameter before "term"
+      else (Apply c fields', after)
   Tuple xs -> each replaced before xs &> \(xs', after) -> (Tuple xs', after)
   x -> pure (x, before)
   where
     isTerm = (`notElem` ["Member", "Piece", "CurvePoint"])
+    isParameter x = case x of
+      Apply "Arg" _ -> True
+      _ -> False
     each f ss = foldM (\(done, ss') x -> f ss' x &> \(x', after) -> (done ++ [x'], after)) ([], ss)
 
 partOf :: Text -> Maybe Text -> [Text] -> Literal -> Gen (Literal, [Text])
@@ -183,7 +189,8 @@ script :: Gen Script
 script = do
   n <- frequency [(3, choose (1, 5)), (3, choose (4, 14))]
   steps <- go n []
-  Script steps <$> instantIn <*> arbitrary <*> frequency [(5, pure []), (1, choose (1, 2) >>= (`vectorOf` injury))]
+  Script steps <$> instantIn <*> arbitrary <*> frequency
+    [(5, pure []), (1, choose (1, 2) >>= (`vectorOf` injury))]
   where
     go :: Int -> Known -> Gen [Act]
     go 0 _ = pure []
@@ -193,17 +200,20 @@ script = do
         , (2, Say <$> side <*> (Defines <$> home <*> definedIn known))
         , (3, Meet <$> side)
         , (1, Attest <$> side) ]
-      (act :) <$> go (n - 1) ([(bodyHash d.body, sorts d.body) | Say _ (Defines _ d) <- [act]] ++ known)
+      let news = [(bodyHash d.body, sorts d.body) | Say _ (Defines _ d) <- [act]]
+      (act :) <$> go (n - 1) (news ++ known)
     side = chooseEnum (minBound, maxBound)
     home = frequency [(6, pure 0), (1, pure 1)]
-    injury = oneof [Lost <$> choose (0, 40), Changed <$> choose (0, 40), Torn <$> choose (0, 40), pure Stray]
+    injury = oneof [Lost <$> object, Changed <$> object, Torn <$> object, pure Stray]
+    object = choose (0, 40)
 
 who :: Gen Text
 who = elements ["ada", "ada", "bob"]
 
 definedIn :: Known -> Gen Defined
 definedIn known =
-  Defined <$> elements (map Named ["not", "due", "f"]) <*> instantIn <*> (Actor <$> who) <*> bodyIn known <*> pure ""
+  Defined <$> elements (map Named ["not", "due", "f"])
+    <*> instantIn <*> (Actor <$> who) <*> bodyIn known <*> pure ""
 
 eventIn :: Int -> Known -> Gen Event
 eventIn home known = do

@@ -4,7 +4,6 @@ module Context (Context, context, cut) where
 
 import qualified Data.ByteString as B
 import Data.Coerce (coerce)
-import Data.List (sort)
 import qualified Data.Map as M
 import qualified Data.Set as S
 import Data.Text (Text)
@@ -29,8 +28,8 @@ context l m gs (g, x) = generations S.empty [x] & zipWith level [0 ..] & concat
     generations seen xs = case filter (`S.notMember` seen) xs of
       [] -> []
       new -> new : generations (seen <> S.fromList new) (new & concatMap parents & distinct)
-    parents y = sort ([z | ((g', z), Group ms _) <- M.toList (groups gs), g' == g, (_, _, n) <- ms, n == (g, y)]
-      ++ concatMap targets (effectsOf l m (g, y)))
+    parents y = concatMap targets (effectsOf l m (g, y))
+      ++ [z | ((home, z), Group ms _) <- M.toList (groups gs), home == Just g, (_, _, n) <- ms, n == (home, y)]
 
 -- | The longest prefix whose words hold at most some bytes.
 cut :: Int -> Context -> Context

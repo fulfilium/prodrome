@@ -82,12 +82,14 @@ main = getArgs >>= \case
     unless (sha256 printableRanges == ranges) $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
-    unless (null (failing examples)) $ fail ("the lists of docs/book differ: " ++ show (failing examples))
+    unless (null (failing examples)) $
+      fail ("the lists of docs/book differ: " ++ show (failing examples))
     putStrLn ("docs/book: " ++ show (length examples) ++ " lists agree")
     dagFile <- load (directory </> "dag.py")
     bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] \(path, run) -> do
       file <- load (directory </> path)
-      report path (either (\why -> check (T.pack path) (Left why) id) (\x -> run x ++ prints x) file)
+      let unread why = check (T.pack path) (Left why) id
+      report path (either unread (\x -> run x ++ prints x) file)
     load (directory </> "fpl.py")
       >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
     unless (sum bad == 0) exitFailure
@@ -108,7 +110,8 @@ report path outcomes = do
   where
     listed = concat (lookup path disagreements)
     (known, new) = partition (fst &. (`elem` listed)) (failing outcomes)
-    failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- listed, at `notElem` map fst known]
+    failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- gone]
+    gone = filter (`notElem` map fst known) listed
     count :: [a] -> Text
     count = length &. show &. T.pack
 
@@ -121,5 +124,6 @@ signs :: Bool
 signs = verifies (bytesOf key) "" (bytesOf signature)
   where
     key = Hex "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a" :: Hex 64
-    signature = Hex
-      "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b" :: Hex 128
+    signature = Hex (
+      "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155"
+      <> "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b") :: Hex 128

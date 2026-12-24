@@ -59,13 +59,14 @@ simpler = \case
     , [Apply c (before ++ (key, x') : after) | (before, (key, x) : after) <- splits fields, x' <- simpler x]
     ]
   Tuple xs -> Tuple <$> shrinkList simpler xs
-  Float x -> Float <$> filter (`plainer` x) (plain ++ [fromIntegral (round (x * 10) :: Integer) / 10])
+  Float x -> Float <$> filter (`plainer` x) (plain ++ [rounded x])
   DateTime t -> DateTime <$> simplerTime t
   TimeDelta t -> TimeDelta <$> [u | u <- [day, 2 * day, t `div` day * day], abs u < abs t]
   Str "bob" -> [Str "ada"]
   Str "why" -> [Str ""]
   _ -> []
   where
+    rounded x = fromIntegral (round (x * 10) :: Integer) / 10
     holdsTerm = (`elem` ["Piece", "Member"])
     termsOf = \case
       Apply c ys | holdsTerm c -> map snd ys
@@ -85,8 +86,9 @@ plainer y x = case (lookup y ranks, lookup x ranks) of
   where ranks = zip plain [0 :: Int ..]
 
 simplerTime :: Time -> [Time]
-simplerTime t = nub (filter (\u -> origin <= u && u < t) [origin, origin + days (since `div` 2), origin + days since, t - day])
+simplerTime t = nub (filter (\u -> origin <= u && u < t) times)
   where
     origin = fromCivil (2026, 1, 1)
     since = t - origin
+    times = [origin, origin + days (since `div` 2), origin + days since, t - day]
     days u = u `div` day * day

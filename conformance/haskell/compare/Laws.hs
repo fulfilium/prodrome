@@ -38,10 +38,11 @@ laws seed = and <$> traverse holds
   , ("law 136: the order of the addresses does not show", mapSize (min 20) unordered)
   ]
   where
+    arguments = stdArgs { replay = Just (mkQCGen seed, 0), maxSuccess = 500, chatty = False }
     conj ts = Term (Conj ts (-4))
     holds (name, law) = do
-      result <- quickCheckWithResult stdArgs { replay = Just (mkQCGen seed, 0), maxSuccess = 500, chatty = False } law
-      putStrLn (name ++ ": " ++ (if isSuccess result then show (numTests result) ++ " cases" else output result))
+      result <- quickCheckWithResult arguments law
+      putStrLn (name ++ ": " ++ if isSuccess result then show (numTests result) ++ " cases" else output result)
       pure (isSuccess result)
 
 compiled :: Property

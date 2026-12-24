@@ -54,10 +54,16 @@ data LinkCase = LinkCase
   , path :: Maybe LoopPath
   } deriving (Generic, Written)
 
-data Stretch = Stretch { at :: Maybe Time, standing :: Text, linked :: Maybe (Print Closed), unknown :: [Text] }
+data Stretch = Stretch
+  { at :: Maybe Time
+  , standing :: Text
+  , linked :: Maybe (Print Closed)
+  , unknown :: [Text]
+  }
   deriving (Eq, Show, Generic, Written)
 
-data LoopPath = LoopPath { todo :: Text, at :: Time, steps :: [LoopStep] } deriving (Generic, Written)
+data LoopPath = LoopPath { todo :: Text, at :: Time, steps :: [LoopStep] }
+  deriving (Generic, Written)
 
 data LoopStep = LoopStep { to :: Text, read :: Text } deriving (Eq, Show, Generic, Written)
 
@@ -107,7 +113,8 @@ data LoopStore = LoopStore
   } deriving (Generic, Written)
 
 -- | An event, and the place in the list of the event before it.
-data LoopEvent = LoopEvent { event :: Print Literal, parent :: Maybe Count } deriving (Generic, Written)
+data LoopEvent = LoopEvent { event :: Print Literal, parent :: Maybe Count }
+  deriving (Generic, Written)
 
 data LoopReading = LoopReading
   { at :: Time
@@ -152,14 +159,16 @@ loopReading place row home reading =
 -- | The stores that a reader holds, each under its own genesis.
 together :: Moment -> [(LoopStore, Todos)] -> Stores
 together moment logs = Stores
-  (M.fromList [(store.genesis, p) | (store, l) <- logs, p <- M.elems (storesOf limitByDefault M.empty M.empty l moment).prodromes])
+  (M.fromList [(store.genesis, p) | (store, l) <- logs, p <- M.elems (alone l).prodromes])
   (M.fromList [(name, g) | (store, _) <- logs, Just name <- [store.name], Just g <- [store.genesis]])
+  where alone l = storesOf limitByDefault M.empty M.empty l moment
 
 -- | The legacy objects of some events, each on the one that it names.
 chained :: [LoopEvent] -> Dag
 chained events = M.fromList placed
   where
-    placed = [(nameOf o, o) | LoopEvent (Print e) parent <- events, let o = Is (Sealed (Previous (named <$> parent)) e)]
+    placed = [ (nameOf o, o) | LoopEvent (Print e) parent <- events
+             , let o = Is (Sealed (Previous (named <$> parent)) e) ]
     named (Count i) = fst (placed !! fromInteger i)
 
 -- * Stores with definitions (§7.5)
@@ -171,7 +180,8 @@ data Wrote = Wrote { writer :: Count, event :: Said } deriving (Generic, Written
 data Said = Todo Event | Definition Defined
 
 instance Written Said where
-  form = Form out \place x -> (todo <$> readAt form place x) `orElse` (definition <$> readAt form place x)
+  form = Form out \place x ->
+    (todo <$> readAt form place x) `orElse` (definition <$> readAt form place x)
     where
       out = \case
         Todo e -> write form (Print e)
@@ -231,7 +241,9 @@ defineCase who c = check (T.take 60 c.why) (replicas c.events) \dag ->
 
 -- * Snapshots of a term (§7.2)
 
-newtype Snapshots = Snapshots { cases :: [SnapshotCase] } deriving (Generic) deriving anyclass (Written)
+newtype Snapshots = Snapshots { cases :: [SnapshotCase] }
+  deriving (Generic)
+  deriving anyclass (Written)
 
 data SnapshotCase = SnapshotCase
   { why :: Text
@@ -256,12 +268,12 @@ snapshotCase SnapshotCase { why, events, source, at, term = Print t, samples = g
     check place (taken claims) \snap -> concat
       [ expect place (printed form t) (printed form snap)
       , samples place given (meaning nothingBound snap)
-      , check place (wrote items (append todos (nameOf root) (price snap) *> appends [w | w <- later, w.writer == 1]))
+      , check place (wrote items (priceAs snap *> appends [w | w <- later, w.writer == 1]))
           \dag -> concatMap (priced everything dag) reads
       ]
   where
     place = T.take 60 why
     storeOf writer = replicas [w | w <- events, w.writer == writer]
-    price snap = about written at "ada" (SpecRevised (asTerm snap))
+    priceAs snap = append todos (nameOf root) (about written at "ada" (SpecRevised (asTerm snap)))
     taken dag = first (show &. T.pack) ((.taken) <$> Link.snapshot stores (Just (nameOf root), source))
       where stores = storesOf limitByDefault M.empty dag (sideOf todos dag) (Moment at everything)

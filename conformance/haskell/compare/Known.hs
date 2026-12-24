@@ -57,7 +57,8 @@ timesIn = \case
 emptied :: Script -> Entry -> Bool
 emptied s e = or checklists && absent `elem` parts (function e)
   where
-    checklists = [x == snd (node e) | Say _ (Writes _ About { todo = x, payload = Is Authored { subtodos = Form.OrEmpty (_ : _) } }) <- s.acts]
+    checklists = [ note.todo == snd (node e) | Say _ (Writes _ note) <- s.acts
+                 , Is Authored { subtodos = Form.OrEmpty (_ : _) } <- [note.payload] ]
     parts t = t : case t of
       Term (Piecewise h ps) -> concatMap parts (h : map (.term) (toList ps))
       Term (Least ts) -> concatMap parts ts

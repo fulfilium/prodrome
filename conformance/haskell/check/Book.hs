@@ -14,7 +14,9 @@ import Text.Printf (printf)
 
 import Body (limitByDefault)
 import Dag (Dag)
-import Event (Bound (..), Effects (Open), Event, Completed (..), Created (..), EffectsRevised (..), Move (Move), Portion, SpecRevised (..), about)
+import Event
+  ( Bound (..), Completed (..), Created (..), Effects (Open), EffectsRevised (..), Event, Move (Move), Portion
+  , SpecRevised (..), about )
 import Flow
 import Fold (Moment (..))
 import Goals
@@ -33,7 +35,8 @@ examples = concat
   [ list "chapter 2, 2 March" kitchen (clock 3 2 0) [("cooking", "0.400")]
   , list "chapter 2, 3 March" lampDone (clock 3 3 0) [("cooking", "0.700")]
   , list "chapter 2, 4 March" (lampDone & finish "tap" (clock 3 4 0)) (clock 3 4 0) [("cooking", "0.850")]
-  , list "chapter 3, three members" recipes may4 [("ready", "0.197"), ("manual", "0.213"), ("code", "1.000"), ("tests", "1.000")]
+  , list "chapter 3, three members" recipes may4
+      [("ready", "0.197"), ("manual", "0.213"), ("code", "1.000"), ("tests", "1.000")]
   , list "chapter 3, with links" linked may4
       [("write", "0.246"), ("tests", "1.000"), ("polish", "1.000"), ("code", "0.900"), ("manual", "0.150"), ("ready", "0.197")]
   , list "chapter 3, 5 May" written (clock 5 5 0)
@@ -50,20 +53,34 @@ examples = concat
       [("chidi", "0.544"), ("shelf", "0.991"), ("coupon", "0.998"), ("home", "0.461")]
   ]
   where
-    kitchen = genesis & spec "cooking" monday (flat 0.4) & closes "lamp" monday "cooking" 0.5 & closes "tap" monday "cooking" 0.5
+    kitchen = genesis
+      & spec "cooking" monday (flat 0.4)
+      & closes "lamp" monday "cooking" 0.5
+      & closes "tap" monday "cooking" 0.5
     monday = clock 3 2 0
     lampDone = kitchen & finish "lamp" (clock 3 3 0)
     may4 = clock 5 4 0
-    recipes = genesis & spec "code" may4 (flat 0.9) & spec "tests" may4 (flat 0.9) & spec "manual" may4 (flat 0.15)
+    recipes = genesis
+      & spec "code" may4 (flat 0.9)
+      & spec "tests" may4 (flat 0.9)
+      & spec "manual" may4 (flat 0.15)
       & spec "ready" may4 (allOf three)
     three = bare <$> "code" :| ["tests", "manual"]
-    linked = recipes & closes "write" may4 "manual" ((0.7 - 0.15) / (1 - 0.15)) & closes "polish" may4 "code" ((0.97 - 0.9) / (1 - 0.9))
+    linked = recipes
+      & closes "write" may4 "manual" ((0.7 - 0.15) / (1 - 0.15))
+      & closes "polish" may4 "code" ((0.97 - 0.9) / (1 - 0.9))
     written = linked & finish "write" (clock 5 5 0)
-    icon change = written & spec "icon" (clock 5 5 10) (flat 0.05) & write (about "ready" (clock 5 5 10) "ada" (SpecRevised (allOf (three <> pure (change (bare "icon"))))))
+    icon change = written
+      & spec "icon" (clock 5 5 10) (flat 0.05)
+      & revise "ready" (clock 5 5 10) (allOf (three <> pure (change (bare "icon"))))
     february = clock 2 2 0
-    march = genesis & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5) & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
-      & spec "chidi" february (Term (Curve (Rising (CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""])))) & spec "shelf" february (flat 0.7)
+    march = genesis
+      & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5)
+      & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
+      & spec "chidi" february (Term (Curve (Rising falling)))
+      & spec "shelf" february (flat 0.7)
       & spec "home" february (allOf (bare <$> "bill" :| ["coupon", "chidi", "shelf"]))
+    falling = CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""]
     decay :: Start -> Unit -> Time -> Integer -> Term
     decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
     allOf ms = Term (Mean (Member 1 <$> ms) (-4))
@@ -83,11 +100,18 @@ write :: Event -> Dag -> Dag
 write e dag = either (const dag) id (wrote dag (append todos (nameOf root) e))
 
 spec :: Text -> Time -> Term -> Dag -> Dag
-spec x t f = write (about x t "ada" (Created x)) . write (about x t "ada" (SpecRevised f))
+spec x t f = revise x t f &. create x t
+
+create :: Text -> Time -> Dag -> Dag
+create x t = write (about x t "ada" (Created x))
+
+revise :: Text -> Time -> Term -> Dag -> Dag
+revise x t f = write (about x t "ada" (SpecRevised f))
 
 -- | A todo that closes a share of the missing part of another.
 closes :: Text -> Time -> Text -> Portion -> Dag -> Dag
-closes x t y share = write (about x t "ada" (Created x)) . write (about x t "ada" (EffectsRevised (Open (M.singleton y (Move (Closes share) 1)))))
+closes x t y share = write (about x t "ada" (EffectsRevised effects)) &. create x t
+  where effects = Open (M.singleton y (Move (Closes share) 1))
 
 finish :: Text -> Time -> Dag -> Dag
 finish x t = write (about x t "ada" Completed)
@@ -99,5 +123,6 @@ list what dag now want = expect what (M.fromList want) (M.fromList (mapMaybe num
   where
     plan = goals limitByDefault M.empty dag (Moment now everything)
     prices = M.mapKeys snd (pricesByRoot 0.5 plan now)
-    number (x, _) = (\n -> (x, printf "%.3f" (fromRational n :: Double))) <$> (M.lookup x prices <|> levelOf (Just (nameOf root), x))
+    number (x, _) = (,) x . shown <$> (M.lookup x prices <|> levelOf (Just (nameOf root), x))
+    shown n = printf "%.3f" (fromRational n :: Double)
     levelOf n = let o = objective plan n in tree o (level o now M.empty (\_ _ -> 1)) now
