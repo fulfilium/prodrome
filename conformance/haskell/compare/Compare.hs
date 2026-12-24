@@ -2,7 +2,7 @@
 -- of this program.
 module Compare (against, Difference (..)) where
 
-import Control.Exception (finally)
+import Control.Exception (evaluate, finally)
 import Control.Monad (forM_)
 import qualified Data.ByteString as B
 import Data.List (nub, sort, (\\))
@@ -40,11 +40,13 @@ import Words
 data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] } deriving (Eq, Show)
 
 -- | Write the store of a script into a new directory, ask the command line
--- about it, and remove the directory.
+-- about it, and remove the directory. The length needs every comparison, so no
+-- comparison keeps its store after this.
 against :: Prodrome -> FilePath -> Script -> IO [Difference]
 against prodrome directory s = do
   createDirectoryIfMissing True (directory </> "objects")
-  (write >> differences) `finally` removeDirectoryRecursive directory
+  found <- (write >> differences) `finally` removeDirectoryRecursive directory
+  found <$ evaluate (length found)
   where
     c = caseOf s
     write = forM_ c.held \(path, bytes) -> B.writeFile (directory </> T.unpack path) bytes
