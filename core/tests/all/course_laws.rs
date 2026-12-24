@@ -602,7 +602,7 @@ fn a_todo_with_sub_todos_has_no_deadline() {
             .map(|item| mk_subtodo(*item, false).expect("valid"));
         let alpha = mk_authored(
             "alpha",
-            at.clone(),
+            at,
             "ada",
             "todo",
             at,
