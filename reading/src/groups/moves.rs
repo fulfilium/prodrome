@@ -229,7 +229,7 @@ fn fulfillment<P: Payload>(
 /// recurs is its link over the whole time axis, as its course is.
 fn pending<P: Payload>(entry: &Entry<TodoEvent<P>>, now: Instant) -> Fulfillment {
     let recurs = match entry.linked().at(now) {
-        Standing::Term(closed) => passes(closed.out()),
+        Standing::Term(closed) => passes(schedule_of(closed).at(now).out()),
         Standing::OnLoop => match in_force(entry.spec(), now).out() {
             TermF::Kernel(kernel) => passes(kernel),
             TermF::Ref { .. } | TermF::Call { .. } => None,
@@ -237,15 +237,15 @@ fn pending<P: Payload>(entry: &Entry<TodoEvent<P>>, now: Instant) -> Fulfillment
         Standing::Unknown(_) => None,
     };
     recurs.map_or(Fulfillment::Once, |todo| Fulfillment::Recurring {
-        todo: todo.clone(),
+        todo,
         term: entry.linked().whole(),
     })
 }
 
 /// The todo whose passes a `Recur` reads.
-fn passes<A>(term: &KernelF<A>) -> Option<&String> {
+fn passes<A>(term: &KernelF<A>) -> Option<String> {
     if let KernelF::Recur { todo, .. } = term {
-        Some(todo)
+        Some(todo.clone())
     } else {
         None
     }
@@ -289,15 +289,20 @@ fn course(whole: Closed, now: Instant) -> Course {
     }
 }
 
+/// The term that `whole` holds at each instant.
+fn schedule_of(whole: &Closed) -> Schedule<Closed> {
+    whole
+        .clone()
+        .into_schedule()
+        .unwrap_or_else(Schedule::constant)
+}
+
 /// The deadline at `now` of a todo whose link is `whole`: the end of the
 /// `Decay` that the link holds at `now`, with that decay, where the link holds
 /// it at every instant from `now` up to and at the end. An end before `now` is
 /// a deadline that passed. No other term gives a deadline (SPEC §7.6).
 fn deadline(whole: &Closed, now: Instant) -> Option<(Instant, Closed)> {
-    let schedule = whole
-        .clone()
-        .into_schedule()
-        .unwrap_or_else(Schedule::constant);
+    let schedule = schedule_of(whole);
     let held = schedule.at(now);
     let KernelF::Decay { end_date, .. } = held.out() else {
         return None;

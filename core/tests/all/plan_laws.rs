@@ -1,9 +1,9 @@
 //! The laws of the value of a plan and of the price of a todo (SPEC §7.6,
 //! laws 146 to 148, 151 and 157), of the translation of the authored terms (law 154), and
 //! of the situations that actions move (laws 161 to 166, 169 to 172 and 199), of
-//! the pull and the cover of a situation (laws 202 to 206), over
-//! generated trees, and the worked examples and cases 1, 7 and 8 of
-//! `docs/design-plan-value.md`.
+//! the pull and the cover of a situation (laws 202 to 206), and of a missed
+//! deadline (law 278), over generated trees, and the worked examples and cases
+//! 1, 7 and 8 of `docs/design-plan-value.md`.
 //!
 //! A tree is an expanded term whose references name the situations
 //! `TODOS`. The laws of order (147, 161, 165 and 172) hold where
@@ -1883,4 +1883,155 @@ proptest! {
             }
         }
     }
+}
+
+/// An action whose deadline passed with the action not done, in a plan, a
+/// world and a history that are drawn.
+#[derive(Debug, Clone)]
+struct Miss {
+    situations: Situations,
+    specs: Vec<Spec>,
+    plan: Plan,
+    world: World,
+    past: History,
+    /// The index in `ACTIONS` of the action that is missed.
+    index: usize,
+    /// The deadline of that action, and the instant that is read, in hours
+    /// after now.
+    due: i64,
+    read: i64,
+    now: i64,
+}
+
+/// A deadline, in hours after now, that is after each instant that a test
+/// reads.
+const FAR: i64 = 100_000;
+
+fn a_miss() -> impl Strategy<Value = Miss> {
+    let course = prop_oneof![
+        2 => a_course(),
+        2 => an_exact_course(),
+        1 => Just(Course::Open(closed(&fpl::mk_absent()))),
+    ];
+    let situations = prop::collection::vec(course, TODOS.len())
+        .prop_map(|courses| TODOS.iter().map(|todo| key(todo)).zip(courses).collect());
+    (
+        situations,
+        some_specs(-48..1000, Moves::Any),
+        a_plan_over(ACTIONS),
+        a_world(),
+        a_history(),
+        0..ACTIONS.len(),
+        (-200i64..600, 1i64..600),
+        hours(),
+    )
+        .prop_map(
+            |(situations, specs, plan, world, past, index, (due, after), now)| Miss {
+                situations,
+                specs,
+                plan: without(&plan, &key(ACTIONS[index])),
+                world,
+                past,
+                index,
+                due,
+                read: due + after,
+                now,
+            },
+        )
+}
+
+impl Miss {
+    /// The state where the deadline of the action is `due` hours after now.
+    fn leaves(&self, due: i64) -> Leaves {
+        let mut specs = self.specs.clone();
+        specs[self.index].deadline = Some(due);
+        let mut leaves = world_of(self.situations.clone(), &specs, self.now);
+        leaves.anchors = self.past.anchors(self.now, self.index);
+        leaves
+    }
+
+    /// The level of `todo` at the instant that is read, with the deadline that
+    /// passed and with the deadline moved to after that instant.
+    fn levels(&self, env: &Env, todo: &str) -> (Option<f64>, Option<f64>) {
+        let tree = expanded(&fpl::mk_absent());
+        let level = |due| {
+            let leaves = self.leaves(due);
+            objective(&tree, &leaves, env, moment(self.now), PLAN_EXPONENT).level_in(
+                &self.plan,
+                &key(todo),
+                moment(self.now + self.read),
+                &self.world,
+            )
+        };
+        (level(self.due), level(FAR))
+    }
+}
+
+/// Whether `missed` is at most `moved`, and both are `∅` or neither is.
+fn not_above(missed: Option<f64>, moved: Option<f64>) -> bool {
+    match (missed, moved) {
+        (Some(missed), Some(moved)) => missed <= moved + 1e-12,
+        (None, None) => true,
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(256))]
+
+    /// Law 278: no miss raises the reading of a goal. Moving the deadline of an
+    /// action that is not done from before the instant that is read to after it
+    /// lowers the level of no situation, and a situation reads `∅` with the one
+    /// deadline exactly where it reads `∅` with the other. The same holds for
+    /// the reading and the value of a tree with no situation under the gate of
+    /// a `Gate`.
+    #[test]
+    fn law_278_no_miss_raises_the_reading_of_a_goal(
+        miss in a_miss(),
+        tree in a_tree(true),
+        env in common::terms::an_env(),
+        exponent in an_exponent(),
+    ) {
+        for todo in TODOS {
+            let (missed, moved) = miss.levels(&env, todo);
+            prop_assert!(not_above(missed, moved), "{todo}: {missed:?}, and {moved:?} with no miss");
+        }
+        let instant = moment(miss.now + miss.read);
+        let read = |due| {
+            let leaves = miss.leaves(due);
+            let at = objective(&tree, &leaves, &env, moment(miss.now), exponent);
+            (at.reading(&miss.plan, instant), at.value_in(&miss.plan, &miss.world))
+        };
+        let (missed, moved) = (read(miss.due), read(FAR));
+        prop_assert!(not_above(missed.0, moved.0), "reading: {missed:?}, {moved:?}");
+        prop_assert!(not_above(missed.1, moved.1), "value: {missed:?}, {moved:?}");
+    }
+}
+
+/// The generator of law 278 draws misses that lower a situation, and misses of
+/// an action that moves a situation that reads `∅`. Over 256 draws from a
+/// fixed seed, each occurs at least 40 times.
+#[test]
+fn the_generator_draws_misses_that_lower_a_goal_and_misses_of_no_value() {
+    use proptest::strategy::ValueTree;
+    let mut runner = proptest::test_runner::TestRunner::deterministic();
+    let (mut lowered, mut absent) = (0, 0);
+    for _ in 0..256 {
+        let (miss, env) = (a_miss(), common::terms::an_env())
+            .new_tree(&mut runner)
+            .expect("a draw")
+            .current();
+        let levels: Vec<_> = miss.specs[miss.index]
+            .moves
+            .iter()
+            .map(|(todo, ..)| miss.levels(&env, todo))
+            .collect();
+        lowered += usize::from(levels.iter().any(|(missed, moved)| missed < moved));
+        absent += usize::from(levels.contains(&(None, None)));
+    }
+    assert!(lowered >= 40, "{lowered} misses lower a situation");
+    assert!(
+        absent >= 40,
+        "{absent} misses leave a situation at no value"
+    );
 }
