@@ -5,12 +5,12 @@
 module Chain (compile, resolve, normalize, Note (..), Fate (..), notes, compileChain) where
 
 import Data.Foldable (toList)
-import Data.List (nub, sort)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Text (Text)
 
 import Env
+import Flow
 import Literal
 import Meaning (onAxis, pointwise)
 import Term
@@ -43,7 +43,7 @@ normalize :: Closed -> Closed
 normalize = cata \case
   Is (Shift d@(Reach span) t) | Term (Piecewise h ps) <- t ->
     piecewise (Term (Shift d h)) [Piece (at - span) (Term (Shift d u)) | Piece at u <- toList ps]
-  l | pointwise l, instants@(_ : _) <- nub (sort (foldMap knots l)) ->
+  l | pointwise l, instants@(_ : _) <- distinct (foldMap knots l) ->
         piecewise (Tree (headOf <$> l)) [Piece at (Tree (inForce at <$> l)) | at <- instants]
     | otherwise -> smart l
   where

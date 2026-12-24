@@ -111,6 +111,7 @@ mod store_laws;
 mod tags;
 mod term_hash;
 mod tips;
+mod topo;
 mod total;
 mod twins;
 mod verify_findings;

@@ -9,9 +9,9 @@ import qualified Data.Text as T
 
 import Dag (Dag)
 import Env
-import Event hiding (bound)
+import Event
 import Fold
-import Form (Form (..), parsed, printed)
+import Form (Form (..), Written (..), parsed, printed)
 import Literal
 import Object (Object (Change, Genesis, Sealed), nameOf)
 import Standing
@@ -80,11 +80,11 @@ boundRow = \case
     (\i -> (t, make i)) <$> get "at" Vector.time) x
 
 effectsFile :: Literal -> Check
-effectsFile = printsAndFolds "Effects" "Effect" $ \l m x -> map (printed effects) (effectsOf l m x)
+effectsFile = printsAndFolds "Effects" "Effect" $ \l m x -> map (printed form) (effectsOf l m x)
 
 entriesFile :: Literal -> Check
 entriesFile = printsAndFolds "Entry" "Entry" $ \l m x ->
-  [ T.concat ["Entry(id=", render (Str (entry e)), ", kind=", render (write entryKind (sort_ e)), ", words=", render (Str (saying e)), ")"]
+  [ T.concat ["Entry(id=", printed form e.entry, ", kind=", printed form e.kind, ", words=", printed form e.words, ")"]
   | e <- entriesOf l m x ]
 
 -- | A file of prints, each with its canonical print or a word of its refusal,

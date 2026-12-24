@@ -676,9 +676,16 @@ calls:
 todo. It answers for each of them, with one answer for each candidate of its
 effects. `Moved` has the new field `left`, the level that the goal reads just
 after the deadline where nothing more is done. The call is in release 0.14.0.
+For an open todo past its deadline, `done` is the level with the todo done at
+its deadline, where 0.14.0 read the todo as done at the instant of the reading,
+after the deadline.
 
-**What an old store reads as.** No stored byte, verb or output of the command
-line changes, so no store needs a move.
+**What an old store reads as.** No stored byte or verb changes, so no store
+needs a move. `prodrome show` prints another number after `done` for one kind of
+todo: an open todo past its deadline that moves a goal. For a todo that is done
+once, 0.14.0 printed the same number after `now` and after `done`. Now the
+number after `done` is the level that the goal would have if the todo was done
+at its deadline.
 
 **What a program changes.** The old answer is the answer of the first
 candidate.

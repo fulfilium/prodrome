@@ -13,7 +13,7 @@ import Body
 import Dag
 import Definition (Defined, bodiesIn, bodyHash, definitions)
 import Env (nothingBound)
-import Event (Event (..))
+import Event (Event, SpecRevised (..), about)
 import Fold
 import Folds hiding (chain)
 import Form (Form (..), parsed, printed)
@@ -158,7 +158,7 @@ snapshotCase = row "SnapshotCase" $ do
     check place (either (Left . T.pack . show) Right (Link.snapshot (stores claims at) (nameOf root, source))) $ \snap ->
       expect place (printed term t) (printed term (taken snap))
         ++ concat [near place want (meaning nothingBound (taken snap) s) | (s, want) <- given]
-        ++ check place (write' (nameOf root) items (Todo (SpecRevised written at "ada" (asTerm (taken snap)) "")) >>= \held -> foldM (write' (nameOf root)) held [w | (1, w) <- later]) (\held ->
+        ++ check place (write' (nameOf root) items (Todo (about written at "ada" (SpecRevised (asTerm (taken snap))))) >>= \held -> foldM (write' (nameOf root)) held [w | (1, w) <- later]) (\held ->
              concatMap (priced everything held) reads'')
   where
     stores dag at = storesOf limitByDefault M.empty dag (sideOf todos dag) (Moment at everything)

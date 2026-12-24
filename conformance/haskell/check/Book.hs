@@ -13,7 +13,7 @@ import Text.Printf (printf)
 
 import Body (limitByDefault)
 import Dag (Dag)
-import Event (Bound (..), Effects (Open), Event (Completed, Created, EffectsRevised, SpecRevised), Move (Move))
+import Event (Bound (..), Effects (Open), Event, Completed (..), Created (..), EffectsRevised (..), Move (Move), Portion, SpecRevised (..), about)
 import Fold (Moment (..))
 import Goals
 import Literal
@@ -56,7 +56,7 @@ examples = concat
     three = bare <$> "code" :| ["tests", "manual"]
     linked = recipes & closes "write" may4 "manual" ((0.7 - 0.15) / (1 - 0.15)) & closes "polish" may4 "code" ((0.97 - 0.9) / (1 - 0.9))
     written = linked & finish "write" (clock 5 5 0)
-    icon change = written & spec "icon" (clock 5 5 10) (flat 0.05) & write (SpecRevised "ready" (clock 5 5 10) "ada" (allOf (three <> pure (change (bare "icon")))) "")
+    icon change = written & spec "icon" (clock 5 5 10) (flat 0.05) & write (about "ready" (clock 5 5 10) "ada" (SpecRevised (allOf (three <> pure (change (bare "icon"))))))
     february = clock 2 2 0
     march = genesis & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5) & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
       & spec "chidi" february (Term (Curve (Rising (CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""])))) & spec "shelf" february (flat 0.7)
@@ -82,14 +82,14 @@ write e dag = case append todos (nameOf root) e dag of
   _ -> dag
 
 spec :: Text -> Time -> Term -> Dag -> Dag
-spec x t f = write (Created x t "ada" x "") . write (SpecRevised x t "ada" f "")
+spec x t f = write (about x t "ada" (Created x)) . write (about x t "ada" (SpecRevised f))
 
 -- | A todo that closes a share of the missing part of another.
-closes :: Text -> Time -> Text -> Double -> Dag -> Dag
-closes x t y share = write (Created x t "ada" x "") . write (EffectsRevised x t "ada" (Open [(y, Move (Closes share) 1)]) "")
+closes :: Text -> Time -> Text -> Portion -> Dag -> Dag
+closes x t y share = write (about x t "ada" (Created x)) . write (about x t "ada" (EffectsRevised (Open (M.singleton y (Move (Closes share) 1)))))
 
 finish :: Text -> Time -> Dag -> Dag
-finish x t = write (Completed x t "ada" "")
+finish x t = write (about x t "ada" Completed)
 
 -- | A list of the book: the price of each todo in it, or its level where it has
 -- no price.

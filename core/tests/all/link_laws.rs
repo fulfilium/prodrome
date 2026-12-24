@@ -8,7 +8,7 @@
 //! references that a walk meets and the set does not hold are what a set
 //! that holds them adds to the walk (law 115), the links of one set answer
 //! each question as a link made alone does, in any order (law 117), and the
-//! link as one term reads the standing at every instant (law 267).
+//! link as one term reads the standing at every instant (law 268).
 
 use crate::common;
 
@@ -94,11 +94,11 @@ proptest! {
         law_94(&drawn)?;
     }
 
-    /// Law 267: the link as one term reads at each instant what the standing
+    /// Law 268: the link as one term reads at each instant what the standing
     /// there reads, and a loop and a node that does not link read no value. A
     /// link of one term gives that term.
     #[test]
-    fn law_267_the_whole_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
+    fn law_268_the_whole_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
         let stores = drawn.set();
         for node in drawn.nodes() {
             let (linked, env) = (fpl::link(&node, stores), env_of(stores, &node));

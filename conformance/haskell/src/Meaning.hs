@@ -5,7 +5,7 @@
 -- mean and an 'Importance' take a root or a power, which no fraction holds:
 -- 'power' is the one place where a value goes through a floating number.
 module Meaning
-  ( Value, Means (..), Combines (..), meaning, pointwise, steady, readUnder
+  ( Value, Means (..), Combines (..), Moves (..), meaning, pointwise, readUnder, sinceTended
   , power, powerMean, powerMeanFrom, atLeast, offset, samples, equal, onAxis, axis, cycleStart
   ) where
 
@@ -87,6 +87,41 @@ instance Combines Gate where
 instance Combines Importance where
   combine (Importance (Weight w) x) = (`power` w) <$> x
 
+-- * The shapes that read one child at another instant
+
+-- | A shape that chooses a child and the instant at which it reads it. It
+-- cannot look at what the child gives, because that has any type:
+-- @g . move env shape = move env (fmap (g .) shape)@.
+class Moves f where
+  move :: Env -> f (Time -> a) -> Time -> a
+
+newtype Moving f a = Moving (f a) deriving Functor
+
+instance (Functor f, Moves f) => Means (Moving f) where
+  means env (Moving shape) = move env shape
+
+deriving via Moving Shift instance Means Shift
+deriving via Moving Periodic instance Means Periodic
+deriving via Moving Piecewise instance Means Piecewise
+deriving via Moving Recur instance Means Recur
+
+instance Moves Shift where
+  move _ (Shift (Reach d) t) now = t (onAxis (now + d))
+
+instance Moves Periodic where
+  move _ (Periodic period anchor t) now = t (onAxis (anchor + now - cycleStart period anchor now))
+
+instance Moves Piecewise where
+  move _ (Piecewise h ps) now = maybe h (.term) (lastBy (.at) now (toList ps)) now
+
+instance Moves Recur where
+  move env shape@(Recur _ _ t pending) now = maybe (pending now) t (sinceTended env shape now)
+
+-- | The instant at which a 'Recur' reads its term, if its todo was tended.
+sinceTended :: Env -> Recur a -> Time -> Maybe Time
+sinceTended env (Recur (TodoId x) anchor _ _) now =
+  (\s -> onAxis (now - (s - anchor))) <$> lastBy id now (tendings env x)
+
 -- * The shapes that read the clock
 
 instance Means Decay where
@@ -104,22 +139,8 @@ instance Means Curve where
     (_, []) -> snd (N.last line)
     where line = (\q -> (q.at, toRational q.value)) <$> points
 
-instance Means Shift where
-  means _ (Shift (Reach d) t) now = t (onAxis (now + d))
-
 instance Means Within where
   means _ (Within width (Power p) t) now = powerMeanFrom 0.001 p [(1, t at) | at <- samples width now]
-
-instance Means Periodic where
-  means _ (Periodic period anchor t) now = t (onAxis (anchor + now - cycleStart period anchor now))
-
-instance Means Piecewise where
-  means _ (Piecewise h ps) now = maybe h (.term) (lastBy (.at) now (toList ps)) now
-
-instance Means Recur where
-  means env (Recur (TodoId x) anchor t pending) now = case lastBy id now (tendings env x) of
-    Just s -> t (onAxis (now - (s - anchor)))
-    Nothing -> pending now
 
 instance Means After where
   means env shape@(After (EventName x) _ _ _ _) now = case bindings env x of
@@ -140,10 +161,6 @@ readUnder (After _ anchor t pending _) now = \case
 -- | Whether a layer has the same value at each instant where its children do.
 pointwise :: All Means fs => Union fs a -> Bool
 pointwise = over @Means (still . (True <$))
-
--- | A composite of constants.
-steady :: Closed -> Bool
-steady = cata (over @Means still)
 
 -- * The arithmetic
 

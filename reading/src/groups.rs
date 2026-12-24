@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use prodrome_data::instant::{instant_of, FplError};
 use prodrome_fpl::breaks::Series;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
-use prodrome_fpl::plan::{self as kernel, Action, Objective, PLAN_EXPONENT};
+use prodrome_fpl::plan::{self as kernel, Action, Anchors, Fulfillment, Objective, PLAN_EXPONENT};
 pub use prodrome_fpl::plan::{Account, Cause, Gap, Happened, Step, Unshared};
 use prodrome_term::fpl::{advance, mk_absent, Delta};
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
@@ -191,7 +191,11 @@ pub struct Moved {
     /// The level of the goal at the instant of the reading, `None` where the
     /// goal does not count.
     pub now: Option<f64>,
-    /// The level of the goal at that instant with the todo done then.
+    /// The level of the goal at that instant with the todo done at the last
+    /// instant that still counts: the earlier of the instant of the reading
+    /// and the deadline of the todo. A judgment of the goal that was made
+    /// after the deadline ends the effect of that work, so for a todo that is
+    /// done once this level is then the level `now`.
     pub done: Option<f64>,
     /// The level that the goal does not exceed once the deadline of the todo
     /// passed with the todo not done, where the todo has a deadline. It is a
@@ -531,6 +535,26 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The history of the state, and the environment of the prodrome `store`,
+    /// where the open todo `action` of that prodrome was also done at
+    /// `instant`, before now: a pass at that instant for a todo that recurs,
+    /// and the completion for a todo that is done once.
+    fn done_at(&self, action: &kernel::Key, store: &Prodrome, instant: Instant) -> (Anchors, Env) {
+        let mut anchors = self.state.anchors.clone();
+        let held = self.envs.iter().find(|(prodrome, _)| prodrome == store);
+        let mut env = held.map_or(&self.env, |(_, env)| *env).clone();
+        match anchors.fulfillments.get(action) {
+            Some(Fulfillment::Recurring { todo, .. }) => {
+                env.tended.entry(todo.clone()).or_default().insert(instant);
+            }
+            Some(Fulfillment::Once | Fulfillment::Done { .. }) | None => {
+                let done = Fulfillment::Done { at: instant };
+                anchors.fulfillments.insert(action.clone(), done);
+            }
+        }
+        (anchors, env)
+    }
+
     /// Each goal of `effects`, which the todo `at` holds in `actions`, with
     /// its levels.
     fn moved(
@@ -543,6 +567,31 @@ impl<'a> World<'a> {
         let (none, done) = (kernel::Plan::new(), [(action.clone(), 0)].into());
         let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
         let objective = self.objective(&tree, actions);
+        // A deadline that passed is the last instant at which doing the todo
+        // still counts. With none, that instant is the instant of the reading,
+        // which is day 0 of the plan `done`.
+        let passed = match effects {
+            Effects::Open { .. } => None,
+            Effects::Due { deadline, .. } => {
+                Some(instant_of(*deadline)).filter(|deadline| *deadline < self.now)
+            }
+        };
+        let in_time = passed.map(|deadline| self.done_at(&action, &at.0, deadline));
+        let envs: Vec<(Prodrome, &Env)>;
+        let with_done = match &in_time {
+            None => objective,
+            Some((anchors, env)) => {
+                // The first entry of a prodrome is the one that is read.
+                envs = std::iter::once((at.0.clone(), env))
+                    .chain(self.envs.iter().cloned())
+                    .collect();
+                Objective {
+                    anchors,
+                    envs: &envs,
+                    ..objective
+                }
+            }
+        };
         let goals: Vec<(&TodoId, Option<(Instant, Level)>)> = match effects {
             Effects::Open { moves } => moves.keys().map(|goal| (goal, None)).collect(),
             Effects::Due { deadline, moves } => moves
@@ -561,7 +610,7 @@ impl<'a> World<'a> {
                     .and_then(|after| objective.level(&none, &key, after));
                 let moved = Moved {
                     now: objective.level(&none, &key, self.now),
-                    done: objective.level(&done, &key, self.now),
+                    done: with_done.level(&done, &key, self.now),
                     missed: missed.map(|(_, level)| level),
                     left,
                 };

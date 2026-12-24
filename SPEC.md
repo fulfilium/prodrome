@@ -3356,7 +3356,7 @@ commute (law 246).
 Each todo that an event names and that is not a group is a situation, also
 before it exists (§6). An open todo has its function as its course: the
 course is the link of the todo (§7.2) over the whole time axis, and not only
-the term in force at the instant of the plan (law 267). An open todo that is
+the term in force at the instant of the plan (law 268). An open todo that is
 on a loop at the instant of the plan is a situation that reads `∅` there, so
 it stays in the plan and it has a price. At any other instant of the plan
 where the todo does not link, its course reads `∅` too. An open todo that
@@ -3410,9 +3410,18 @@ candidate of its effects, in the order of the register. The other actions read
 their first candidate. For an open todo, the answer of a candidate is the
 answer where the todo holds that candidate alone (law 266).
 For each goal that the candidate moves, it gives the level of the goal now,
-the level with the todo done now, and the missed level of the candidate. Where
-the deadline of the candidate is ahead, it also gives the level of the goal
-just after the deadline where nothing more is done.
+the level with the todo done, and the missed level of the candidate. Where the
+deadline of the candidate is ahead, it also gives the level of the goal just
+after the deadline where nothing more is done.
+
+The level with the todo done is the level at the instant of the reading, where
+the todo was done at the last instant that still counts: the earlier of that
+instant and the deadline of the candidate. So for a todo past its deadline, it
+is the level that the goal would have if the todo was done in time. For a todo
+that recurs, the doing is a pass (law 267). A judgment of the goal that was
+made after the deadline ends the effect of the work before it (law 245). So it
+leaves a todo that is done once nothing to add. A pass of a todo that recurs is
+a state, so it can still change the level.
 
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
@@ -3485,7 +3494,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262, 266 and 267.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 266 to 268.
 
 ## 8. Types an implementation must have
 
@@ -4168,7 +4177,11 @@ law 46: it closes while the view is over the budget (law 88).
     summary recorded or a line's cost changed moves it. The tree,
     `pending` and the view are functions of the set of lines, and the view
     of the tree, the two costs and the two waters, whatever order the
-    lines were given in. `digest::view` answers what a reference view
+    lines were given in. The tree over lines given in order is the tree over
+    the same lines where each rests on the one before, and a line given again
+    adds nothing. The walk of a tree's nodes meets each node before its
+    children, in the log's order, and the nodes of the same lines as a node
+    are the nodes beneath it that have its span. `digest::view` answers what a reference view
     answers that makes each closing as this law states it, line by line,
     under summaries drawn at random and under summaries that a compactor
     wrote first, under any two waters and any costs of the lines.
@@ -4183,6 +4196,8 @@ law 46: it closes while the view is over the budget (law 88).
     `digest.rs::zooming_every_part_reads_the_log`,
     `digest.rs::a_digest_is_a_function_of_the_set_of_lines`,
     `digest.rs::a_cycle_is_refused`,
+    `digest.rs::an_ordered_log_is_a_chain`,
+    `digest.rs::the_nodes_are_in_the_logs_order`,
     `digest.rs::pending_is_what_can_be_summarised`,
     `digest.rs::an_appended_line_only_coarsens_the_past`,
     `digest.rs::a_late_line_renames_a_logarithmic_spine`,
@@ -4301,6 +4316,8 @@ other's objects in any order.
     actor adds a tag, removes it and adds it again with one `at`, the
     second add is the first add's event, the store writes nothing for it,
     and the tag stays off.
+    (f) The writers of a pair are the actors of the writes on its frontier
+    that hold its presence.
     `tags.rs::merging_is_commutative_associative_and_idempotent`,
     `tags.rs::every_name_reads_through_its_chosen_alias`,
     `tags.rs::an_add_and_a_remove_apart_merge_the_same_way_in_either_order`,
@@ -4310,7 +4327,8 @@ other's objects in any order.
     `tags.rs::a_merge_concurrent_with_a_removal_brings_the_tag_back`,
     `tags.rs::two_renames_into_each_other_read_as_the_least_name_until_one_settles_them`,
     `tags.rs::two_renames_of_one_tag_apart_are_a_disagreement_every_replica_reads_alike`,
-    `tags.rs::an_add_again_in_one_tick_is_the_first_add`.
+    `tags.rs::an_add_again_in_one_tick_is_the_first_add`,
+    `tags.rs::the_writers_are_those_of_the_frontier_s_presence`.
 
 Law 49 is a table of signature checks (`sign::Checks`), over generated
 signed histories with forged signatures among them, read under either
@@ -6723,14 +6741,20 @@ change to the wanted order.
     level that the series of the goal with no todo done has at that instant
     (law 256).
     `goal_work.rs::law_266_todos_read_at_once_are_the_todos_read_alone`.
-
-267. **A plan reads the link of a todo at every instant.** Take an open todo
+267. **A missed todo reads as done at its deadline.** For an open todo past its
+    deadline, the level with the todo done (§7.6) is the level of the goal in
+    the store that also holds the doing at the deadline: a completion, or a
+    pass where the todo recurs. After a judgment of the goal that was made
+    after the deadline, the level with a todo that is done once done is the
+    level now.
+    `goal_work.rs::law_267_a_missed_todo_reads_as_done_at_its_deadline`.
+268. **A plan reads the link of a todo at every instant.** Take an open todo
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
     value of the term, and `∅` on a loop or where the todo does not link. A
     course with a deadline reads its value at the deadline from then on.
-    `course_laws.rs::law_267_a_plan_reads_the_link_of_a_todo_at_every_instant`,
-    `link_laws.rs::law_267_the_whole_link_reads_the_standing_at_every_instant`.
+    `course_laws.rs::law_268_a_plan_reads_the_link_of_a_todo_at_every_instant`,
+    `link_laws.rs::law_268_the_whole_link_reads_the_standing_at_every_instant`.
 
 ## 10. Non-goals
 

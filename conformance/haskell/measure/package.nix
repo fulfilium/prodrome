@@ -20,11 +20,22 @@ let
   # flake.nix: its GHC has the Unicode 16.0.0 data that SPEC section 2 fixes.
   wasmToolchain = ghc-wasm-meta.packages.${system}.all_9_12;
 
-  # The sources of the dependencies that GHC does not ship. Both builds compile
-  # them from these, so the native and the WebAssembly programs have the same.
+  # The sources of the dependencies that GHC does not ship, and of theirs.
+  # Both builds compile them from these, so the native and the WebAssembly
+  # programs have the same. A package that GHC ships is `null` in the set.
+  libraries =
+    let
+      entry = p: { key = p.pname; package = p; };
+      named = with haskell; [ cryptohash-sha256 cryptohash-sha512 generics-sop recursion-schemes sop-core QuickCheck random splitmix ];
+    in
+    map (e: e.package) (builtins.genericClosure {
+      startSet = map entry named;
+      operator = e: map entry (lib.filter (d: d != null) e.package.getCabalDeps.libraryHaskellDepends);
+    });
+
   dependencies = pkgs.runCommand "prodrome-conformance-dependencies" { } ''
     mkdir $out
-    for source in ${lib.concatMapStringsSep " " (p: "${p.src}") (with haskell; [ cryptohash-sha256 cryptohash-sha512 QuickCheck random splitmix ])}; do
+    for source in ${lib.concatMapStringsSep " " (p: "${p.src}") libraries}; do
       tar -xzf "$source" -C $out
     done
   '';
