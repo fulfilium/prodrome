@@ -255,57 +255,57 @@ v24.19.0 and wasm-opt 132:
 
 | Module (bytes) | linked | `wasm-opt -Os` | gzip -9 | brotli 11 |
 |---|--:|--:|--:|--:|
-| Rust, `prodrome-wasm` | 2518358 | 2345166 | 850474 | 614716 |
-| Haskell, `todos` | 4922106 | 2750466 | 817883 | 617101 |
-| Haskell, `todos`, `hashes`, `series` | 4931522 | 2751915 | 818215 | 617488 |
+| Rust, `prodrome-wasm` | 2534035 | 2358644 | 855222 | 617280 |
+| Haskell, `todos` | 5199568 | 2828106 | 843166 | 635056 |
+| Haskell, `todos`, `hashes`, `series` | 5212668 | 2829663 | 843330 | 634906 |
 | Haskell, does nothing | 1384682 | 870276 | 355931 | 284538 |
 
 | events | question | program | answer, ms | from module bytes, ms | peak, MiB |
 |--:|---|---|--:|--:|--:|
-| 100 | list | Rust native | 2.8 |  | 8 |
-| 100 | list | Rust wasm | 30.7 | 36.6 | 72 |
-| 100 | list | Haskell native | 8.5 |  | 13 |
-| 100 | list | Haskell wasm | 93.7 | 111.2 | 82 |
-| 100 | hashes | Rust native | 1.6 |  | 7 |
+| 100 | list | Rust native | 2.5 |  | 8 |
+| 100 | list | Rust wasm | 25.2 | 29.1 | 71 |
+| 100 | list | Haskell native | 6.7 |  | 13 |
+| 100 | list | Haskell wasm | 83.9 | 96.6 | 84 |
+| 100 | hashes | Rust native | 1.8 |  | 7 |
 | 100 | hashes | Rust wasm | not exported | |  |
-| 100 | hashes | Haskell native | 8.2 |  | 16 |
-| 100 | hashes | Haskell wasm | 91.6 | 108.0 | 86 |
-| 100 | series | Rust native | 2.4 |  | 8 |
-| 100 | series | Rust wasm | 34.8 | 41.9 | 71 |
-| 100 | series | Haskell native | 8.2 |  | 13 |
-| 100 | series | Haskell wasm | 80.3 | 97.5 | 82 |
-| 1000 | list | Rust native | 22.3 |  | 14 |
-| 1000 | list | Rust wasm | 83.2 | 88.9 | 82 |
-| 1000 | list | Haskell native | 71.4 |  | 20 |
-| 1000 | list | Haskell wasm | 611.8 | 628.1 | 90 |
-| 1000 | hashes | Rust native | 11.0 |  | 10 |
+| 100 | hashes | Haskell native | 7.6 |  | 17 |
+| 100 | hashes | Haskell wasm | 89.6 | 104.7 | 89 |
+| 100 | series | Rust native | 2.6 |  | 8 |
+| 100 | series | Rust wasm | 28.1 | 34.5 | 71 |
+| 100 | series | Haskell native | 4.9 |  | 13 |
+| 100 | series | Haskell wasm | 73.3 | 88.3 | 84 |
+| 1000 | list | Rust native | 18.9 |  | 14 |
+| 1000 | list | Rust wasm | 72.6 | 76.9 | 82 |
+| 1000 | list | Haskell native | 67.7 |  | 21 |
+| 1000 | list | Haskell wasm | 582.6 | 595.5 | 91 |
+| 1000 | hashes | Rust native | 10.5 |  | 11 |
 | 1000 | hashes | Rust wasm | not exported | |  |
-| 1000 | hashes | Haskell native | 67.8 |  | 22 |
-| 1000 | hashes | Haskell wasm | 598.6 | 616.8 | 95 |
-| 1000 | series | Rust native | 18.3 |  | 14 |
-| 1000 | series | Rust wasm | 87.0 | 92.1 | 83 |
-| 1000 | series | Haskell native | 44.7 |  | 17 |
-| 1000 | series | Haskell wasm | 420.3 | 436.6 | 90 |
-| 10000 | list | Rust native | 259.8 |  | 76 |
-| 10000 | list | Rust wasm | 476.7 | 482.3 | 148 |
-| 10000 | list | Haskell native | 837.9 |  | 88 |
-| 10000 | list | Haskell wasm | 4950.1 | 4965.7 | 168 |
-| 10000 | hashes | Rust native | 118.7 |  | 47 |
+| 1000 | hashes | Haskell native | 71.9 |  | 24 |
+| 1000 | hashes | Haskell wasm | 585.5 | 598.5 | 97 |
+| 1000 | series | Rust native | 14.7 |  | 14 |
+| 1000 | series | Rust wasm | 68.1 | 75.4 | 80 |
+| 1000 | series | Haskell native | 40.6 |  | 18 |
+| 1000 | series | Haskell wasm | 401.5 | 414.4 | 90 |
+| 10000 | list | Rust native | 205.8 |  | 77 |
+| 10000 | list | Rust wasm | 456.3 | 460.3 | 148 |
+| 10000 | list | Haskell native | 770.9 |  | 92 |
+| 10000 | list | Haskell wasm | 4892.2 | 4905.9 | 176 |
+| 10000 | hashes | Rust native | 108.0 |  | 48 |
 | 10000 | hashes | Rust wasm | not exported | |  |
-| 10000 | hashes | Haskell native | 709.5 |  | 63 |
-| 10000 | hashes | Haskell wasm | 5031.2 | 5048.3 | 174 |
-| 10000 | series | Rust native | 203.0 |  | 73 |
-| 10000 | series | Rust wasm | 425.5 | 431.1 | 124 |
-| 10000 | series | Haskell native | 473.6 |  | 61 |
-| 10000 | series | Haskell wasm | 3219.8 | 3239.1 | 166 |
+| 10000 | hashes | Haskell native | 724.8 |  | 92 |
+| 10000 | hashes | Haskell wasm | 4744.3 | 4760.9 | 178 |
+| 10000 | series | Rust native | 159.4 |  | 73 |
+| 10000 | series | Rust wasm | 388.7 | 392.7 | 125 |
+| 10000 | series | Haskell native | 425.7 |  | 63 |
+| 10000 | series | Haskell wasm | 2985.2 | 2998.5 | 166 |
 
 What this means:
 
 1. A browser downloads about as much for the Haskell module as for the Rust
-   one (617 kB and 615 kB with brotli), but the Haskell module does far less,
+   one (635 kB and 617 kB with brotli), but the Haskell module does far less,
    and almost half of its compressed size (285 kB) is the runtime of GHC.
-2. The Haskell takes 2.3 to 6.2 times as long as the Rust where both are native
-   and the store has 1000 events or more, and 5 to 10 times as long where both
+2. The Haskell takes 2.7 to 6.8 times as long as the Rust where both are native
+   and the store has 1000 events or more, and 6 to 11 times as long where both
    are WebAssembly.
 3. Each size ends well within the bound: the Haskell module lists a store of
    1000 events in about 0.6 s, which can serve to check an answer in a browser,
@@ -316,16 +316,16 @@ size that ends:
 
 | Cost centre | Time |
 |---|--:|
-| `Literal.>>=` | 22.6 % |
-| `GHC.Classes.==` | 6.6 % |
-| `GHC.Internal.List.elem` | 5.3 % |
-| `Union.match` | 3.1 % |
-| `GHC.Internal.Numeric.showIntAtBase` | 2.7 % |
+| `Literal.>>=` | 17.8 % |
+| `GHC.Classes.==` | 7.2 % |
+| `GHC.Internal.List.elem` | 4.3 % |
+| `Union.match` | 3.7 % |
+| `Data.SOP.NS.ap_NS` | 3.2 % |
 
 1. `Literal.>>=` is the bind of the parser of prints in `src/Literal.hs`.
 2. `==` of `GHC.Classes` is the comparison of the built-in types, which many
    callers share.
 3. `elem` searches a list from its start.
 4. `match` of `src/Union.hs` tests whether a layer of a term has a given shape.
-5. `showIntAtBase` writes a number in a base, and `sha256` calls it for each byte
-   of a digest.
+5. `ap_NS` of the library `sop-core` takes a function for each case of a sum,
+   and applies the function for the case that the sum holds.
