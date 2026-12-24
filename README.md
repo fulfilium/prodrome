@@ -158,7 +158,10 @@ opens a store in a directory, writes three events, reads the events back
 as a fold, and prices each todo at a time that you choose. The facade crate
 `prodrome-core` has the name `prodrome` in the code. `cargo test` compiles
 and runs this program. For a longer program, see the
-[quick start](core/src/lib.rs) in the crate documentation.
+[quick start](core/src/lib.rs) in the crate documentation. For a short page
+that keeps its own signed events and joins two copies of them, read
+[the board](https://github.com/fulfilium/prosopon/blob/master/crates/prosopon-board/src/lib.rs)
+in Prosopon.
 
 ```rust
 use prodrome::composed::{self, Composed};
