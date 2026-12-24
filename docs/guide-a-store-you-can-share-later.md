@@ -880,11 +880,20 @@ Your application decides when a letter goes:
   gives again when your clock says that a letter was lost. It gives the same
   letter until you hear more.
 
-Rest each change that you write on all of `Dag::tips`, as a store's `append`
-does, and not only on the last change. A report has one name for each tip. If
-you sign each change and rest the next one on the change alone, each signature
-stays a tip, and the report grows by 68 bytes with each one. The limit that you
-give to `tell` counts the prints and not the report.
+Rest each change that you write on what `registers::deps_for` gives, as a
+store's `append` does. These are the newest writes to its entity that you hold.
+Do not add `Dag::tips` to them, and do not add a signature. A signature is not a
+write to the entity. A change that names only a signature therefore does not
+replace the signed write, and `verify` reports the dep as `foreign` (SPEC.md,
+section 3).
+
+A report has one name for each tip. No change rests on a signature, so each
+signature stays a tip, and the report grows by 68 bytes with each one. A
+snapshot rests on every tip of its prodrome, signatures included.
+`prodrome::snapshot::attest` gives one, and you add it to your objects. When the
+other program holds it and has sent a new report, the reports are short again,
+until you sign more changes. The limit that you give to `tell` counts the prints
+and not the report.
 
 If another program can write to your transport, sign the report. The objects
 need no trust in the transport, because each name is the hash of its text. A
@@ -892,6 +901,10 @@ false report does harm: you would not send what the other lacks. `open` gives a
 signed report only to the reader that it was written for, and names the key
 that signed it. Compare that key with the one that you hold for the other
 person.
+
+The example below signs its reports and not its objects. A program that also
+signs each change adds a `Signed` object for it, rests the next change on the
+same deps as before, and sends one more name in its report for each signature.
 
 ```rust
 use std::collections::BTreeSet;
@@ -964,7 +977,9 @@ impl Side {
 let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
 let genesis = Envelope::<Event>::Genesis(mk_genesis("shared", &"ef".repeat(16))?);
 let copy_with = |event: Event| -> Result<Dag<Event>, ProdromeError> {
-    let change = mk_change(seal_hash(&genesis), vec![seal_hash(&genesis)], event)?;
+    // The first write to a todo has no deps. A change names its genesis
+    // apart from its deps.
+    let change = mk_change(seal_hash(&genesis), vec![], event)?;
     let prints = [genesis.clone(), Envelope::Change(change)].map(|it| canonical_envelope(&it));
     Ok(Dag::from_texts(&Default::default(), prints))
 };

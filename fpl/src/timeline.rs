@@ -22,7 +22,8 @@ use crate::shortfall::{factor, level};
 
 /// What an event does to the level. The order of the variants is the order of
 /// the events of one instant: a floor holds before a share closes its part of
-/// what remains, and a cost or a missed deadline caps the result. The floors
+/// what remains, a cost caps the result, and a missed deadline comes last,
+/// because a deadline passes right after its instant. The floors
 /// of one instant apply from the lowest, so the levels that they expect are
 /// exact ([`Gift::mixed`]).
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -32,13 +33,17 @@ pub(crate) enum Change {
     AtLeast { level: f64, likelihood: f64 },
     /// The shortfall is multiplied by the factor.
     Times(f64),
-    /// The level becomes at most the number.
+    /// The level becomes at most the number: a cost that is done.
     AtMost(f64),
+    /// The level becomes at most the number, and a level that is `∅` stays
+    /// `∅`: a deadline that passes with its action not done.
+    Missed(f64),
 }
 
 impl Change {
     /// The level after the change. A level that is `∅` counts as 0 for a floor
-    /// and for a factor, and becomes the number of a change that is `AtMost`.
+    /// and for a factor, becomes the number of a cost, and stays `∅` for a
+    /// missed deadline, so no miss raises a level.
     fn apply(self, before: Option<f64>) -> Option<f64> {
         let from = before.unwrap_or(0.0);
         match self {
@@ -48,6 +53,7 @@ impl Change {
             }
             Change::Times(factor) => Some(level(from, factor)),
             Change::AtMost(most) => lesser(before, Some(most)),
+            Change::Missed(missed) => before.map(|level| level.min(missed)),
         }
     }
 
@@ -56,7 +62,9 @@ impl Change {
     /// mover gives is 1.
     fn bend(self) -> Option<f64> {
         match self {
-            Change::AtLeast { level, .. } | Change::AtMost(level) => Some(level),
+            Change::AtLeast { level, .. } | Change::AtMost(level) | Change::Missed(level) => {
+                Some(level)
+            }
             // A share that opens what remains reaches 0 at `1 - 1/k`.
             Change::Times(factor) => (factor > 1.0).then(|| 1.0 - 1.0 / factor),
         }
@@ -67,7 +75,7 @@ impl Change {
     fn pull(self, after: f64) -> Option<f64> {
         match self {
             Change::AtLeast { level, .. } => (after > level).then_some(after),
-            Change::AtMost(most) => (after < most).then_some(after),
+            Change::AtMost(most) | Change::Missed(most) => (after < most).then_some(after),
             Change::Times(factor) => (factor > 0.0).then(|| 1.0 - (1.0 - after) / factor),
         }
     }
@@ -207,7 +215,7 @@ impl Gift {
         let gain = |change| match change {
             Change::AtLeast { level, .. } => Some(Change::AtLeast { level, likelihood }),
             Change::Times(factor) => Some(Change::Times(mix(1.0, factor))),
-            Change::AtMost(_) => None,
+            Change::AtMost(_) | Change::Missed(_) => None,
         };
         Gift {
             event: self.event.or_else(|| {
@@ -333,7 +341,7 @@ impl<'o> Timeline<'o> {
         let Some(done) = mover.action.done_at(mover.fulfillment, self.now, day) else {
             let (deadline, missed) = mover.missed?;
             return since(deadline).then(|| Happening {
-                event: (deadline, Change::AtMost(missed)),
+                event: (deadline, Change::Missed(missed)),
                 // The deadline passes: the level counts it after the deadline.
                 from: advance(deadline, Duration::microseconds(1)),
                 cause: Cause::Missed(deadline),
