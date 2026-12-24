@@ -786,13 +786,14 @@ impl<E: Schema> Replica<E> {
                 twice,
             });
         }
-        let read = Arc::new(Dag::from_prints(
-            &schema,
-            prints
-                .iter()
-                .map(|(name, print)| (*name, Ok(print.clone()))),
-            sender,
-        ));
+        let read = Arc::new(match sender {
+            Sender::Stranger => Dag::from_texts(&schema, prints.values().cloned()),
+            Sender::Keeper => {
+                let named = prints.iter();
+                let named = named.map(|(name, print)| (*name, Ok(print.clone())));
+                Dag::from_prints(&schema, named, sender)
+            }
+        });
         let (history, excluded) = Replica::believed(&read, refused);
         let nodes = Replica::order(&sent, &history);
         Replica {

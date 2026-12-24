@@ -176,6 +176,17 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 }
 
 impl Datetime {
+    /// The first instant of 1970, for a record that nobody asks the time of.
+    pub const EPOCH: Datetime = Datetime {
+        year: 1970,
+        month: 1,
+        day: 1,
+        hour: 0,
+        minute: 0,
+        second: 0,
+        microsecond: 0,
+    };
+
     /// Refuses a value outside the bounds of CPython's `datetime`, so that
     /// ordering and `isoformat` are total.
     pub fn new(

@@ -41,6 +41,7 @@ mod digest_waters;
 mod down_set;
 mod entries;
 mod events;
+mod exchange;
 mod expansion;
 mod fields;
 mod finding_kinds;
