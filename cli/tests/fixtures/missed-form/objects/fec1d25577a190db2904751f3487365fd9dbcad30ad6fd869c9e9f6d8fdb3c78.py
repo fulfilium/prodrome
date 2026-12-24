@@ -1,0 +1,1 @@
+Change(genesis='6813cc0cd0e23a876d05042760a1f6d0b5bd1df2580ae91e0442ccba232a7a8d', deps=('77985f94ed724fc2356c32daa47b75470e766c493ce3ee6de2576f5695650620',), event=SpecRevised(todo='docs', at=datetime(2026, 12, 1, 9, 0, 0), actor='ada', spec=Decay(start=0.55, end=0.05, end_date=datetime(2026, 12, 5, 17, 0, 0), lead_up=timedelta(days=3), start_date=None), note=''))

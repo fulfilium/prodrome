@@ -6922,7 +6922,7 @@ change to the wanted order.
     of the store where the todo was revised to `d` alone. The two stores hold
     different functions of the todo before the second revision, so the law
     takes stores in which no term reads the todo at such an instant, and in
-    which the same todos link (§6.3). Where `d` is a `Decay` that ended before
+    which the same todos link (§7.2). Where `d` is a `Decay` that ended before
     the plan, and the todo has no sub-todos, the todo is missed and reads the
     end level of `d`. If its effects move no todo, its price is 1.
     `course_laws.rs::law_277_a_plan_reads_the_deadline_of_the_spec_in_force`.

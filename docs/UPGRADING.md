@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 19 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 20 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -41,6 +41,7 @@ todo.
 | Any of these, with an entry that two copies revised apart | 14 |
 | Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
 | Any of these, with a todo without a spec whose later record dropped every item | 17 |
+| Any version before entry 20, with a todo whose spec was revised and that has a deadline, or with effects that have a deadline | 20 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -57,6 +58,7 @@ A program that links the library also reads these entries:
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
+| Any version before entry 20, and the program prints the prices or the levels of a plan | 20, for the stores that entry 20 names |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entries 13 and 18.
@@ -847,6 +849,87 @@ by hand for such a record does not compile: the impl conflicts with the
 derived one (error `E0119`). Delete the hand-written impl. A program that wrote
 the constructor table, the printer and the reader of an enum by hand, because
 a variant could not hold the record, can derive `Literal` for the enum.
+
+## 20. A missed deadline is the deadline of the spec in force
+
+**What changed.** Two answers of a plan change after a deadline passes.
+
+- An earlier build took a todo as missed only when its spec was one `Decay`
+  since the todo was created. If you moved the deadline once, the todo was never
+  missed. The new build reads the deadline of the spec in force at the instant
+  of the plan, so a todo whose deadline was moved is missed after its new
+  deadline. It then reads the end level of its spec, and its price is 1 if its
+  effects move no todo.
+- An earlier build gave a missed todo without a value the missed level of its
+  effects, so the level of a goal over it could rise. The new build leaves a
+  todo without a value at `∅`, and no miss raises a goal.
+
+A group whose one member is a call of a function that expands to a `Ref` has
+its `rule` line in `prodrome show`, and it is a root of the plan. An earlier
+build did not take it as a group.
+
+**What an old store reads as.** Take the group `release` over three todos. The
+deadline of `docs` was moved from 5 to 8 December. The todo `tests` has a
+priority and no deadline. The todo `review` has no spec, and its effects have
+the deadline of 6 December and the missed level 0.9. On 10 December both
+deadlines are past. An earlier build lists the store so:
+
+```text
+4 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root release
+0.127  docs     Write the docs
+1.000  tests    Test the release
+1.000  review   Ask for a review
+0.066  release  Release the program
+```
+
+The new build prices `docs` at 1, because it is missed. The level of `release`
+is lower, because the missed `review` adds nothing to it:
+
+```console
+$ prodrome list --at 2026-12-10T12:00:00
+4 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root release
+1.000  tests    Test the release
+1.000  docs     Write the docs
+1.000  review   Ask for a review
+0.059  release  Release the program
+```
+
+A price before the deadline can change too, because a plan reads the days
+after its instant. On 4 December an earlier build prices `docs` at 0.569,
+`tests` at 0.620 and `review` at 0.948:
+
+```console
+$ prodrome list --at 2026-12-04T12:00:00
+4 open at 2026-12-04T12:00:00 — standing behind every writer — priced against the root release
+0.574  docs     Write the docs
+0.615  tests    Test the release
+0.907  review   Ask for a review
+0.472  release  Release the program
+```
+
+A store in which no deadline was moved, in which no todo with a deadline in its
+effects moves a todo without a value, and which has no group of a call reads as
+before.
+
+**The steps.** No stored byte changes, so no store needs a move. Run
+`prodrome list`, and look at each todo that rose to `1.000`. If a missed todo
+can still be done, give it a new deadline:
+
+```console
+$ prodrome revise docs --deadline 2026-12-15 --actor ada --at 2026-12-10T13:00:00
+$ prodrome list --at 2026-12-10T14:00:00
+4 open at 2026-12-10T14:00:00 — standing behind every writer — priced against the root release
+0.558  tests    Test the release
+0.674  docs     Write the docs
+1.000  review   Ask for a review
+0.472  release  Release the program
+```
+
+If it can no longer be done, drop it with `prodrome drop`.
+
+**What a program changes.** No public call changes. A program that prints a plan
+prints the new prices. A program that looks for the members of a group in the
+stored spec can call `prodrome::groups::group_in`, which reads the expanded one.
 
 ## What did not break
 
