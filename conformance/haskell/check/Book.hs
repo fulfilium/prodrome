@@ -2,7 +2,7 @@
 -- the lists that a reader sees there (SPEC §7.6). No vector file holds a price
 -- or the level of a plan, so these are the numbers that a text of the
 -- repository states.
-module Book (examples) where
+module Book (examples, clock, genesis, root, write, spec, decay, allOf, bare, list) where
 
 import Data.Function ((&))
 import Data.List.NonEmpty (NonEmpty (..))
@@ -61,11 +61,6 @@ examples = concat
     march = genesis & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5) & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
       & spec "chidi" february (Term (Curve (Rising (CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""])))) & spec "shelf" february (flat 0.7)
       & spec "home" february (allOf (bare <$> "bill" :| ["coupon", "chidi", "shelf"]))
-    decay :: Start -> Unit -> Time -> Integer -> Term
-    decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
-    allOf ms = Term (Mean (Member 1 <$> ms) (-4))
-    bare :: TodoId -> Term
-    bare = Term . Ref
 
 clock :: Integer -> Integer -> Integer -> Time
 clock m d h = fromCivil (2026, m, d) + h * hour
@@ -87,6 +82,16 @@ spec x t f = write (about x t "ada" (Created x)) . write (about x t "ada" (SpecR
 -- | A todo that closes a share of the missing part of another.
 closes :: Text -> Time -> Text -> Portion -> Dag -> Dag
 closes x t y share = write (about x t "ada" (Created x)) . write (about x t "ada" (EffectsRevised (Open (M.singleton y (Move (Closes share) 1)))))
+
+-- | A decay that ends at an instant, with a lead-up in days.
+decay :: Start -> Unit -> Time -> Integer -> Term
+decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
+
+allOf :: NonEmpty Term -> Term
+allOf ms = Term (Mean (Member 1 <$> ms) (-4))
+
+bare :: TodoId -> Term
+bare = Term . Ref
 
 finish :: Text -> Time -> Dag -> Dag
 finish x t = write (about x t "ada" Completed)

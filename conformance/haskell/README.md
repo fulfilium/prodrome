@@ -153,8 +153,8 @@ holds the general part that reads a declaration as a literal form.
 
 The directory `check/` holds the checker: it reads the rows of the vector files and
 compares them. A field of a row that no check reads is a failure. It also
-computes the lists of three chapters of `docs/book/`, because no vector holds
-a price.
+computes the lists of three chapters of `docs/book/`, and the worked examples of
+a missed deadline (`check/Deadlines.hs`), because no vector holds a price.
 
 The directory `compare/` holds the comparison: `Generate` draws a store,
 `Compare` asks both programs, and `Laws` states laws of the definitions.
