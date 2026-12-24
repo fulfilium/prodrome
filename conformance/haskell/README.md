@@ -188,8 +188,9 @@ data FindingCase = FindingCase
 
 So a field of a row that the record does not declare is a failure. The name of
 a field that the row has and that no check compares starts with `_`. The
-checker also computes the lists of three chapters of `docs/book/`, because no
-vector holds a price.
+checker also computes the lists of three chapters of `docs/book/`, and the
+worked examples of a missed deadline (`check/Deadlines.hs`), because no vector
+holds a price.
 
 The directory `compare/` holds the comparison, in this order:
 

@@ -15,9 +15,10 @@ import System.Exit (exitFailure)
 import System.FilePath (takeExtension, (</>))
 
 import Bodies
-import Book (examples)
+import qualified Book
 import Changes
 import Dags (dags)
+import qualified Deadlines
 import Declareds
 import Ed25519 (verifies)
 import Findings
@@ -70,9 +71,8 @@ main = getArgs >>= \case
     unless (sha256 printableRanges == ranges) $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
-    unless (null (failing examples)) $
-      fail ("the lists of docs/book differ: " ++ show (failing examples))
-    putStrLn ("docs/book: " ++ show (length examples) ++ " lists agree")
+    stated "docs/book" "lists" Book.examples
+    stated "deadlines" "examples" Deadlines.examples
     dagFile <- load (directory </> "dag.py")
     bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] \(path, run) -> do
       file <- load (directory </> path)
@@ -82,6 +82,13 @@ main = getArgs >>= \case
       >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
     unless (sum bad == 0) exitFailure
   _ -> fail "usage: prodrome-conformance <the directory conformance/>"
+
+-- | Compare the examples of a text, which no vector file holds.
+stated :: String -> String -> Check -> IO ()
+stated place what outcomes = do
+  unless (null (failing outcomes)) $
+    fail (place ++ ": the " ++ what ++ " differ: " ++ show (failing outcomes))
+  putStrLn (place ++ ": " ++ show (length outcomes) ++ " " ++ what ++ " agree")
 
 load :: FilePath -> IO (Either Why Literal)
 load path = reader <$> Utf8.readFile path

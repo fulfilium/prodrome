@@ -79,26 +79,12 @@ pub fn record(constructor: Constructor, values: Vec<Value>) -> Value {
 /// exactly one value for each field of `body`; debug builds check the count.
 #[must_use]
 pub fn headed(head: Vec<(&'static str, Value)>, body: Constructor, values: Vec<Value>) -> Value {
-    tailed(head, body, values, Vec::new())
-}
-
-/// The call of `body`'s constructor with the fields of `head` first, then
-/// exactly one value for each field of `body`, then the fields of `tail`;
-/// debug builds check the count.
-#[must_use]
-pub fn tailed(
-    head: Vec<(&'static str, Value)>,
-    body: Constructor,
-    values: Vec<Value>,
-    tail: Vec<(&'static str, Value)>,
-) -> Value {
     let (name, fields) = body;
     debug_assert_eq!(fields.len(), values.len(), "{name} prints every field");
     Value::call(
         name,
         head.into_iter()
             .chain(fields.iter().copied().zip(values))
-            .chain(tail)
             .map(|(field, value)| (field.to_owned(), value))
             .collect(),
     )

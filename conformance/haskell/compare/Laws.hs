@@ -11,19 +11,24 @@ import Test.QuickCheck.Random (mkQCGen)
 
 import Body (limitByDefault)
 import Chain (compile, normalize)
+import Definition (Defined (..))
 import Env
+import Event
 import Flow
-import Fold (Moment (..))
+import Fold (Moment (..), sideOf)
 import Form hiding (instant)
 import Generate
+import Goals
 import Join
 import Literal
 import Meaning
 import Object (nameOf)
+import Plan hiding (share)
 import Script
 import Series
 import Standing (everything)
 import Term
+import Todo (effectsOf, todos)
 
 -- | Whether each law holds on cases drawn from a seed.
 laws :: Int -> IO Bool
@@ -36,6 +41,8 @@ laws seed = and <$> traverse holds
   , ("law 26: Least is a semilattice", semilattice)
   , ("the next change is the first one", firstChange)
   , ("law 136: the order of the addresses does not show", mapSize (min 20) unordered)
+  , ("a plan reads the deadline of the spec in force", mapSize (min 20) deadlineInForce)
+  , ("no miss raises the reading of a goal", mapSize (min 20) missesRaiseNothing)
   ]
   where
     arguments = stdArgs { replay = Just (mkQCGen seed, 0), maxSuccess = 500, chatty = False }
@@ -78,6 +85,69 @@ unordered = forAllBlind script \s -> forAllBlind script \s' ->
       rows addresses = joinedRows limitByDefault M.empty addresses (Moment s.asked everything)
   in forAllBlind (shuffle known) \other -> rows other == rows known
 
+-- | A todo whose spec was revised has the course, the effects and the price of a
+-- todo that had the last spec alone.
+deadlineInForce :: Property
+deadlineInForce =
+  forAllBlind script \s -> forAll (elements (universe 0)) \x ->
+  aSpec \before -> aSpec \d ->
+  forAll instantIn \early -> forAll (choose (0, 9 * day)) \later ->
+  let final = maximum (early : [writtenAt w | Say _ w <- s.acts]) + 1
+      now = final + later
+      g = nameOf (genesisOf 0)
+      n = (Just g, x)
+      revised t f = Say Here (Writes 0 (about x t "ada" (SpecRevised (asTerm f))))
+      holding revisions = graph s { acts = s.acts ++ Meet Here : revisions }
+      planOf dag = goals limitByDefault M.empty dag (Moment now everything)
+      once = holding [revised final d]
+      alone = planOf once
+      twice = planOf (holding [revised early before, revised final d])
+      answers plan = [answer f.course t | Just f <- [M.lookup n (facts plan)], t <- instants]
+      instants = now : [i | b <- breaks d, i <- [instant b, instant b + 1], i >= now]
+        ++ [now + k * day `div` 2 | k <- [1 .. 20]]
+      does plan = map effects <$> M.lookup n (works plan)
+      idle = all (null . targets) (effectsOf (sideOf todos once) (Moment now everything) (g, x))
+      worth = priceOf 0.5 twice now n n
+      missed = case (d, M.lookup n (facts twice)) of
+        (Term Decay { endDate = ends }, Just (Situation c (Just _)))
+          | ends < now, not (divided x s) ->
+              answer c now === Missed (meaning nothingBound d ends)
+                .&&. counterexample "the price is not 1" (not idle || all (== 1) worth)
+        _ -> property True
+  in answers twice === answers alone
+       .&&. counterexample "the effects differ" (does twice == does alone)
+       .&&. missed
+  where
+    writtenAt = \case Writes _ e -> e.at; Defines _ word -> word.at
+    -- A todo with sub-todos has a function that is not its spec alone.
+    divided x s = or
+      [ not (null record.subtodos.given)
+      | Say _ (Writes _ About { todo = y, payload = Is record }) <- s.acts, y == x
+      , let _ = record :: Authored Term ]
+
+-- | A goal reads no more where a deadline passed than where the same deadline is
+-- still to come.
+missesRaiseNothing :: Property
+missesRaiseNothing = forAllBlind script \s -> forAll (elements days) \k ->
+  let t = s.asked + k * day
+      plan = goals limitByDefault M.empty (graph s) (Moment s.asked everything)
+      readBy o = tree o (level o s.asked M.empty (\_ _ -> 1)) t
+      -- The action with its deadline after the instant that is read.
+      spared act = case (doing act, effects act) of
+        (DoneAt _, _) -> Nothing
+        (_, Due ends moves) | ends < t -> Just (Action (Due (t + 1) moves) (doing act))
+        _ -> Nothing
+  in conjoin
+       [ counterexample (show (top, a, missed, other)) (missed `atMostAs` other)
+       | top <- M.keys (facts plan) ++ M.keys (groups plan)
+       , let o = objective plan top
+       , (a, act) <- M.toList (actions o)
+       , Just act' <- [spared act]
+       , let missed = readBy o
+             other = readBy o { actions = M.insert a act' (actions o) } ]
+  where
+    atMostAs a b = isJust a == isJust b && and ((\x y -> x <= y + 1e-9) <$> a <*> b)
+
 -- * How a law is stated
 
 -- | Two readings of a term mean the same, in every environment and at every
@@ -90,6 +160,13 @@ everywhere law = aTerm \t -> forAllBlind world \env -> times t \now -> law t env
 
 aTerm :: Testable p => (Closed -> p) -> Property
 aTerm = forAllShow closed (printed form &. T.unpack)
+
+-- | A decay, or any closed term.
+aSpec :: Testable p => (Closed -> p) -> Property
+aSpec = forAllShow (oneof [decay, closed]) (printed form &. T.unpack)
+  where
+    decay = (\from to' ends lead -> Term (Decay from to' ends lead Nothing))
+      <$> (min 0.98 <$> share) <*> share <*> instantIn <*> spanIn
 
 -- | An instant of any kind, or one at or beside a break of the term.
 times :: Testable p => Closed -> (Time -> p) -> Property

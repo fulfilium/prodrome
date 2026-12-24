@@ -2,7 +2,7 @@
 --
 -- A seed names a store through the draws of these generators. A change of their
 -- order gives another store to each seed of 'Known.seeds'.
-module Generate (script, closed, world, instantIn) where
+module Generate (script, closed, world, instantIn, spanIn, share) where
 
 import Control.Monad (foldM)
 import Data.Coerce (Coercible, coerce)

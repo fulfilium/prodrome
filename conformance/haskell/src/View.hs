@@ -3,13 +3,15 @@
 -- A view composes the folds with the links. Each field of an entry is one of
 -- them at one entity.
 module View
-  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf, kindOf
+  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf
+  , kindOf, claimedAs
   ) where
 
 import Data.List (nub, sort, sortOn)
 import Data.Map (Map)
 import qualified Data.Map as M
 import Data.Text (Text)
+import qualified Data.Text as T
 
 import Dag
 import Definition (bodiesOf, definitions)
@@ -99,6 +101,11 @@ valueAt stores x@(g, _) s = case standingAt (link stores x) s of
 inForceOf :: Stores -> Node -> Time -> [Either Lack Node]
 inForceOf stores (g, x) s = nub [to <$> r | Just f <- [M.lookup g (prodromes stores) >>= functions &. M.lookup x]
                                          , r <- steps stores g s f]
+
+-- | The words for what every writer says. A row holds no word for the claim
+-- that a todo is only open.
+claimedAs :: [Binding] -> Text
+claimedAs = map kindOf &. \case ["open"] -> ""; kinds -> T.intercalate "|" kinds
 
 -- | The word for a state.
 kindOf :: Binding -> Text

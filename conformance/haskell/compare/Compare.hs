@@ -129,7 +129,7 @@ theRow :: Case -> Entry -> Literal -> Literal -> Check
 theRow c e whole row = concat
   [ text "todo" (Str x)
   , text "state" (Str (kinds (outcome e)))
-  , text "claimed" (Str (maybe "" kinds (claim e)))
+  , text "claimed" (Str (maybe "" claimedAs (claim e)))
   , text "begun" (Str (isoText (begun e)))
   , text "stream" (Tuple (name <$> stream e))
   , text "content" case content e of

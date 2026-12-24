@@ -753,6 +753,27 @@ struct Filed {
     proposal: Proposal,
 }
 
+/// A sum that holds a record whose own sum field names the constructor.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+enum Entry {
+    Logged(Line),
+    Filed(Filed),
+}
+
+/// A record with a field marked `sum` is itself a sum, so a variant holds it.
+#[test]
+fn a_headed_record_is_a_sum_that_a_variant_holds() {
+    let constructors = [Line::CONSTRUCTORS, Filed::CONSTRUCTORS].concat();
+    assert_eq!(Entry::CONSTRUCTORS, constructors);
+    let filed = Filed {
+        at: noon(),
+        proposal: Proposal::Dropped { why: None },
+    };
+    let entry = Entry::Filed(filed.clone());
+    assert_eq!(entry.to_value(), filed.to_value());
+    assert_eq!(Entry::from_value(filed.to_value()), Ok(entry));
+}
+
 /// The constructors of a sum whose variants hold records are the records'
 /// constructors, in the order of the variants.
 #[test]

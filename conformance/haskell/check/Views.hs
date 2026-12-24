@@ -58,7 +58,7 @@ viewCase policy c = c.instants & concatMap \asked ->
 agrees :: Text -> Row -> Entry -> Check
 agrees name row e = concat
   [ expect (at "state") [(row.state, row.at)] [(kindOf b, since b) | b <- e.outcome]
-  , expect (at "claimed") [row.claimed] (maybe [""] (map (kindOf &. wordOf)) e.claim)
+  , expect (at "claimed") row.claimed (maybe "" claimedAs e.claim)
   , case (row.value, e.value) of
       (Nothing, Unlinked _) -> holds (at "value") True
       (Just (Worth want), Reads got _) -> near (at "value") want got
@@ -70,11 +70,6 @@ agrees name row e = concat
   , expect (at "stream") row.stream e.stream
   ]
   where at field = T.concat [name, ", ", row.todo, ": ", field]
-
--- | A row writes no word for a claim that the todo is open, so its @claimed@
--- does not tell that claim from no claim.
-wordOf :: Text -> Text
-wordOf kind = if kind == "open" then "" else kind
 
 since :: Binding -> Text
 since = \case

@@ -2,7 +2,7 @@
 -- the lists that a reader sees there (SPEC §7.6). No vector file holds a price
 -- or the level of a plan, so these are the numbers that a text of the
 -- repository states.
-module Book (examples) where
+module Book (examples, clock, genesis, root, write, spec, create, decay, allOf, bare, list) where
 
 import Control.Applicative ((<|>))
 import Data.List.NonEmpty (NonEmpty (..))
@@ -81,11 +81,6 @@ examples = concat
       & spec "shelf" february (flat 0.7)
       & spec "home" february (allOf (bare <$> "bill" :| ["coupon", "chidi", "shelf"]))
     falling = CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""]
-    decay :: Start -> Unit -> Time -> Integer -> Term
-    decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
-    allOf ms = Term (Mean (Member 1 <$> ms) (-4))
-    bare :: TodoId -> Term
-    bare = Term . Ref
 
 clock :: Integer -> Integer -> Integer -> Time
 clock m d h = fromCivil (2026, m, d) + h * hour
@@ -112,6 +107,16 @@ revise x t f = write (about x t "ada" (SpecRevised f))
 closes :: Text -> Time -> Text -> Portion -> Dag -> Dag
 closes x t y share = write (about x t "ada" (EffectsRevised effects)) &. create x t
   where effects = Open (M.singleton y (Move (Closes share) 1))
+
+-- | A decay that ends at an instant, with a lead-up in days.
+decay :: Start -> Unit -> Time -> Integer -> Term
+decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
+
+allOf :: NonEmpty Term -> Term
+allOf ms = Term (Mean (Member 1 <$> ms) (-4))
+
+bare :: TodoId -> Term
+bare = Term . Ref
 
 finish :: Text -> Time -> Dag -> Dag
 finish x t = write (about x t "ada" Completed)

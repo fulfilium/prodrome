@@ -78,9 +78,10 @@ floats differ from CPython's `repr`, which SPEC §2 requires.
   then the variant's fields: `Opened(at, actor, rests_on, title)` and
   `Closed(at, actor, rests_on, why)`. This is the shape of an event whose
   kinds share leading fields. The derive writes the trait `Sum` for every
-  enum: the constructor and the values of a variant, and a read of the
-  variant that a call names. The struct prints with `codec::headed` and
-  reads the variant first, then its own fields. Its `CONSTRUCTORS` lists
+  enum and for such a struct: the constructor and the values of a value, and
+  a read of the value that a call names. The struct reads the variant first,
+  then its own fields. A variant of another enum can hold the struct, as it
+  holds a record. The struct's `CONSTRUCTORS` lists
   each constructor with all its fields. `const` functions in
   `codec/sum.rs` build that table when the program compiles, because the
   struct's derive does not see the enum's fields. For the same reason, a
@@ -496,9 +497,9 @@ declaration, because a type that exists today (`Line`, with `rests_on` after
 the field marked `sum`) prints that field in the head, and its stored bytes
 must not change. An explicit option leaves every existing type as it is.
 
-**The print.** The derive prints with `codec::tailed`, which is
-`codec::headed` with a list of tail fields after the variant's fields.
-`codec::headed` calls it with an empty tail.
+**The print.** The derive writes `Sum` for the record. Its `arm` gives the
+head fields, the variant's fields and the tail fields in that order, and the
+print is the call of that constructor with those values.
 
 **The read.** A read finds each field by its name in the call, so it does
 not depend on the place of a field. The read of a tail field is the same

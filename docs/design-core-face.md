@@ -2195,7 +2195,6 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | `literal/codec` | `Constructor` | keep | core tests, prodrome-tags, prodrome-todo, tests of prodrome-data, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `record` | keep | core tests, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `headed` | keep | core tests, prodrome-todo, the derive | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
-| `literal/codec` | `tailed` | keep | the derive | The hand-written part of the codec; `headed` with a tail. |
 | `literal/codec` | `Fields` (+5: 3 L, 2 T) | keep | core tests, prodrome-tags, tests of prodrome-data | The hand-written part of the codec; a schema of one's own uses it when it does not derive. Its members complete the type. |
 | `literal/codec` | `arm` | keep | core tests | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
 | `literal/codec` | `word` | keep | core tests | The hand-written part of the codec; a schema of one's own uses it when it does not derive. |
