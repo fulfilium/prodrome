@@ -22,7 +22,8 @@ specification.
   what a store in the old form reads as, and the steps to move it.
 - [`../SPEC.md`](../SPEC.md) is the specification. Section 9 lists the laws.
 - [`../CHANGELOG.md`](../CHANGELOG.md) lists the changes in each release,
-  and which changes affect the stored format.
+  and which changes affect the stored format. The files in `changelog.d/`
+  list the changes since the last release.
 
 ## For contributors
 

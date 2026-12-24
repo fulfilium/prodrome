@@ -5,7 +5,7 @@
 # .github/workflows/ci.yml, and the workflow runs nothing else of cargo or
 # python. A contributor runs the same commands with the same flags:
 #
-#   scripts/check.sh lint    fmt, the scripts, the catalogue, clippy, the docs, the doctests
+#   scripts/check.sh lint    fmt, the scripts, the changelog, the catalogue, clippy, the docs, the doctests
 #   scripts/check.sh test    every other test of the workspace
 #   scripts/check.sh         both, lint first
 #   scripts/check.sh long    the long run of the script law (SPEC law 68):
@@ -38,6 +38,10 @@ lint() {
   python3 scripts/test_doc_paths.py
   python3 scripts/test_law_numbers.py
   python3 scripts/test_check.py
+  # Only a release changes CHANGELOG.md: a pull request writes its entries in
+  # changelog.d/. The check compares with the merge base with main, and it
+  # fetches the history when the checkout is shallow, as in the CI.
+  python3 scripts/changelog.py check
   # Each file path and each directory path in backticks in AGENTS.md,
   # CONTRIBUTING.md, README.md and docs/ names a file or a directory of
   # the repository.
