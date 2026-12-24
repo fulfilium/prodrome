@@ -109,8 +109,8 @@ and a program that depends on the facade names `prodrome::event::Hash`.
 The library needs Rust 1.85 or later. The command-line tool is called
 `prodrome`, and it is in the crate `prodrome-cli`. Install the release from its git tag
 with cargo, or the newest commit with cargo or nix. This README describes the
-newest commit, which can do more than the release (`CHANGELOG.md` lists
-what):
+newest commit, which can do more than the release (the files in
+`changelog.d/` list what):
 
 ```console
 $ cargo install --git https://github.com/fulfilium/prodrome --tag v0.14.0 prodrome-cli --locked
@@ -276,7 +276,8 @@ documentation lists the forms and the options.
 - [`SPEC.md`](SPEC.md) is the specification. Section 9 lists the laws that
   every implementation must pass.
 - [`CHANGELOG.md`](CHANGELOG.md) lists the changes in each release, and
-  which changes affect the stored format.
+  which changes affect the stored format. The files in `changelog.d/` list
+  the changes since the last release.
 - [The documentation index](docs/README.md) lists the design notes, the
   development guide, and the description of the GitHub issue mirror.
 - [The roadmap](docs/roadmap.md) describes the work that is left for this
