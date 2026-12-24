@@ -4,7 +4,6 @@ module Compare (Prodrome, against, Difference (..), seeds) where
 
 import qualified Data.ByteString as B
 import Control.Exception (finally)
-import Data.Either (isRight, rights)
 import Data.Foldable (toList)
 import Data.List (nub, sort)
 import qualified Data.Map as M
@@ -26,14 +25,14 @@ import qualified Form
 import Generate
 import Goals hiding (reading)
 import Json
-import Link (Lack (..), Stores (..), functionOf, inForce, loopPath)
+import Link (Lack (..), functionOf, link)
 import qualified Link
 import Literal
 import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Decay (..), Least (..), Piece (..), Piecewise (..), Ref (..), RefIn (..), Rising (..), Tree (Term), absent)
+import Term (Decay (..), Least (..), Piece (..), Piecewise (..), Tree (Term), absent)
 import Todo (effectsOf, todos)
 import Union (pattern Is)
 import Verify (Finding (..), verify)
@@ -51,7 +50,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (3, 50), (7, 2065), (9, 7179)]
+seeds = [(1, 4674), (9, 139194)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -95,33 +94,13 @@ against prodrome directory s = do
     -- whether the store holds its case.
     known =
       [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
-      , (3, ["price", "level"], loops (asked s))
-      , (7, ["price", "level"], any loops (0 : instants))
-      , (9, ["price", "level"], or [decays [] n | e <- rows, let n = node e, not (isDecay (functionOf stores n))]) ]
-    -- Whether the function of a todo reads as a decay that ended: a reference
-    -- stands for the function of its todo, and a function that changed stands
-    -- for its piece in force where it is not clean.
-    decays seen n = n `notElem` seen && case t of
-        Term (Decay { endDate = ends }) -> ends <= asked s
-        Term (Ref _) -> next
-        Term (RefIn _ _) -> next
-        _ -> False
-      where
-        f = functionOf stores n
-        t = case f of
-          Term (Piecewise h (Rising ps)) | not (clean n) -> inForce (asked s) h ps
-          _ -> f
-        next = or [decays (n : seen) m' | Right m' <- inForceOf stores n (asked s)]
-    isDecay t = case t of Term (Decay {}) -> True; _ -> False
-    -- Whether every todo that a function reaches, at any instant, is there and
-    -- on no loop.
-    clean n = all (\m' -> all isRight (reads' m') && stands m' && m' `notElem` closure (rights (reads' m'))) (closure [n])
-    stands (g, x) = maybe False (M.member x . Link.functions) (M.lookup g (prodromes stores))
-    closure ns = let more = nub (ns ++ concatMap (rights . reads') ns) in if length more == length ns then ns else closure more
-    reads' n = nub (concat [inForceOf stores n t | t <- 0 : instants])
-    instants = [t | o <- M.elems dag, t <- timesIn (Form.write object o)]
-    timesIn = \case DateTime t -> [t]; Tuple xs -> concatMap timesIn xs; Apply _ xs -> concatMap (timesIn . snd) xs; _ -> []
-    loops t = or [isJust (loopPath stores (node e) t) | e <- rows]
+      , (9, ["price", "level"], any (missable . node) rows) ]
+    -- Whether the link of a todo is a decay that ended, over the whole of time,
+    -- where the function of the todo is no decay as it is stored.
+    missable n = isNothing (endOf (functionOf stores n)) && case link stores n of
+      [(_, Link.Closed t)] -> any (<= asked s) (endOf t)
+      _ -> False
+    endOf t = case t of Term (Decay { endDate = ends }) -> Just ends; _ -> Nothing
     emptied e = or [True | Say _ (Writes _ (About { todo = x, payload = Is Authored { subtodos = Form.OrEmpty (_ : _) } })) <- acts s, x == snd (node e)]
       && absent `elem` parts (function e)
     parts t = t : case t of

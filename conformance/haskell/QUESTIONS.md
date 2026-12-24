@@ -35,9 +35,6 @@ run for the comparison after the choice was made.
     rule, because under both of them a deadline that was revised once is never
     missed: its function is a `Piecewise`. The rule to state is probably that the
     spec in force is a `Decay`, and neither program has it.
-43. **"Does not link".** An open todo that does not link has no level. The phrase
-    could include a todo on a loop. This program says no, because section 7.2
-    gives a loop the reading `∅` (`DIFFERENCES.md`, entry 3).
 49. **A miss over a reading of `∅`.** A todo that raises itself is missed at 1, and
     `Least(∅, 1)` is 1. So a todo that states nothing reads 1 after its deadline,
     and a group over it rises because the deadline was missed. Both programs do
