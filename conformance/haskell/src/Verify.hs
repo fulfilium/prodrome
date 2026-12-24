@@ -6,7 +6,6 @@ module Verify (Entry (..), Files, Finding (..), short, verify, verifyPrints, wel
 
 import qualified Data.ByteString as B
 import Data.Either (partitionEithers)
-import Data.List (nub, sort)
 import qualified Data.Map as M
 import Data.Maybe (mapMaybe, maybeToList)
 import qualified Data.Set as S
@@ -17,6 +16,7 @@ import qualified Crypto.Hash.SHA256 as SHA256
 
 import Dag
 import Ed25519
+import Flow
 import Fold
 import Form
 import Literal
@@ -69,7 +69,7 @@ verifyPrints files = bad ++
   where (bad, held) = readObjects (\source -> (,) source <$> parse source) files
 
 verify :: Eq r => Schema e r -> Policy -> Files -> [Finding]
-verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (nub (sort absentNames)) ++ concatMap judge (M.keys dag) ++ concatMap ordered order' ++ local
+verify s trusted files = bad ++ groupsBad ++ aside ++ map missing (distinct absentNames) ++ concatMap judge (M.keys dag) ++ concatMap ordered order' ++ local
   where
     (bad, held) = readObjects (\source -> parsed object source >>= \o -> (,) o <$> traverse (readAt (events s) "") (eventOf o)) files
     dag = M.fromList [(n, o) | (n, (o, _)) <- held]

@@ -35,6 +35,7 @@ order:
 
 | Module | Section of `SPEC.md` |
 |---|---|
+| `Flow` | the operators for an expression that reads from left to right |
 | `Literal` | 2: the values, their print and their parse |
 | `Form` | 2: how a Haskell type is written as a literal |
 | `Object` | 3: the objects, their names, and what each one rests on |
@@ -67,7 +68,7 @@ order:
 
 ## How it is written
 
-The terms follow the method of
+The terms and the events follow the method of
 [TreeShaping](https://github.com/bmabsout/TreeShaping): each construct of a
 language is its own small type, and a language is a sum of them. This section
 names the method, and the next author follows it.
@@ -125,6 +126,27 @@ names the method, and the next author follows it.
    program that asks for the meaning of an open term, and `meaning` has no
    case for one.
 
+5. **An event** is a statement about one todo. `About` holds what every event
+   says, and a payload is a shape whose child is the term that it holds. The
+   payloads are a list too, so a question about them is a class, and its
+   defaults answer for the payloads that need no instance:
+
+   ```haskell
+   data About p = About { todo :: Text, at :: Time, actor :: Text, payload :: p, note :: Text }
+
+   type Event = About (Union Payloads Term)
+
+   instance Writes Completed where binding t _ = Just (Done t)
+   ```
+
+6. **A long expression** reads from left to right, with the operators of
+   `Flow`. An expression of one or two steps can stay as Haskell usually writes
+   it.
+
+   ```haskell
+   states l m x = candidates l m x State & mapMaybe stateOf & distinct
+   ```
+
 To add a shape, declare it, put it in the list, and write the instances that
 GHC asks for. `Union` holds the general part for any list of shapes, and `Form`
 holds the general part that reads a declaration as a literal form.
@@ -158,7 +180,7 @@ minutes. The package is not a flake check, and no CI job builds it.
 
 The WebAssembly modules do not export the same functions:
 
-- `prodrome-wasm` exports 22 functions and two classes (`Todos` and
+- `prodrome-wasm` exports 19 functions and two classes (`Todos` and
   `Declared`), so it does much more than the Haskell modules.
 - The Haskell module `todos` exports one function: from the prints of a store
   and an instant, the todos with their values.
@@ -187,77 +209,77 @@ v24.19.0 and wasm-opt 132:
 
 | Module (bytes) | linked | `wasm-opt -Os` | gzip -9 | brotli 11 |
 |---|--:|--:|--:|--:|
-| Rust, `prodrome-wasm` | 2479775 | 2309913 | 839459 | 609180 |
-| Haskell, `todos` | 4183287 | 2395394 | 736706 | 560438 |
-| Haskell, `todos`, `hashes`, `series` | 4189351 | 2396817 | 736924 | 561027 |
+| Rust, `prodrome-wasm` | 2518358 | 2345166 | 850474 | 614716 |
+| Haskell, `todos` | 4922106 | 2750466 | 817883 | 617101 |
+| Haskell, `todos`, `hashes`, `series` | 4931522 | 2751915 | 818215 | 617488 |
 | Haskell, does nothing | 1384682 | 870276 | 355931 | 284538 |
 
 | events | question | program | answer, ms | from module bytes, ms | peak, MiB |
 |--:|---|---|--:|--:|--:|
-| 100 | list | Rust native | 2.3 |  | 8 |
-| 100 | list | Rust wasm | 25.7 | 29.8 | 74 |
-| 100 | list | Haskell native | 4.9 |  | 11 |
-| 100 | list | Haskell wasm | 67.3 | 81.8 | 82 |
-| 100 | hashes | Rust native | 1.5 |  | 7 |
+| 100 | list | Rust native | 2.8 |  | 8 |
+| 100 | list | Rust wasm | 30.7 | 36.6 | 72 |
+| 100 | list | Haskell native | 8.5 |  | 13 |
+| 100 | list | Haskell wasm | 93.7 | 111.2 | 82 |
+| 100 | hashes | Rust native | 1.6 |  | 7 |
 | 100 | hashes | Rust wasm | not exported | |  |
-| 100 | hashes | Haskell native | 6.4 |  | 17 |
-| 100 | hashes | Haskell wasm | 72.9 | 84.5 | 84 |
-| 100 | series | Rust native | 2.2 |  | 8 |
-| 100 | series | Rust wasm | 26.9 | 31.9 | 73 |
-| 100 | series | Haskell native | 4.5 |  | 11 |
-| 100 | series | Haskell wasm | 63.1 | 74.9 | 82 |
-| 1000 | list | Rust native | 18.6 |  | 14 |
-| 1000 | list | Rust wasm | 70.0 | 75.8 | 84 |
-| 1000 | list | Haskell native | 48.3 |  | 16 |
-| 1000 | list | Haskell wasm | 455.9 | 467.8 | 89 |
-| 1000 | hashes | Rust native | 10.0 |  | 11 |
+| 100 | hashes | Haskell native | 8.2 |  | 16 |
+| 100 | hashes | Haskell wasm | 91.6 | 108.0 | 86 |
+| 100 | series | Rust native | 2.4 |  | 8 |
+| 100 | series | Rust wasm | 34.8 | 41.9 | 71 |
+| 100 | series | Haskell native | 8.2 |  | 13 |
+| 100 | series | Haskell wasm | 80.3 | 97.5 | 82 |
+| 1000 | list | Rust native | 22.3 |  | 14 |
+| 1000 | list | Rust wasm | 83.2 | 88.9 | 82 |
+| 1000 | list | Haskell native | 71.4 |  | 20 |
+| 1000 | list | Haskell wasm | 611.8 | 628.1 | 90 |
+| 1000 | hashes | Rust native | 11.0 |  | 10 |
 | 1000 | hashes | Rust wasm | not exported | |  |
-| 1000 | hashes | Haskell native | 54.0 |  | 22 |
-| 1000 | hashes | Haskell wasm | 495.6 | 507.3 | 96 |
-| 1000 | series | Rust native | 14.9 |  | 14 |
-| 1000 | series | Rust wasm | 63.3 | 67.6 | 85 |
-| 1000 | series | Haskell native | 38.4 |  | 16 |
-| 1000 | series | Haskell wasm | 377.7 | 392.4 | 88 |
-| 10000 | list | Rust native | 216.9 |  | 76 |
-| 10000 | list | Rust wasm | 423.8 | 431.1 | 149 |
-| 10000 | list | Haskell native | 521.5 |  | 60 |
-| 10000 | list | Haskell wasm | 3720.6 | 3733.2 | 170 |
-| 10000 | hashes | Rust native | 110.0 |  | 48 |
+| 1000 | hashes | Haskell native | 67.8 |  | 22 |
+| 1000 | hashes | Haskell wasm | 598.6 | 616.8 | 95 |
+| 1000 | series | Rust native | 18.3 |  | 14 |
+| 1000 | series | Rust wasm | 87.0 | 92.1 | 83 |
+| 1000 | series | Haskell native | 44.7 |  | 17 |
+| 1000 | series | Haskell wasm | 420.3 | 436.6 | 90 |
+| 10000 | list | Rust native | 259.8 |  | 76 |
+| 10000 | list | Rust wasm | 476.7 | 482.3 | 148 |
+| 10000 | list | Haskell native | 837.9 |  | 88 |
+| 10000 | list | Haskell wasm | 4950.1 | 4965.7 | 168 |
+| 10000 | hashes | Rust native | 118.7 |  | 47 |
 | 10000 | hashes | Rust wasm | not exported | |  |
-| 10000 | hashes | Haskell native | 569.9 |  | 60 |
-| 10000 | hashes | Haskell wasm | 4003.5 | 4015.8 | 172 |
-| 10000 | series | Rust native | 163.1 |  | 73 |
-| 10000 | series | Rust wasm | 352.6 | 356.8 | 126 |
-| 10000 | series | Haskell native | 398.5 |  | 60 |
-| 10000 | series | Haskell wasm | 2839.7 | 2851.3 | 168 |
+| 10000 | hashes | Haskell native | 709.5 |  | 63 |
+| 10000 | hashes | Haskell wasm | 5031.2 | 5048.3 | 174 |
+| 10000 | series | Rust native | 203.0 |  | 73 |
+| 10000 | series | Rust wasm | 425.5 | 431.1 | 124 |
+| 10000 | series | Haskell native | 473.6 |  | 61 |
+| 10000 | series | Haskell wasm | 3219.8 | 3239.1 | 166 |
 
 What this means:
 
 1. A browser downloads about as much for the Haskell module as for the Rust
-   one (560 kB and 609 kB with brotli), but the Haskell module does far less,
-   and half of its compressed size (285 kB) is the runtime of GHC.
-2. The Haskell takes 2.4 to 5.4 times as long as the Rust where both are native
-   and the store has 1000 events or more, and 6 to 9 times as long where both
+   one (617 kB and 615 kB with brotli), but the Haskell module does far less,
+   and almost half of its compressed size (285 kB) is the runtime of GHC.
+2. The Haskell takes 2.3 to 6.2 times as long as the Rust where both are native
+   and the store has 1000 events or more, and 5 to 10 times as long where both
    are WebAssembly.
 3. Each size ends well within the bound: the Haskell module lists a store of
-   1000 events in about half a second, which can serve to check an answer in a
-   browser, and takes about 4 s at 10000 events.
+   1000 events in about 0.6 s, which can serve to check an answer in a browser,
+   and takes about 5 s at 10000 events.
 
-The native Haskell program also profiles one question, `hashes` at the largest
+The native Haskell program also profiles one question, `list` at the largest
 size that ends:
 
 | Cost centre | Time |
 |---|--:|
-| `Literal.>>=` | 22.1 % |
-| `GHC.Classes.==` | 6.9 % |
-| `GHC.Internal.Numeric.showIntAtBase` | 6.7 % |
-| `GHC.Internal.List.elem` | 4.1 % |
-| `ReadP.<\|>` | 2.6 % |
+| `Literal.>>=` | 22.6 % |
+| `GHC.Classes.==` | 6.6 % |
+| `GHC.Internal.List.elem` | 5.3 % |
+| `Union.match` | 3.1 % |
+| `GHC.Internal.Numeric.showIntAtBase` | 2.7 % |
 
 1. `Literal.>>=` is the bind of the parser of prints in `src/Literal.hs`.
 2. `==` of `GHC.Classes` is the comparison of the built-in types, which many
    callers share.
-3. `showIntAtBase` writes a number in a base, and `sha256` calls it for each byte
+3. `elem` searches a list from its start.
+4. `match` of `src/Union.hs` tests whether a layer of a term has a given shape.
+5. `showIntAtBase` writes a number in a base, and `sha256` calls it for each byte
    of a digest.
-4. `elem` searches a list from its start.
-5. `<|>` of `ReadP` is the choice of the parser library of `base`.

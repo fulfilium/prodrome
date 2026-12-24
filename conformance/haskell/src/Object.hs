@@ -7,13 +7,13 @@ module Object
   ) where
 
 import qualified Data.ByteString as B
-import Data.List (nub, sort)
 import Data.Maybe (maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 
 import Ed25519 (isPoint)
+import Flow
 import Form
 import Literal
 
@@ -56,11 +56,10 @@ nameForm = hexadecimal 64
 
 -- | A public key: the bytes of a point of the curve.
 keyForm :: Form Text
-keyForm = refine nameForm (\k -> if isPoint (asHex k) then Nothing else Just "must be a point of the curve")
+keyForm = nameForm & must "be a point of the curve" (isPoint . asHex)
 
 hexadecimal :: Int -> Form Text
-hexadecimal n = refine text $ \s ->
-  if isHex n s then Nothing else Just (T.pack ("must be " ++ show n ++ " lowercase hex digits"))
+hexadecimal n = text & must (T.pack ("be " ++ show n ++ " lowercase hex digits")) (isHex n)
 
 isHex :: Int -> Text -> Bool
 isHex n s = T.length s == n && T.all (`elem` ("0123456789abcdef" :: String)) s
@@ -73,9 +72,9 @@ orEmpty = Form (Str . maybe "" id) $ \place -> \case
 
 -- | At least @least@ names, sorted and distinct.
 namesForm :: Int -> Form [Name]
-namesForm least = refine (tupleOf nameForm) $ \names ->
-  if names == sort (nub names) && length names >= least then Nothing
-  else Just (T.pack ("must be " ++ show least ++ " or more names, sorted and distinct"))
+namesForm least = tupleOf nameForm
+  & must (T.pack ("be " ++ show least ++ " or more names, sorted and distinct"))
+      (\names -> names == distinct names && length names >= least)
 
 nameOf :: Object -> Name
 nameOf = sha256 . printed object
@@ -86,7 +85,7 @@ eventId = sha256 . render
 -- | The edges an object names and the genesis it names. This is the causal
 -- order: each reading of the graph reads these and nothing else.
 parentsOf :: Object -> [Name]
-parentsOf = sort . nub . \case
+parentsOf = distinct . \case
   Genesis {} -> []
   Change g ds _ -> g : ds
   Snapshot g ts p -> g : maybeToList p ++ ts

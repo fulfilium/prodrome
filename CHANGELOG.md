@@ -8,34 +8,18 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
-### Added: the exchange of two holders of one store
+### Added: the walks that a reader of a digest and a tag set wrote by hand
 
-- **`exchange::Peer` is what one holder of a store knows about another.**
-  `tell` gives the letter that the holder owes, or none, up to a size that the
-  caller gives. `hear` takes a report, and `reached` answers which objects the
-  other has reported. The letters can be lost, repeated and reordered (SPEC
-  §3, "An exchange", laws 268 to 271). The sharing guide shows two programs
-  that exchange a store.
-- **A report can be signed.** `Letter::sign` signs it for one reader, and only
-  `SignedReport::open` gives it back, with the key that signed (law 272).
-- **`Secret::sign_bytes` and `PublicKey::verifies` sign and check bytes that
-  are no object**, under a word of their own (law 274). A stored `Signed` does
-  not change.
-- **`dag::read_text` and `Dag::from_texts` read a stranger's texts.** They
-  compute each name, and take an object only in its canonical form (law 273).
-  `Dag::print` gives the print of an object that the DAG holds.
-- **`Proof::grow` adds objects to a proof** without making it again, from the
-  answer of `Dag::grow` (law 275). `Dag::grow` and `Dag::holds` are documented.
-- **`Secret::expose_seed` gives the seed to store**, `Secret` is `Clone`, a
-  public key and a signature are literals, and `Datetime::EPOCH` is the start of
-  1970 as a value.
-
-### Changed: a page refuses a stranger's text that is not canonical
-
-- **Breaking: a page that is opened on a stranger's texts takes an object only
-  in its canonical print.** A text with one more space or a comment is no
-  object there. `fromKeeper` reads as before. See `docs/UPGRADING.md`, entry
-  16.
+- **`Node::nodes` walks a digest's tree, a node before its children, in the
+  log's order.** `Node::same_lines` gives the nodes that span exactly the
+  lines of a node, and `Node::part` is public.
+- **`digest::tree_in_order` builds the tree over lines whose order is given**
+  (SPEC §9, law 46). Its lines are `Leaf<M, ()>`, a leaf with no parents.
+  `Leaf` takes the type of its parents as a second parameter, which is
+  `Vec<Hash>` by default.
+- **`topo::reach` is every key that a graph's edges lead to from a start.**
+- **`tags::membership::writers` gives the presence of each pair with the
+  actors whose writes hold it.**
 
 ### Changed: what many todos do for their goals is one reading
 
@@ -47,6 +31,12 @@ constructor's fields never change, in any release.
   `docs/UPGRADING.md`, entry 15.
 - **Breaking: `Moved` has the new field `left`,** the level that a goal reads
   just after the deadline where nothing more is done.
+- **Breaking: for an open todo past its deadline, `Moved::done` reads the todo
+  as done at its deadline.** It was the level now, because an action that is
+  done after its deadline is not done. An application can now say what a missed
+  todo gave its goal if it was done in time (SPEC §7.6, law 267). `prodrome
+  show` prints this level after `done`. The answer for a todo whose deadline is
+  ahead does not change.
 
 ### Added: a page writes a snapshot
 

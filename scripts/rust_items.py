@@ -209,7 +209,7 @@ def lex(src: str) -> tuple[list[Tok], dict[int, int]]:
 
 # The widest first sentence of a documentation line, for an item and for a
 # member of an item. A member has the name of its type above it.
-DOC_WIDTH = (36, 0)
+DOC_WIDTH = (34, 0)
 
 
 def clean_doc(line: str) -> str:

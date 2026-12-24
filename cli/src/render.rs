@@ -339,7 +339,8 @@ fn effects_written(entry: &Row) -> Vec<String> {
 }
 
 /// What a todo does for the goal `goal`, in levels: the level now, the level
-/// with the todo done now, and the missed level where the todo has a deadline.
+/// with the todo done in time, and the missed level where the todo has a
+/// deadline.
 fn works_for(goal: &TodoId, moved: &Moved) -> String {
     let level =
         |level: Option<f64>| level.map_or("absent".to_owned(), |level| format!("{level:.3}"));

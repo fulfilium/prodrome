@@ -2,13 +2,12 @@
 -- definition gives a name to a body.
 module Definition (Defined (..), definitions, bodiesIn, bodyHash, bodiesOf) where
 
-import Data.Char (isAlpha, isAlphaNum, isAscii)
 import Data.List (nub)
 import qualified Data.Map as M
 import Data.Text (Text)
-import qualified Data.Text as T
 
 import Body
+import Flow
 import Fold
 import Form
 import Literal
@@ -25,14 +24,12 @@ definitions = Schema
   { events = only "Defined" (Defined <$> field "name" word name <*> field "at" instant at <*> field "actor" actorName actor
       <*> field "body" bodyForm body <*> field "note" text note)
   , entity = name, stamped = \d -> (at d, actor d), asks = const True
-  , writing = const [()], order = const Discrete, called = const "definition", cites = const [] }
+  , writing = const [()], order = const discrete, called = const "definition", cites = const [] }
 
 -- | A word never has the form of a hash, because a call names a body by its
 -- hash.
 word :: Form Text
-word = refine text $ \w -> case T.uncons w of
-  Just (c, rest) | isAscii c && isAlpha c && T.all (\x -> isAscii x && (isAlphaNum x || x == '_')) rest && not (isHex 64 w) -> Nothing
-  _ -> Just "must be a word"
+word = text & must "be a word" (\w -> isIdentifier w && not (isHex 64 w))
 
 -- | The bodies that a word reads: two or more are a conflict. A word is read at
 -- no instant, so each write that the reader holds counts.

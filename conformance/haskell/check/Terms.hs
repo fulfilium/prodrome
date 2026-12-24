@@ -67,7 +67,7 @@ recurs = \file -> check "recur.py" (row "Recurs" (do
 seriesFile :: Literal -> Check
 seriesFile file = check "series.py" (row "Series" (get "series" (listOf (row "SeriesCase" (do
   seed <- get "seed" int
-  t <- normalize <$> get "term" (as form)
+  t <- get "term" (as form)
   start <- get "from" Vector.time
   end <- get "to" Vector.time
   given <- get "exact" bool

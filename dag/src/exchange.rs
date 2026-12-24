@@ -16,7 +16,7 @@ use prodrome_data::literal::{print_literal, ProdromeError, Table};
 use prodrome_data::schema::Schema;
 use prodrome_data::sign::{PublicKey, Said, Signature};
 
-/// What the writer of a letter holds: each name in `both` or `more`, and
+/// What a holder says it holds: each name in `both` or `more`, and
 /// everything that these names rest on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Literal)]
 #[literal(crate = prodrome_data)]
@@ -30,7 +30,7 @@ pub struct Report {
 
 impl Report {
     /// Every name that the report states.
-    pub fn names(&self) -> impl Iterator<Item = &Hash> {
+    fn names(&self) -> impl Iterator<Item = &Hash> {
         self.both.iter().chain(&self.more)
     }
 }
@@ -70,7 +70,7 @@ impl SignedReport {
     }
 }
 
-/// What one holder sends to the other: a report and the prints of objects.
+/// What a holder sends: a report and the prints of objects.
 /// `R` is [`Report`], or [`SignedReport`] where another program can write
 /// to the reader.
 #[derive(Debug, Clone, PartialEq, Eq, Literal)]
