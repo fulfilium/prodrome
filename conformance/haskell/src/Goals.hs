@@ -1,7 +1,7 @@
 -- | SPEC §7.6, "The facts of a store" and "A set of stores": the plan that the
 -- todos of some prodromes state.
 module Goals
-  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets
+  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets, deadlineAt
   ) where
 
 import Data.Foldable (toList)

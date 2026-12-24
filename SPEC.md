@@ -3433,6 +3433,7 @@ that is no longer in force has no deadline that counts:
 | a `Decay`, revised to a `Decay` with another end, once or more | the end of the last one, also where an earlier end had passed at the revision, and also where the last end had passed when it was written |
 | a `Decay`, revised to a term that is not a `Decay` | none |
 | any term, revised to a `Recur` | none: the todo recurs |
+| any term, where the todo has sub-todos | none: its function is an `OffsetBy` over the sub-todos (§6), and it goes on |
 | `Ref(b)`, where `b` is a `Recur` | none: the todo reads `b`, and `b` recurs |
 | `Ref(d)`, where `d` is a `Decay` | the end of `d` |
 | `Ref(d)`, on a loop at another instant | the end of `d`, unless the loop begins at or before that end; none where the todo is on the loop at the instant of the plan |

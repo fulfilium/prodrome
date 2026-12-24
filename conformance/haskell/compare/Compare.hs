@@ -17,21 +17,19 @@ import System.Process
 import Body (limitByDefault)
 import Definition (definitions)
 import Env
-import Event (Completed (..), about)
+import Event (Completed (..), Effects (..), about)
 import Explain (isoText)
 import Fold
 import qualified Form
 import Generate
 import Goals hiding (reading)
 import Json
-import Link (Lack (..), functionOf, link)
-import qualified Link
+import Link (Lack (..), link)
 import Literal
 import Object
-import Plan (Objective (tree), level)
+import Plan (Action (effects), Objective (tree), Situation (course), days, level, reads_)
 import Standing
 import qualified Store
-import Term (Decay (..), Tree (Term))
 import Todo (effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -48,7 +46,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(6, 5093), (9, 139194)]
+seeds = [(6, 5093), (10, 1), (12, 132526)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -92,13 +90,17 @@ against prodrome directory s = do
     -- whether the store holds its case.
     known =
       [ (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
-      , (9, ["price", "level"], any (missable . node) rows) ]
-    -- Whether the link of a todo is a decay that ended, over the whole of time,
-    -- where the function of the todo is no decay as it is stored.
-    missable n = isNothing (endOf (functionOf stores n)) && case link stores n of
-      [(_, Link.Closed t)] -> any (<= asked s) (endOf t)
-      _ -> False
-    endOf t = case t of Term (Decay { endDate = ends }) -> Just ends; _ -> Nothing
+      , (9, ["price", "level"], any (revisedMiss . node) rows)
+      , (10, ["price", "level"], any missOfNothing (concat (M.elems (M.mapWithKey (\(g, _) -> map ((,) g . effects)) (works plan)))))
+      , (12, ["price", "level"], any (\e -> M.member (node e) (groups plan) && not (null (callsOf (function e)))) rows) ]
+    -- Whether a todo missed the deadline of its spec in force, where its link is
+    -- more than that one spec.
+    revisedMiss n = maybe False ((<= asked s) . fst) (deadlineAt (asked s) (link stores n)) && length (link stores n) > 1
+    -- Whether a deadline passes, on a day that a price reads, over a situation
+    -- that reads no value on that day.
+    missOfNothing (g, does) = case does of
+      Open _ -> False
+      Due ends ms -> or [ isNothing (reads_ (course fact) t) | x <- M.keys ms, Just fact <- [M.lookup (g, x) (facts plan)], d <- days, let t = asked s + d * day, ends < t ]
     plan = goals limitByDefault M.empty dag m
     -- The command line prices each todo against the root of the prodrome whose
     -- genesis has the least name (SPEC §7.6).
@@ -143,7 +145,7 @@ against prodrome directory s = do
     theRow e (whole, r) = concat
       [ text "todo" (Str (snd (node e)))
       , text "state" (Str (T.intercalate "|" (map (kindOf) (outcome e))))
-      , text "claimed" (maybe (Str "") (Str . T.intercalate "|" . map kindOf) (claim e))
+      , text "claimed" (Str (maybe "" claimedAs (claim e)))
       , text "begun" (Str (isoText (begun e)))
       , text "stream" (Tuple (map Str (stream e)))
       , text "content" (case content e of [] -> None; [c] -> Str c; cs -> Tuple (map Str cs))

@@ -3,7 +3,7 @@
 -- A 'Script' is what two writers do: each writes, reads the objects of the
 -- other, or attests its store. Its meaning is a graph, so each graph that it
 -- gives is one that writers can make.
-module Generate (Script (..), Act (..), Write (..), Damage (..), script, smaller, graph, genesisOf, universe, closed, world, instantIn) where
+module Generate (Script (..), Act (..), Write (..), Damage (..), script, smaller, graph, genesisOf, universe, closed, world, instantIn, spanIn, share) where
 
 import Control.Monad (foldM)
 import Data.Coerce (Coercible, coerce)

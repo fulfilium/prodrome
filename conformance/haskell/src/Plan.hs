@@ -5,7 +5,7 @@
 -- with its intermediate values, so a level is the end of its account by
 -- construction (law 257).
 module Plan
-  ( Course (..), Answer (..), answer, progress, due, translate
+  ( Course (..), Answer (..), answer, reads_, progress, due, translate
   , Situation (..), Action (..), Doing (..), Objective (..), Plan
   , Account (..), Change (..), Cause (..), account, level, share
   , days, value, price, Gap (..), gaps
