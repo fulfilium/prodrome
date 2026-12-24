@@ -128,7 +128,8 @@ impl<R: Literal> Letter<R> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Peer {
     last: Last,
-    /// Every name that a report stated.
+    /// Every name that a report stated, to this program or to one that gave
+    /// it the name.
     reached: BTreeSet<Hash>,
 }
 
@@ -141,7 +142,7 @@ enum Last {
 
 impl Peer {
     /// A holder that has sent no report since this program started.
-    /// `reached` holds the names that [`Peer::hear`] gave before, or none.
+    /// `reached` holds names that [`Peer::names`] gave before, or none.
     #[must_use]
     pub fn new(reached: impl IntoIterator<Item = Hash>) -> Peer {
         Peer {
@@ -216,17 +217,18 @@ impl Peer {
     }
 
     /// Takes a report of the other holder in place of the last one, and
-    /// gives the names that no earlier report stated. A program that keeps
-    /// them passes them to [`Peer::new`] when it starts again.
-    pub fn hear(&mut self, report: Report) -> BTreeSet<Hash> {
-        let new: BTreeSet<Hash> = report
-            .names()
-            .filter(|name| !self.reached.contains(name))
-            .copied()
-            .collect();
-        self.reached.extend(&new);
+    /// adds its names to [`Peer::names`].
+    pub fn hear(&mut self, report: Report) {
+        self.reached.extend(report.names());
         self.last = Last::Said(report);
-        new
+    }
+
+    /// Every name given to [`Peer::new`] or `extend`, or stated by a report
+    /// that was heard. A program that keeps them passes them to [`Peer::new`]
+    /// when it starts again.
+    #[must_use]
+    pub fn names(&self) -> &BTreeSet<Hash> {
+        &self.reached
     }
 
     /// The objects of `mine` that the other holder has ever reported. An
@@ -241,7 +243,7 @@ impl Peer {
     }
 }
 
-/// Adds names that [`Peer::hear`] gave to another program of this holder.
+/// Adds names that [`Peer::names`] gave in another program of this holder.
 /// The last report stays.
 impl Extend<Hash> for Peer {
     fn extend<I: IntoIterator<Item = Hash>>(&mut self, reached: I) {

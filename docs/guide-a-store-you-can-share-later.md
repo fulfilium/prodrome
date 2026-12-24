@@ -861,7 +861,8 @@ the library uses no clock and keeps no list of what it sent.
 - A `Letter` is a report of what its writer holds, and the prints of objects
   that its reader lacks.
 - A `Peer` is what you know of one other holder. `hear` takes a report from
-  it. `tell` gives the letter that you owe it, or none.
+  it. `tell` gives the letter that you owe it, or none. `names` gives every
+  name that a report of it stated.
 - `Dag::from_texts` reads the prints of a letter. It computes the name of each
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
@@ -893,9 +894,11 @@ that signed it. Compare that key with the one that you hold for the other
 person.
 
 ```rust
+use std::collections::BTreeSet;
+
 use prodrome::change::mk_change;
 use prodrome::dag::Dag;
-use prodrome::event::{canonical_envelope, mk_created, seal_hash, Envelope, TodoEvent};
+use prodrome::event::{canonical_envelope, mk_created, seal_hash, Envelope, Hash, TodoEvent};
 use prodrome::exchange::{Letter, Peer, SignedReport};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::{Datetime, ProdromeError};
@@ -904,13 +907,14 @@ use prodrome::sign::{PublicKey, Secret};
 
 type Event = TodoEvent<Todo>;
 
-/// One program: its objects, its key, what it knows of the other, and the
-/// last text that it sent.
+/// One program: its objects, its key, what it knows of the other, the names
+/// that its storage holds, and the last text that it sent.
 struct Side {
     held: Dag<Event>,
     secret: Secret,
     other: PublicKey,
     peer: Peer,
+    stored: BTreeSet<Hash>,
     sent: String,
 }
 
@@ -944,9 +948,13 @@ impl Side {
         self.held.grow(arrived.objects().clone());
         let (writer, report) = letter.report.open(&self.secret.public())?;
         if writer == self.other {
-            // A program keeps the names that `hear` gives, and passes them
-            // to `Peer::new` when it starts again.
             self.peer.hear(report);
+            // Write the names that the storage does not hold yet. When the
+            // program starts again, it passes the stored names to
+            // `Peer::new`.
+            let unwritten: Vec<Hash> =
+                self.peer.names().difference(&self.stored).copied().collect();
+            self.stored.extend(unwritten);
         }
         Ok(())
     }
@@ -969,6 +977,7 @@ let mut sides = [
         other: bo.public(),
         secret: ada.clone(),
         peer: Peer::new([]),
+        stored: BTreeSet::new(),
         sent: String::new(),
     },
     Side {
@@ -976,6 +985,7 @@ let mut sides = [
         other: ada.public(),
         secret: bo,
         peer: Peer::new([]),
+        stored: BTreeSet::new(),
         sent: String::new(),
     },
 ];
@@ -991,6 +1001,7 @@ while let Some(text) = next {
 }
 assert_eq!(sides[0].held.objects(), sides[1].held.objects());
 assert_eq!(sides[0].held.objects().len(), 3);
+assert_eq!(&sides[0].stored, sides[0].peer.names());
 Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
