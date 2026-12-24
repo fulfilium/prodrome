@@ -61,7 +61,7 @@ fn a_false_text_does_not_hide_the_true_one() {
     );
 }
 
-/// Law 273: a page takes exactly the texts that `read_text` takes, and names
+/// Law 274: a page takes exactly the texts that `read_text` takes, and names
 /// each as it does: one form of an object is taken, and no other.
 #[test]
 fn a_page_takes_the_texts_that_the_library_takes() {
