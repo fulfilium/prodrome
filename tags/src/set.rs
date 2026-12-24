@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::alias::{self, Alias, AliasEvent};
-use crate::membership::{self, Membership, MembershipEvent, Presence};
+use crate::membership::{self, MembershipEvent, Presence};
 use crate::Tagging;
 use prodrome_dag::registers::Prodrome;
 use prodrome_data::event::Actor;
@@ -81,13 +81,9 @@ impl<S: Tagging> TagSet<S> {
         aliases: &Prodrome<AliasEvent<S>>,
     ) -> Self {
         let mut on: BTreeMap<S::Target, BTreeSet<S::Tag>> = BTreeMap::new();
-        for (pair, stream) in memberships {
-            let registers: One<'_, Bodies<Membership<S>>> =
-                prodrome_dag::fold::read(stream, None, &Everything);
-            if membership::presence(&registers) == Presence::On {
-                on.entry(pair.target.clone())
-                    .or_default()
-                    .insert(pair.tag.clone());
+        for (pair, (presence, _)) in membership::writers(memberships) {
+            if presence == Presence::On {
+                on.entry(pair.target).or_default().insert(pair.tag);
             }
         }
         let aliases: BTreeMap<S::Tag, Candidates<S>> = aliases
