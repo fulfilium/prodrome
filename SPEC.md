@@ -1180,7 +1180,10 @@ records what it is about, when its writer thought it happened (data, §1), and w
 The texts that name something have one rule each, and the parse refuses a
 text outside it: a todo id is `[a-z0-9_-]+`, an actor is `[a-z][a-z0-9_-]*`,
 a name is `[A-Za-z][A-Za-z0-9_]*`, and a hash is 64 lowercase hex digits. A
-text is *blank* when it holds nothing but white space.
+text is *blank* when it holds nothing but white space. White space is the
+25 characters that have the Unicode property `White_Space`: U+0009 to
+U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029,
+U+202F, U+205F and U+3000.
 
 The REFERENCE schema is the **todo schema**, below: every conformance vector
 was taken at it, and every legacy envelope (`Sealed`, `Woven`) belongs to
@@ -4085,8 +4088,11 @@ two writers' changes and over legacy chains, with any objects removed.
     store given only that subset's interior. And quarantine is that
     reading: an object damaged on disk is set aside by `fsck`, named in its
     report and kept byte for byte, and the store reads the history without
-    it and everything resting on it.
-    `down_set.rs::the_interior_is_the_largest_down_set`, and over every
+    it and everything resting on it. The `dated` and `below` findings of
+    `verify` of a set are those of its history, whatever is missing or
+    damaged and whatever groups are incomplete.
+    `down_set.rs::the_interior_is_the_largest_down_set`,
+    `arriving.rs::the_history_rules_read_the_interior`, and over every
     store of record, `store_laws/reading.rs::a_store_reads_its_largest_down_set`,
     `store_laws/reading.rs::quarantine_is_the_down_set_without_what_rests_on_it`.
 

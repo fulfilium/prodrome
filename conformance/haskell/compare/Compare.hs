@@ -25,11 +25,13 @@ import Generate
 import Goals hiding (reading)
 import Json
 import Link (Lack (..), link)
+import qualified Link
 import Literal
 import Object
 import Plan (Action (effects), Objective (tree), Situation (course), days, level, reads_)
 import Standing
 import qualified Store
+import Term (Decay (..), Tree (Term))
 import Todo (effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -46,7 +48,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(6, 5093), (10, 1), (12, 132526)]
+seeds = [(9, 3756), (10, 1), (12, 132526)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -89,13 +91,14 @@ against prodrome directory s = do
     -- The entries of DIFFERENCES.md: the answers that each one changes, and
     -- whether the store holds its case.
     known =
-      [ (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
-      , (9, ["price", "level"], any (revisedMiss . node) rows)
+      [ (9, ["price", "level"], any (revisedMiss . node) rows)
       , (10, ["price", "level"], any missOfNothing (concat (M.elems (M.mapWithKey (\(g, _) -> map ((,) g . effects)) (works plan)))))
       , (12, ["price", "level"], any (\e -> M.member (node e) (groups plan) && not (null (callsOf (function e)))) rows) ]
     -- Whether a todo missed the deadline of its spec in force, where its link is
-    -- more than that one spec.
-    revisedMiss n = maybe False ((<= asked s) . fst) (deadlineAt (asked s) (link stores n)) && length (link stores n) > 1
+    -- no decay over the whole of time.
+    revisedMiss n = maybe False ((<= asked s) . fst) (deadlineAt (asked s) (link stores n)) && case link stores n of
+      [(_, Link.Closed (Term Decay {}))] -> False
+      _ -> True
     -- Whether a deadline passes, on a day that a price reads, over a situation
     -- that reads no value on that day.
     missOfNothing (g, does) = case does of
