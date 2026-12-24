@@ -282,13 +282,13 @@ proptest! {
         prop_assert_eq!(&proofs(&joined.held().expect("reads").dag), &whole);
     }
 
-    /// Law 274: the proof of a history that grew, piece by piece in any
+    /// Law 275: the proof of a history that grew, piece by piece in any
     /// order, is the proof of the whole at every piece, under both
     /// registrars. A piece can bring a signature before the object that it
     /// signs, and a key after what the key signed. An object of the first
     /// piece can be held as a husk.
     #[test]
-    fn law_274_a_proof_that_grows_is_the_proof_of_the_whole(
+    fn law_275_a_proof_that_grows_is_the_proof_of_the_whole(
         history in a_signed_history(),
         draws in prop::collection::vec(any::<prop::sample::Index>(), 1..24),
         cuts in prop::collection::vec(1..6_usize, 1..24),

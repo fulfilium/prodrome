@@ -105,7 +105,7 @@ sends.
 The five questions decide where the second rule lives. (1) The last letter that
 a program sent is a fact about its transport, and not about what the other
 holds. (2) A program already has the text, because it sends it. (3) `tell`
-stays a function of my set and of the last report, which law 267 needs. (4) A
+stays a function of my set and of the last report, which law 268 needs. (4) A
 program that forgets the rule sends too many letters, and loses no object. (5)
 A value in the library would remove one field and one comparison from the
 example of the guide. It would add a call that changes a `Peer` beside `tell`,
@@ -327,27 +327,27 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
 
 SPEC section 9 states them, with the test of each:
 
-- **267.** After any loss, repeat and order, and whatever each holder refuses,
+- **268.** After any loss, repeat and order, and whatever each holder refuses,
   the answers end once the transport connects and letters arrive again. Each
   then holds all that it takes of the sendable part of the other. This holds for
   any limit where nobody refuses, and otherwise for a limit with room for the
   refused objects and what rests on them.
-- **268.** Two that hold the same whole set end after at most two letters.
-- **269.** What is reached only grows. It does not depend on whether a report or
+- **269.** Two that hold the same whole set end after at most two letters.
+- **270.** What is reached only grows. It does not depend on whether a report or
   the objects that it names came first. To hear a letter twice is to hear it
   once.
-- **270.** The last report can shrink. When the other lost its store, it gets
+- **271.** The last report can shrink. When the other lost its store, it gets
   again what it lacks.
-- **271.** A signed report opens for its reader alone and names its writer. So a
+- **272.** A signed report opens for its reader alone and names its writer. So a
   report by a third writer changes nothing that is known of the other.
-- **272.** A stranger's text is an object only in its canonical form, and the
+- **273.** A stranger's text is an object only in its canonical form, and the
   page and Rust agree.
-- **273.** A signature under one word verifies under no other.
-- **274.** The proof of a set grown is the proof of the whole set.
+- **274.** A signature under one word verifies under no other.
+- **275.** The proof of a set grown is the proof of the whole set.
 
 ### An old letter that hides a loss
 
-The runs of law 267 found this case. Ada holds an object, and bo has said that
+The runs of law 268 found this case. Ada holds an object, and bo has said that
 bo holds it. Bo loses the store. Then an old letter arrives, which ada wrote
 when ada held nothing. Bo now holds nothing, and hears that ada holds nothing,
 so bo owes nothing. Ada still has bo's report from before the loss, so ada owes
@@ -367,7 +367,7 @@ program ends the silence.
 - It does not tell the other that an object was refused. The writer offers the
   object again in each letter, with all that rests on it. The answers end, by
   the second rule of "When a program sends". But where these prints fill the
-  limit, the objects after them do not go. The runs of law 267 found this at
+  limit, the objects after them do not go. The runs of law 268 found this at
   once with a limit of one print and a reader that refuses one object. A program
   whose reader refuses objects tells its writer so by its own means, and the
   writer removes them from what it offers. Two programs with different schemas
