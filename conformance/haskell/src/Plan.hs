@@ -23,7 +23,7 @@ import Event (Bound (..), Effects (..), Move (..), Outcome (..))
 import Link (Node)
 import Literal (Span, Time, day)
 import Meaning
-import Term (Term (..), TermF (Decay, Flat, Offset), flat)
+import Term (Delta (..), Decay (..), Flat (..), LeadUp (..), Length (..), Offset (..), Start (..), Term, Tree (Term), Unit (..), flat)
 
 -- * Courses
 
@@ -41,16 +41,17 @@ reads_ :: Course -> Time -> Value
 reads_ c t = case answer c t of Ongoing x -> x; Missed x -> x
 
 progress :: Double -> Course
-progress f = Lasting (meaning nothingBound (flat f))
+progress f = Lasting (meaning nothingBound (flat (Unit f)))
 
 due :: Time -> Span -> Course
-due ends lead = Missable (meaning nothingBound (Term (Decay 0.98 0 ends lead Nothing))) ends
+due ends lead = Missable (meaning nothingBound (Term (Decay 0.98 0 ends (LeadUp (Length lead)) Nothing))) ends
 
 -- | The own state of a todo under the offset of its importance.
 translate :: Term -> Maybe Term
-translate t = case layer t of
-  Flat p -> Just (Term (Offset p (flat 0)))
-  Decay s e ends lead starts | e <= s && e < 1 -> Just (Term (Offset e (Term (Decay ((s - e) / (1 - e)) 0 ends lead starts))))
+translate = \case
+  Term (Flat (Unit p)) -> Just (Term (Offset (Delta p) (flat 0)))
+  Term (Decay (Start s) (Unit e) ends lead start) | e <= s && e < 1 ->
+    Just (Term (Offset (Delta e) (Term (Decay (Start ((s - e) / (1 - e))) 0 ends lead start))))
   _ -> Nothing
 
 -- * Situations and actions

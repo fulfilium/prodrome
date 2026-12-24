@@ -1,7 +1,7 @@
-//! The commands of entries 10, 11 and 15 of `docs/UPGRADING.md`. Entry 10 runs
+//! The commands of entries 10, 11 and 16 of `docs/UPGRADING.md`. Entry 10 runs
 //! on a store that `migrate-links` of an earlier build moved
 //! (`fixtures/links-form/`), entry 11 on a store that the build of the last
-//! release wrote with effects (`fixtures/effects-form/`), and entry 15 on a
+//! release wrote with effects (`fixtures/effects-form/`), and entry 16 on a
 //! store in which a later record took the items of a todo away
 //! (`fixtures/items-form/`).
 //!
@@ -16,10 +16,10 @@ use std::process::Command;
 const PAGE: &str = include_str!("../../docs/UPGRADING.md");
 
 #[test]
-fn every_command_of_entries_10_11_and_15_prints_what_the_page_shows() {
+fn every_command_of_entries_10_11_and_16_prints_what_the_page_shows() {
     check_entry("10", "11. ", "links-form");
     check_entry("11", "12. ", "effects-form");
-    check_entry("15", "What did not break", "items-form");
+    check_entry("16", "What did not break", "items-form");
 }
 
 /// Run the commands of the entry `number`, which ends before the heading

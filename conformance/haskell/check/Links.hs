@@ -23,7 +23,7 @@ import Meaning
 import Object
 import Standing
 import Store hiding (snapshot)
-import Term (term)
+import Term (Kernel, asTerm, term)
 import Terms (envRow, near, sampleRow)
 import Todo (todos)
 import Vector
@@ -37,9 +37,9 @@ linkFile = \file -> check "link.py" (row "Links" ((,,) <$> get "specs" (listOf (
   where
     caseRow = row "LinkCase" ((,,,) <$> get "term" (as term) <*> get "standings" (listOf stretch) <*> get "samples" (listOf sampleRow)
       <*> get "path" (optional (row "LoopPath" ((,,) <$> get "todo" str <*> get "at" Vector.time <*> get "steps" (listOf stepRow)))))
-    stretch = row "Stretch" ((,,,) <$> get "at" (optional Vector.time) <*> get "standing" str <*> get "linked" (optional (as term)) <*> get "unknown" (listOf str))
+    stretch = row "Stretch" ((,,,) <$> get "at" (optional Vector.time) <*> get "standing" str <*> get "linked" (optional (as (term @Kernel))) <*> get "unknown" (listOf str))
     linked stores env' (t, standings, samples', path) =
-      let found = linkTerm stores "" t
+      let found = linkTerm stores "" (expand M.empty limitByDefault t)
           place = T.take 60 (printed term t)
           shown (lo, s) = case s of
             Closed u -> (lo, "term", Just u, [])
@@ -147,7 +147,7 @@ snapshotCase = row "SnapshotCase" $ do
   wrote <- get "events" (listOf wroteRow)
   source <- get "source" str
   at <- get "at" Vector.time
-  t <- get "term" (as term)
+  t <- get "term" (as (term @Kernel))
   given <- get "samples" (listOf sampleRow)
   written <- get "written" str
   later <- get "later" (listOf wroteRow)
@@ -158,7 +158,7 @@ snapshotCase = row "SnapshotCase" $ do
     check place (either (Left . T.pack . show) Right (Link.snapshot (stores claims at) (nameOf root, source))) $ \snap ->
       expect place (printed term t) (printed term (taken snap))
         ++ concat [near place want (meaning nothingBound (taken snap) s) | (s, want) <- given]
-        ++ check place (write' (nameOf root) items (Todo (SpecRevised written at "ada" (taken snap) "")) >>= \held -> foldM (write' (nameOf root)) held [w | (1, w) <- later]) (\held ->
+        ++ check place (write' (nameOf root) items (Todo (SpecRevised written at "ada" (asTerm (taken snap)) "")) >>= \held -> foldM (write' (nameOf root)) held [w | (1, w) <- later]) (\held ->
              concatMap (priced everything held) reads'')
   where
     stores dag at = storesOf limitByDefault M.empty dag (sideOf todos dag) (Moment at everything)

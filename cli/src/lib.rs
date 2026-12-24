@@ -342,13 +342,18 @@ pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
     })
 }
 
-/// Each goal that the effects of the todo `todo` move, with its levels.
+/// Each goal that the effects of the todo `todo` move, with its levels, for
+/// the first candidate of the effects.
 fn moved_by(reading: &Reading, todo: &TodoId) -> Result<BTreeMap<TodoId, Moved>, Error> {
     let entries = reading.rows.entries();
     let now = prodrome::fpl::instant_of(reading.rows.at());
     let (moves, stores) = (Moves::of(entries), reading.rows.stores());
     Ok(match entries.iter().find(|entry| entry.key == *todo) {
-        Some(entry) => Plan::moved_with(entries, entry, now, &moves, stores)?,
+        Some(entry) => Plan::moved_with(entries, [entry], now, &moves, stores)?
+            .into_values()
+            .flatten()
+            .next()
+            .unwrap_or_default(),
         None => BTreeMap::new(),
     })
 }

@@ -16,12 +16,23 @@ constructor's fields never change, in any release.
   and its price there is `∅` (SPEC §6, item 4). With two records that did not
   see each other, one with an item and one without, the piece is a `Least`
   that holds `Absent()`. Its value is the value of the checklist. No stored
-  byte changes. See `docs/UPGRADING.md`, entry 15.
+  byte changes. See `docs/UPGRADING.md`, entry 16.
 - **Breaking: `History::moment` of `prodrome-reading` takes no `head`.** It
   takes `now` and `first`.
 - **Six values of `conformance/absent/view.py` are corrected by hand** (seed
   27, the todo `beta`). They held the value of the items that its second record
   took away. Both implementations now read `∅` there.
+
+### Changed: what many todos do for their goals is one reading
+
+- **Breaking: `Plan::moved_with` takes the todos to read and answers for each
+  of them, by candidate of its effects.** A caller that lists many todos
+  built the groups and the state of the set again for each todo. It now builds
+  them once (SPEC §7.6, law 266). A caller with one todo passes `[entry]`.
+  Where two writers revised the effects, the answer holds both candidates. See
+  `docs/UPGRADING.md`, entry 15.
+- **Breaking: `Moved` has the new field `left`,** the level that a goal reads
+  just after the deadline where nothing more is done.
 
 ### Added: a page writes a snapshot
 

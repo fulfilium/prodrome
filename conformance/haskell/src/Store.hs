@@ -10,7 +10,7 @@ import qualified Data.Text as T
 
 import Dag
 import Fold
-import Form
+import Form hiding (Written)
 import Literal
 import Object
 

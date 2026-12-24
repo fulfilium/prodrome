@@ -18,7 +18,7 @@ import System.Process
 import Body (limitByDefault)
 import Definition (definitions)
 import Env
-import Event (Event (Authored, Completed, subtodos, todo))
+import Event (Event (Completed))
 import qualified Event
 import Explain (isoText)
 import Fold
@@ -33,7 +33,7 @@ import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Piece (piece), TermF (Decay, Least, Piecewise, Ref, RefIn, endDate), Term (layer), absent, term)
+import Term (Decay (..), Piecewise (..), Ref (..), RefIn (..), Rising (..), Tree (Term))
 import Todo (effectsOf, todos)
 import Verify (Finding (..), verify)
 import qualified Verify
@@ -100,18 +100,18 @@ against prodrome directory s = do
     -- Whether the function of a todo reads as a decay that ended: a reference
     -- stands for the function of its todo, and a function that changed stands
     -- for its piece in force where it is not clean.
-    decays seen n = n `notElem` seen && case layer t of
-        Decay { endDate = ends } -> ends <= asked s
-        Ref _ -> next
-        RefIn _ _ -> next
+    decays seen n = n `notElem` seen && case t of
+        Term (Decay { endDate = ends }) -> ends <= asked s
+        Term (Ref _) -> next
+        Term (RefIn _ _) -> next
         _ -> False
       where
         f = functionOf stores n
-        t = case layer f of
-          Piecewise h ps | not (clean n) -> inForce (asked s) h ps
+        t = case f of
+          Term (Piecewise h (Rising ps)) | not (clean n) -> inForce (asked s) h ps
           _ -> f
         next = or [decays (n : seen) m' | Right m' <- inForceOf stores n (asked s)]
-    isDecay t = case layer t of Decay {} -> True; _ -> False
+    isDecay t = case t of Term (Decay {}) -> True; _ -> False
     -- Whether every todo that a function reaches, at any instant, is there and
     -- on no loop.
     clean n = all (\m' -> all isRight (reads' m') && stands m' && m' `notElem` closure (rights (reads' m'))) (closure [n])
@@ -170,7 +170,7 @@ against prodrome directory s = do
       , text "stream" (Tuple (map Str (stream e)))
       , text "content" (case content e of [] -> None; [c] -> Str c; cs -> Tuple (map Str cs))
       , text "unconfirmed" (Bool (refusesClaim (confidence e) || unconfirmed (confidence e)))
-      , text "spec" (Str (Form.printed term (function e)))
+      , text "spec" (Str (Form.printed Form.form (function e)))
       , text "shown" (Str (shown (words' (fst (node e))) (function e)))
       , expect "conflicts" (maybe 0 size (field' "conflicts" r)) (length (conflicting e))
       , case value e of
