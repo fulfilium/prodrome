@@ -40,6 +40,7 @@ todo.
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
 | Any of these, with an entry that two copies revised apart | 14 |
 | Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
+| Any of these, with a todo without a spec whose later record dropped every item | 17 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -54,6 +55,7 @@ A program that links the library also reads these entries:
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
+| Any version that calls `History::moment` | 17 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entry 13.
@@ -762,6 +764,47 @@ defined: from_day
 
 **What a program changes.** No call is removed or changed. The new method
 `Linked::whole` gives a link as one term over the whole time axis.
+
+## 17. A checklist that was taken away stops counting
+
+**What changed.** Take a todo that has no spec of its own. One of its records
+holds a checklist, and a later record holds no item. From that record on, no
+record in force states a demand. An earlier build priced the todo by the
+items of its first checklist. The new build prices it `∅`, and the function of
+the todo has a piece `Absent()` there. No stored byte changes, so no store
+needs a move.
+
+**What an old store reads as.** Take a todo `docs` with three open items,
+which a later record replaced with no item. An earlier build lists it at
+`0.500`. The new build lists it at `∅`:
+
+```console
+$ prodrome list --at 2026-12-04T00:00:00
+1 open at 2026-12-04T00:00:00 — standing behind every writer
+  ∅    docs  Write the docs
+```
+
+When two copies each wrote a record of one todo, and neither saw the other,
+and only one of the two records holds an item, the function is a `Least` over
+both, with `Absent()` among its terms. Its price is the price of the
+checklist, as before.
+
+**What you decide.** If the todo asks for nothing, you have nothing to do. If
+it must have a price again, state one. The command line writes no checklist,
+so give it a priority:
+
+```console
+$ prodrome revise docs --priority 40 --actor ada --at 2026-12-05T09:00:00
+$ prodrome list --at 2026-12-06T00:00:00
+1 open at 2026-12-06T00:00:00 — standing behind every writer
+0.400  docs  Write the docs
+```
+
+A program that writes records can write a record with the items again instead.
+
+**What a program changes.** `History::moment(now, first, head)` of
+`prodrome-reading` is `History::moment(now, first)`. Remove the third
+argument.
 
 ## What did not break
 
