@@ -677,6 +677,19 @@ since this grammar has tuples and no mapping.
   it attests the same down-set. No fold reads a snapshot, and no change
   depends on one. When to write one is
   the host's call.
+  - A replica in a page writes one by `snapshot(genesis)`, which names the
+    genesis as `append` does and answers `{hash, objects}` as `append` does.
+    It is the object that the store on disk writes over the same objects.
+  - After it, the genesis has one tip over all that the writer holds of it, so
+    a side that lists what it holds (`hold`, below) names one object for that
+    genesis (law 265).
+  - A snapshot rests on everything that it is above. Where that holds a husk,
+    the snapshot is unsendable, and `hold` is not shorter.
+  - Where a reader lacks an object beneath a snapshot, the snapshot waits. No
+    change waits with it, since none depends on a snapshot. Only an object
+    whose writer named the snapshot, such as a signature of it, rests on it.
+  - Two writers that were apart and snapshot different sets write two
+    snapshots, and both are tips. The next snapshot rests on both.
 - **`rewrite(store, plan, map, sign)`** moves the objects of a store once, in
   place. An application uses it to move an old stored form to a new form, and
   then deletes the reader of the old form. It names no application type. It
@@ -1636,16 +1649,20 @@ FPL, below. A content record joins whoever wrote it.
 revision of one entry never replaces another entry, even where the writer
 held the other entry. The order of an entry register is discrete, as for the
 registers above, and its reading is its candidates. One candidate is the
-entry as it stands. Two or more candidates are a conflict, which a row shows
-whole. The ENTRIES IN FORCE of a todo are the candidates of its entry
-registers whose `state` is `in_force`, in the order of the ids of the
-entries. A candidate whose `state` is `retired` gives no entry. A retirement
-and a revision of one entry that two writers write over the same heads are
-a conflict: the revision stays in force, and the register names both
-writes. None of the folds of this section reads an entry register, so the
-environment, the specs and the function of a todo do not depend on it. A
-writer that the policy does not bind is a claim, as for the other registers
-(§5).
+entry as it stands. Two or more candidates are a conflict. A row shows
+such a register whole, and its `conflicts` names the register with its
+writes, as for the other registers of a todo. The name of an entry
+register is `entry:` followed by the id of the entry in lowercase hex.
+The names of the other registers are `state`, `spec`, `content` and
+`effects`. The ENTRIES IN FORCE of a todo are the candidates of its
+entry registers whose `state` is `in_force`, in the order of the ids of
+the entries. A candidate whose `state` is `retired` gives no entry. A
+retirement and a revision of one entry that two writers write over the
+same heads are a conflict: the revision stays in force, and the register
+names both writes. None of the folds of this section reads an entry
+register, so the environment, the specs and the function of a todo do
+not depend on it. A writer that the policy does not bind is a claim, as
+for the other registers (§5).
 
 **The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
 over references to the todos of its store, and a todo is NAMED by each group
@@ -3339,7 +3356,7 @@ commute (law 246).
 Each todo that an event names and that is not a group is a situation, also
 before it exists (§6). An open todo has its function as its course: the
 course is the link of the todo (§7.2) over the whole time axis, and not only
-the term in force at the instant of the plan (law 265). An open todo that is
+the term in force at the instant of the plan (law 267). An open todo that is
 on a loop at the instant of the plan is a situation that reads `∅` there, so
 it stays in the plan and it has a price. At any other instant of the plan
 where the todo does not link, its course reads `∅` too. An open todo that
@@ -3386,6 +3403,16 @@ over its candidates. The other actions read their first candidate while a
 candidate is priced. An action whose moves the tree does not name has the
 price 1 (law 198). A group, a todo that is not open, and an open todo of the
 moved set that has no effects have no price.
+
+**What a todo does for its goals.** `Plan::moved_with` takes a set of todos
+and reads the store once. For each todo it gives one answer for each
+candidate of its effects, in the order of the register. The other actions read
+their first candidate. For an open todo, the answer of a candidate is the
+answer where the todo holds that candidate alone (law 266).
+For each goal that the candidate moves, it gives the level of the goal now,
+the level with the todo done now, and the missed level of the candidate. Where
+the deadline of the candidate is ahead, it also gives the level of the goal
+just after the deadline where nothing more is done.
 
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
@@ -3458,7 +3485,7 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 265.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262, 266 and 267.
 
 ## 8. Types an implementation must have
 
@@ -3565,7 +3592,8 @@ Against `conformance/*.py` and on generated inputs:
    `fpl_laws.rs::normalize_is_idempotent`.
 6. The folds are the register projections (§6), so there are not two
    implementations to compare; conflicts are exactly the registers both
-   branches wrote; a merge settles nothing; a descending write settles.
+   branches wrote, an entry register among them; a merge settles nothing; a
+   descending write settles.
    The function `Frontier::join` in `data/src/fold/frontier.rs` makes each
    fold a register projection: it keeps the writes that no other write
    descends from, and `Frontier::is_conflict` is true when it keeps two or
@@ -6485,7 +6513,7 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 250, 253 and 254 are the goals of a store and the work on them (§7.6), over
+Laws 244 to 250, 253, 254 and 266 are the goals of a store and the work on them (§7.6), over
 goals with several linked todos, judgments, completions, cancellations and
 deadlines. The mean of a group reads each member at 0.001 or above, and the
 laws compare the levels up to that bound and up to `1e-9`.
@@ -6677,13 +6705,32 @@ change to the wanted order.
     `wasm/exports/src/exchange.rs::law_264_an_answer_brings_the_sendable_part`,
     `wasm/exports/src/exchange.rs::law_264_two_sides_that_take_turns_end`.
 
-265. **A plan reads the link of a todo at every instant.** Take an open todo
+265. **A snapshot is one tip.** Take a replica in a page, with husks and
+    missing parents, and a genesis `g` that it holds. After `snapshot(g)` the
+    objects of `g` have one tip, whose name `snapshot` answers, and no reading
+    changes. A second `snapshot(g)` writes nothing. With no husk in the history
+    of `g`, `hold` has one name for `g` and `unsendable` has none. With a husk
+    there, `hold` does not change, and `unsendable` holds the snapshot. Two
+    sides that take turns as in law 264, and write a snapshot at some of their
+    turns, stop.
+    `wasm/exports/src/exchange.rs::law_265_a_snapshot_is_one_tip_and_changes_no_reading`,
+    `wasm/exports/src/exchange.rs::law_265_two_sides_that_write_snapshots_still_end`.
+
+266. **Todos read at once are the todos read alone.** Read what the todos of
+    a set do for their goals in one call (§7.6). For each candidate of the
+    effects of an open todo, the answer is the answer of a reading where the
+    todo holds that candidate alone. The level just after a deadline is the
+    level that the series of the goal with no todo done has at that instant
+    (law 256).
+    `goal_work.rs::law_266_todos_read_at_once_are_the_todos_read_alone`.
+
+267. **A plan reads the link of a todo at every instant.** Take an open todo
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the
     value of the term, and `∅` on a loop or where the todo does not link. A
     course with a deadline reads its value at the deadline from then on.
-    `course_laws.rs::law_265_a_plan_reads_the_link_of_a_todo_at_every_instant`,
-    `link_laws.rs::law_265_the_whole_link_reads_the_standing_at_every_instant`.
+    `course_laws.rs::law_267_a_plan_reads_the_link_of_a_todo_at_every_instant`,
+    `link_laws.rs::law_267_the_whole_link_reads_the_standing_at_every_instant`.
 
 ## 10. Non-goals
 

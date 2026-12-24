@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use prodrome::dag::Dag;
 use prodrome::event::{
-    event_id, mk_completed, mk_spec_revised, mk_tended, parents_of, seal_hash, Actor, Envelope,
-    Hash, TodoEvent, TodoId, Word,
+    event_id, mk_completed, mk_entry_revised, mk_spec_revised, mk_tended, parents_of, seal_hash,
+    Actor, EntryKind, EntryState, Envelope, Hash, TodoEvent, TodoId, Word,
 };
 use prodrome::fold::{Kind, Product, Write};
 use prodrome::fpl::{self, print_term, Env};
@@ -49,6 +49,7 @@ use prodrome::term::Term;
 use prodrome::view;
 use proptest::prelude::*;
 
+use common::entries::revision;
 use common::{
     a_draft, a_log, a_log_with_absence, a_log_with_loops, a_repair, a_schedule, authored_at,
     chain_of, effects_at, entries_at, env_at, far, flatten, moment, realise, seal, specs_at,
@@ -823,6 +824,26 @@ fn a_single_write() -> impl Strategy<Value = (Draft, i64)> {
     })
 }
 
+/// Revisions of the entries of `alpha` and `beta`, with their instants. A
+/// draft of [`a_schedule`] rarely revises an entry that the other branch
+/// revises, so law 6 draws these beside each branch.
+fn entry_writes() -> impl Strategy<Value = Vec<(&'static str, u32, i64)>> {
+    let todo = prop::sample::select(vec!["alpha", "beta"]);
+    prop::collection::vec((todo, 0u32..999, 0i64..WINDOW), 0..3)
+}
+
+/// A branch of [`branch`] with the revisions of [`entry_writes`] after it.
+fn branch_with_entries(
+    drafts: &[(Draft, i64)],
+    entries: &[(&str, u32, i64)],
+    note: &str,
+) -> Vec<Event> {
+    let revisions = entries
+        .iter()
+        .map(|(todo, text, at)| revision(todo, moment(*at), "bob", *text, note));
+    branch(drafts, note).into_iter().chain(revisions).collect()
+}
+
 /// Law 25's other order: a topological order of `nodes` drawn by `keys`.
 fn relinearised(nodes: &[Chain], keys: &[u32]) -> Vec<Chain> {
     let mut placed: BTreeSet<&Hash> = BTreeSet::new();
@@ -855,15 +876,19 @@ proptest! {
     /// Law 6, §6.6 — CONFLICTS ARE EXACTLY THE REGISTERS BOTH BRANCHES WROTE (the
     /// shared prefix's writes are ancestors of both and never conflict); A
     /// MERGE SETTLES NOTHING, because it carries no write; and a write that
-    /// DESCENDS FROM BOTH settles every register it writes.
+    /// DESCENDS FROM BOTH settles every register it writes. An entry's
+    /// register is one of the registers.
     #[test]
     fn conflicts_are_the_concurrent_writes_and_a_descending_write_settles(
         shared in a_schedule(1..8),
         mine in a_schedule(1..6),
         theirs in a_schedule(1..6),
+        mine_entries in entry_writes(),
+        their_entries in entry_writes(),
     ) {
         let policy = roster();
-        let (mine, theirs) = (branch(&mine, "mine"), branch(&theirs, "theirs"));
+        let mine = branch_with_entries(&mine, &mine_entries, "mine");
+        let theirs = branch_with_entries(&theirs, &their_entries, "theirs");
         let (_guard, store) = diverged(&realise(&shared, 0), &mine, &theirs);
 
         let expected: BTreeSet<(Kind, TodoId)> = written(&mine, &policy)
@@ -884,6 +909,22 @@ proptest! {
             let alpha = TodoId::new("alpha").expect("valid");
             let mut left = expected;
             left.remove(&(Kind::State, alpha));
+            for (kind, todo) in left.clone() {
+                if let Kind::Entry(id) = kind {
+                    let settle = mk_entry_revised(
+                        todo.as_str(),
+                        far(),
+                        "bob",
+                        id,
+                        EntryKind::Note.as_str(),
+                        "settled",
+                        EntryState::InForce.as_str(),
+                        "",
+                    );
+                    seal(&store, TodoEvent::EntryRevised(settle.expect("valid")));
+                    left.remove(&(kind, todo));
+                }
+            }
             prop_assert_eq!(conflicted(&nodes_from(&store), &policy), left);
         }
     }

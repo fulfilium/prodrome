@@ -172,7 +172,9 @@ fn function<E: History>(
     let Some(head) = least(E::moment(&E::Registers::default(), &first, None)?)? else {
         return Ok(None);
     };
-    // A piece where a register moves: a tending alone moves none.
+    // A piece at each write; a tending writes no register. A write to an
+    // entry moves no price, so `piecewise` drops its piece, which repeats the
+    // function before it.
     let moments: BTreeSet<Instant> = written
         .iter()
         .map(|stamp| fpl::instant_of(stamp.event.at()))

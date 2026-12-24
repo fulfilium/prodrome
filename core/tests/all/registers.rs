@@ -167,10 +167,10 @@ fn every_dag_vector_has_the_references_conflicts_and_environment() {
             let registers = prodrome::fold::read(stream, None, &roster());
             registers.bind(todo, &mut env);
             for (kind, names) in registers.conflicts() {
-                found.entry(todo.as_str().to_owned()).or_default().insert(
-                    kind.as_str().to_owned(),
-                    names.iter().map(|n| n.to_hex()).collect(),
-                );
+                found
+                    .entry(todo.as_str().to_owned())
+                    .or_default()
+                    .insert(kind.to_string(), names.iter().map(|n| n.to_hex()).collect());
             }
         }
         assert_eq!(found, frozen_conflicts(dag), "seed {seed}: conflicts");

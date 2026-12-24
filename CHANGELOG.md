@@ -15,12 +15,31 @@ constructor's fields never change, in any release.
   the days of the plan, so a loop of references that starts later had no
   effect on a price. A todo that was on a loop at the instant of the plan had
   no price. The todo now reads `∅` at each instant where it is on a loop, it
-  stays in the plan, and it has a price (SPEC §7.6, law 265). The term of a
+  stays in the plan, and it has a price (SPEC §7.6, law 267). The term of a
   todo that recurs is its whole function too. Only the answers of a store
   where a loop or an unknown node exists at some instant change. No stored
-  byte and no vector changes. `docs/UPGRADING.md`, entry 14, shows an example.
+  byte and no vector changes. `docs/UPGRADING.md`, entry 16, shows an example.
 - **`Linked::whole` gives a link as one term.** The term reads at each instant
   what the standing of the link reads there.
+
+### Changed: what many todos do for their goals is one reading
+
+- **Breaking: `Plan::moved_with` takes the todos to read and answers for each
+  of them, by candidate of its effects.** A caller that lists many todos
+  built the groups and the state of the set again for each todo. It now builds
+  them once (SPEC §7.6, law 266). A caller with one todo passes `[entry]`.
+  Where two writers revised the effects, the answer holds both candidates. See
+  `docs/UPGRADING.md`, entry 15.
+- **Breaking: `Moved` has the new field `left`,** the level that a goal reads
+  just after the deadline where nothing more is done.
+
+### Added: a page writes a snapshot
+
+- **Each class of a page has `snapshot(genesis)`.** It writes the stored
+  `Snapshot` that the store on disk writes, and answers `{hash, objects}`, as
+  `append` does. After it, `since` lists one name for the genesis in `hold`,
+  unless the genesis holds a husk (SPEC §9, law 265).
+- **`MemoryStore::snapshot` writes one in a replica in memory.**
 
 ### Changed: the SPEC answers the questions of a second author
 
@@ -28,7 +47,7 @@ constructor's fields never change, in any release.
   are the bounds and the defaults of each field, the rules of `verify` outside
   the history, the definition of a loop at an instant, and the instants at which
   a window is sampled. The members of a group are distinct todos.
-  `conformance/haskell/QUESTIONS.md` holds the six questions that stay open.
+  `conformance/haskell/QUESTIONS.md` holds the five questions that stay open.
   No stored byte and no answer of the library changes.
 
 ### Changed: a page takes a stranger's texts without names
@@ -46,6 +65,23 @@ constructor's fields never change, in any release.
   `Opening`.** `of` and `at` cannot fail.
 - **Fixed: one row with an invalid name made every reading of a page refuse,
   and a false row that came first under a name hid the true row.**
+
+### Changed: a row names an entry register in conflict
+
+- **The `conflicts` of a row holds each register of the todo that two or more
+  writes hold, an entry register among them** (SPEC section 6, law 6). Its
+  name is `entry:` and the id of the entry in lowercase hex. `prodrome show`
+  prints the line `conflict:entry:<id>` with the names of the writes, and the
+  `registers` of a reading in the wasm holds the register under the same name.
+  Before this change a row had no sign of such a conflict. No stored byte
+  changes.
+- **`Kind::Entry(Hash)` names the register of an entry**, so
+  `Product::registers` and `Product::conflicts` of a todo hold it, and
+  `Write::kind` gives it for an entry revision. `Registers::entry_conflicts`
+  is removed. `Kind::ALL` is now `Kind::FIXED`, the four registers that each
+  todo has. `Kind::as_str` is replaced by `Display`. `Json::register` of
+  `prodrome-wasm-exports` returns a `Cow<str>`. See entry 14 of
+  `docs/UPGRADING.md`.
 
 ### Added: a second implementation, in Haskell
 

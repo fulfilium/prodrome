@@ -5,6 +5,7 @@
 module Book (examples) where
 
 import Data.Function ((&))
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -20,7 +21,7 @@ import Object (Object (Genesis), nameOf)
 import Plan (Objective (tree), level)
 import Standing (everything)
 import Store
-import Term (CurvePoint (..), Member (..), Term (..), TermF (..))
+import Term (Curve (..), CurvePoint (..), Decay (..), LeadUp (..), Length (..), Mean (..), Member (..), Offset (..), Ref (..), Rising (..), Start, Term, TodoId (..), Tree (Term), Unit, flat)
 import Todo (todos)
 import Vector (Check, expect)
 
@@ -36,7 +37,7 @@ examples = concat
       [("manual", "0.866"), ("tests", "0.981"), ("polish", "0.986"), ("code", "0.900"), ("ready", "0.803")]
   , list "chapter 3, a fourth member" (icon id) (clock 5 5 10)
       [("ready", "0.071"), ("icon", "0.085"), ("manual", "1.000"), ("tests", "1.000"), ("code", "0.900"), ("polish", "1.000")]
-  , list "chapter 3, an offset" (icon (term' . Offset 0.7)) (clock 5 5 10)
+  , list "chapter 3, an offset" (icon (Term . Offset 0.7)) (clock 5 5 10)
       [("ready", "0.776"), ("manual", "0.919"), ("icon", "0.929"), ("tests", "0.988"), ("code", "0.900"), ("polish", "0.991")]
   , list "chapter 5, 16 February" march (clock 2 16 0)
       [("chidi", "0.559"), ("bill", "0.893"), ("shelf", "0.990"), ("coupon", "1.000"), ("home", "0.473")]
@@ -46,24 +47,25 @@ examples = concat
       [("chidi", "0.544"), ("shelf", "0.991"), ("coupon", "0.998"), ("home", "0.461")]
   ]
   where
-    kitchen = genesis & spec "cooking" monday (term' (Flat 0.4)) & closes "lamp" monday "cooking" 0.5 & closes "tap" monday "cooking" 0.5
+    kitchen = genesis & spec "cooking" monday (flat 0.4) & closes "lamp" monday "cooking" 0.5 & closes "tap" monday "cooking" 0.5
     monday = clock 3 2 0
     lampDone = kitchen & finish "lamp" (clock 3 3 0)
     may4 = clock 5 4 0
-    recipes = genesis & spec "code" may4 (term' (Flat 0.9)) & spec "tests" may4 (term' (Flat 0.9)) & spec "manual" may4 (term' (Flat 0.15))
+    recipes = genesis & spec "code" may4 (flat 0.9) & spec "tests" may4 (flat 0.9) & spec "manual" may4 (flat 0.15)
       & spec "ready" may4 (allOf three)
-    three = map bare ["code", "tests", "manual"]
+    three = bare <$> "code" :| ["tests", "manual"]
     linked = recipes & closes "write" may4 "manual" ((0.7 - 0.15) / (1 - 0.15)) & closes "polish" may4 "code" ((0.97 - 0.9) / (1 - 0.9))
     written = linked & finish "write" (clock 5 5 0)
-    icon change = written & spec "icon" (clock 5 5 10) (term' (Flat 0.05)) & write (SpecRevised "ready" (clock 5 5 10) "ada" (allOf (three ++ [change (bare "icon")])) "")
+    icon change = written & spec "icon" (clock 5 5 10) (flat 0.05) & write (SpecRevised "ready" (clock 5 5 10) "ada" (allOf (three <> pure (change (bare "icon")))) "")
     february = clock 2 2 0
     march = genesis & spec "bill" february (decay 0.6 0.05 (clock 3 3 17) 5) & spec "coupon" february (decay 0.9 0.85 (clock 3 4 17) 3)
-      & spec "chidi" february (term' (Curve [CurvePoint february 0.35 "", CurvePoint (clock 12 31 0) 0.15 ""])) & spec "shelf" february (term' (Flat 0.7))
-      & spec "home" february (allOf (map bare ["bill", "coupon", "chidi", "shelf"]))
-    decay start' end' ends days = term' (Decay start' end' ends (days * day) Nothing)
-    allOf ms = term' (Mean [Member 1 m | m <- ms] (-4))
-    bare = term' . Ref
-    term' = Term
+      & spec "chidi" february (Term (Curve (Rising (CurvePoint february 0.35 "" :| [CurvePoint (clock 12 31 0) 0.15 ""])))) & spec "shelf" february (flat 0.7)
+      & spec "home" february (allOf (bare <$> "bill" :| ["coupon", "chidi", "shelf"]))
+    decay :: Start -> Unit -> Time -> Integer -> Term
+    decay start' end' ends days = Term (Decay start' end' ends (LeadUp (Length (days * day))) Nothing)
+    allOf ms = Term (Mean (Member 1 <$> ms) (-4))
+    bare :: TodoId -> Term
+    bare = Term . Ref
 
 clock :: Integer -> Integer -> Integer -> Time
 clock m d h = fromCivil (2026, m, d) + h * hour

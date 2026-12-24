@@ -59,7 +59,7 @@ pub fn json_entry<P: Payload>(
                 .iter()
                 .map(|(kind, writes)| {
                     (
-                        kind.as_str().to_owned(),
+                        kind.to_string(),
                         hashes(writes),
                     )
                 })

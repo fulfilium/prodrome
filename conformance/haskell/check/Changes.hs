@@ -14,6 +14,7 @@ import Meaning
 import Object
 import Standing
 import Store
+import Term (closedOf)
 import Terms (near)
 import Todo
 import Vector
@@ -53,7 +54,7 @@ changeCase bases = row "ChangeCase" $ do
                 Str _ -> near (t <> ": value") Nothing (worth l g t)
                 x -> check (t <> ": value") (num x) (\v -> near t (Just v) (worth l g t))
          | (named, t, state, value) <- prices, g <- writingInto dag named
-         , let worth l' g' t' = meaning (environment l' now g') (flatten l' now (g', t')) at ])
+         , let worth l' g' t' = closedOf (flatten l' now (g', t')) >>= \t'' -> meaning (environment l' now g') t'' at ])
 
 -- | The prodrome that a handle writes into. An empty name is the one prodrome
 -- of the store, or the legacy one where the store has it.

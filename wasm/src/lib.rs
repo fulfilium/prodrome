@@ -69,6 +69,8 @@
 mod cost;
 #[cfg(test)]
 mod defined;
+#[cfg(test)]
+mod measure;
 mod reference;
 #[cfg(test)]
 mod snapshot;

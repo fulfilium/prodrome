@@ -41,16 +41,16 @@ callRow held literal = check "a call" (row "CallCase" ((,,,,,,) <$> get "why" st
    in check place (parsed term source) $ \t ->
         let e = expand held limitByDefault t
             found = findingsIn e
-         in expect "print" source (printed term t) ++ expect "hash" hash (hashOf t)
+         in expect "print" source (printed form t) ++ expect "hash" hash (hashOf t)
             ++ expect "finding" finding (says <$> listToMaybe found)
-            ++ [o | Just print' <- [expanded], o <- expect "expanded" print' (printed term e)]
+            ++ [o | Just print' <- [expanded], o <- expect "expanded" (Just print') (printed form <$> closedOf e)]
             ++ expect "nodes" nodes (if null found then Just (gas (plainOf held t)) else Nothing)
-            ++ (if null found then near "value" value' (meaning nothingBound e 0) else [])
+            ++ (if null found then near "value" value' (closedOf e >>= \c -> meaning nothingBound c 0) else [])
 
 -- | The doubling chain on one node: @d0@ is the complement, and
 -- @d(k+1)(x) = dk(dk(x))@.
 doubled :: [Integer]
-doubled = [gas (plainOf held (Term (Call (hashOfLiteral d) [ATerm (flat 0.5)]))) | d <- chain]
+doubled = [gas (plainOf held (Term (Call (Digest (hashOfLiteral d)) [ATerm (flat 0.5)]))) | d <- chain]
   where
     held = bodiesOf [b | Right b <- map admitBody chain]
     chain = take 7 (iterate twice complement)

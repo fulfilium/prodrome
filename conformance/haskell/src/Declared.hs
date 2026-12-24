@@ -4,6 +4,7 @@
 module Declared
   ( Declaration (..), Type (..), Ranking (..), admit, declared, holding, priceOf ) where
 
+import Data.Bifunctor (bimap)
 import Data.List (nub, sort, sortOn)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe)
@@ -183,9 +184,10 @@ valueForm = \case
   List t -> Form id (\place -> \case
     Tuple xs -> Tuple <$> traverse (readAt (valueForm t) place) xs
     x -> Left (T.concat [place, " must be a tuple, got ", T.take 40 (render x)]))
-  Term -> Form id (\place x -> case readAt term place x of
-    Left why -> Left (place <> ": " <> why)
-    Right t -> Right (write term t))
+  Term -> Form id (\place x -> bimap ((place <> ": ") <>) (write aTerm) (readAt aTerm place x))
+  where
+    aTerm :: Form Term
+    aTerm = term
 
 -- | A finite float with one spelling. No integer is one, and @-0.0@ is none.
 realForm :: Form Literal

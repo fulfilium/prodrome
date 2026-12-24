@@ -173,7 +173,7 @@ impl Linked {
     /// so does an instant at which the node does not link. A link of one
     /// `Term` stretch gives the term of that stretch.
     ///
-    /// Law 265: `whole` read at any instant equals the standing there.
+    /// Law 267: `whole` read at any instant equals the standing there.
     #[must_use]
     pub fn whole(&self) -> Closed {
         piecewise(

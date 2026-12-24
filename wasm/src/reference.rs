@@ -85,14 +85,16 @@ pub fn verify_objects(objects: &str) -> Result<String, JsError> {
 }
 
 /// A replica on a stranger's list of texts.
-fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
+pub(crate) fn composed(objects: &str) -> Result<Replica<Kept>, JsError> {
     Opening::stranger(objects)
         .and_then(Replica::composed)
         .map_err(refused)
 }
 
 /// The objects, read at [`Kept`], and the nodes of their todo side.
-fn todo_nodes(replica: &Replica<Kept>) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
+pub(crate) fn todo_nodes(
+    replica: &Replica<Kept>,
+) -> Result<(Read<'_, Kept>, Vec<Node<Event>>), JsError> {
     let read = replica.read().and_then(Read::whole).map_err(refused)?;
     let (nodes, _) = Kept::sides(read.nodes.to_vec());
     Ok((read, nodes))
@@ -231,7 +233,7 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
 
 /// §6.6 — the registers whose frontier holds more than one write: a DAG's
 /// concurrent writes that no later write has settled, by todo and by register
-/// kind, each named by the object that made it.
+/// name, each write named by the object that made it.
 ///
 /// `{}` on a chain, which is why this is a separate call and not a sixth key
 /// on [`fold()`]: the answer is empty on today's store, and an ancestry bitset
@@ -257,7 +259,7 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
                         .into_iter()
                         .map(|(kind, names)| {
                             let names = names.iter().map(|name| name.to_hex());
-                            (kind.as_str().to_owned(), strings(names))
+                            (kind.to_string(), strings(names))
                         })
                         .collect();
                     (todo.as_str().to_owned(), Value::Object(by_kind))

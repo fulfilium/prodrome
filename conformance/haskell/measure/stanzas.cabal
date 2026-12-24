@@ -1,0 +1,39 @@
+
+-- The build of the measurement appends these stanzas to
+-- ../prodrome-conformance.cabal and fills each @modules of src@ with the
+-- modules of src/, so that neither file names them.
+executable prodrome-questions
+  import: shared
+  main-is: Native.hs
+  hs-source-dirs: src, measure
+  other-modules: Answers @modules of src@
+  build-depends:
+    base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
+    filepath, text
+
+executable todos.wasm
+  import: shared
+  main-is: Todos.hs
+  hs-source-dirs: src, measure
+  other-modules: Answers @modules of src@
+  build-depends:
+    base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
+    filepath, text, ghc-experimental
+  ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
+
+executable questions.wasm
+  import: shared
+  main-is: Questions.hs
+  hs-source-dirs: src, measure
+  other-modules: Answers Todos @modules of src@
+  build-depends:
+    base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
+    filepath, text, ghc-experimental
+  ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
+
+executable empty.wasm
+  import: shared
+  main-is: Empty.hs
+  hs-source-dirs: measure
+  build-depends: base, ghc-experimental, template-haskell
+  ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init

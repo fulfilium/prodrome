@@ -24,9 +24,6 @@ run for the comparison after the choice was made.
 17. **A record that takes the checklist away.** On a todo without a spec, the
     piece could be `Absent`, or there could be no piece. This program takes
     `Absent` (`DIFFERENCES.md`, entry 1).
-19. **The conflicts of a row.** The text says that a row shows an entry register
-    in conflict "whole". It does not say whether `conflicts` holds it. This
-    program puts it there (`DIFFERENCES.md`, entry 5).
 
 ## Section 7.6, plans and prices
 

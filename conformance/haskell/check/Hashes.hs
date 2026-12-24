@@ -3,6 +3,7 @@ module Hashes (hashes, layerRow) where
 
 import Data.Text (Text)
 
+import Chain (normalize)
 import Form
 import Literal
 import Object (hexOf)
@@ -19,15 +20,15 @@ hashCase = row "HashCase" $ do
   wanted <- get "layers" (listOf layerRow)
   whole <- get "hash" str
   pure $ check why (termOf source) $ \t ->
-    let found = layers (write termAsStored t) in
+    let found = layers (write form t) in
     expect "layers" wanted [(hexOf mine, name) | (mine, name) <- found] ++ expect "hash" whole (snd (last found))
 
 -- | A term of the file: its literal, or the normal form of one.
 termOf :: Literal -> Either Why Term
 termOf = \case
-  Apply "Normal" [(_, Str s)] -> normalize <$> parsed term s
-  Str s -> parsed termAsStored s
-  x -> readAt termAsStored "" x
+  Apply "Normal" [(_, Str s)] -> asTerm . normalize <$> parsed term s
+  Str s -> parsed form s
+  x -> readAt form "" x
 
 layerRow :: Literal -> Either Why (Text, Text)
 layerRow = row "Layer" ((,) <$> get "own" str <*> get "hash" str)

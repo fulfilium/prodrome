@@ -33,6 +33,10 @@ impl<'a, E: Schema> Register for Frontier<'a, E> {
 }
 
 impl<'a, E: Schema> Frontier<'a, E> {
+    /// The frontier of a register that holds no write, for a product to lend
+    /// for a register that it does not hold.
+    pub const UNWRITTEN: Self = Frontier(Vec::new());
+
     pub fn writes(&self) -> &[&'a Stamp<E>] {
         &self.0
     }
