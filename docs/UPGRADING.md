@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 20 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 21 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -41,7 +41,7 @@ todo.
 | Any of these, with an entry that two copies revised apart | 14 |
 | Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
 | Any of these, with a todo without a spec whose later record dropped every item | 17 |
-| Any version before entry 20, with a todo whose spec was revised and that has a deadline, or with effects that have a deadline | 20 |
+| Any version before entry 21, with a todo whose spec was revised and that has a deadline, or with effects that have a deadline | 21 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -58,7 +58,8 @@ A program that links the library also reads these entries:
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
-| Any version before entry 20, and the program prints the prices or the levels of a plan | 20, for the stores that entry 20 names |
+| A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
+| Any version before entry 21, and the program prints the prices or the levels of a plan | 21, for the stores that entry 21 names |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entries 13 and 18.
@@ -850,7 +851,30 @@ derived one (error `E0119`). Delete the hand-written impl. A program that wrote
 the constructor table, the printer and the reader of an enum by hand, because
 a variant could not hold the record, can derive `Literal` for the enum.
 
-## 20. A missed deadline is the deadline of the spec in force
+## 20. `Peer::hear` returns nothing
+
+**What changed.** `exchange::Peer::hear` returned the names that no earlier
+report stated, and it returns nothing. `Peer::names` borrows every name that
+`Peer` holds: the names given to `Peer::new` or `extend`, and the names of
+the reports that it heard. No release holds `Peer`.
+
+**What an old store reads as.** No stored byte, reading or verb changes, so no
+store needs a move. The names that a program stored are names that
+`Peer::new` takes.
+
+**What a program changes.** A program that used the value of `hear` does not
+compile. After `hear`, take the names that its storage does not hold, and
+write them:
+
+```rust
+peer.hear(report);
+let unwritten = peer.names().difference(&stored);
+```
+
+A program that kept a copy of the names beside the `Peer`, only to know what
+it had not written, can ask its storage and drop the copy.
+
+## 21. A missed deadline is the deadline of the spec in force
 
 **What changed.** Two answers of a plan change after a deadline passes.
 

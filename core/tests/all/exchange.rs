@@ -168,14 +168,13 @@ fn room(objects: &[(Hash, Envelope<Said>)], sides: &[Holder; 2]) -> usize {
     }
 }
 
-/// One holder: its prints, what it knows of the other, the reported names
-/// that its device keeps, the names that it refuses, and the last letter
-/// that its program sent.
+/// One holder: its prints, what it knows of the other, the names that it
+/// refuses, and the last letter that its program sent. Its device keeps the
+/// names of `peer`.
 #[derive(Debug, Clone)]
 struct Holder {
     held: Held,
     peer: Peer,
-    kept: BTreeSet<Hash>,
     refused: BTreeSet<Hash>,
     sent: Option<Letter>,
 }
@@ -185,7 +184,6 @@ impl Holder {
         Holder {
             held,
             peer: Peer::new([]),
-            kept: BTreeSet::new(),
             refused: BTreeSet::new(),
             sent: None,
         }
@@ -246,7 +244,7 @@ impl Holder {
 
     fn hear(&mut self, letter: Letter) {
         self.take(&letter.prints);
-        self.kept.extend(self.peer.hear(letter.report));
+        self.peer.hear(letter.report);
     }
 
     fn reached(&self) -> BTreeSet<Hash> {
@@ -333,7 +331,7 @@ fn run(
                 }
             }
             Step::Restart { who } => {
-                sides[*who].peer = Peer::new(sides[*who].kept.clone());
+                sides[*who].peer = Peer::new(sides[*who].peer.names().clone());
                 sides[*who].sent = None;
             }
             Step::Wipe { who } => {
@@ -381,6 +379,64 @@ fn connect(
 
 fn names(held: &Held) -> BTreeSet<Hash> {
     held.keys().copied().collect()
+}
+
+/// A name for each bit of `mask`: the object of the history at that place,
+/// or a name of no object where the history is shorter.
+fn named(objects: &[(Hash, Envelope<Said>)], mask: u16) -> BTreeSet<Hash> {
+    (0..16_u8)
+        .filter(|at| mask >> at & 1 == 1)
+        .map(|at| {
+            let object = objects.get(usize::from(at));
+            object.map_or_else(|| Hash::of_bytes(&[at]), |(name, _)| *name)
+        })
+        .collect()
+}
+
+/// One way that a [`Peer`] learns names, after it is made.
+#[derive(Debug, Clone, Copy)]
+enum Learned {
+    Heard { both: u16, more: u16 },
+    Extended(u16),
+}
+
+fn a_learned() -> impl Strategy<Value = Vec<Learned>> {
+    let one = prop_oneof![
+        3 => any::<(u16, u16)>().prop_map(|(both, more)| Learned::Heard { both, more }),
+        1 => any::<u16>().prop_map(Learned::Extended),
+    ];
+    prop::collection::vec(one, 0..8)
+}
+
+fn a_report(objects: &[(Hash, Envelope<Said>)], both: u16, more: u16) -> Report {
+    let [both, more] = [both, more].map(|mask| named(objects, mask));
+    Report { both, more }
+}
+
+/// A peer made with `first` that then learns `script`, and the union of all
+/// the names that it was given.
+fn learn(
+    objects: &[(Hash, Envelope<Said>)],
+    first: u16,
+    script: &[Learned],
+) -> (Peer, BTreeSet<Hash>) {
+    let mut given = named(objects, first);
+    let mut peer = Peer::new(given.clone());
+    for &step in script {
+        match step {
+            Learned::Heard { both, more } => {
+                let report = a_report(objects, both, more);
+                given.extend(report.both.iter().chain(&report.more));
+                peer.hear(report);
+            }
+            Learned::Extended(mask) => {
+                let added = named(objects, mask);
+                given.extend(&added);
+                peer.extend(added);
+            }
+        }
+    }
+    (peer, given)
 }
 
 proptest! {
@@ -459,15 +515,57 @@ proptest! {
 
             // The names that another program of this holder heard add up.
             let mut beside = before.clone();
-            beside.peer.extend(after.kept.clone());
+            beside.peer.extend(after.peer.names().clone());
             beside.take(&letter.prints);
             prop_assert_eq!(beside.reached(), after.reached());
 
             // The device's names give the same marks after a restart.
-            let again = Holder { peer: Peer::new(after.kept.clone()), ..after.clone() };
+            let again = Holder { peer: Peer::new(after.peer.names().clone()), ..after.clone() };
             prop_assert_eq!(again.reached(), after.reached());
             Ok(())
         })?;
+    }
+
+    /// Law 271: the names of a peer are the union of the names that it was
+    /// made with, that were added to it, and that its reports stated.
+    #[test]
+    fn law_271_the_names_are_the_union_of_all_that_was_given(
+        objects in a_history(),
+        first in any::<u16>(),
+        script in a_learned(),
+    ) {
+        let (peer, given) = learn(&objects, first, &script);
+        prop_assert_eq!(peer.names(), &given);
+    }
+
+    /// Law 271: a peer made with the names of another reaches what that one
+    /// reaches. The same report makes the two equal, and they are equal
+    /// without one where the first heard none.
+    #[test]
+    fn law_271_the_names_make_the_peer_again(
+        objects in a_history(),
+        mine in a_masks(),
+        first in any::<u16>(),
+        script in a_learned(),
+        (both, more) in any::<(u16, u16)>(),
+    ) {
+        let (mut peer, _) = learn(&objects, first, &script);
+        let mut again = Peer::new(peer.names().clone());
+        prop_assert_eq!(again.names(), peer.names());
+
+        let dag = open(&share(&objects, mine));
+        let reached = |peer: &Peer| -> BTreeSet<Hash> {
+            peer.reached(&dag).expect("reads").iter().copied().collect()
+        };
+        prop_assert_eq!(reached(&again), reached(&peer));
+        if script.iter().all(|step| matches!(step, Learned::Extended(_))) {
+            prop_assert_eq!(&again, &peer);
+        }
+
+        let report = a_report(&objects, both, more);
+        again.hear(report.clone());
+        peer.hear(report);
+        prop_assert_eq!(again, peer);
     }
 
     /// Law 272: a holder that lost its store gets again what the other can

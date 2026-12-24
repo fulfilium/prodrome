@@ -147,7 +147,8 @@ impl Peer {
     pub fn new(reached: impl IntoIterator<Item = Hash>) -> Peer;
     pub fn tell(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Option<Letter>, _>;
     pub fn letter(&self, mine: &Dag<E>, print_of, limit: usize) -> Result<Letter, _>;
-    pub fn hear(&mut self, report: Report) -> BTreeSet<Hash>;   // the names that are new
+    pub fn hear(&mut self, report: Report);
+    pub fn names(&self) -> &BTreeSet<Hash>;   // every name given or heard
     pub fn reached(&self, mine: &Dag<E>) -> Result<Reach, _>;
 }
 impl Extend<Hash> for Peer { … }   // names that another run of the program heard
@@ -320,8 +321,8 @@ of `grow`, and no caller keeps a list. (5) The proof made again for each letter.
   it shares. `both` is that answer.
 - **Justin Le** asks that the parts compose. `Peer` does not know signatures,
   and `SignedReport` does not know objects.
-- **The Rust maintainers** ask for the smallest interface. `tell` borrows, and
-  `hear` returns only what a program must keep.
+- **The Rust maintainers** ask for the smallest interface. `tell` and `names`
+  borrow, and `hear` returns nothing.
 
 ## The laws
 
