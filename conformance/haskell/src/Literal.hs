@@ -5,21 +5,20 @@
 module Literal
   ( Literal (..), Arg, Time, Span, Why, constructorOf, mentions
   , render, renderWith, renderFloat, parse, nests, nesting
-  , printable, printableDigest, sha256
+  , printable, printableRanges
   , fromCivil, civil, second, hour, day, hex
   ) where
 
 import Control.Monad (ap, liftM)
-import qualified Crypto.Hash.SHA256 as SHA256
-import qualified Data.ByteString as B
 import Data.Char
 import Data.List (dropWhileEnd)
 import Data.Maybe (fromMaybe, listToMaybe)
 import Data.Ratio ((%))
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Text.Encoding (encodeUtf8)
 import Numeric (readHex, showHex)
+
+import Flow
 
 -- | An instant: whole microseconds from 1970-01-01T00:00:00.
 type Time = Integer
@@ -141,23 +140,21 @@ hex :: Integral a => a -> String
 hex n = showHex (toInteger n) ""
 
 -- | The printable set. The compiler's Unicode data decides it here, and the
--- checker compares 'printableDigest' with the digest that the SPEC fixes, so
+-- checker compares the hash of 'printableRanges' with the digest that the SPEC fixes, so
 -- data of another Unicode version stops the checker.
 printable :: Char -> Bool
 printable c = c == ' ' || generalCategory c `notElem`
   [Control, Format, Surrogate, PrivateUse, NotAssigned, LineSeparator, ParagraphSeparator, Space]
 
-printableDigest :: Text
-printableDigest = sha256 (T.unlines [T.pack (code a ++ ".." ++ code b) | (a, b) <- ranges (filter (printable . chr) [0 .. 0x10FFFF])])
+-- | The ranges of the printable characters, one on each line.
+printableRanges :: Text
+printableRanges = filter (chr &. printable) [0 .. 0x10FFFF]
+  & ranges &> (\(a, b) -> T.pack (code a ++ ".." ++ code b)) & T.unlines
   where
     code = pad 4 . map toUpper . hex
     ranges = foldr widen []
     widen n ((a, b) : rest) | a == n + 1 = (n, b) : rest
     widen n rest = (n, n) : rest
-
--- | The name of a text (SPEC §3): the SHA-256 of its UTF-8 bytes, in hex.
-sha256 :: Text -> Text
-sha256 = T.pack . concatMap (pad 2 . hex) . B.unpack . SHA256.hash . encodeUtf8
 
 -- * Parsing
 
@@ -273,7 +270,7 @@ number text
   where digits = maybe text id (T.stripPrefix "-" text)
 
 quoted :: Parser String
-quoted = Parser $ \s -> let (quote, rest) = (T.head s, T.tail s) in go quote rest
+quoted = Parser (T.uncons &. maybe (Left "a text without a quote") (uncurry go))
   where
     go quote s = case T.uncons s of
       Just (c, rest)

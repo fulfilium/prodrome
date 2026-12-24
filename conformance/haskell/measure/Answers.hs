@@ -15,6 +15,7 @@ import Dag (history)
 import Env (nothingBound)
 import Fold
 import Form (instant, parsed)
+import Hex
 import Link
 import Literal
 import Meaning (Value, meaning)
@@ -38,7 +39,7 @@ answer question at store = do
       moment = Moment now everything
   case question of
     List -> Right (T.unlines [line (snd (node e)) (reading (value e)) | e <- inListOrder (entries limitByDefault M.empty dag moment)])
-    Hashes -> Right (T.unlines [line (snd x) (hashOf (flatten written moment x)) | x <- M.keys (streams written)])
+    Hashes -> Right (T.unlines [line (snd x) (digits (hashOf (flatten written moment x))) | x <- M.keys (streams written)])
     SeriesOf todo -> do
       (from, to) <- (,) <$> parsed instant "datetime(2026, 9, 1, 0, 0)" <*> parsed instant "datetime(2026, 10, 1, 0, 0)"
       let stores = storesOf limitByDefault M.empty dag written moment

@@ -118,10 +118,11 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
       happenings a act m miss =
         [ Happening (i, rank m.bound) (a, WasDone i) (partly held (apply m.bound))
         | held > 0, not (isState a act m), (i, True) <- doneAt ]
-        ++ [ Happening (ends, 2) (a, WentPast ends) (partly (if null doneAt then 1 else 1 - held) (fmap (min (toRational low))))
+        ++ [ Happening (ends, 2) (a, WentPast ends) (partly missing (fmap (min (toRational low))))
            | Just (ends, low) <- [miss], ends < t, isAfter ends, null doneAt || held < 1 ]
         where
           held = world a m
+          missing = if null doneAt then 1 else 1 - held
           -- Each instant at which the action is done in time, and whether the
           -- judgment leaves it to count. What the plan does always counts.
           doneAt = [(i, True) | i <- planned a] ++ [(i, isAfter i) | DoneAt i <- [doing act]] & filter (fst &. inTime act)

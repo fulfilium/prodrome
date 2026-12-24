@@ -1,30 +1,36 @@
+{-# LANGUAGE NoFieldSelectors #-}
 -- | @declared_term.py@: events of a declared schema that hold terms.
 module Declareds (declaredTerms) where
 
+import Data.Text (Text)
+import GHC.Generics (Generic)
+
 import Declared
+import Flow
 import Fold
 import Form
+import Hex
 import Literal
 import Object
+import Union
 import Vector
 
+data DeclaredTerms = DeclaredTerms { schema :: Text, genesis :: Text, cases :: [DeclaredCase] }
+  deriving (Generic, Written)
+
+data DeclaredCase = DeclaredCase
+  { why :: Text, event :: Text, canonical, object :: Maybe Text, name :: Maybe Name, says :: Maybe Text }
+  deriving (Generic, Written)
+
 declaredTerms :: Literal -> Check
-declaredTerms file = check "declared_term.py" (row "DeclaredTerms" cases file) concat
-  where
-    cases = do
-      s <- get "schema" (\x -> str x >>= admit)
-      g <- get "genesis" str
-      get "cases" (listOf (oneCase (declared s) (sha256 g)))
-    oneCase s g = row "DeclaredCase" $ do
-      why <- get "why" str
-      source <- get "event" str
-      canonical' <- get "canonical" (optional str)
-      print' <- get "object" (optional str)
-      name <- get "name" (optional str)
-      refusal <- get "says" (optional str)
-      let got = parsed (events s) source >>= \e -> (,) e <$> admitted (Change g [] e)
-      pure $ case (canonical', got) of
-        (Nothing, Left why') -> maybe (holds why True) (\r -> expect why r why') refusal
-        (Nothing, Right _) -> holds (why <> ": is refused") False
-        (Just _, _) -> check why got $ \(e, o) ->
-          expect "canonical, object, name" (canonical', print', name) (Just (printed (events s) e), Just (printed object o), Just (nameOf o))
+declaredTerms = rows @DeclaredTerms "declared_term.py" \file -> check "schema" (admit file.schema) \schema ->
+  let s = declared schema
+      placed e = admitted (Is (Change (sha256 file.genesis) (Names []) e))
+  in file.cases & concatMap \c ->
+    let got = write s.events <$> parsed s.events c.event >>= \e -> (,) e <$> placed e
+    in case (c.canonical, got) of
+      (Nothing, Left refusal) -> maybe (holds c.why True) (\says -> expect c.why says refusal) c.says
+      (Nothing, Right _) -> holds (c.why <> ": is refused") False
+      (Just _, _) -> check c.why got \(e, o) ->
+        expect "canonical, object, name" (c.canonical, c.object, c.name)
+          (Just (render e), Just (printed form o), Just (nameOf o))

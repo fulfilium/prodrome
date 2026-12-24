@@ -21,8 +21,6 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Builder as Builder
 import qualified Data.ByteString.Char8 as C
 import qualified Data.ByteString.Lazy as L
-import qualified Crypto.Hash.SHA256 as SHA256
-import Data.Char (isHexDigit, isUpper)
 import Data.Coerce (coerce)
 import Data.Foldable (fold, toList)
 import Control.Monad ((>=>))
@@ -39,6 +37,7 @@ import GHC.Generics (Generic)
 
 import Flow
 import Form
+import Hex
 import Literal
 import Union
 
@@ -158,10 +157,10 @@ data Argument a
 
 -- | Why a call did not expand (§7.5).
 data Finding
-  = Undefined Text
-  | Unfit Text Why
-  | TooLarge Text Integer
-  | TooDeep Text
+  = Undefined (Hex 64)
+  | Unfit (Hex 64) Why
+  | TooLarge (Hex 64) Integer
+  | TooDeep (Hex 64)
   deriving (Eq, Ord, Show)
 
 -- * What a field holds
@@ -225,10 +224,9 @@ instance Written Segment where
 newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Label where { form = coerce text; asField name = optionalField "" name form id }
 
-newtype Digest = Digest Text deriving newtype (Eq, Ord, Show, IsString)
-instance Written Digest where
-  form = coerce (text & must "be 64 hex digits" (\s -> T.length s == 64 && T.all lowerHex s))
-    where lowerHex c = isHexDigit c && not (isUpper c)
+-- | The hash of a body.
+newtype Digest = Digest (Hex 64) deriving newtype (Eq, Ord, Show)
+instance Written Digest where form = coerce (text & must "be 64 hex digits" (isHex 64))
 
 -- | A row that has an instant.
 class Dated a where dated :: a -> Time
@@ -327,24 +325,23 @@ deepest = 192
 children :: (All Functor fs, All Foldable fs) => Tree fs -> [Tree fs]
 children = toList . project
 
-hashOf :: Term -> Text
+hashOf :: Term -> Hex 64
 hashOf = hashOfLiteral . write form
 
 -- | The hash of the literal of a term or of a body.
-hashOfLiteral :: Literal -> Text
+hashOfLiteral :: Literal -> Hex 64
 hashOfLiteral = snd . last . layers
 
 -- | Each layer of the literal of a term or of a body, children first: its own
 -- bytes and its hash. The print has the fields in declared order, and the tag
 -- of a field follows from the kind of its literal.
-layers :: Literal -> [(B.ByteString, Text)]
+layers :: Literal -> [(B.ByteString, Hex 64)]
 layers literal = concat below ++ [(mine, name)]
   where
     (mine, kids) = own literal
     below = map layers kids
-    name = hexText (SHA256.hash (B.concat (["memo ", C.pack (show (B.length mine)), ":", mine] ++ map named below)))
-    named kid = " " <> encodeUtf8 (snd (last kid))
-    hexText = T.pack . concatMap (\b -> let s = hex b in if length s < 2 then '0' : s else s) . B.unpack
+    name = hashOfBytes (B.concat (["memo ", C.pack (show (B.length mine)), ":", mine] ++ map named below))
+    named kid = " " <> encodeUtf8 (digits (snd (last kid)))
 
 -- | The index and the sort of a parameter of a body (SPEC §7.5).
 parameter :: Literal -> Maybe (Int, Text)

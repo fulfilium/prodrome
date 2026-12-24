@@ -3,7 +3,6 @@
 -- vector file holds a course or a price.
 module Deadlines (examples) where
 
-import Control.Category ((>>>))
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
 import Data.Text (Text)
@@ -13,10 +12,12 @@ import Body (limitByDefault)
 import Book hiding (examples)
 import Dag (Dag)
 import Event
+import Flow
 import Fold (Moment (..))
 import Form (OrBlank (..), OrEmpty (..), OrNone (..))
 import Goals
 import Literal
+import Meaning (Value)
 import Object (nameOf)
 import Plan
 import Standing (everything)
@@ -25,54 +26,72 @@ import Vector (Check, expect)
 
 examples :: Check
 examples = concat
-  [ course' "moved once" once (day' 12) (Just (day' 10)) "missed 0.100"
-  , prices "moved once, beside a todo with that deadline from the start" (once >>> over (ends 10)) (day' 9) [("a", "0.844"), ("b", "0.844")]
-  , prices "moved once, both missed" (once >>> over (ends 10)) (day' 12) [("a", "1.000"), ("b", "1.000")]
-  , course' "moved once, before the new end" once (day' 6) (Just (day' 10)) "ongoing 0.980"
-  , course' "moved twice, before the last end" twice (day' 12) (Just (day' 15)) "ongoing 0.980"
-  , course' "moved twice" twice (day' 16) (Just (day' 15)) "missed 0.100"
-  , course' "moved after it had passed" late (day' 8) (Just (day' 10)) "ongoing 0.800"
-  , course' "moved after it had passed, and the new end passed" late (day' 11) (Just (day' 10)) "missed 0.100"
-  , course' "moved to an end that had passed" (from 1 (flat 0.4) >>> from 12 (ends 10)) (day' 13) (Just (day' 10)) "missed 0.100"
-  , course' "taken away" (from 1 (ends 5) >>> from 3 (flat 0.4)) (day' 12) Nothing "ongoing 0.400"
-  , course' "revised to a recurring term" (from 1 (ends 5) >>> from 3 recurs) (day' 12) Nothing "ongoing 0.100"
-  , course' "a reference to a recurring todo" (from 1 (bare "b") >>> on "b" 1 recurs) (day' 12) Nothing "ongoing 0.100"
-  , course' "a reference to a decay that ended" (from 1 (bare "d") >>> on "d" 1 (ends 5)) (day' 12) (Just (day' 5)) "missed 0.100"
-  , course' "a reference that was on a loop" (from 1 (bare "d") >>> on "d" 1 (bare "a") >>> on "d" 3 (ends 5)) (day' 12) (Just (day' 5)) "missed 0.100"
-  , course' "a reference with a loop after the end" (loopFrom 7) (day' 2) (Just (day' 5)) "ongoing 0.980"
-  , course' "a reference with a loop before the end" (loopFrom 4) (day' 2) Nothing "ongoing 0.980"
-  , course' "a reference on a loop at the instant of the plan" (loopFrom 7) (day' 8) Nothing "ongoing, no value"
-  , course' "a todo with a sub-todo" (from 1 (ends 5) >>> write (about "a" (day' 1) "ada" record)) (day' 12) Nothing "ongoing 0.550"
-  , prices "a group before the miss of a todo with no value" silent (day' 4) [("goal", "0.500")]
-  , prices "a group after the miss of a todo with no value" silent (day' 6) [("goal", "0.500"), ("a", "1.000")]
+  [ reads' "moved once"                           once      12 (Just 10) "missed 0.100"
+  , reads' "moved once, before the new end"       once      6  (Just 10) "ongoing 0.980"
+  , reads' "moved twice, before the last end"     twice     12 (Just 15) "ongoing 0.980"
+  , reads' "moved twice"                          twice     16 (Just 15) "missed 0.100"
+  , reads' "moved after it had passed"            late      8  (Just 10) "ongoing 0.800"
+  , reads' "moved late, and the new end passed"   late      11 (Just 10) "missed 0.100"
+  , reads' "moved to an end that had passed"      tooLate   13 (Just 10) "missed 0.100"
+  , reads' "taken away"                           takenAway 12 Nothing   "ongoing 0.400"
+  , reads' "revised to a recurring term"          recurring 12 Nothing   "ongoing 0.100"
+  , reads' "a sub-todo beside the decay"          divided   12 Nothing   "ongoing 0.550"
+
+  , reads' "a reference to a recurring todo"      (naming recurs)   12 Nothing  "ongoing 0.100"
+  , reads' "a reference to a decay that ended"    (naming (ends 5)) 12 (Just 5) "missed 0.100"
+  , reads' "a reference that was on a loop"       (loopUntil 3)     12 (Just 5) "missed 0.100"
+  , reads' "a reference, a loop after the end"    (loopFrom 7)      2  (Just 5) "ongoing 0.980"
+  , reads' "a reference, a loop before the end"   (loopFrom 4)      2  Nothing  "ongoing 0.980"
+  , reads' "a reference, on a loop now"           (loopFrom 7)      8  Nothing  "ongoing, no value"
+
+  , worth "moved once, beside a todo with that end" besides 9  [("a", "0.844"), ("b", "0.844")]
+  , worth "moved once, beside it, both missed"      besides 12 [("a", "1.000"), ("b", "1.000")]
+  , worth "a group before a miss of no value"       silent  4  [("goal", "0.500")]
+  , worth "a group after a miss of no value"        silent  6  [("goal", "0.500"), ("a", "1.000")]
   ]
   where
-    once = from 1 (ends 5) >>> from 3 (ends 10)
-    twice = once >>> from 4 (ends 15)
-    late = from 1 (ends 5) >>> from 7 (ends 10)
+    once = from 1 (ends 5) &. from 3 (ends 10)
+    twice = once &. from 4 (ends 15)
+    late = from 1 (ends 5) &. from 7 (ends 10)
+    tooLate = from 1 (flat 0.4) &. from 12 (ends 10)
+    takenAway = from 1 (ends 5) &. from 3 (flat 0.4)
+    recurring = from 1 (ends 5) &. from 3 recurs
+    divided = from 1 (ends 5) &. write (about "a" (january 1) "ada" record)
+    naming f = from 1 (bare "d") &. on "d" 1 f
+    loopUntil d = naming (bare "a") &. on "d" d (ends 5)
     -- A plan reads no event after its instant, so the term holds the later loop.
-    loopFrom d = from 1 (bare "d") >>> on "d" 1 (Term (Piecewise (ends 5) (Rising [Piece (day' d) (bare "a")])))
-    over b = on "goal" 1 (allOf (bare <$> "a" :| ["b"])) . on "b" 1 b
-    silent = over (flat 0.5)
-      >>> write (about "a" (day' 1) "ada" (Created "a"))
-      >>> write (about "a" (day' 1) "ada" (EffectsRevised (Due (day' 5) (M.singleton "c" (Outcome (Move (AtMost 0.5) 1) 0.5)))))
-    recurs = Term (Recur "a" (day' 1) (ends 5) (ends 5))
-    ends d = decay 0.8 0.1 (day' d) 2
-    record = Authored "Note" (day' 1) "text" (OrNone Nothing) mempty (OrBlank Nothing) mempty mempty Nothing (OrEmpty [SubTodo "one" False]) mempty
-    on x d = spec x (day' d)
-    from d f = on "a" d f
+    loopFrom d = naming (Term (Piecewise (ends 5) (Rising [Piece (january d) (bare "a")])))
 
--- | The price of each todo, or its level where it has no price.
-prices :: Text -> (Dag -> Dag) -> Time -> [(Text, String)] -> Check
-prices what writes = list what (writes genesis)
+    besides = once &. beside (ends 10)
+    silent = beside (flat 0.5)
+      &. create "a" (january 1)
+      &. write (about "a" (january 1) "ada" (EffectsRevised caps))
+    beside b = on "b" 1 b &. on "goal" 1 (allOf (bare <$> "a" :| ["b"]))
+    caps = Due (january 5) (M.singleton "c" (Outcome (Move (AtMost 0.5) 1) 0.5))
 
-day' :: Integer -> Time
-day' d = clock 1 d 0
+    recurs = Term (Recur "a" (january 1) (ends 5) (ends 5))
+    ends d = decay 0.8 0.1 (january d) 2
+    record = Authored "Note" (january 1) "text" (OrNone Nothing) mempty (OrBlank Nothing)
+      mempty mempty Nothing (OrEmpty [SubTodo "one" False]) mempty
+    from = on "a"
+    on x d = spec x (january d)
 
--- | The deadline of the todo @a@ at an instant, and what the todo reads there.
-course' :: Text -> (Dag -> Dag) -> Time -> Maybe Time -> String -> Check
-course' what writes now deadline want = expect what (Just (deadline, want)) (seen . (.course) <$> M.lookup (nameOf root, "a") (facts plan))
+january :: Integer -> Time
+january d = clock 1 d 0
+
+-- | The price of each todo on a day, or its level where it has no price.
+worth :: Text -> (Dag -> Dag) -> Integer -> [(Text, String)] -> Check
+worth what writes now = list what (writes genesis) (january now)
+
+-- | The deadline of the todo @a@ on a day, and what the todo reads then.
+reads' :: Text -> (Dag -> Dag) -> Integer -> Maybe Integer -> String -> Check
+reads' what writes now deadline want =
+  expect what (Just (january <$> deadline, want)) (seen . (.course) <$> M.lookup a (facts plan))
   where
-    plan = goals limitByDefault M.empty (writes genesis) (Moment now everything)
-    seen c = (case c of Lasting _ -> Nothing; Missable _ end' -> Just end', case answer c now of Ongoing x -> "ongoing" ++ value' x; Missed x -> "missed" ++ value' x)
-    value' = maybe ", no value" (\x -> printf " %.3f" (fromRational x :: Double))
+    a = (Just (nameOf root), "a")
+    plan = goals limitByDefault M.empty (writes genesis) (Moment (january now) everything)
+    seen c = (deadlineOf c, said (answer c (january now)))
+    deadlineOf = \case { Lasting _ -> Nothing; Missable _ end' -> Just end' }
+    said = \case { Ongoing x -> "ongoing" ++ number x; Missed x -> "missed" ++ number x }
+    number :: Value -> String
+    number = maybe ", no value" (\x -> printf " %.3f" (fromRational x :: Double))

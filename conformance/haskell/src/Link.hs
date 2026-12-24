@@ -6,9 +6,10 @@
 -- node stands in that graph at one instant. 'link' is the same as a function
 -- of time: a closed term for each stretch that has one.
 module Link
-  ( Stores (..), Prodrome (..), prodrome, Node, Standing (..), Missing (..), Linked
+  ( Stores (..), Prodrome (..), prodrome, Home, Node, Standing (..), Missing (..), Linked
   , Step (..), How (..), Lack (..), Snapshot (..), Unsnapped (..)
-  , link, linkTerm, standingAt, turns, envIn, inForce, functionOf, steps, loopPath, lacks, nodeName, snapshot
+  , link, linkTerm, standingAt, turns, envIn, inForce, functionOf, steps, loopPath, lacks
+  , nodeName, genesisOf, snapshot
   ) where
 
 import Data.Foldable (fold, toList)
@@ -25,7 +26,7 @@ import Chain
 import Env
 import Flow
 import Form (form, printed)
-import Fold (Entity)
+import Hex
 import Literal
 import Meaning (axis)
 import Object (Name)
@@ -33,8 +34,8 @@ import Term
 import Union (Union, split, type (:<))
 
 -- | The prodromes of a reading, each by its genesis, and the names that a host
--- declares for them. The legacy chain has the empty name.
-data Stores = Stores { prodromes :: Map Name Prodrome, names :: Map Text Name }
+-- declares for them.
+data Stores = Stores { prodromes :: Map Home Prodrome, names :: Map Text Name }
 
 -- | The function of each node, with its calls expanded, and what is known of
 -- each node's state.
@@ -44,7 +45,10 @@ data Prodrome = Prodrome { functions :: Map Text Expanded, env :: Env }
 prodrome :: Integer -> Bodies -> Env -> Map Text Term -> Prodrome
 prodrome limit bodies known specs = Prodrome (expand bodies limit <$> specs) known
 
-type Node = Entity
+-- | The genesis of a prodrome. The legacy chain has none.
+type Home = Maybe Name
+
+type Node = (Home, Text)
 
 -- | A closed term, no value because the node reads itself, or no answer.
 data Standing = Closed Closed | OnLoop | Unknown Missing deriving (Eq, Show)
@@ -66,7 +70,7 @@ data Step = Step { to :: Node, how :: How } deriving (Eq, Ord, Show)
 
 -- | A qualified reference that names no node of the set: the set lacks the
 -- store, or the store lacks the entity.
-data Lack = LacksStore Text Text | LacksEntity Name Text deriving (Eq, Ord, Show)
+data Lack = LacksStore Text Text | LacksEntity Home Text deriving (Eq, Ord, Show)
 
 -- | What a leaf of a function names.
 data Target = Held Node | Unheld Node | Failed Finding | Lacked Lack
@@ -83,7 +87,7 @@ readings = \case
 
 -- | What the piece in force at an instant names, in the order of the fields.
 -- Without an instant, every piece is in force.
-targets :: Stores -> Name -> Maybe Time -> Expanded -> [(How, Target)]
+targets :: Stores -> Home -> Maybe Time -> Expanded -> [(How, Target)]
 targets stores home = go
   where
     go when (Tree layer) = case targetOf stores home layer of
@@ -95,22 +99,27 @@ targets stores home = go
         | (how, t) <- toList (readings kernel) ]
 
 -- | A layer names something outside the term, or it is a layer of a closed one.
-targetOf :: Stores -> Name -> Union (Unexpanded : Ref : RefIn : Kernel) a -> Either Target (Union Kernel a)
+targetOf :: Stores -> Home -> Union (Unexpanded : Ref : RefIn : Kernel) a -> Either Target (Union Kernel a)
 targetOf stores home layer = do
   open <- onLeft (\(Unexpanded finding) -> Failed finding) (split layer)
   qualified <- onLeft (\(Ref (TodoId x)) -> own (home, x)) (split open)
-  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (M.findWithDefault s s (names stores)))
+  onLeft (\(RefIn (TodoId s) (Segment x)) -> foreign' s x (genesisOf stores s))
     (split qualified)
   where
     onLeft f = either (Left . f) Right
     own y = if held y then Held y else Unheld y
     foreign' s x g
-      | g == "" || M.notMember g (prodromes stores) = Lacked (LacksStore s x)
+      | M.notMember g (prodromes stores) = Lacked (LacksStore s x)
       | held (g, x) = Held (g, x)
       | otherwise = Lacked (LacksEntity g x)
     held (g, x) = maybe False (M.member x . functions) (M.lookup g (prodromes stores))
 
-envIn :: Stores -> Name -> Env
+-- | The genesis that a qualified reference names: by the name that a host
+-- declares, or by its hash. No prodrome is under a text that is neither.
+genesisOf :: Stores -> Text -> Home
+genesisOf stores s = Just (M.findWithDefault (Hex s) s (names stores))
+
+envIn :: Stores -> Home -> Env
 envIn stores g = maybe nothingBound env (M.lookup g (prodromes stores))
 
 inForce :: Time -> a -> [Piece a] -> a
@@ -123,7 +132,7 @@ functionOf stores (g, x) = fromMaybe absent (M.lookup g (prodromes stores) >>= M
 
 -- | The first steps of the walk of a term of a prodrome, and its lacks among
 -- them.
-steps :: Stores -> Name -> Time -> Expanded -> [Either Lack Step]
+steps :: Stores -> Home -> Time -> Expanded -> [Either Lack Step]
 steps stores home s t = [e | (r, target) <- targets stores home (Just s) t, e <- case target of
   Held y -> [Right (Step y r)]
   Unheld y -> [Right (Step y r)]
@@ -188,7 +197,7 @@ link stores x = linkOver stores x always
 
 -- | The link of a term that is no node's function. No reference names the empty
 -- id, so the term is the function of a node that nothing reads.
-linkTerm :: Stores -> Name -> Expanded -> Linked
+linkTerm :: Stores -> Home -> Expanded -> Linked
 linkTerm stores g t = link stores { prodromes = M.insertWith (const more) g alone (prodromes stores) } (g, "")
   where
     more p = p { functions = M.insert "" t (functions p) }
@@ -244,7 +253,7 @@ reached stores x = go [x] [x]
 -- | A function over a stretch, with each reference replaced by the term of its
 -- target: over the same stretch, or over all of time where the read is moved.
 -- 'Nothing' where some part of a target has no term.
-close :: Stores -> Name -> Stretch -> Expanded -> Maybe Closed
+close :: Stores -> Home -> Stretch -> Expanded -> Maybe Closed
 close stores home = go
   where
     go stretch (Tree layer) = case targetOf stores home layer of
@@ -273,11 +282,12 @@ standingAt linked s = last [standing | (lo, standing) <- linked, maybe True (<= 
 
 -- | The instants at which a link can turn to another term.
 turns :: Linked -> [Time]
-turns linked = distinct ([lo | (Just lo, _) <- linked] ++ concat [starts t | (_, Closed t) <- linked])
+turns linked = distinct (concat [toList lo ++ inside standing | (lo, standing) <- linked])
+  where inside = \case { Closed t -> starts t; OnLoop -> []; Unknown _ -> [] }
 
 -- | The name of a node, as a reader in one prodrome says it.
-nodeName :: Name -> Node -> Text
-nodeName home (g, x) = if g == home then x else g <> "/" <> x
+nodeName :: Home -> Node -> Text
+nodeName home (g, x) = if g == home then x else foldMap digits g <> "/" <> x
 
 -- * Snapshots
 

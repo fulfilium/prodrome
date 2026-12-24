@@ -1,7 +1,8 @@
 -- | SPEC §7.6, "The facts of a store" and "A set of stores": the plan that the
 -- todos of some prodromes state.
 module Goals
-  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets, deadlineAt
+  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets
+  , deadlineAt
   ) where
 
 import Data.Foldable (toList)
@@ -71,8 +72,9 @@ goals limit named dag m = Goals
 
     -- From the deadline on, a todo reads the spec that states the deadline.
     courseOf n = case M.lookup n deadlines of
-      Just (ends, d) -> Missable (\t -> if t < ends then readAt stores n t else meaning nothingBound d t) ends
-      Nothing -> Lasting (readAt stores n)
+      Just (ends, d) -> Missable (\t -> if t < ends then own t else meaning nothingBound d t) ends
+      Nothing -> Lasting own
+      where own = readAt stores n
 
     stated = M.map (\(x, _) -> effectsOf l m x) rows
     moved = S.fromList [(g, s) | ((g, _), fs) <- M.toList (M.intersection stated open), s <- concatMap targets fs]
@@ -81,8 +83,9 @@ goals limit named dag m = Goals
       | all (null . targets) does = Nothing
       | otherwise = settled &> \how -> [Action (keeping (\s -> M.member (g, s) waiting) f) how | f <- does]
       where
-        does | M.member n waiting && S.notMember n moved = map (raising x (fst <$> M.lookup n deadlines)) (stated M.! n)
+        does | M.member n waiting && S.notMember n moved = map (raising x deadline) (stated M.! n)
              | otherwise = stated M.! n
+        deadline = fst <$> M.lookup n deadlines
         settled = case sortOn (Down . fst) [(t, o) | o <- outcome row, t <- settledAt o] of
           _ | M.member n open, recurs (inForce n) -> Just (Recurs \pass -> readAt (tended n pass) n)
             | M.member n open -> Just Pending
@@ -117,9 +120,13 @@ keeping p = \case Open ms -> Open (kept ms); Due ends ms -> Due ends (kept ms)
 -- is before the instant, the todo missed its deadline.
 deadlineAt :: Time -> Linked -> Maybe (Time, Closed)
 deadlineAt now linked = case held now of
-  Closed d@(Term (Decay {endDate = ends})) | all ((== Closed d) . held) [t | t <- turns linked, now < t, t <= ends] -> Just (ends, d)
+  Closed d@(Term Decay { endDate = ends })
+    | all (held &. (== Closed d)) [t | t <- turns linked, now < t, t <= ends] -> Just (ends, d)
   _ -> Nothing
-  where held t = case standingAt linked t of Closed f -> Closed (pieceAt t f); other -> other
+  where
+    held t = case standingAt linked t of
+      Closed f -> Closed (pieceAt t f)
+      other -> other
 
 -- | The effects of a todo that also raises itself to 1. A todo whose effects
 -- move no todo has the deadline of its course.
@@ -135,7 +142,7 @@ raising x deadline = \case
 
 -- | A mean over references to distinct todos, each bare or under an offset in
 -- [0, 1].
-groupIn :: Stores -> Name -> Expanded -> Maybe Group
+groupIn :: Stores -> Home -> Expanded -> Maybe Group
 groupIn stores home = \case
   Term (Mean ms p) -> do
     found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) (toList ms)
@@ -148,7 +155,7 @@ groupIn stores home = \case
       u -> (,) 0 <$> named u
     named = \case
       Term (Ref (TodoId x)) -> Just (home, x)
-      Term (RefIn (TodoId s) (Segment x)) -> Just (M.findWithDefault s s (names stores), x)
+      Term (RefIn (TodoId s) (Segment x)) -> Just (genesisOf stores s, x)
       _ -> Nothing
 
 -- | The reading of a node: the level of a situation, or the mean of the members
@@ -165,7 +172,7 @@ reading gs top levels t = go S.empty top
 
 -- | The groups of a prodrome that no group of the prodrome names. The root is
 -- the one such group.
-roots :: Goals -> Name -> [Node]
+roots :: Goals -> Home -> [Node]
 roots gs g = [n | n <- M.keys own, n `notElem` [k | Group ms _ <- M.elems own, (_, _, k) <- ms]]
   where own = M.filterWithKey (\n _ -> fst n == g) (groups gs)
 

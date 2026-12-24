@@ -86,6 +86,7 @@ instance All (On Variants a) fs => Variants (Union fs a) where
       placed (Fn put) = let Fields _ into = cases in [(name, Union . unK . put . At <$> x) | (name, x) <- into]
 
 instance Variants (Union fs a) => Written (Union fs a)
+instance Variants (Union fs a) => Show (Union fs a) where show = T.unpack . printed form
 
 -- | A term of the language @fs@.
 newtype Tree fs = Tree (Union fs (Tree fs))
