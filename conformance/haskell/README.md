@@ -205,6 +205,13 @@ The directory `compare/` holds the comparison, in this order:
 | `Compare` | each question, with what the two programs answer |
 | `Laws` | the laws of the definitions |
 
+The directory `kept/` holds a reading that keeps its results for the next one:
+
+| Module | What it holds |
+|---|---|
+| `Kept` | a function through a table of its results, and `cata` through a table |
+| `Again` | the question `list`, asked again with the tables of the last answer |
+
 `QUESTIONS.md` lists what the SPEC leaves open, with the reading that this
 program takes. `DIFFERENCES.md` lists where the two programs disagree, with
 the smallest input for each.
@@ -329,3 +336,107 @@ size that ends:
 4. `match` of `src/Union.hs` tests whether a layer of a term has a given shape.
 5. `ap_NS` of the library `sop-core` takes a function for each case of a sum,
    and applies the function for the case that the sum holds.
+
+## The second reading
+
+A program often asks a question again after a small change of the store. This
+section measures one such program. It asks for the list of the todos, takes
+one more event, and asks again. Between the two readings it keeps results. To
+measure it, run these commands at the root of the repository:
+
+```console
+$ nix build .#prodrome-conformance-wasm
+$ result/bin/measure-again
+```
+
+**The definition does not change.** Each object and each node of a term has a
+name, which is the hash of its content. A *table* is a set of pairs of a name
+and a result. `kept/Kept.hs` holds two functions. `again` applies a function to
+some named questions, and takes from a table the results that the table holds.
+`kept` is `cata` with a table. It is the scheme `elgot` of `recursion-schemes`:
+at each node, the step gives a layer to fold, or a result at once. A node that
+the table holds is a result at once.
+
+```haskell
+again f table           = fmap f         -- for a table of true pairs of f
+fst . kept name f table = cata f         -- for a table of true pairs of cata f
+```
+
+**What the program keeps.** The meaning of a todo is a function of time, and a
+program cannot put a function in a table that it writes or compares. So the
+kept result is the value of a todo at one instant, with the reason where it has
+none, and the instant is a part of its name. A series would serve every
+instant, but the question asks for one value. A term in normal form still has
+to be read. `kept/Again.hs` keeps three tables:
+
+| Table | Name | Result |
+|---|---|---|
+| `events` | the name of the object | the event that the object holds |
+| `mentions` | the todo's own name | the todos that its function mentions |
+| `readings` | the todo's full name | its value at the instant |
+
+The own name of a todo covers the instant and the names of its events. The full
+name also covers the full names of the todos that it mentions. Todos that
+mention each other in a loop have one name together. So a new event changes the
+name of its todo and of each todo that depends on it, and no other name.
+
+**The laws.** `compare/Laws.hs` holds two properties. A reader asks after each
+event of a random store, at one of two instants, with the tables of the last
+answer without some random pairs. Each answer is the answer of `View`. A term
+read through a table that also holds the nodes of another term, without some
+random pairs, has the value that `meaning` gives.
+
+**The times.** The stores are the generated stores of the first measurement.
+The program holds all events but the last, reads the list, takes the last
+event, and reads the list again. Each time covers the text of the prints to the
+whole answer, and is the best of five runs. The three programs give the same
+answers. The machine is an Intel Xeon at 2.80 GHz with 4 cores and 16 GB of
+memory, with GHC 9.12.3 (native) and 9.12.4 (wasm), wasmtime 47.0.2,
+rustc 1.97.1 and node v24.19.0:
+
+| events | program | first reading, ms | after one more event, ms |
+|--:|---|--:|--:|
+| 1000 | Haskell native | 169.2 | 14.3 |
+| 1000 | Haskell wasm | 1229.1 | 96.8 |
+| 1000 | Rust native | 32.8 | 15.6 |
+| 10000 | Haskell native | 1842.3 | 292.8 |
+| 10000 | Haskell wasm | 9601.8 | 1043.1 |
+| 10000 | Rust native | 313.4 | 205.9 |
+
+A second run of the whole measurement gave times up to 30% higher, so a small
+difference between two rows means nothing. The Rust parses the first store on
+several threads, and the Haskell on one.
+
+The Haskell and the Rust keep different things. The Rust keeps the parsed
+objects, and computes each row again, as `core/benches/plan_read.rs` does. The
+Haskell keeps the parsed objects and the three tables. With the objects and
+without the tables, the second Haskell native reading of 10,000 events takes
+883 ms, and with the tables 285 ms (best of five).
+
+**The lines.** The counts leave out blank lines, comments and tests:
+
+| Work | Haskell | Rust |
+|---|--:|--:|
+| a fold through a table | `kept/Kept.hs`: 15 | `fold.rs`, `cache.rs`, `holder.rs` and `lib.rs` of `memo/src/`: 491 |
+| the names of the rows, and the list through them | `kept/Again.hs`: 71 | none: the Rust computes each row again |
+| the replica between two readings | `measure/Replica.hs`: 20 | none: `Dag::grow` of the library |
+
+The two sides of the first row do not do the same work. The Rust also reports
+what each lookup found, removes entries above a capacity, joins two tables and
+reports where they differ, and walks a deep tree without the call stack. The
+Haskell does none of the first three, and GHC grows its stack on the heap. The count excludes `file.rs` of
+`memo/src/` (507 lines), which keeps a table in a file, and `balance.rs` and
+`front.rs` (85 lines).
+
+**The verdict.**
+
+1. The hypothesis holds for the algebras: no instance of `Means` and no fold over events changes.
+2. It fails for "one function and a table": the rows of `list` form a graph with loops, and their names take 71 lines.
+3. In Haskell a fold through a table takes 15 lines, because `elgot` exists and an algebra is a value.
+4. Haskell is lazy, so `Again` describes every row and computes only the rows that no table holds.
+5. Most of the 491 lines of Rust are work that the Haskell does not do. This measurement cannot split the rest.
+6. The second reading is 6 to 12 times faster than the first in native Haskell, and 9 to 13 times in wasm.
+7. The Rust is as fast at 1,000 events and 1.4 times faster at 10,000, and it keeps no row.
+8. The first native reading costs 5 to 6 times the Rust one.
+9. A program that is mostly Rust would load a second module of 633 kB (brotli), of which 285 kB is the runtime of GHC.
+10. It would also pass each print and each row as text, and hold a second copy of the parsed store.
