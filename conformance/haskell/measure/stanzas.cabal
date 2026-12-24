@@ -33,6 +33,26 @@ executable questions.wasm
     ghc-experimental
   ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
 
+executable prodrome-again
+  import: shared
+  main-is: ReplicaNative.hs
+  hs-source-dirs: src, kept, measure
+  other-modules: Again Answers Kept Replica @modules of src@
+  build-depends:
+    base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
+    filepath, generics-sop, recursion-schemes, sop-core, text, transformers
+
+executable again.wasm
+  import: shared
+  main-is: ReplicaExport.hs
+  hs-source-dirs: src, kept, measure
+  other-modules: Again Answers Kept Replica @modules of src@
+  build-depends:
+    base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
+    filepath, generics-sop, recursion-schemes, sop-core, text, transformers,
+    ghc-experimental
+  ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
+
 executable empty.wasm
   import: shared
   main-is: Empty.hs

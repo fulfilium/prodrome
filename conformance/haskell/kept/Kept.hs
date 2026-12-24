@@ -4,26 +4,29 @@
 --
 -- The name must cover every input that the result depends on. Then the table
 -- changes when the program does the work, and never what the answer is.
-module Kept (Table, remember, kept) where
+module Kept (Table, again, kept) where
 
-import Control.Monad.Trans.State.Strict
-import Data.Functor.Foldable (Base, Recursive, project)
+import Data.Functor.Compose
+import Data.Functor.Foldable (Base, Recursive, elgot, project)
+import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 
-import Flow
+type Table name a = Map name a
 
-type Table k a = M.Map k a
+-- | @fmap@ through a table: the answer to each question, by the question's name.
+-- The answers are the table for the next time.
+again :: Ord name => (s -> a) -> Table name a -> Map name s -> Table name a
+again f table = M.mapWithKey (\name s -> M.findWithDefault (f s) name table)
 
--- | A function through a table. The body can use the same table.
-remember :: Ord k => (s -> k) -> (s -> State (Table k a) a) -> s -> State (Table k a) a
-remember name body s = gets (M.lookup (name s)) >>= \case
-  Just a -> pure a
-  Nothing -> do
-    a <- body s
-    modify' (M.insert (name s) a)
-    pure a
-
--- | @cata@ through a table: the same algebra, and a name for each node.
-kept :: (Ord k, Recursive t, Traversable (Base t)) => (t -> k) -> (Base t a -> a) -> t -> State (Table k a) a
-kept name algebra = go
-  where go = remember name (project &. traverse go &.> algebra)
+-- | @cata@ through a table: the same algebra, and a name for each node. The
+-- result comes with the table for the next time.
+--
+-- The scheme is @elgot@: its step gives a layer to fold, or a result at once,
+-- and a node that the table holds is a result at once.
+kept :: (Ord name, Recursive t, Foldable (Base t))
+  => (t -> name) -> (Base t a -> a) -> Table name a -> t -> (a, Table name a)
+kept name algebra table = fmap (<> table) . elgot store look
+  where
+    look t = maybe (Right (Compose (name t, project t))) (Left . (, M.empty)) (M.lookup (name t) table)
+    store (Compose (n, layer)) = (a, M.insert n a (foldMap snd layer))
+      where a = algebra (fst <$> layer)

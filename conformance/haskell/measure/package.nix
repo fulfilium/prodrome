@@ -63,7 +63,7 @@ let
       # The native programs: the one that answers, and the same with profiling.
       mkdir -p $HOME/native
       touch $HOME/native/config
-      CABAL_DIR=$HOME/native cabal build --offline --builddir=$TMPDIR/native prodrome-questions
+      CABAL_DIR=$HOME/native cabal build --offline --builddir=$TMPDIR/native prodrome-questions prodrome-again
       CABAL_DIR=$HOME/native cabal build --offline --builddir=$TMPDIR/profiled \
         --enable-profiling --profiling-detail=toplevel-functions --ghc-options=-rtsopts prodrome-questions
 
@@ -72,7 +72,7 @@ let
       mkdir -p $HOME/wasm
       printf 'shared: True\nexecutable-stripping: False\nlibrary-stripping: False\nlibrary-for-ghci: False\n' > $HOME/wasm/config
       CABAL_DIR=$HOME/wasm wasm32-wasi-cabal build --offline --builddir=$TMPDIR/wasm \
-        exe:prodrome-conformance todos.wasm questions.wasm empty.wasm
+        exe:prodrome-conformance todos.wasm questions.wasm again.wasm empty.wasm
       cd ..
     '';
     doCheck = true;
@@ -82,10 +82,11 @@ let
     installPhase = ''
       mkdir -p $out
       cp "$(find $TMPDIR/native -type f -name prodrome-questions)" $out/prodrome-questions
+      cp "$(find $TMPDIR/native -type f -name prodrome-again)" $out/prodrome-again
       cp "$(find $TMPDIR/profiled -type f -name prodrome-questions)" $out/prodrome-questions-profiled
       libdir=$(wasm32-wasi-ghc --print-libdir)
       cp "$(find $TMPDIR/wasm -type f -name prodrome-conformance.wasm)" $out/check.wasm
-      for module in todos questions empty; do
+      for module in todos questions again empty; do
         cp "$(find $TMPDIR/wasm -type f -name $module.wasm)" $out/$module.wasm
         node "$libdir/post-link.mjs" -i $out/$module.wasm -o $out/$module.js
       done
@@ -131,12 +132,18 @@ pkgs.runCommand "prodrome-conformance-wasm"
   cp -r ${rustModule}/web $out/rust/web
   cp ${rustModule}/linked/prodrome_bg.wasm $out/rust/linked.wasm
   cp ${./calls.mjs} $out/calls.mjs
+  cp ${./again.mjs} $out/again.mjs
+  cp ${./haskell.mjs} $out/haskell.mjs
   cat ${haskellPrograms}/versions ${rustMeasure}/version > $out/versions
-  cat > $out/bin/measure <<END
+  program() {
+    cat > $out/bin/$1 <<END
   #!${pkgs.runtimeShell}
   export PRODROME_MEASURE=$out
   export PATH=${lib.makeBinPath (with pkgs; [ nodejs binaryen gzip brotli time coreutils ])}
-  exec ${rustMeasure}/measure --ignored --exact measure::the_measurement --nocapture
+  exec ${rustMeasure}/measure --ignored --exact $2 --nocapture
   END
-  chmod +x $out/bin/measure
+    chmod +x $out/bin/$1
+  }
+  program measure measure::the_measurement
+  program measure-again measure::again::the_list_asked_again
 ''

@@ -2,7 +2,6 @@
 -- that the command line does not show.
 module Laws (laws) where
 
-import Control.Monad.Trans.State.Strict (evalState, execState)
 import Data.List (mapAccumL)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
@@ -168,8 +167,8 @@ agrees f g = everywhere \t env now -> meaning env (f t) now `close` meaning env 
 keptMeaning :: Property
 keptMeaning = aTerm \other -> forAllBlind infiniteList \stays -> everywhere \t env now ->
   let through = kept (hashOf . asTerm) (over @Means (means env))
-      table = without stays (execState (through other) M.empty)
-  in evalState (through t) table now == meaning env t now
+      table = without stays (snd (through M.empty other))
+  in fst (through table t) now == meaning env t now
 
 -- | Laws 51 and 58, for the question @list@: a reader asks after each act of a
 -- script, at one of two instants, with the tables of the last answer without

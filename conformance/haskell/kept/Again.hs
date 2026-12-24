@@ -8,7 +8,6 @@
 -- is a part of each name.
 module Again (Tables (..), noTables, list) where
 
-import Control.Monad.Trans.State.Strict
 import Data.Graph (flattenSCC, stronglyConnComp)
 import Data.List (sort, sortOn)
 import Data.Map (Map)
@@ -45,23 +44,20 @@ noTables = Tables M.empty M.empty M.empty
 -- | The rows of @list@ at an instant, in its order, and the tables for the next
 -- reading. The policy is 'everything', and a name of a store is its genesis.
 list :: Time -> Dag -> Tables -> ([(Node, Reading)], Tables)
-list now dag tables = (inOrder rows, Tables events' mentions' readings')
+list now dag tables = (inOrder [(x, r) | ((_, x), r) <- M.toList read'], Tables events' mentions' read')
   where
-    (written, events') = runState (traverse readEvent (eventsOf dag)) tables.events
-    readEvent (name, x) = (name,) <$> remember fst (snd &. readAt todos.events "" &. orNothing &. pure) (name, x)
-    orNothing = either (const Nothing) Just
-
-    l = logOf todos dag [(name, e) | (name, Just e) <- written]
+    events' = again (readAt todos.events "" &. either (const Nothing) Just) tables.events (M.fromList (eventsOf dag))
+    l = logOf todos dag [(name, e) | (name, _) <- eventsOf dag, Just e <- [events' M.! name]]
     stores = storesOf limitByDefault M.empty dag l (Moment now everything)
+
     own = ownName now dag l stores
-    held = M.fromList [((homeIn stores g, x), ()) | (g, x) <- M.keys l.streams]
+    owned = M.fromList [(x, own x) | (g, y) <- M.keys l.streams, let x = (homeIn stores g, y)]
+    mentions' = again (\x -> mentionsIn stores (fst x) (functionOf stores x)) tables.mentions
+      (M.fromList [(name, x) | (x, name) <- M.toList owned])
 
-    (found, mentions') = runState (M.traverseWithKey (\x _ -> mentioned x) held) tables.mentions
-    mentioned = remember own (\x -> pure (mentionsIn stores (fst x) (functionOf stores x)))
-
-    named = namesOf own found
-    (rows, readings') = runState (traverse row (M.keys found)) tables.readings
-    row x = (x,) <$> remember (\y -> (named M.! y, y)) (\y -> pure (valueAt stores y now)) x
+    named = namesOf own ((mentions' M.!) <$> owned)
+    read' = again (\x -> valueAt stores x now) tables.readings
+      (M.fromList [((named M.! x, x), x) | x <- M.keys owned])
 
 -- | The order of 'View.inListOrder', for a row in place of an entry.
 inOrder :: [(Node, Reading)] -> [(Node, Reading)]
