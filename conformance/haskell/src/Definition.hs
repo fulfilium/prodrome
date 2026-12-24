@@ -1,6 +1,6 @@
 -- | SPEC §4, "The schema of definitions", and §6, "The registers of a name": a
 -- definition gives a name to a body.
-module Definition (Defined (..), definitions, bodiesIn, bodyHash, bodiesOf) where
+module Definition (Defined (..), Named (..), definitions, bodiesIn, bodyHash, bodiesOf) where
 
 import Data.Coerce (coerce)
 import Data.List (nub)

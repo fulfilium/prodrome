@@ -2,15 +2,18 @@
 -- each call by the name of its body.
 module Words (Head (..), headOf, namesOf, shown, callsOf) where
 
+import Data.Foldable (fold)
 import Data.List (nub)
 import qualified Data.Map as M
 import Data.Text (Text)
 import qualified Data.Text as T
 
-import Definition
+import Definition hiding (Named (..))
 import Explain (isoText)
+import Flow
 import Fold
 import Form (write)
+import Hex
 import Literal
 import Object (Name)
 import Standing

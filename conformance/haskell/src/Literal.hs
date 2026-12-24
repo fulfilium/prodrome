@@ -270,7 +270,7 @@ number text
   where digits = maybe text id (T.stripPrefix "-" text)
 
 quoted :: Parser String
-quoted = Parser $ \s -> let (quote, rest) = (T.head s, T.tail s) in go quote rest
+quoted = Parser (T.uncons &. maybe (Left "a text without a quote") (uncurry go))
   where
     go quote s = case T.uncons s of
       Just (c, rest)

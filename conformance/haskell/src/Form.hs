@@ -8,7 +8,7 @@
 -- of a type off its declaration, with the form of each field from its type.
 module Form
   ( Form (..), printed, parsed, refine, must, mustBe
-  , Fields (..), tag, from, field, fieldOr, optionalField, suchThat, anyOf, oneOf, variants, only, canonical
+  , Fields (..), tag, from, field, fieldOr, optionalField, suchThat, anyOf, oneOf, canonical
   , boolean, integer, real, number, within, text, identifier, isIdentifier, todoId, actorName
   , instant, timespan, tupleOf, orNone
   , Written (..), Variants (..), fromDeclaration, oneWord, snake
@@ -137,18 +137,6 @@ oneOf out constructors = Form out \place -> \case
   where
     table = concat [into | Fields _ into <- constructors]
     start = T.take 40 . render
-
--- | A type of one constructor, under a name.
-only :: Text -> Fields r r -> Form r
-only name fields = anyOf (tag name *> fields)
-
--- | A sum type. The name of a constructor in a literal is its name in Haskell,
--- which is the first word that 'show' gives.
-variants :: Show r => [(Text, Fields r r)] -> Form r
-variants table = oneOf (\r -> write (formOf (constructorOf r)) r) [tag name *> fields | (name, fields) <- table]
-  where
-    constructorOf = T.pack . takeWhile (`notElem` (" {" :: String)) . show
-    formOf name = maybe (error ("a constructor without a form: " ++ T.unpack name)) (only name) (lookup name table)
 
 runArguments :: Arguments a -> Text -> [(Maybe Text, Literal)] -> Either Why a
 runArguments (Compose (names, reader)) name args = do

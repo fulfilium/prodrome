@@ -33,19 +33,20 @@ executable prodrome-conformance
   main-is:        Main.hs
   other-modules:  Bodies, Body, Book, Chain, Changes, Context, Dag, Dags,
                   Declared, Declareds, Definition, Ed25519, Env, Event, Explain,
-                  Findings, Flow, Fold, Folds, Form, Goals, Hashes, Hex, Husk, Husks, Join,
-                  Json, Link, Links, Literal, Meaning, Object, Plan, Series,
-                  Standing, Store, Term, Terms, Todo, Union, Vector, Verify,
-                  View, Views, Window, Windows, Words
+                  Findings, Flow, Fold, Folds, Form, Goals, Hashes, Hex, Husk,
+                  Husks, Json, Link, Links, Literal, Meaning, Object, Plan,
+                  Series, Standing, Store, Term, Terms, Todo, Union, Vector,
+                  Verify, View, Views, Window, Windows, Words
 
 -- `compare` comes first in the list, because `check` holds a `Main.hs` too.
 executable prodrome-compare
   import:         shared
   hs-source-dirs: compare, src, check
   main-is:        Main.hs
-  other-modules:  Body, Chain, Compare, Dag, Definition, Ed25519, Env, Event,
-                  Explain, Flow, Fold, Folds, Form, Generate, Goals, Join, Json, Laws,
-                  Link, Literal, Meaning, Object, Plan, Series, Standing, Store,
-                  Term, Terms, Todo, Union, Vector, Verify, View, Words
+  other-modules:  Body, Case, Chain, Command, Compare, Dag, Definition, Ed25519,
+                  Env, Event, Explain, Flow, Fold, Folds, Form, Generate, Goals,
+                  Hex, Join, Json, Known, Laws, Link, Literal, Meaning, Object,
+                  Plan, Script, Series, Smaller, Standing, Store, Term, Terms,
+                  Todo, Union, Vector, Verify, View, Words
   build-depends:  QuickCheck, directory, process
   ghc-options:    -threaded "-with-rtsopts=-N4 -A16m"
