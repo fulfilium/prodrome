@@ -92,6 +92,7 @@ data Prodrome name
   | Of name      -- ^ the one of this genesis
   | With name    -- ^ the one of this object
   | Legacy       -- ^ the one that holds each legacy object
+  deriving Eq
 
 class Stored shape where
   prodrome :: shape name -> Prodrome name
@@ -117,7 +118,7 @@ eventOf = over @Stored held
 
 -- | Whether an object is one that a prodrome starts at.
 starts :: Object -> Bool
-starts o = isLegacyRoot o || case prodromeOf o of { Itself -> True; _ -> False }
+starts o = isLegacyRoot o || prodromeOf o == Itself
 
 -- | A legacy chain starts at an object that rests on none.
 isLegacyRoot :: Object -> Bool

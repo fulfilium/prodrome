@@ -38,7 +38,8 @@ order:
 | `Flow` | the operators for an expression that reads from left to right |
 | `Literal` | 2: the values, their print and their parse |
 | `Form` | 2: how a Haskell type is written as a literal |
-| `Object` | 3: the objects, their names, and what each one rests on |
+| `Hex` | 2 and 3: bytes in hexadecimal digits, and their SHA-256 |
+| `Object` | 3: the shapes of the objects, their names, and what each one rests on |
 | `Dag` | 3: the graph of objects, its history and its tips |
 | `Husk` | 3: a change whose sealed parts were dropped |
 | `Store` | 3: what a writer adds to a graph |
@@ -68,7 +69,7 @@ order:
 
 ## How it is written
 
-The terms and the events follow the method of
+The terms, the events and the objects follow the method of
 [TreeShaping](https://github.com/bmabsout/TreeShaping): each construct of a
 language is its own small type, and a language is a sum of them. This section
 names the method, and the next author follows it.
@@ -139,7 +140,32 @@ names the method, and the next author follows it.
    instance Writes Completed where binding t _ = Just (Done t)
    ```
 
-6. **A long expression** reads from left to right, with the operators of
+6. **An object** of a store is a shape too, and its parameter stands for the
+   names that it rests on. So the edges of the graph need no function for each
+   constructor: they are what the shape holds.
+
+   ```haskell
+   data Change name = Change { genesis :: name, deps :: Names 0 name, event :: Literal }
+
+   type Object = Union Objects Name
+
+   parentsOf :: Object -> [Name]
+   parentsOf = foldMap pure &. distinct
+   ```
+
+   The number in a type is a rule of the field: `Names 2` holds two names or
+   more, sorted and distinct, and `Hex 64` holds 64 digits.
+
+7. **An effect** is in the type of a function only where the function has one.
+   A write reads the graph and adds an object to it, or refuses, so `append`
+   and `snapshot` are in `Writer`. Every reading of a graph, a log or a term is
+   a function of its arguments.
+
+   ```haskell
+   type Writer = StateT Dag (Either Why)
+   ```
+
+8. **A long expression** reads from left to right, with the operators of
    `Flow`. An expression of one or two steps can stay as Haskell usually writes
    it.
 
@@ -151,13 +177,32 @@ To add a shape, declare it, put it in the list, and write the instances that
 GHC asks for. `Union` holds the general part for any list of shapes, and `Form`
 holds the general part that reads a declaration as a literal form.
 
-The directory `check/` holds the checker: it reads the rows of the vector files and
-compares them. A field of a row that no check reads is a failure. It also
-computes the lists of three chapters of `docs/book/`, because no vector holds
-a price.
+The directory `check/` holds the checker. A row of a vector file is a record,
+and its declaration is its form, as for a shape:
 
-The directory `compare/` holds the comparison: `Generate` draws a store,
-`Compare` asks both programs, and `Laws` states laws of the definitions.
+```haskell
+data FindingCase = FindingCase
+  { why :: Text, _kind :: Text, check :: Text, files :: [File], findings :: [Found] }
+  deriving (Generic, Written)
+```
+
+So a field of a row that the record does not declare is a failure. The name of
+a field that the row has and that no check compares starts with `_`. The
+checker also computes the lists of three chapters of `docs/book/`, because no
+vector holds a price.
+
+The directory `compare/` holds the comparison, in this order:
+
+| Module | What it holds |
+|---|---|
+| `Script` | what the writers of a store do, and the files that they leave |
+| `Generate` | how a script is drawn from a seed |
+| `Smaller` | the simpler scripts of a script, to print a small one |
+| `Case` | the answers of the definition about the store of a script |
+| `Known` | the entries of `DIFFERENCES.md`, and the answers that each one explains |
+| `Command` | how the command line of the library is asked |
+| `Compare` | each question, with what the two programs answer |
+| `Laws` | the laws of the definitions |
 
 `QUESTIONS.md` lists what the SPEC leaves open, with the reading that this
 program takes. `DIFFERENCES.md` lists where the two programs disagree, with
