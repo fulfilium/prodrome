@@ -3384,20 +3384,19 @@ deadline.
 
 An open todo that is on a loop at the instant of the plan is a situation that
 reads `∅` there, so it stays in the plan and it has a price. At any other
-instant of the plan where the todo does not link, its course reads `∅` too. An open todo that
-does not link at the instant of the plan is no situation and does not raise
-itself, and its moves of other todos stay. A todo that is
-not open reads 1 at every instant of a plan. The moves of
-an action that name such a todo are left out of the state that the plan
-values, so no work, no missed deadline and no cost moves a completed or a
-cancelled goal, and no action gains through it (law 248). The other moves of
-the action and its deadline stay. The
-judgment `J(s)` is the instant of the spec in force of the todo, and the
-latest one where the register holds several candidates. A `Created` that
-holds a spec writes the register, and a todo with no spec has the instant
-from which it exists. A new write of the same term is a new judgment
-(law 245). No level depends on the instant at which the effects of a todo were
-written (law 253).
+instant of the plan where the todo does not link, its course reads `∅` too. An
+open todo that does not link at the instant of the plan is no situation and
+does not raise itself, and its moves of other todos stay. A todo that is not
+open reads 1 at every instant of a plan. The moves of an action that name such
+a todo are left out of the state that the plan values, so no work, no missed
+deadline and no cost moves a completed or a cancelled goal, and no action
+gains through it (law 248). The other moves of the action and its deadline
+stay. The judgment `J(s)` is the instant of the spec in force of the todo, and
+the latest one where the register holds several candidates. A `Created` that
+holds a spec writes the register, and a todo with no spec has the instant from
+which it exists. A new write of the same term is a new judgment (law 245). No
+level depends on the instant at which the effects of a todo were written (law
+253).
 
 A todo is an action where its effects in force move a todo, and its moves are
 those effects. The set of the MOVED todos holds the todos that the effects in
