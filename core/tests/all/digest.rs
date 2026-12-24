@@ -843,6 +843,41 @@ fn a_cycle_is_refused() {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
+    /// Law 46: a log given in order is the log whose lines rest each on the
+    /// one before, and a line given again adds nothing.
+    #[test]
+    fn an_ordered_log_is_a_chain(log in a_log(300)) {
+        let chained: Vec<Line> = log
+            .iter()
+            .enumerate()
+            .map(|(at, line)| Line {
+                parents: at.checked_sub(1).map(|before| log[before].id).into_iter().collect(),
+                ..line.clone()
+            })
+            .collect();
+        let ordered = leaves(&log).into_iter().chain(leaves(&log)).map(|leaf| digest::Leaf {
+            parents: (),
+            name: leaf.name,
+            bytes: leaf.bytes,
+            measure: leaf.measure,
+        });
+        prop_assert_eq!(digest::tree_in_order(ordered), Some(tree_of(&chained)));
+    }
+
+    /// The walk meets every node, in the log's order, each before those
+    /// beneath it; and the nodes of the same lines are those beneath a node
+    /// that have its span.
+    #[test]
+    fn the_nodes_are_in_the_logs_order(log in a_log(300)) {
+        let tree = tree_of(&log);
+        let walked: Vec<&Node<Ends>> = tree.root().nodes().collect();
+        prop_assert_eq!(&walked, &nodes(&tree));
+        for node in &walked {
+            let same: Vec<&Node<Ends>> = node.nodes().filter(|under| under.span() == node.span()).collect();
+            prop_assert_eq!(node.same_lines().collect::<Vec<_>>(), same);
+        }
+    }
+
     /// Law 50: a cover tiles exactly its span. The nodes are in order, each
     /// lies within the span, they meet end to start, and together they
     /// span it. No node of the tree that lies within the span holds one of

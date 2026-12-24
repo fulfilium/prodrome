@@ -8,20 +8,18 @@ constructor's fields never change, in any release.
 
 ## [Unreleased]
 
-### Changed: a checklist that was taken away stops counting
+### Added: the walks that a reader of a digest and a tag set wrote by hand
 
-- **A record in force that states no demand reads `∅`.** A todo without a
-  spec whose later record holds no item kept the value of the items of its
-  first checklist. Its function now has an `Absent` piece from that record on,
-  and its price there is `∅` (SPEC §6, item 4). With two records that did not
-  see each other, one with an item and one without, the piece is a `Least`
-  that holds `Absent()`. Its value is the value of the checklist. No stored
-  byte changes. See `docs/UPGRADING.md`, entry 16.
-- **Breaking: `History::moment` of `prodrome-reading` takes no `head`.** It
-  takes `now` and `first`.
-- **Six values of `conformance/absent/view.py` are corrected by hand** (seed
-  27, the todo `beta`). They held the value of the items that its second record
-  took away. Both implementations now read `∅` there.
+- **`Node::nodes` walks a digest's tree, a node before its children, in the
+  log's order.** `Node::same_lines` gives the nodes that span exactly the
+  lines of a node, and `Node::part` is public.
+- **`digest::tree_in_order` builds the tree over lines whose order is given**
+  (SPEC §9, law 46). Its lines are `Leaf<M, ()>`, a leaf with no parents.
+  `Leaf` takes the type of its parents as a second parameter, which is
+  `Vec<Hash>` by default.
+- **`topo::reach` is every key that a graph's edges lead to from a start.**
+- **`tags::membership::writers` gives the presence of each pair with the
+  actors whose writes hold it.**
 
 ### Changed: what many todos do for their goals is one reading
 
@@ -33,6 +31,12 @@ constructor's fields never change, in any release.
   `docs/UPGRADING.md`, entry 15.
 - **Breaking: `Moved` has the new field `left`,** the level that a goal reads
   just after the deadline where nothing more is done.
+- **Breaking: for an open todo past its deadline, `Moved::done` reads the todo
+  as done at its deadline.** It was the level now, because an action that is
+  done after its deadline is not done. An application can now say what a missed
+  todo gave its goal if it was done in time (SPEC §7.6, law 267). `prodrome
+  show` prints this level after `done`. The answer for a todo whose deadline is
+  ahead does not change.
 
 ### Added: a page writes a snapshot
 
@@ -48,7 +52,7 @@ constructor's fields never change, in any release.
   are the bounds and the defaults of each field, the rules of `verify` outside
   the history, the definition of a loop at an instant, and the instants at which
   a window is sampled. The members of a group are distinct todos.
-  `conformance/haskell/QUESTIONS.md` holds the questions that stay open.
+  `conformance/haskell/QUESTIONS.md` holds the seven questions that stay open.
   No stored byte and no answer of the library changes.
 
 ### Changed: a page takes a stranger's texts without names

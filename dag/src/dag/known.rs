@@ -11,6 +11,7 @@ use prodrome_data::event::{parents_of, Envelope, Hash};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::reference::Reference;
 use prodrome_data::schema::Schema;
+use prodrome_data::topo;
 
 /// The objects that a check reads: the objects of a DAG's history, and
 /// objects that arrive, which the history does not hold.
@@ -47,15 +48,11 @@ impl<'a, E> Known<'a, E> {
     /// `seeds` and everything they rest on. A name that no object is, is in
     /// the result, and the walk stops there.
     pub(super) fn closure(&self, seeds: impl IntoIterator<Item = Hash>) -> BTreeSet<Hash> {
-        let mut found = BTreeSet::new();
-        let mut pending: Vec<Hash> = seeds.into_iter().collect();
-        while let Some(name) = pending.pop() {
-            if let Some((_, object)) = self.get(&name).filter(|_| !found.contains(&name)) {
-                pending.extend(parents_of(object));
-            }
-            found.insert(name);
-        }
-        found
+        topo::reach(seeds, |name| {
+            self.get(name)
+                .map(|(_, object)| parents_of(object))
+                .unwrap_or_default()
+        })
     }
 
     /// Is `name` a legacy root, a `Sealed` with no `prev`?

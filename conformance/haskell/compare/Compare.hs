@@ -18,8 +18,7 @@ import System.Process
 import Body (limitByDefault)
 import Definition (definitions)
 import Env
-import Event (Event (Completed))
-import qualified Event
+import Event (Completed (..), about)
 import Explain (isoText)
 import Fold
 import qualified Form
@@ -180,7 +179,7 @@ against prodrome directory s = do
       , case value e of
           Unlinked _ -> []
           _ -> expect "waits" (sort (listIn "waits" r)) (sort [write' g x | (g, x) <- nub (map (either lacking id) (inForceOf stores (node e) (asked s)))])
-      , expect "effects" (textsOf "effects" whole) (map (Form.printed Event.effects) (effectsOf l' m (fst' e, snd (node e))))
+      , expect "effects" (textsOf "effects" whole) (map (Form.printed Form.form) (effectsOf l' m (fst' e, snd (node e))))
       , if exists (asked s) e then numbers else []
       ]
       where
@@ -210,7 +209,7 @@ against prodrome directory s = do
         before <- objects
         (code, _, err) <- dated ["done", T.unpack x]
         after' <- objects
-        let made = Store.append todos g (Completed x (asked s) "ada" "") dag
+        let made = Store.append todos g (about x (asked s) "ada" Completed) dag
             dag' = case made of Right (name, Just o) -> M.insert name o dag; _ -> dag
         (code', _, err') <- ask ["snapshot"]
         last' <- objects

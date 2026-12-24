@@ -55,11 +55,12 @@ impl Measure for () {
 /// a function of it, because a tree, a [`read`] key and a [`Measured`] fold
 /// are keyed by names.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Leaf<M> {
+pub struct Leaf<M, P = Vec<Hash>> {
     pub name: Hash,
     /// The lines that its writer had seen. A line that names only lines
-    /// that the log does not hold rests on nothing.
-    pub parents: Vec<Hash>,
+    /// that the log does not hold rests on nothing. `P` is `()` for a line
+    /// whose place in the log is given ([`tree_in_order`]).
+    pub parents: P,
     /// The line's length in bytes: what it costs in a view when the caller
     /// charges [`Node::bytes`].
     pub bytes: u32,
@@ -67,8 +68,9 @@ pub struct Leaf<M> {
     pub measure: M,
 }
 
-/// A node of the tree: a line, or a chunk of two to
-/// [`memo::balance::WIDEST`] consecutive nodes.
+/// A node of the tree: a line, or a chunk of up to
+/// [`memo::balance::WIDEST`] consecutive nodes. Only the last chunk of a
+/// level can hold one node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node<M> {
     name: Hash,
@@ -125,22 +127,33 @@ impl<M> Node<M> {
         self.children.is_empty()
     }
 
-    fn part(&self) -> Part {
+    /// The node as a part of a view.
+    #[must_use]
+    pub fn part(&self) -> Part {
         Part {
             node: self.name,
             span: self.span(),
         }
     }
 
-    fn find(&self, name: &Hash) -> Option<&Node<M>> {
+    /// The node and every node beneath it, each before its children, in the
+    /// log's order. Its lines are those that [`Node::is_leaf`] keeps.
+    pub fn nodes(&self) -> impl Iterator<Item = &Node<M>> {
         let mut stack = vec![self];
-        while let Some(node) = stack.pop() {
-            if &node.name == name {
-                return Some(node);
-            }
-            stack.extend(&node.children);
-        }
-        None
+        std::iter::from_fn(move || {
+            let node = stack.pop()?;
+            stack.extend(node.children.iter().rev());
+            Some(node)
+        })
+    }
+
+    /// The nodes that span exactly the lines of this one, this one first. A
+    /// chunk of one child spans the lines of that child.
+    pub fn same_lines(&self) -> impl Iterator<Item = &Node<M>> {
+        std::iter::successors(Some(self), |node| match node.children() {
+            [only] => Some(only),
+            _ => None,
+        })
     }
 }
 
@@ -183,7 +196,7 @@ impl<M> Tree<M> {
 
     #[must_use]
     pub fn node(&self, name: &Hash) -> Option<&Node<M>> {
-        self.root.find(name)
+        self.root.nodes().find(|node| node.name() == name)
     }
 
     /// The largest nodes that lie within the lines `span`, in order (law 50).
@@ -234,20 +247,38 @@ pub fn tree<M: Measure>(leaves: Vec<Leaf<M>>) -> Result<Option<Tree<M>>, Cycle> 
         .into_iter()
         .copied()
         .collect();
-    let nodes = order
+    let ordered = order
         .into_iter()
         .filter_map(|name| lines.remove(&name))
-        .enumerate()
-        .map(|(at, leaf)| Node {
+        .map(|leaf| Leaf {
             name: leaf.name,
+            parents: (),
+            bytes: leaf.bytes,
+            measure: leaf.measure,
+        });
+    Ok(tree_in_order(ordered))
+}
+
+/// The tree over `lines` in the order given, or `None` for no lines: the
+/// [`tree`] of the same lines where each rests on the one before (law 46). A
+/// line given again adds nothing. No order of lines is a cycle, so there is
+/// no [`Cycle`] to return.
+pub fn tree_in_order<M: Measure>(lines: impl IntoIterator<Item = Leaf<M, ()>>) -> Option<Tree<M>> {
+    let mut seen = BTreeSet::new();
+    let nodes = lines
+        .into_iter()
+        .filter(|line| seen.insert(line.name))
+        .enumerate()
+        .map(|(at, line)| Node {
+            name: line.name,
             span: at..at + 1,
             level: 0,
-            bytes: u64::from(leaf.bytes),
-            measure: leaf.measure,
+            bytes: u64::from(line.bytes),
+            measure: line.measure,
             children: Vec::new(),
         })
         .collect();
-    Ok(memo::balance(nodes, |children: Vec<Node<M>>| Node {
+    memo::balance(nodes, |children: Vec<Node<M>>| Node {
         name: memo::name(b"digest", children.iter().map(Node::name)),
         span: children[0].span.start..children[children.len() - 1].span.end,
         level: children[0].level + 1,
@@ -255,7 +286,7 @@ pub fn tree<M: Measure>(leaves: Vec<Leaf<M>>) -> Result<Option<Tree<M>>, Cycle> 
         measure: joined(children.iter().map(Node::measure)),
         children,
     })
-    .map(|root| Tree { root }))
+    .map(|root| Tree { root })
 }
 
 /// The measure as an algebra for [`fn@memo::fold`]. A fold can memoise it
@@ -297,8 +328,7 @@ pub fn read<M>(
     summarized: impl Fn(&Hash) -> Option<u32>,
 ) -> Hash {
     let mut own = Vec::new();
-    let mut stack = vec![&tree.root];
-    while let Some(node) = stack.pop() {
+    for node in tree.root.nodes() {
         if node.is_leaf() {
             own.extend(line(node).to_be_bytes());
         } else {
@@ -310,7 +340,6 @@ pub fn read<M>(
                 None => own.push(0),
             }
         }
-        stack.extend(node.children.iter().rev());
     }
     memo::name(&own, [&tree.root.name])
 }
@@ -350,23 +379,19 @@ pub struct View {
 /// any order, or at once.
 #[must_use]
 pub fn pending<M>(tree: &Tree<M>, summarized: impl Fn(&Hash) -> Option<u32>) -> Vec<Hash> {
-    let mut ready = Vec::new();
-    let mut stack = vec![&tree.root];
-    while let Some(node) = stack.pop() {
-        if node.is_leaf() {
-            continue;
-        }
-        if tree.settled(node)
-            && summarized(&node.name).is_none()
-            && node
-                .children
-                .iter()
-                .all(|child| child.is_leaf() || summarized(&child.name).is_some())
-        {
-            ready.push(node);
-        }
-        stack.extend(&node.children);
-    }
+    let mut ready: Vec<&Node<M>> = tree
+        .root
+        .nodes()
+        .filter(|node| {
+            !node.is_leaf()
+                && tree.settled(node)
+                && summarized(&node.name).is_none()
+                && node
+                    .children
+                    .iter()
+                    .all(|child| child.is_leaf() || summarized(&child.name).is_some())
+        })
+        .collect();
     ready.sort_by_key(|node| (node.span.len(), node.span.start));
     ready.into_iter().map(|node| node.name).collect()
 }
