@@ -2733,6 +2733,23 @@ const CLAIM_HASH: &str = "8d007a77d9c152e23ff64eb28971d739d56618c5e251b4de8fe902
 /// and real.
 const EVERY: &str = "Least(terms=(After(event=Arg(index=0, sort='entity'), anchor=Arg(index=1, sort='instant'), term=Shift(delta=Arg(index=2, sort='span'), term=Arg(index=3, sort='term')), pending=Flat(value=Arg(index=4, sort='unit')), needs=None), Offset(delta=Arg(index=5, sort='real'), term=Flat(value=0.5))))";
 
+/// Append the todo `id` with the spec `term` on day 2, as another program
+/// writes it: `add` refuses a `--term` that holds a call.
+fn append_todo(root: &Path, id: &str, term: &str) {
+    let store = prodrome_cli::open(root, Untrusted::none()).expect("opens");
+    let term = prodrome::fpl::parse_term(term).expect("a term");
+    for event in [
+        mk_created(id, noon(2), "ada", id, "").expect("an event"),
+        mk_spec_revised(id, noon(2), "ada", term, "").expect("an event"),
+    ] {
+        store
+            .append(prodrome::schema::both::Both::of(
+                prodrome::schema::side::Side::Left(event),
+            ))
+            .expect("writes");
+    }
+}
+
 /// A store with the todos `ids` and the words `not`, `or` and `claim`,
 /// defined by `ada` on day 1.
 fn store_with_words(ids: &[&str]) -> PathBuf {
@@ -3440,21 +3457,11 @@ fn a_call_too_deep_is_refused_and_shown_with_its_word() {
         format!("--call b100: nothing was written: {words}")
     );
     assert_eq!(objects(&root), before);
-    let store = prodrome_cli::open(&root, Untrusted::none()).expect("opens");
-    let call = prodrome::fpl::parse_term(&format!(
-        "Call(definition='{hash}', args=(Flat(value=0.5),))"
-    ))
-    .expect("a call");
-    for event in [
-        mk_created("deep", noon(2), "ada", "deep", "").expect("an event"),
-        mk_spec_revised("deep", noon(2), "ada", call, "").expect("an event"),
-    ] {
-        store
-            .append(prodrome::schema::both::Both::of(
-                prodrome::schema::side::Side::Left(event),
-            ))
-            .expect("writes");
-    }
+    append_todo(
+        &root,
+        "deep",
+        &format!("Call(definition='{hash}', args=(Flat(value=0.5),))"),
+    );
     let show = shown(&root, "deep", 3);
     assert_eq!(field(&show, "price"), format!("does not link: {words}"));
     assert_eq!(field(&show, "spec"), "b100(0.5)");
@@ -3791,6 +3798,32 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
     // The rule still names the report. Its line is gone from the tree.
     assert!(!after.contains("  report  report"), "{after}");
     assert_ne!(after.lines().nth(1), tree.lines().nth(1));
+}
+
+/// A group whose one member is a call that expands to a `Ref` is a group: `show`
+/// prints its rule, and the store is priced against it (SPEC §7.6).
+#[test]
+fn a_group_of_a_call_is_a_root() {
+    let root = store_of(&["a", "b"]);
+    let same = write(
+        &root,
+        &[
+            "define",
+            "same",
+            "Arg(index=0, sort='term')",
+            "--start-definitions",
+        ],
+        1,
+    );
+    append_todo(
+        &root,
+        "goal",
+        &format!("Mean(members=(Member(weight=1.0, term=Call(definition='{same}', args=(Ref(todo='a'),))),), p=-4.0)"),
+    );
+    assert_eq!(field(&shown(&root, "goal", 3), "rule"), "all of a");
+    let list = said(&root, &["list", "--at", &day(3)]);
+    let header = list.lines().next().expect("a header");
+    assert!(header.ends_with("priced against the root goal"), "{header}");
 }
 
 /// Law 207: where the store has one root, each row of `list --json` and of

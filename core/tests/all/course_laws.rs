@@ -258,14 +258,14 @@ enum Deadline {
     /// The deadline is at the plan or after it.
     Ahead,
     /// The todo has no deadline.
-    NoDeadline,
+    Never,
 }
 
 fn deadline_of(row: &Entry<Event>, now: Instant) -> Deadline {
     match deadline(row, now) {
         Some((end, _)) if end < now => Deadline::Missed,
         Some(_) => Deadline::Ahead,
-        None => Deadline::NoDeadline,
+        None => Deadline::Never,
     }
 }
 
@@ -349,7 +349,7 @@ fn the_generator_draws_revised_todos_that_are_missed() {
             .entry(deadline_of(row, drawn.probes[0]))
             .or_insert(0usize) += 1;
     }
-    for deadline in [Deadline::Missed, Deadline::Ahead, Deadline::NoDeadline] {
+    for deadline in [Deadline::Missed, Deadline::Ahead, Deadline::Never] {
         let count = counts.get(&deadline).copied().unwrap_or(0);
         assert!(count >= 40, "{deadline:?} occurs {count} times: {counts:?}");
     }
@@ -560,8 +560,10 @@ fn a_todo_revised_to_a_recur_recurs() {
     }
 }
 
-/// Law 277: a todo that reads a missed todo by a `Ref` is missed with it, and
-/// a todo that reads a `Recur` by a `Ref` is not.
+/// Law 277: a todo that reads a missed todo by a `Ref` is missed with it, also
+/// where a loop begins after the deadline. A todo that reads a `Recur` by a
+/// `Ref` is not missed, and neither is a todo with sub-todos, whose function is
+/// an `OffsetBy` over them.
 #[test]
 fn a_reference_has_the_deadline_of_the_term_it_reads() {
     let recurs = ok(fpl::mk_recur(
@@ -582,4 +584,10 @@ fn a_reference_has_the_deadline_of_the_term_it_reads() {
         Some(1.0)
     );
     assert_ne!(read(recurs).price(&alpha), Some(1.0));
+    assert_eq!(
+        read(until(decay(-1), 1, to("alpha"))).price(&alpha),
+        Some(1.0)
+    );
+    let over = ok(fpl::mk_offset_by(decay(-1), flat(0.4)));
+    assert_ne!(read(over).price(&alpha), Some(1.0));
 }
