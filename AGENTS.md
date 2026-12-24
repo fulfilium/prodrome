@@ -24,7 +24,9 @@ If you change the wasm or `flake.nix`, also run
 If your change alters what a program can observe (a value, a stored byte,
 or a result of `verify`), change `SPEC.md` in the same pull request. Add a
 law in SPEC section 9 with a property test that checks it, or add a vector
-in `conformance/`. Add an entry to `CHANGELOG.md`. Give a new law the number
+in `conformance/`. Add the entry to the changelog file of your pull request,
+`changelog.d/<branch>.md`, as `CONTRIBUTING.md` describes. Do not edit
+`CHANGELOG.md`: only a release changes it. Give a new law the number
 after the last law on `main`, and never change the number of a law that a
 release holds. `scripts/law_numbers.py` checks the numbers, and each "law N"
 in the repository.

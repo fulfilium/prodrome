@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 16 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 18 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -58,7 +58,7 @@ A program that links the library also reads these entries:
 | Any version that calls `History::moment` | 17 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
-`prodrome_wasm_exports`, also reads entry 13.
+`prodrome_wasm_exports`, also reads entries 13 and 18.
 
 The claim "the same text" for v0.12.0 comes from a run of both binaries on one
 generated store of three open todos and a done todo, where one open todo has a
@@ -805,6 +805,33 @@ A program that writes records can write a record with the items again instead.
 **What a program changes.** `History::moment(now, first, head)` of
 `prodrome-reading` is `History::moment(now, first)`. Remove the third
 argument.
+
+## 18. A page refuses a stranger's text that is not canonical
+
+**What changed.** A page that is opened on a stranger's texts takes an object
+only where the text is the canonical print, the one form that Prodrome writes.
+Before, it also took a text with one more space, a line break at the end or a
+comment, as an object under the hash of that text. One object could then have
+two names.
+
+**What an old store reads as now.** Each text that a release or a commit of
+`main` wrote is canonical, so a page reads it as before. A store reads its own
+files as before, and so do `prodrome` and `fromKeeper`. Only a text that
+another program or a person changed by hand reads differently, and only in
+`new Todos(texts)`, `new Declared(schema, texts)` and the other constructors
+for a stranger. There, `verify` reports it as `unparsed`, with the words "the
+text is not the canonical print of the object that it parses to". `excluded`
+names it with the objects that rest on it.
+
+**How to find such a text.** The Rust function `prodrome::store::verify_prints`
+reports each file of a store that is not canonical, with the kind
+`uncanonical`. No command changes the file, because its name is the hash of
+its text, and other objects can name it. If a page must show such a store,
+open it with `fromKeeper`.
+
+**What a program changes.** A program that sends what `since`, `append` or
+`sign` answered changes nothing. A program that adds a line break to a text
+before it sends it stops doing so.
 
 ## What did not break
 

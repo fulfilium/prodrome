@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::canonical::read_canonical;
 use prodrome_data::event::Hash;
-use prodrome_data::literal::codec::Literal;
-use prodrome_data::literal::{print_literal, ProdromeError};
+use prodrome_data::literal::codec::{Literal, Record};
+use prodrome_data::literal::{print_literal, ProdromeError, Table};
 
 /// The tips of a history and the count of its objects (SPEC §3, "The record
 /// of heads").
@@ -57,6 +57,10 @@ impl Heads {
     /// The text does not parse as a `Heads` call, or it is not the
     /// canonical print of the value that it parses to.
     pub fn parse(text: &str) -> Result<Heads, ProdromeError> {
-        read_canonical(text, "a record of heads is not in its canonical print")
+        read_canonical(
+            text,
+            &Table(&[Heads::CONSTRUCTOR]),
+            "a record of heads is not in its canonical print",
+        )
     }
 }

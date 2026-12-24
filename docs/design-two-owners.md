@@ -156,7 +156,7 @@ have ada's husk, so he passes over a tip that is a husk or that rests on one.
 He then learns nothing about the objects beneath it, and sends them again after
 each message.
 
-An exchange needs one form of message, with these values in it:
+A message holds these values:
 
 ```text
 { hold: [name, …], unsendable: [name, …], prints: [text, …] }
@@ -164,7 +164,10 @@ An exchange needs one form of message, with these values in it:
 
 `hold` lists the tips of the sendable part. `unsendable` lists the other names,
 and it is empty when the sender holds no husk. The receiver takes the two lists
-together as `theirs`.
+together as `theirs`. This is the form that a page can build from `since`, and
+that section 5 uses. The letter of stage 3 has a better form, which
+[`design-exchange.md`](design-exchange.md) describes: its report names the
+objects that both sides hold.
 
 One form is enough, because each message is a report, a request and an answer
 at once. A side sends a message when it opens, when it writes, and when a
@@ -174,6 +177,12 @@ holds the sendable part of the other, neither side has news, so the exchange
 ends: each object that a side could send is beneath a name that the other side
 listed. A side always reaches this state when the messages arrive, because its
 set only grows. Two sides with the same set and no husk are one case of it.
+
+The rule of "news" has a fault that stage 3 corrects. Let ada's answer to bo be
+lost. Bo sends his objects again. They are no news to ada, so she does not
+answer, and bo cannot learn that they arrived. In stage 3, a report says what
+both sides hold, and a side answers until the report of the other shows that it
+knows everything.
 
 A message comes from a stranger, and so do its two lists of names. The program
 reads the whole message once, where it opens it. A message in which `hold` or
@@ -659,7 +668,7 @@ each typed schema) take a JSON list of texts, and compute each name.
 So `since` changed what it answers for a history with a husk: in 0.14.0 it
 named the husk and what rests on it among the objects to send. `Dag::husks` and
 `Dag::above` give the unsendable part, and one function of the `dag` crate,
-`Dag::lack`, computes the three values, so that stage 3 can use it. `tips` did
+`Dag::lack`, computes the three values. The exchange of stage 3 uses it. `tips` did
 not change. For a history with no husk, `hold` is its `tips`.
 
 `fromKeeper` keeps its rows
@@ -740,34 +749,37 @@ A caller could expect a snapshot to shorten every list. Three cases differ:
   rests on both, and `hold` has one name again. If both wrote over the same
   set, they wrote the same text, which is one object.
 
-### Stage 3: a native replica takes what it can
+### Stage 3: two programs exchange a store
 
-We build this stage when a native program is one of the two sides. A call
-takes a set of texts into any `Replica`, takes the largest closed set, and
-answers what waits and why. The store on disk has a near form of it in
-`EventStore::admit`. The stage writes one function for both.
+This stage is done for Rust (SPEC laws 269 to 276).
+[`design-exchange.md`](design-exchange.md) is its design. A native program
+reads the texts of a stranger with `Dag::from_texts`, joins them with
+`Dag::grow`, which takes the largest closed set and keeps the objects that
+wait, and answers with `exchange::Peer`.
 
-The native side also answers a stranger with its sendable part, by the function
-of stage 1. `Since::Tips` stays as it is, for a replica that reads its own
-keeper and so takes husks (law 74).
+Two things of the first plan are not built:
 
-1. *Meaning.* The join with the largest closed set in `mine ∪ prints`.
-2. *Already there.* Law 40 defines that set, and `receive` takes a closed one.
-3. *Law.* The result does not depend on how the prints were divided or
-   ordered. For a closed set of prints it equals `receive`. The clauses of law
-   35 in `core/src/laws/synced.rs:113` are the test.
-4. *By construction.* The answer holds the objects that wait as names, so a
-   caller cannot take one for an object of the store.
-5. *What goes.* The part of `admit` that the general function replaces.
+- **One function for `Dag::grow` and `EventStore::admit`.** `admit` writes
+  files under a lock and takes a set whose parents are held. No program needed
+  the store on disk to keep objects that wait.
+- **The exchange in the page's module.** A page has `since`, and section 5 shows
+  the exchange over it. A `Peer` for a page needs the same functions as exports.
+
+`Since::Tips` stays as it is, for a replica that reads its own keeper and so
+takes husks (law 74).
 
 ### What we do not build
 
-- **A type for the message.** It would hold three lists that a program builds in
-  one line and that the library never looks at.
 - **A policy for two owners**, or an object that names owners (section 2).
-- **A session, a position or a list of peers in the library.** `theirs` is one
-  value that the program keeps. If the program loses it, it starts from an
-  empty list and sends everything once.
+- **A session, a position or a list of peers in the library.** What the other
+  side said is one value, a `Peer`, that the program keeps. If the program
+  loses it, it starts from an empty one and sends everything once.
+
+An earlier version of this section also left out a type for the message,
+because the library would never look at its lists. An application then wrote
+the exchange by hand and showed that the library must look at them: whether a
+side owes an answer follows from the report, and a report needs its writer's
+signature where a third program can write to the transport.
 
 ### What stays outside the library
 

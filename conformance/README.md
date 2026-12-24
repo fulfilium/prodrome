@@ -11,7 +11,7 @@ by hand, and the edit follows these rules:
 1. Change only the rows whose meaning changes. A diff of a vector file
    shows no other byte.
 2. Give the reason for each changed row in the description of the pull
-   request, and in the `CHANGELOG.md` entry of the change. If a change moves
+   request, and in the changelog entry of the change (`CONTRIBUTING.md`). If a change moves
    many values, list them in a table, as the entry for the loops change does.
 3. Change the law in `SPEC.md` in the same pull request, and name the test
    that reads the file.

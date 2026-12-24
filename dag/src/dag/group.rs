@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::canonical::read_canonical;
 use prodrome_data::event::Hash;
-use prodrome_data::literal::codec::Literal;
-use prodrome_data::literal::{print_literal, ProdromeError};
+use prodrome_data::literal::codec::{Literal, Record};
+use prodrome_data::literal::{print_literal, ProdromeError, Table};
 
 /// The names of two or more objects that a writer made as one act.
 ///
@@ -72,7 +72,11 @@ impl Group {
         }
         let text = std::str::from_utf8(bytes)
             .map_err(|_| ProdromeError::invalid("the record of a group is not text"))?;
-        read_canonical(text, "the record of a group is not in its canonical print")
+        read_canonical(
+            text,
+            &Table(&[Group::CONSTRUCTOR]),
+            "the record of a group is not in its canonical print",
+        )
     }
 }
 

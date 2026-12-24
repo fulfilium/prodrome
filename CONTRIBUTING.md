@@ -33,8 +33,8 @@ $ PRODROME_MAX_CASES=32 scripts/check.sh
 
 The script has two parts, `scripts/check.sh lint` and
 `scripts/check.sh test`, which the CI runs as two checks. The part `lint`
-runs fmt, the checks of document paths, law numbers and crate edges,
-clippy, the docs with warnings denied, and the doctests. The part `test`
+runs fmt, the checks of document paths, law numbers, crate edges and the
+changelog, clippy, the docs with warnings denied, and the doctests. The part `test`
 runs every other test. The script enters `nix develop` when you are not in it.
 
 The variable `PRODROME_MAX_CASES=32` limits each property test to 32
@@ -99,8 +99,8 @@ these things in the same pull request:
 2. Add a law in SPEC section 9 and a property test that checks it, or add a
    vector in `conformance/`. The test shows that the code follows the new
    text.
-3. Add an entry to [`CHANGELOG.md`](CHANGELOG.md). If the change affects the
-   stored format, say so.
+3. Add an entry to the changelog file of your pull request, as the next
+   section describes. If the change affects the stored format, say so.
 
 If your change is breaking, add an entry to [`docs/UPGRADING.md`](docs/UPGRADING.md)
 in the same pull request. `AGENTS.md` describes what the entry holds.
@@ -108,6 +108,40 @@ in the same pull request. `AGENTS.md` describes what the entry holds.
 Do not change the fields of a stored constructor that a release contains.
 Stores that exist today contain those bytes, and the name of each object is
 the hash of its bytes. To store new data, add a new constructor.
+
+## Write changelog entries in your own file
+
+Do not edit [`CHANGELOG.md`](CHANGELOG.md). Each pull request writes its
+entries in a file of its own, `changelog.d/<branch>.md`, with each `/` of
+the branch name written as `-`. For the branch `ada/walks`, replace `<branch>` with
+`ada-walks`. Two pull requests then never change the same
+lines.
+
+The file holds what would stand under `## [Unreleased]`: the `###` headings
+and their entries.
+
+```markdown
+### Added: a walk over a digest
+
+- **`Node::nodes` walks a digest's tree.** It visits a node before its
+  children.
+```
+
+Only a release changes `CHANGELOG.md`, and a release is a change that
+deletes files of `changelog.d/`. `scripts/check.sh lint` fails when another
+change edits `CHANGELOG.md`, and it says what to do.
+
+To make a release, cut a branch from `main` and run this command with the
+new version:
+
+```console
+$ python3 scripts/changelog.py release 1.2.3
+```
+
+The command writes the heading of the version with today's date. Under it, it
+puts the text under `## [Unreleased]` and then each file of `changelog.d/`,
+in the order of their merge into `main`. It deletes the files. Commit the
+changes to `CHANGELOG.md` and the deleted files in one commit.
 
 ## Roadmap items arrive by pull request
 
