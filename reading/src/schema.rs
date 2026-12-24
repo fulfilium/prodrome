@@ -14,9 +14,9 @@ use prodrome_term::term::Term;
 /// schema's registers"; law 34). This `Least` is not a register's join, and
 /// it is not FPL's `Conj`, which aggregates different entities.
 pub trait Price: Schema {
-    /// The term of each candidate of the reading, and none for a candidate
-    /// that prices nothing. An empty vector means that the entity has no
-    /// price.
+    /// The term of each candidate of the reading. A candidate that prices
+    /// nothing gives no term or `Absent`, the identity of `Least`. An empty
+    /// vector means that the entity has no price.
     ///
     /// # Errors
     ///
@@ -30,10 +30,9 @@ pub trait History: Price {
     /// The term of each candidate at one moment of the history.
     ///
     /// `now` is the reading at the moment. A register that is not written
-    /// yet reads as `first`, its first write. `head` is the price before the
-    /// first moment, for a candidate that prices nothing at the moment.
-    /// An implementation must keep `moment(r, &Default::default(), None)`
-    /// equal to `Price::terms(r)`.
+    /// yet reads as `first`, its first write. An empty vector prices the
+    /// moment as `Absent`. An implementation must keep
+    /// `moment(r, &Default::default())` equal to `Price::terms(r)`.
     ///
     /// # Errors
     ///
@@ -41,7 +40,6 @@ pub trait History: Price {
     fn moment(
         now: &Self::Registers<'_>,
         first: &Self::Registers<'_>,
-        head: Option<&Term>,
     ) -> Result<Vec<Term>, FplError>;
 }
 

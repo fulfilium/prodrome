@@ -1716,7 +1716,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    no other write to their register precedes; at every moment a spec, a
    checklist length or the bound state changed there is a `Piece(at, term)`:
    a flat 1.0 while resolved, else `checklist(spec in force, items in
-   force)`; assembled by `mk_piecewise`. "Spec" and "items" are the
+   force)`, or `Absent` where that is no term; assembled by `mk_piecewise`. "Spec" and "items" are the
    payload's two readings (§4) and the whole of what a record contributes. A
    `Tended` puts no piece: it is care and not a transition, and the terms
    that read tendings read them from the environment (§7.3), so no stored
@@ -3909,7 +3909,10 @@ through the entry; its law 6 is law 22.
     one priced candidate is the price written as it, and otherwise the
     price's value at every instant is the least of the candidates' values,
     `∅` the top: below each, and attained. A todo's moment with nothing
-    first written and no head is its reading's terms.
+    first written is its reading's terms. A todo's function, where it has
+    one, reads at the instant `flatten` folds at as the price of the reading
+    there, and as `∅` where the reading has none.
+    `fold_laws.rs::the_entry_is_the_composition_of_the_folds_it_names`,
     `schema_laws.rs::a_todo_conflict_prices_as_the_least_of_its_candidates`,
     `schema_laws.rs::a_review_conflict_prices_as_the_least_of_its_candidates`,
     `declared_links.rs::a_declared_conflict_prices_as_the_least_of_its_candidates`.
@@ -6754,6 +6757,7 @@ change to the wanted order.
     after the deadline, the level with a todo that is done once done is the
     level now.
     `goal_work.rs::law_267_a_missed_todo_reads_as_done_at_its_deadline`.
+
 268. **A plan reads the link of a todo at every instant.** Take an open todo
     that links or is on a loop at the instant of the plan. At each instant, its
     course (§7.6) reads what the standing of the todo reads there (§7.2): the

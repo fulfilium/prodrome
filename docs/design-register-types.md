@@ -146,10 +146,10 @@ What only the todo has is in traits only the schemas that have it
 implement, none of them required of a `Price` (§5):
 
 - `History: Price`, a price that changes with the entity's history:
-  `moment(now, first, head)`, the terms of one moment, a register unwritten
-  yet read as first written and a world that prices nothing priced as the
-  head. `fold::flatten` makes each moment a piece of SPEC §6.4's function, and a
-  moment with nothing first written and no head is the reading's `terms`.
+  `moment(now, first)`, the terms of one moment, a register unwritten yet
+  read as first written and a world that states no demand priced `∅`.
+  `fold::flatten` makes each moment a piece of SPEC §6.4's function, and a
+  moment with nothing first written is the reading's `terms`.
 - `Bind`, what FPL's `Ref`s read of an entity in this store
   (`fold::env`), its key a string. A `Ref` to an entity in ANOTHER store is
   a host's environment, passed in, never a method of a schema.

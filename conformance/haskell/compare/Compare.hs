@@ -4,7 +4,6 @@ module Compare (Prodrome, against, Difference (..), seeds) where
 
 import qualified Data.ByteString as B
 import Control.Exception (finally)
-import Data.Foldable (toList)
 import Data.List (nub, sort)
 import qualified Data.Map as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
@@ -18,7 +17,7 @@ import System.Process
 import Body (limitByDefault)
 import Definition (definitions)
 import Env
-import Event (About (..), Authored (..), Completed (..), about)
+import Event (Completed (..), about)
 import Explain (isoText)
 import Fold
 import qualified Form
@@ -32,9 +31,8 @@ import Object
 import Plan (Objective (tree), level)
 import Standing
 import qualified Store
-import Term (Decay (..), Least (..), Piece (..), Piecewise (..), Tree (Term), absent)
+import Term (Decay (..), Tree (Term))
 import Todo (effectsOf, todos)
-import Union (pattern Is)
 import Verify (Finding (..), verify)
 import qualified Verify
 import Vector
@@ -50,7 +48,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(1, 4674), (9, 139194)]
+seeds = [(9, 139194)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -93,20 +91,13 @@ against prodrome directory s = do
     -- The entries of DIFFERENCES.md: the answers that each one changes, and
     -- whether the store holds its case.
     known =
-      [ (1, ["spec", "shown", "value", "waits", "price", "level", "rows"], any emptied rows)
-      , (9, ["price", "level"], any (missable . node) rows) ]
+      [ (9, ["price", "level"], any (missable . node) rows) ]
     -- Whether the link of a todo is a decay that ended, over the whole of time,
     -- where the function of the todo is no decay as it is stored.
     missable n = isNothing (endOf (functionOf stores n)) && case link stores n of
       [(_, Link.Closed t)] -> any (<= asked s) (endOf t)
       _ -> False
     endOf t = case t of Term (Decay { endDate = ends }) -> Just ends; _ -> Nothing
-    emptied e = or [True | Say _ (Writes _ (About { todo = x, payload = Is Authored { subtodos = Form.OrEmpty (_ : _) } })) <- acts s, x == snd (node e)]
-      && absent `elem` parts (function e)
-    parts t = t : case t of
-      Term (Piecewise h ps) -> concatMap parts (h : [p.term | p <- toList ps])
-      Term (Least ts) -> concatMap parts ts
-      _ -> []
     plan = goals limitByDefault M.empty dag m
     -- The command line prices each todo against the root of the prodrome whose
     -- genesis has the least name (SPEC §7.6).

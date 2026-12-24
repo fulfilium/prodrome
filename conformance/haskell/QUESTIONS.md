@@ -11,9 +11,6 @@ run for the comparison after the choice was made.
 16. **The checklist.** The text gives a `Conj` over the items and not its
     exponent. It does not say whether items that are done count. The vectors show
     the exponent -4 and count every item.
-17. **A record that takes the checklist away.** On a todo without a spec, the
-    piece could be `Absent`, or there could be no piece. This program takes
-    `Absent` (`DIFFERENCES.md`, entry 1).
 
 ## Section 7, terms
 
