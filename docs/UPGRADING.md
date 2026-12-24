@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 19 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 20 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -57,6 +57,7 @@ A program that links the library also reads these entries:
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
+| A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entries 13 and 18.
@@ -847,6 +848,29 @@ by hand for such a record does not compile: the impl conflicts with the
 derived one (error `E0119`). Delete the hand-written impl. A program that wrote
 the constructor table, the printer and the reader of an enum by hand, because
 a variant could not hold the record, can derive `Literal` for the enum.
+
+## 20. `Peer::hear` returns nothing
+
+**What changed.** `exchange::Peer::hear` returned the names that no earlier
+report stated, and it returns nothing. `Peer::names` borrows every name that
+`Peer` holds: the names given to `Peer::new` or `extend`, and the names of
+the reports that it heard. No release holds `Peer`.
+
+**What an old store reads as.** No stored byte, reading or verb changes, so no
+store needs a move. The names that a program stored are names that
+`Peer::new` takes.
+
+**What a program changes.** A program that used the value of `hear` does not
+compile. After `hear`, take the names that its storage does not hold, and
+write them:
+
+```rust
+peer.hear(report);
+let unwritten = peer.names().difference(&stored);
+```
+
+A program that kept a copy of the names beside the `Peer`, only to know what
+it had not written, can ask its storage and drop the copy.
 
 ## What did not break
 
