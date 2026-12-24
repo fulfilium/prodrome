@@ -9,7 +9,7 @@ executable prodrome-questions
   other-modules: Answers @modules of src@
   build-depends:
     base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
-    filepath, text
+    filepath, generics-sop, recursion-schemes, sop-core, text
 
 executable todos.wasm
   import: shared
@@ -18,7 +18,8 @@ executable todos.wasm
   other-modules: Answers @modules of src@
   build-depends:
     base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
-    filepath, text, ghc-experimental
+    filepath, generics-sop, recursion-schemes, sop-core, text,
+    ghc-experimental
   ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
 
 executable questions.wasm
@@ -28,7 +29,8 @@ executable questions.wasm
   other-modules: Answers Todos @modules of src@
   build-depends:
     base, bytestring, containers, cryptohash-sha256, cryptohash-sha512,
-    filepath, text, ghc-experimental
+    filepath, generics-sop, recursion-schemes, sop-core, text,
+    ghc-experimental
   ghc-options: -no-hs-main -optl-mexec-model=reactor -optl-Wl,--export=hs_init
 
 executable empty.wasm
