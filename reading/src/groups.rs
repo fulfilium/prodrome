@@ -43,7 +43,7 @@ mod moves;
 mod set;
 
 pub use moves::Moves;
-pub use set::Groups;
+pub use set::{group_in, Groups};
 
 /// A todo of a set of stores: the prodrome that holds it, a genesis or the
 /// legacy chain, and its id.

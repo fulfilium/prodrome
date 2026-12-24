@@ -7,8 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::event::{Effects, TodoId};
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
-use prodrome::group::Group;
-use prodrome::groups::{in_force, located, Located, Moved, Plan, Root, Shape};
+use prodrome::groups::{group_in, in_force, located, Located, Moved, Plan, Root, Shape};
 use prodrome::literal::codec::Literal;
 use prodrome::literal::print_literal;
 use prodrome::names::{Named, Reads};
@@ -549,8 +548,12 @@ pub fn show(
     field(
         &mut out,
         "rule",
-        Group::of_term(in_force(entry.spec(), instant_of(reading.rows.at())))
-            .map_or(String::new(), |group| group.rule()),
+        group_in(
+            reading.rows.stores(),
+            &reading.home(),
+            in_force(entry.spec(), instant_of(reading.rows.at())),
+        )
+        .map_or(String::new(), |group| group.rule()),
     );
     field(&mut out, "effects", lines(effects_written(entry)));
     field(
