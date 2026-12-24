@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 21 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 22 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -954,6 +954,35 @@ If it can no longer be done, drop it with `prodrome drop`.
 **What a program changes.** No public call changes. A program that prints a plan
 prints the new prices. A program that looks for the members of a group in the
 stored spec can call `prodrome::groups::group_in`, which reads the expanded one.
+
+## 22. A next change off the exact fragment is exact
+
+`observe::next_change` names the instant at which a term's observed value next
+changes (`SPEC.md` §7). A term is off the *exact fragment* when its value is
+not a line between its breakpoints, as for a window, or a `Mean` with a
+member whose value moves. For such a term an earlier build answered a bound: an instant with
+`exact` false, which could be long before the change. For a `Mean` with a
+member that has no value, the bound was one microsecond after `now`.
+
+This build answers the instant of the change, with `exact` true. `exact` is
+false only where no change comes before the instant, and the search stopped
+there: a thousand years ahead, at the horizon of
+`observe::next_change_before`, or where the term costs too much to search.
+No store changes, and no price changes. The verbs of the command line print
+no next change.
+
+**What a program changes.** No call changes its form. `next_change`, its
+`before` and `linked_` forms, and the wasm exports `next_change` and
+`next_changes` can answer a later instant and another `exact`. A program that
+waits for the instant and then reads again stays correct. A program that
+reads `exact` false as "this term is off the exact fragment" reads it wrong. A
+Rust program that needs that fact calls `observe::observed`, which answers
+`None` for such a term. The wasm exports have no call that answers it.
+
+One answer can also be an earlier instant. Where a binding of an outcome falls
+between two microseconds, an earlier build could answer a later change, or
+never, and this build answers the change at the microsecond before the
+binding.
 
 ## What did not break
 

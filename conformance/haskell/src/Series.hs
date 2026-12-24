@@ -145,7 +145,8 @@ observe :: Observation -> Value -> Maybe Integer
 observe (Observation n how) = fmap (step . (* fromInteger n))
   where step = case how of { Down -> floor; Nearest -> floor . (+ 0.5); Up -> ceiling }
 
--- | Off the exact fragment the SPEC asks for a bound and not for one answer.
+-- | Off the exact fragment the SPEC allows a bound, so this implementation
+-- names no instant there.
 data NextChange = ChangesAt Time | Never | Bounded
   deriving (Eq, Show)
 

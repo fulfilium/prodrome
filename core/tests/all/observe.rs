@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 
 use crate::common::horizon::a_cut;
 use crate::common::terms::{
-    a_closed_leaf, an_env, an_exact_term, grown_to, hours, moment, ok, Kinds, EVENTS,
+    a_closed_leaf, an_env, an_exact_term, grown_to, hours, members_of, moment, ok, Kinds, EVENTS,
 };
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Instant, Outcome};
@@ -199,7 +199,8 @@ proptest! {
     /// The observed schedule MEANS the observed value: on the exact fragment
     /// it reads as `observation ∘ ⟦term⟧` at every instant from `now`, at
     /// each of its knots and the microsecond before, and its `next_change`
-    /// is `next_change`; off it there is none.
+    /// is `next_change`; off it there is none, and an exact answer of
+    /// `next_change` is a step all the same (law 38).
     #[test]
     fn the_observed_schedule_is_the_observed_value(
         term in a_sampled_term(),
@@ -210,10 +211,13 @@ proptest! {
         let term = closed(&term);
         let env = Env::new();
         let Some(schedule) = observed(&term, now, &env, observation) else {
-            // Off the fragment the answer is a bound, exact only where an
-            // enclosure proves "never".
             let next = next_change(&term, now, &env, observation);
-            prop_assert!(!next.exact || next.at.is_none());
+            if let (true, Some(at)) = (next.exact, next.at) {
+                let here = seen(&term, now, &env, observation);
+                prop_assert_ne!(seen(&term, at, &env, observation), here);
+                let before = at - Duration::microseconds(1);
+                prop_assert_eq!(seen(&term, before, &env, observation), here);
+            }
             return Ok(());
         };
         prop_assert_eq!(
@@ -246,6 +250,28 @@ proptest! {
         let until = next.at.unwrap_or(now + horizon());
         let inside = now + (until - now) * k / 16;
         prop_assert_eq!(next_change(&term, inside, &Env::new(), observation).at, next.at);
+    }
+
+    /// Law 38: a member with no value is no member of a mean, so it changes
+    /// no answer, on the exact fragment or off it.
+    #[test]
+    fn a_member_with_no_value_changes_no_next_change(
+        members in prop::collection::vec(
+            (0.25f64..4.0, grown_to(a_closed_leaf(), 2, 8, Kinds::NoWithin)),
+            1..4,
+        ),
+        p in prop::sample::select(vec![-8.0, -4.0, -1.0, 0.0]),
+        env in an_env(),
+        now in an_instant(),
+        observation in an_observation(),
+    ) {
+        let next = |members: &[(f64, Term)]| {
+            let mean = closed(&ok(fpl::mk_mean(members_of(members.to_vec()), p)));
+            next_change(&mean, now, &env, observation)
+        };
+        let mut and_absent = members.clone();
+        and_absent.push((1.0, fpl::mk_absent()));
+        prop_assert_eq!(next(&and_absent), next(&members));
     }
 }
 
@@ -555,9 +581,8 @@ fn a_schedule_steps_at_its_knots_and_a_coarse_view_steps_less() {
     assert!(fine < coarse, "{fine:?} vs {coarse:?}");
 }
 
-/// A lookup of history is conservative, and as sharp as its parts: an `After`
-/// whose two readings are flat changes where its binding comes into force,
-/// and never where none is held.
+/// An `After` whose two readings are flat changes where its binding comes
+/// into force, and never where none is held.
 #[test]
 fn an_after_changes_where_its_binding_comes_into_force() {
     let after = ok(fpl::mk_after(
@@ -582,13 +607,68 @@ fn an_after_changes_where_its_binding_comes_into_force() {
         next_change(&term, moment(0), &env, Observation::PERCENT),
         NextChange {
             at: Some(moment(50)),
-            exact: false
+            exact: true
         }
     );
 }
 
-/// A sampled composite of parts that move together is enclosed exactly by
-/// its parts' ends, so its conservative answer is its step.
+/// A binding between two microseconds: the microsecond before it still reads
+/// the pending term, and the search reads it.
+#[test]
+fn a_binding_between_two_microseconds_hides_no_change() {
+    let after = ok(fpl::mk_after(
+        "alpha".into(),
+        moment(0),
+        ok(fpl::mk_flat(0.5)),
+        ok(fpl::mk_piecewise(
+            ok(fpl::mk_flat(0.5)),
+            vec![(moment(50), ok(fpl::mk_flat(0.2)))],
+        )),
+        None,
+    ));
+    let mut env = Env::new();
+    env.bind(
+        "alpha",
+        Outcome::Completed(moment(50) + Duration::nanoseconds(500)),
+    );
+    assert_eq!(
+        next_change(&closed(&after), moment(0), &env, Observation::PERCENT),
+        NextChange {
+            at: Some(moment(50)),
+            exact: true
+        }
+    );
+}
+
+/// Law 200, where the search stops for its work just past the horizon: the
+/// bound is the horizon, and never later.
+#[test]
+fn a_bound_is_never_past_the_horizon() {
+    let falling = ok(fpl::mk_decay(
+        0.9,
+        0.1,
+        moment(100),
+        Duration::hours(10),
+        None,
+    ));
+    let mut members = vec![(1.0, ok(fpl::mk_flat(0.5))); 199];
+    members.push((1.0, falling));
+    let mean = ok(fpl::mk_mean(members_of(members), -4.0));
+    let term = closed(&ok(fpl::mk_within(Duration::hours(3), -4.0, mean)));
+    let now = moment(97);
+    for us in 1..=20 {
+        let before = now + Duration::microseconds(us);
+        let env = Env::new();
+        let next = next_change_before(&term, now, &env, Observation::PERCENT, Some(before));
+        assert!(
+            next.at.is_none_or(|at| at <= before),
+            "{next:?} past {us}µs"
+        );
+    }
+}
+
+/// A composite of parts that move together is enclosed exactly by its parts'
+/// ends, so the search passes it in few stretches and answers its step.
 #[test]
 fn a_conjunction_of_falling_parts_answers_its_step() {
     let falling = |end| {
@@ -600,13 +680,40 @@ fn a_conjunction_of_falling_parts_answers_its_step() {
             None,
         ))
     };
-    let term = closed(&ok(fpl::mk_conj(vec![falling(100), falling(150)], -4.0)));
+    answers_its_steps(&closed(&ok(fpl::mk_conj(
+        vec![falling(100), falling(150)],
+        -4.0,
+    ))));
+}
+
+/// A member with no value does not make the answer early: the next change
+/// of a mean with an empty member is its next step.
+#[test]
+fn a_mean_with_an_absent_member_answers_its_step() {
+    let falling = ok(fpl::mk_decay(
+        0.9,
+        0.1,
+        moment(150),
+        Duration::hours(100),
+        None,
+    ));
+    let flat = ok(fpl::mk_flat(0.66));
+    let members = [flat, fpl::mk_absent(), falling].map(|term| (1.0, term));
+    answers_its_steps(&closed(&ok(fpl::mk_mean(
+        members_of(members.to_vec()),
+        -4.0,
+    ))));
+}
+
+/// From each of three instants, `next_change` is exact and names the first
+/// microsecond at which the observed value differs.
+fn answers_its_steps(term: &Closed) {
     let env = Env::new();
-    for now in [moment(10), moment(60), moment(120)] {
-        let next = next_change(&term, now, &env, Observation::PERCENT);
-        assert!(!next.exact);
+    for now in [moment(60), moment(80), moment(120)] {
+        let next = next_change(term, now, &env, Observation::PERCENT);
+        assert!(next.exact);
         let at = next.at.expect("a falling term changes");
-        let seen = |at| seen(&term, at, &env, Observation::PERCENT);
+        let seen = |at| seen(term, at, &env, Observation::PERCENT);
         assert_ne!(seen(at), seen(now), "a step at {at}");
         assert_eq!(seen(at - Duration::microseconds(1)), seen(now));
     }
