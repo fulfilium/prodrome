@@ -174,7 +174,7 @@ pub fn next_change(term: &Closed, now: Instant, env: &Env, observation: Observat
 ///
 /// - If `plain` is before `before`, the answer is `plain`.
 /// - Otherwise the answer is not before `before` and not after `plain`. Off
-///   the exact fragment the search looks no further than `before`: the answer
+///   the exact fragment the search answers nothing past `before`: the answer
 ///   is exact where the change is at `before`, and otherwise `before` as a
 ///   bound that is not exact. On the exact fragment the answer is `plain`,
 ///   because the step function costs little to build.
@@ -371,8 +371,9 @@ pub fn linked_observed(
 /// looks: 2⁵⁵ µs is about 1142 years.
 const HORIZON: u32 = 55;
 
-/// How many terms the search reads, in the enclosures of stretches and in the
-/// evaluator at single microseconds, before it answers a bound.
+/// The least work that a search may do before it answers a bound. The work is
+/// the number of terms that it reads, in the enclosures of stretches and in
+/// the evaluator at single microseconds.
 /// Parts that move against each other and cancel at the edge of a step can
 /// keep every enclosure wider than the step, down to one microsecond.
 const WORK: usize = 1 << 16;
@@ -383,8 +384,9 @@ const WORK: usize = 1 << 16;
 /// cost of nested windows adds where it would multiply.
 const SAMPLED: usize = 64;
 
-/// The stretches that a search of any term may enclose: enough to halve the
-/// horizon to one microsecond, so that every bound is after `now`.
+/// A term with many terms under it may do more work than [`WORK`]: this many
+/// enclosures of all of it. That is enough to halve the horizon to one
+/// microsecond, so that every bound is after `now`.
 const STRETCHES: usize = 2 * HORIZON as usize;
 
 /// The answer off the exact fragment, for a term that [`onward`] cut at
@@ -395,8 +397,8 @@ const STRETCHES: usize = 2 * HORIZON as usize;
 /// another value is the change, and the answer is exact.
 ///
 /// A bound is answered in two cases. No change comes before `before` or the
-/// horizon: the bound is that instant. Or the search has read
-/// [`WORK`] terms: the bound is the end of what it passed.
+/// horizon: the bound is that instant. Or the search has done all of its work
+/// ([`WORK`], [`STRETCHES`]): the bound is the end of what it passed.
 ///
 /// The stretches do not depend on `before`, which only ends the walk, so a
 /// search with a horizon is the first part of the search without one.
@@ -443,10 +445,7 @@ fn searched(
     let mut passed = 0i64;
     let mut width = 1i64 << HORIZON;
     let mut work = WORK.max(STRETCHES * enclosed.terms);
-    while work > 0 {
-        if passed > limit {
-            return bound(end);
-        }
+    while work > 0 && passed <= limit {
         width = width.min(1 << passed.trailing_zeros().min(HORIZON));
         let last = (passed + width - 1).min(farthest);
         if width == 1 {
@@ -467,7 +466,7 @@ fn searched(
         passed += width;
         width = 1 << HORIZON;
     }
-    bound(at(passed))
+    bound(if passed > limit { end } else { at(passed) })
 }
 
 /// A stretch of time, `[from, to]`, for ever where `to` is `None`.
@@ -517,7 +516,7 @@ impl Span {
             (
                 Some(Span {
                     from: self.from,
-                    to: Some(retreat(at, Duration::microseconds(1))),
+                    to: Some(retreat(at, Duration::nanoseconds(1))),
                 }),
                 Some(Span { from: at, ..self }),
             )
@@ -617,7 +616,8 @@ struct Enclosed<'t> {
     term: &'t Closed,
     breaks: Breaks,
     /// How many terms the evaluator reads at one instant: each child once, and
-    /// the child of a `Within` once at each sample.
+    /// the child of a `Within` once at each sample. A term on the exact
+    /// fragment counts as one.
     samples: usize,
     /// How many terms one enclosure reads: as many, but the child of a
     /// `Within` once where it holds more than [`SAMPLED`].
@@ -801,8 +801,9 @@ fn after_range(event: &str, term: &Read<'_>, pending: &Read<'_>, span: Span, env
 /// The stretches of one cycle `span` folds onto: all of it, one stretch of
 /// it, or two where the span wraps.
 fn cycle(period: Delta, anchor: Instant, span: Span) -> Vec<Span> {
-    let one = Duration::microseconds(1);
-    let last = retreat(advance(anchor, period), one);
+    // The last instant of the cycle, to the nanosecond: a reading can fall
+    // between two microseconds.
+    let last = retreat(advance(anchor, period), Duration::nanoseconds(1));
     let stretch = |from, to| Span { from, to: Some(to) };
     match span.to {
         Some(to) if to - span.from < period => {

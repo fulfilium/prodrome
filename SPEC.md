@@ -4060,7 +4060,8 @@ and observations.
     `observe.rs::the_answer_is_never_later_than_a_sampled_change`,
     `observe.rs::every_instant_of_a_step_answers_its_end`,
     `observe.rs::a_mean_with_an_absent_member_answers_its_step`,
-    `observe.rs::a_member_with_no_value_changes_no_next_change`.
+    `observe.rs::a_member_with_no_value_changes_no_next_change`,
+    `observe.rs::a_binding_between_two_microseconds_hides_no_change`.
 
 Law 39 is the design's law 10: nests of histories, over generated nests of
 two and three levels.
@@ -6359,6 +6360,7 @@ before, at and after the answer without a horizon.
     `held.sooner(plain)`, including the `exact` flag where `plain` is at
     `before`. With no horizon the answer is `plain`.
     `observe.rs::a_horizon_keeps_what_sooner_keeps`,
+    `observe.rs::a_bound_is_never_past_the_horizon`,
     `link_laws.rs::a_horizon_of_a_link_keeps_what_sooner_keeps`.
 
 Law 201 is law 44 for an object that the remote refused, over generated

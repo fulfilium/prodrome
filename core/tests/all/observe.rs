@@ -612,6 +612,61 @@ fn an_after_changes_where_its_binding_comes_into_force() {
     );
 }
 
+/// A binding between two microseconds: the microsecond before it still reads
+/// the pending term, and the search reads it.
+#[test]
+fn a_binding_between_two_microseconds_hides_no_change() {
+    let after = ok(fpl::mk_after(
+        "alpha".into(),
+        moment(0),
+        ok(fpl::mk_flat(0.5)),
+        ok(fpl::mk_piecewise(
+            ok(fpl::mk_flat(0.5)),
+            vec![(moment(50), ok(fpl::mk_flat(0.2)))],
+        )),
+        None,
+    ));
+    let mut env = Env::new();
+    env.bind(
+        "alpha",
+        Outcome::Completed(moment(50) + Duration::nanoseconds(500)),
+    );
+    assert_eq!(
+        next_change(&closed(&after), moment(0), &env, Observation::PERCENT),
+        NextChange {
+            at: Some(moment(50)),
+            exact: true
+        }
+    );
+}
+
+/// Law 200, where the search stops for its work just past the horizon: the
+/// bound is the horizon, and never later.
+#[test]
+fn a_bound_is_never_past_the_horizon() {
+    let falling = ok(fpl::mk_decay(
+        0.9,
+        0.1,
+        moment(100),
+        Duration::hours(10),
+        None,
+    ));
+    let mut members = vec![(1.0, ok(fpl::mk_flat(0.5))); 199];
+    members.push((1.0, falling));
+    let mean = ok(fpl::mk_mean(members_of(members), -4.0));
+    let term = closed(&ok(fpl::mk_within(Duration::hours(3), -4.0, mean)));
+    let now = moment(97);
+    for us in 1..=20 {
+        let before = now + Duration::microseconds(us);
+        let env = Env::new();
+        let next = next_change_before(&term, now, &env, Observation::PERCENT, Some(before));
+        assert!(
+            next.at.is_none_or(|at| at <= before),
+            "{next:?} past {us}µs"
+        );
+    }
+}
+
 /// A composite of parts that move together is enclosed exactly by its parts'
 /// ends, so the search passes it in few stretches and answers its step.
 #[test]

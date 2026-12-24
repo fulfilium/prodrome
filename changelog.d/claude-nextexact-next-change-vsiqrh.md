@@ -11,3 +11,9 @@
   laws 38 and 200). See `docs/UPGRADING.md`, entry 22.
 - **Limit: a window over a window, or over a large group, can still answer a
   bound just after `now`,** as before.
+
+### Fixed: a change before a binding between two microseconds
+
+- **`next_change` reads the microsecond before such a binding.** An earlier
+  build left it out of its search, and could answer "never" where the observed
+  value changes there.

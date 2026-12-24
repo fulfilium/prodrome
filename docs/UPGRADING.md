@@ -959,8 +959,8 @@ stored spec can call `prodrome::groups::group_in`, which reads the expanded one.
 
 `observe::next_change` names the instant at which a term's observed value next
 changes (`SPEC.md` §7). A term is off the *exact fragment* when its value is
-not a line between its breakpoints, as for a `Mean` with an exponent or a
-window. For such a term an earlier build answered a bound: an instant with
+not a line between its breakpoints, as for a window, or a `Mean` with a
+member whose value moves. For such a term an earlier build answered a bound: an instant with
 `exact` false, which could be long before the change. For a `Mean` with a
 member that has no value, the bound was one microsecond after `now`.
 
@@ -975,8 +975,14 @@ no next change.
 `before` and `linked_` forms, and the wasm exports `next_change` and
 `next_changes` can answer a later instant and another `exact`. A program that
 waits for the instant and then reads again stays correct. A program that
-reads `exact` false as "this term is off the exact fragment" reads it wrong.
-Call `observe::observed`, which answers `None` for such a term.
+reads `exact` false as "this term is off the exact fragment" reads it wrong. A
+Rust program that needs that fact calls `observe::observed`, which answers
+`None` for such a term. The wasm exports have no call that answers it.
+
+One answer can also be an earlier instant. Where a binding of an outcome falls
+between two microseconds, an earlier build could answer a later change, or
+never, and this build answers the change at the microsecond before the
+binding.
 
 ## What did not break
 
