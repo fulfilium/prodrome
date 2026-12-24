@@ -3403,9 +3403,18 @@ candidate of its effects, in the order of the register. The other actions read
 their first candidate. For an open todo, the answer of a candidate is the
 answer where the todo holds that candidate alone (law 266).
 For each goal that the candidate moves, it gives the level of the goal now,
-the level with the todo done now, and the missed level of the candidate. Where
-the deadline of the candidate is ahead, it also gives the level of the goal
-just after the deadline where nothing more is done.
+the level with the todo done, and the missed level of the candidate. Where the
+deadline of the candidate is ahead, it also gives the level of the goal just
+after the deadline where nothing more is done.
+
+The level with the todo done is the level at the instant of the reading, where
+the todo was done at the last instant that still counts: the earlier of that
+instant and the deadline of the candidate. So for a todo past its deadline, it
+is the level that the goal would have if the todo was done in time. For a todo
+that recurs, the doing is a pass (law 267). A judgment of the goal that was
+made after the deadline ends the effect of the work before it (law 245). So it
+leaves a todo that is done once nothing to add. A pass of a todo that recurs is
+a state, so it can still change the level.
 
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
@@ -6716,6 +6725,13 @@ change to the wanted order.
     level that the series of the goal with no todo done has at that instant
     (law 256).
     `goal_work.rs::law_266_todos_read_at_once_are_the_todos_read_alone`.
+267. **A missed todo reads as done at its deadline.** For an open todo past its
+    deadline, the level with the todo done (§7.6) is the level of the goal in
+    the store that also holds the doing at the deadline: a completion, or a
+    pass where the todo recurs. After a judgment of the goal that was made
+    after the deadline, the level with a todo that is done once done is the
+    level now.
+    `goal_work.rs::law_267_a_missed_todo_reads_as_done_at_its_deadline`.
 
 ## 10. Non-goals
 
