@@ -548,7 +548,7 @@ prices, and §6.5's history maps it to outcomes; the wire's `History` holds
 each todo's bindings as one. The observed value of an exact term is
 `observe::observed`, a `Schedule<Option<u32>>` from `now` on, and on the
 exact fragment `next_change` is its `Schedule::next_change`; the
-conservative enclosure cuts a span by a schedule (a `Piecewise`'s own,
+enclosure search off that fragment cuts a span by a schedule (a `Piecewise`'s own,
 `After`'s binding, `Recur`'s last tending).
 
 **What landed.** `prodrome::memo` (stage 8, §8), which depends on the hash
@@ -1005,8 +1005,8 @@ Each is a property test over generated histories, in the core's `tests/`:
    whose names did and did not move.
 9. **Next change.** For a behaviour that answers its next observed change at
    `t₁` after `t₀`, the observed value is constant on `[t₀, t₁)`; where the
-   answer is exact it differs at `t₁`, and where it is conservative `t₁` is
-   no later than the first instant it does. BUILT: SPEC law 38,
+   answer is exact it differs at `t₁`, and where it is a bound `t₁` is no
+   later than the first instant it does. BUILT: SPEC law 38,
    `core/tests/all/observe.rs`.
 10. **Nesting.** Over generated nested histories: `join ∘ unit = id` and
     `join ∘ fmap unit = id`; `join ∘ join = join ∘ fmap join`; reading the

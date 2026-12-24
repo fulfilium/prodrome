@@ -1,6 +1,6 @@
-//! The time of `observe::observed`, `observe::next_change` and the bound
-//! search of `next_change` for a group term whose children carry their
-//! histories. Run it in a release build:
+//! The time of `observe::observed`, `observe::next_change` and the search of
+//! `next_change` off the exact fragment, for a group term whose children
+//! carry their histories. Run it in a release build:
 //!
 //! ```console
 //! $ cargo bench -p prodrome-core --bench observe_history
@@ -11,8 +11,8 @@
 //! before: a decay whose window ends ten days after the rewrite. The last
 //! rewrite is one day before the instant of the reads. A group is the
 //! `Least` of ten children, which is on the exact fragment, or the `Mean` of
-//! ten children, which is not, so that `next_change` searches for a bound.
-//! The bench prints the best of five reads for each number of rewrites.
+//! ten children, which is not, so that `next_change` searches; with no rewrite
+//! it never changes. The bench prints the best of five reads for each number of rewrites.
 
 use std::time::{Duration, Instant};
 
@@ -74,7 +74,7 @@ fn best(mut read: impl FnMut()) -> Duration {
 fn main() {
     let env = Env::new();
     let view = Observation::PERCENT;
-    println!("rewrites  observed     next_change  bound search");
+    println!("rewrites  observed     next_change       search");
     for rewrites in REWRITES {
         let least = closed(&mk_least(children(rewrites)).expect("a valid least"));
         let members = children(rewrites)
@@ -88,9 +88,12 @@ fn main() {
         let exact_time = best(|| {
             assert!(next_change(&least, now(), &env, view).exact);
         });
-        let bound_time = best(|| {
-            assert!(next_change(&mean, now(), &env, view).at.is_some());
+        let search_time = best(|| {
+            let changes = next_change(&mean, now(), &env, view).at.is_some();
+            assert_eq!(changes, rewrites > 0);
         });
-        println!("{rewrites:>8}  {observed_time:>11.3?}  {exact_time:>11.3?}  {bound_time:>12.3?}");
+        println!(
+            "{rewrites:>8}  {observed_time:>11.3?}  {exact_time:>11.3?}  {search_time:>12.3?}"
+        );
     }
 }
