@@ -5,10 +5,10 @@ module Store (Written, append, snapshot) where
 
 import qualified Data.Map as M
 import Data.Maybe (listToMaybe)
-import qualified Data.Set as S
 import qualified Data.Text as T
 
 import Dag
+import Flow
 import Fold
 import Form hiding (Written)
 import Literal
@@ -26,7 +26,7 @@ append s g e dag = do
   let l = sideOf s held
       mine = M.findWithDefault [] (g, entity s e) (streams l)
       twins = [name | (name, e') <- mine, printed (events s) e' == printed (events s) e]
-      heads = S.toAscList (S.fromList (frontier (ancestry l) (map fst mine)))
+      heads = mine &> fst & frontier (ancestry l) & distinct
   case filter (`elem` twins) order' of
     first : _ -> Right (first, Nothing)
     [] | r : _ <- below s e (map snd mine) -> Left ("the write is below what the register " <> called s r <> " reads")

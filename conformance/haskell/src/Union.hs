@@ -19,7 +19,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Form
-import Literal (Why)
+import Literal (Literal)
 
 type Shape = Type -> Type
 
@@ -77,13 +77,13 @@ split (Union (S shape)) = Right (Union shape)
 wider :: Union fs a -> Union (f : fs) a
 wider (Union shape) = Union (S shape)
 
--- | The form of a union has a constructor for each shape of the list.
+-- | A union has a constructor for each shape of the list.
 instance All (On Variants a) fs => Variants (Union fs a) where
-  out = over @(On Variants a) out
-  parsers = concat (hcollapse (hcliftA (Proxy @(On Variants a)) (K . placed) (injections @fs)))
+  cases = Fields (over @(On Variants a) out) (concat (hcollapse (hcliftA (Proxy @(On Variants a)) (K . placed) (injections @fs))))
     where
-      placed :: Variants (f a) => Injection (At a) fs f -> [(Text, Text -> Arguments -> Either Why (Union fs a))]
-      placed (Fn put) = [(name, \n args -> Union . unK . put . At <$> parser n args) | (name, parser) <- parsers]
+      out :: forall f. Variants (f a) => f a -> (Text, [(Text, Literal)])
+      out = let Fields write' _ = cases in write'
+      placed (Fn put) = let Fields _ into = cases in [(name, Union . unK . put . At <$> x) | (name, x) <- into]
 
 instance Variants (Union fs a) => Written (Union fs a)
 

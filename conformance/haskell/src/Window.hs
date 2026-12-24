@@ -5,9 +5,9 @@
 -- a line between its breakpoints that integral has a closed form.
 module Window (whole, windows) where
 
-import qualified Data.Set as S
 
 import Env (nothingBound)
+import Flow
 import Literal (Time)
 import Meaning
 import Series
@@ -22,7 +22,7 @@ whole (Length width) p t now
   where
     f = meaning nothingBound t
     (start, end) = (onAxis (min now (now + width)), onAxis (max now (now + width)))
-    edges = S.toAscList (S.fromList (start : end : [i | b <- breaks t, let i = instant b, start < i, i < end]))
+    edges = distinct (start : end : [i | b <- breaks t, let i = instant b, start < i, i < end])
     pieces = [ (fromInteger (b - a), lineMean (fromRational x) (fromRational y))
              | (a, b) <- zip edges (drop 1 edges), Just x <- [f a], Just y <- [f (b - 1)] ]
     from' m = if p == 0 then exp m else m ** (1 / p)

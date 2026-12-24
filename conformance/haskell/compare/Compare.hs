@@ -19,8 +19,7 @@ import System.Process
 import Body (limitByDefault)
 import Definition (definitions)
 import Env
-import Event (Event (Authored, Completed, subtodos, todo))
-import qualified Event
+import Event (About (..), Authored (..), Completed (..), about)
 import Explain (isoText)
 import Fold
 import qualified Form
@@ -36,6 +35,7 @@ import Standing
 import qualified Store
 import Term (Decay (..), Least (..), Piece (..), Piecewise (..), Ref (..), RefIn (..), Rising (..), Tree (Term), absent)
 import Todo (effectsOf, todos)
+import Union (pattern Is)
 import Verify (Finding (..), verify)
 import qualified Verify
 import Vector
@@ -123,7 +123,7 @@ against prodrome directory s = do
     instants = [t | o <- M.elems dag, t <- timesIn (Form.write object o)]
     timesIn = \case DateTime t -> [t]; Tuple xs -> concatMap timesIn xs; Apply _ xs -> concatMap (timesIn . snd) xs; _ -> []
     loops t = or [isJust (loopPath stores (node e) t) | e <- rows]
-    emptied e = or [True | Say _ (About _ (Authored { todo = x, subtodos = _ : _ })) <- acts s, x == snd (node e)]
+    emptied e = or [True | Say _ (Writes _ (About { todo = x, payload = Is Authored { subtodos = Form.OrEmpty (_ : _) } })) <- acts s, x == snd (node e)]
       && absent `elem` parts (function e)
     parts t = t : case t of
       Term (Piecewise h ps) -> concatMap parts (h : [p.term | p <- toList ps])
@@ -188,7 +188,7 @@ against prodrome directory s = do
       , case value e of
           Unlinked _ -> []
           _ -> expect "waits" (sort (listIn "waits" r)) (sort [write' g x | (g, x) <- nub (map (either lacking id) (inForceOf stores (node e) (asked s)))])
-      , expect "effects" (textsOf "effects" whole) (map (Form.printed Event.effects) (effectsOf l' m (fst' e, snd (node e))))
+      , expect "effects" (textsOf "effects" whole) (map (Form.printed Form.form) (effectsOf l' m (fst' e, snd (node e))))
       , if exists (asked s) e then numbers else []
       ]
       where
@@ -218,7 +218,7 @@ against prodrome directory s = do
         before <- objects
         (code, _, err) <- dated ["done", T.unpack x]
         after' <- objects
-        let made = Store.append todos g (Completed x (asked s) "ada" "") dag
+        let made = Store.append todos g (about x (asked s) "ada" Completed) dag
             dag' = case made of Right (name, Just o) -> M.insert name o dag; _ -> dag
         (code', _, err') <- ask ["snapshot"]
         last' <- objects

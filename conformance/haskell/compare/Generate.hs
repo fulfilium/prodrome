@@ -29,13 +29,13 @@ import Object (Name, Object (Genesis), nameOf)
 import qualified Store
 import Term
 import Todo (todos)
-import Union (split)
+import Union (split, type (:<))
 
 -- | What one of the two writers does.
 data Act = Say Bool Write | Meet Bool | Attest Bool deriving (Eq, Show)
 
 -- | A write to one of the two prodromes.
-data Write = About Int Event | Defines Int Defined deriving (Eq, Show)
+data Write = Writes Int Event | Defines Int Defined deriving (Eq, Show)
 
 -- | What befalls the files of a store. A number chooses an object.
 data Damage = Lost Int | Changed Int | Torn Int | Stray deriving (Eq, Show)
@@ -57,10 +57,10 @@ graph :: Script -> Dag
 graph s = uncurry M.union (foldl step (start, start) (acts s))
   where
     start = M.fromList [(nameOf o, o) | n <- [0, 1], uses n, let o = genesisOf n]
-    uses n = n == 0 || or [n == m | Say _ w <- acts s, let m = case w of About k _ -> k; Defines k _ -> k]
+    uses n = n == 0 || or [n == m | Say _ w <- acts s, let m = case w of Writes k _ -> k; Defines k _ -> k]
     step held = \case
       Say who w -> on who (\dag -> put dag (case w of
-        About n e -> Store.append todos (nameOf (genesisOf n)) e dag
+        Writes n e -> Store.append todos (nameOf (genesisOf n)) e dag
         Defines n d -> Store.append definitions (nameOf (genesisOf n)) d dag)) held
       Meet who -> on who (const (uncurry M.union held)) held
       Attest who -> on who (\dag -> put dag (Store.snapshot (nameOf (genesisOf 0)) dag)) held
@@ -82,7 +82,7 @@ spanIn = coerce <$> frequency @Span [(1, pure 1), (6, (* (12 * hour)) <$> choose
 share :: Coercible Double a => Gen a
 share = coerce <$> frequency @Double [(1, pure 0), (1, pure 1), (6, (/ 100) . fromInteger <$> choose (1, 99)), (1, choose (0, 1))]
 
-positive :: Gen Double
+positive :: Gen Portion
 positive = share `suchThat` (> 0)
 
 exponentIn :: Coercible Double a => Gen a
@@ -196,7 +196,7 @@ script = do
     go 0 _ = pure []
     go n known = do
       act <- frequency
-        [ (12, Say <$> arbitrary <*> (home >>= \h -> About h <$> eventIn h known))
+        [ (12, Say <$> arbitrary <*> (home >>= \h -> Writes h <$> eventIn h known))
         , (2, Say <$> arbitrary <*> (Defines <$> home <*> (Defined <$> elements ["not", "due", "f"] <*> instantIn <*> who <*> bodyIn known <*> pure "")))
         , (3, Meet <$> arbitrary), (1, Attest <$> arbitrary) ]
       (act :) <$> go (n - 1) ([(bodyHash b, sorts b) | Say _ (Defines _ d) <- [act], let b = body' d] ++ known)
@@ -213,21 +213,22 @@ eventIn home known = do
   at' <- instantIn
   by' <- who
   says <- elements ["", "", "why"]
-  let to make = pure (make x at' by' says)
+  let to :: p :< Payloads => p Term -> Event
+      to payload = About x at' by' (Is payload) says
       aTerm = choose (0, 6) >>= termIn home known
   frequency
-    [ (3, pure (Created x at' by' ("do " <> x) says)), (2, to Completed), (1, to Cancelled), (1, to Reopened), (2, to Tended)
-    , (9, (\t -> SpecRevised x at' by' t says) <$> aTerm)
-    , (3, (\ms -> SpecRevised x at' by' (Term (Mean ms (-4))) says) <$> some' (Member <$> elements [1, 2] <*> grouped))
-    , (5, (\e -> EffectsRevised x at' by' e says) <$> effectsIn)
-    , (1, (\k w s -> EntryRevised x at' by' (T.replicate 64 "a") k w s says) <$> elements [ANote, ADecision, ARule] <*> elements ["so", "é\"'\n"] <*> elements [InForce, Retired])
-    , (2, (\t subs -> Authored x at' by' "Note" at' "text" t [] "" "" "" Nothing subs [] says) <$> oneof [pure Nothing, Just <$> aTerm] <*> (choose (0, 2) >>= (`vectorOf` (SubTodo <$> elements ["one", "two"] <*> arbitrary))))
+    [ (3, pure (to (Created ("do " <> x)))), (2, pure (to Completed)), (1, pure (to Cancelled)), (1, pure (to Reopened)), (2, pure (to Tended))
+    , (9, to . SpecRevised <$> aTerm)
+    , (3, (\ms -> to (SpecRevised (Term (Mean ms (-4))))) <$> some' (Member <$> elements [1, 2] <*> grouped))
+    , (5, to . EffectsRevised <$> effectsIn)
+    , (1, (\k w s -> to (EntryRevised (EntryId (T.replicate 64 "a")) k w s)) <$> elements [Note', Decision, Rule] <*> elements ["so", "é\"'\n"] <*> elements [InForce, Retired])
+    , (2, (\t subs -> to (Authored "Note" at' "text" (OrNone t) mempty (OrBlank Nothing) mempty mempty Nothing (OrEmpty subs) mempty)) <$> oneof [pure Nothing, Just <$> aTerm] <*> (choose (0, 2) >>= (`vectorOf` (SubTodo <$> elements ["one", "two"] <*> arbitrary))))
     ]
   where
     grouped = TodoId <$> elements (universe home) >>= \x -> oneof [pure (Term (Ref x)), (\d -> Term (Offset d (Term (Ref x)))) <$> share]
     effectsIn = do
       xs <- chosen <$> vectorOf (length (universe home)) arbitrary
-      oneof [Open <$> traverse (\x -> (,) x <$> moveIn) xs, Due <$> instantIn <*> traverse (\x -> (,) x <$> outcomeIn) xs]
+      oneof [Open . M.fromList <$> traverse (\x -> (,) x <$> moveIn) xs, Due <$> instantIn <*> (M.fromList <$> traverse (\x -> (,) x <$> outcomeIn) xs)]
       where chosen keeps = [x | (x, True) <- zip (universe home) keeps]
     moveIn = Move <$> oneof [Closes <$> positive, AtLeast <$> share, AtMost <$> share] <*> frequency [(3, pure 1), (1, positive)]
     outcomeIn = moveIn >>= \m -> Outcome m <$> (share `suchThat` \miss -> case m of Move (AtLeast l) _ -> miss <= l; _ -> True)
@@ -245,7 +246,7 @@ smaller s = concat
   where
     act = \case
       Say who' w -> [Say True w | not who'] ++ [Say who' w' | w' <- case w of
-        About n e -> About n <$> through event e
+        Writes n e -> Writes n <$> through event e
         Defines n d -> Defines n <$> through (events definitions) d]
       Meet who' -> [Meet True | not who']
       Attest who' -> [Attest True | not who']

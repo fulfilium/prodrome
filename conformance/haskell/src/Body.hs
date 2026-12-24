@@ -13,14 +13,15 @@ module Body
 import Control.Applicative ((<|>))
 import Control.Monad (unless, when, zipWithM_)
 import Data.Bifunctor (first)
+import Data.Foldable (fold, traverse_)
 import Data.Bits (bit)
 import Data.Map (Map)
 import qualified Data.Map as M
-import Data.Maybe (isJust)
-import qualified Data.Set as S
+import Data.Maybe (mapMaybe, isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 
+import Flow
 import Form
 import Literal
 import Object (Name)
@@ -88,7 +89,8 @@ placesOf = layerAt ("a body", "body")
   where
     layerAt place = \case
       x@(Apply "Arg" _) -> [(place, x)]
-      Apply constructor fields -> (("constructor", constructor), None) : concat [at (constructor, name) x | (key, x) <- fields, let name = maybe "" id key]
+      Apply constructor fields -> (("constructor", constructor), None)
+        : concat [at (constructor, fold key) x | (key, x) <- fields]
       x -> [(place, x)]
     at place = \case
       Tuple xs -> concatMap (at place) xs
@@ -96,15 +98,19 @@ placesOf = layerAt ("a body", "body")
 
 parametersOf :: [Literal] -> Either Why [Text]
 parametersOf literals = do
-  unless (map fst used == [0 .. length used - 1]) $ Left "the indices of the parameters must be 0 to n - 1, each with one sort"
-  mapM_ (\s -> unless (s `elem` ["term", "unit", "real", "instant", "span", "entity"]) (Left ("no sort " <> s))) (map snd used)
+  unless (map fst used == [0 .. length used - 1]) $
+    Left "the indices of the parameters must be 0 to n - 1, each with one sort"
+  mapM_ (\s -> Left ("no sort " <> s)) (filter (`notElem` known) (map snd used))
   pure (map snd used)
-  where used = S.toAscList (S.fromList [q | Just q <- map parameter literals])
+  where
+    used = literals & mapMaybe parameter & distinct
+    known = ["term", "unit", "real", "instant", "span", "entity"]
 
 -- | A parameter stands at a field of its sort.
 standing :: (Place, Literal) -> Either Why ()
 standing (place@(constructor, name), x) = case parameter x of
-  Just (_, s) | constructor /= "Call", s `notElem` taken place -> Left (T.concat [constructor, ".", name, " takes no parameter of sort ", s])
+  Just (_, s) | constructor /= "Call", s `notElem` taken place ->
+    Left (T.concat [constructor, ".", name, " takes no parameter of sort ", s])
   _ -> Right ()
 
 taken :: Place -> [Text]
@@ -216,7 +222,7 @@ instantiate :: Bodies -> [Argument Plain] -> Literal -> Plain
 instantiate bodies args' = go . scalars
   where
     scalars x = case x of
-      Apply "Arg" _ | Just (i, s) <- parameter x, s /= "term" -> write scalarForm (args' !! i)
+      Apply "Arg" _ | Just (i, s) <- parameter x, s /= "term" -> scalar (args' !! i)
       Apply name fields -> Apply name (map (fmap scalars) fields)
       Tuple xs -> Tuple (map scalars xs)
       _ -> x
@@ -230,10 +236,15 @@ instantiate bodies args' = go . scalars
     -- the term, so it refuses that call.
     inside h given = case called bodies h given of
       Right p -> p
-      Left finding@(Unfit _ why) | Right () <- maybe (Right ()) (\b -> fits (sorts b) given) (M.lookup h bodies) -> (leaf finding) { built = held (const (Left (Refused why))) }
+      Left finding@(Unfit _ why) | Right () <- traverse_ (\b -> fits (sorts b) given) (M.lookup h bodies) ->
+        (leaf finding) { built = held (const (Left (Refused why))) }
       Left finding -> leaf finding
-    scalarForm = Form (\case
-      ANumber x -> Float x; AnInstant t -> DateTime t; ASpan d -> TimeDelta d; AnEntity e -> Str e; ATerm _ -> None) (\_ _ -> Left "")
+    scalar = \case
+      ANumber x -> Float x
+      AnInstant t -> DateTime t
+      ASpan d -> TimeDelta d
+      AnEntity e -> Str e
+      ATerm _ -> None
 
 -- * Expansion
 

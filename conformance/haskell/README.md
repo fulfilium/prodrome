@@ -35,6 +35,7 @@ order:
 
 | Module | Section of `SPEC.md` |
 |---|---|
+| `Flow` | the operators for an expression that reads from left to right |
 | `Literal` | 2: the values, their print and their parse |
 | `Form` | 2: how a Haskell type is written as a literal |
 | `Object` | 3: the objects, their names, and what each one rests on |
@@ -67,7 +68,7 @@ order:
 
 ## How it is written
 
-The terms follow the method of
+The terms and the events follow the method of
 [TreeShaping](https://github.com/bmabsout/TreeShaping): each construct of a
 language is its own small type, and a language is a sum of them. This section
 names the method, and the next author follows it.
@@ -124,6 +125,27 @@ names the method, and the next author follows it.
    `Call`, `Ref` and `RefIn` have no instance of `Means`. So GHC refuses a
    program that asks for the meaning of an open term, and `meaning` has no
    case for one.
+
+5. **An event** is a statement about one todo. `About` holds what every event
+   says, and a payload is a shape whose child is the term that it holds. The
+   payloads are a list too, so a question about them is a class, and its
+   defaults answer for the payloads that need no instance:
+
+   ```haskell
+   data About p = About { todo :: Text, at :: Time, actor :: Text, payload :: p, note :: Text }
+
+   type Event = About (Union Payloads Term)
+
+   instance Writes Completed where binding t _ = Just (Done t)
+   ```
+
+6. **A long expression** reads from left to right, with the operators of
+   `Flow`. An expression of one or two steps can stay as Haskell usually writes
+   it.
+
+   ```haskell
+   states l m x = candidates l m x State & mapMaybe stateOf & distinct
+   ```
 
 To add a shape, declare it, put it in the list, and write the instances that
 GHC asks for. `Union` holds the general part for any list of shapes, and `Form`
