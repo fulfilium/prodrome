@@ -1,0 +1,1 @@
+Change(genesis='0717b2e40a6c959a2cf4a94210296bd237ac489d790908e44b301247e12c2b06', deps=(), event=Defined(name='from_day', at=datetime(2026, 12, 2, 9, 0, 0), actor='ada', body=Piecewise(head=Flat(value=0.6), pieces=(Piece(at=Arg(index=0, sort='instant'), term=Ref(todo=Arg(index=1, sort='entity'))),)), note=''))

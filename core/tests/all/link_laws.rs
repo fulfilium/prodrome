@@ -6,8 +6,9 @@
 //! with no loop links as release 0.10 linked it (law 98), a walk starts
 //! at the steps of the piece in force (law 113), the qualified
 //! references that a walk meets and the set does not hold are what a set
-//! that holds them adds to the walk (law 115), and the links of one set
-//! answer each question as a link made alone does, in any order (law 117).
+//! that holds them adds to the walk (law 115), the links of one set answer
+//! each question as a link made alone does, in any order (law 117), and the
+//! link as one term reads the standing at every instant (law 268).
 
 use crate::common;
 
@@ -16,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use common::cases::cases;
 use common::horizon::a_cut;
 use common::standing::{
-    a_set_that_lacks, a_set_with_loops, agrees, an_acyclic_set, genesis, link_010, Drawn, KEYS,
-    NAMES, UNKNOWN,
+    a_set_that_lacks, a_set_with_loops, agrees, an_acyclic_set, genesis, link_010, once, Drawn,
+    KEYS, NAMES, UNKNOWN,
 };
 use prodrome::event::Hash;
 use prodrome::fpl::{self, First, Instant, Lack, Linked, Member, Node, Prodrome, Standing, Stores};
@@ -91,6 +92,28 @@ proptest! {
     #[test]
     fn a_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
         law_94(&drawn)?;
+    }
+
+    /// Law 268: the link as one term reads at each instant what the standing
+    /// there reads, and a loop and a node that does not link read no value. A
+    /// link of one term gives that term.
+    #[test]
+    fn law_268_the_whole_link_reads_the_standing_at_every_instant(drawn in a_set_with_loops()) {
+        let stores = drawn.set();
+        for node in drawn.nodes() {
+            let (linked, env) = (fpl::link(&node, stores), env_of(stores, &node));
+            let whole = linked.whole();
+            for at in probes(&drawn, &linked) {
+                let there = match linked.at(at) {
+                    Standing::Term(closed) => fpl::fulfillment(closed, at, &env),
+                    Standing::OnLoop | Standing::Unknown(_) => None,
+                };
+                prop_assert_eq!(fpl::fulfillment(&whole, at, &env), there, "{} at {}", node, at);
+            }
+            if let Some(closed) = once(&linked) {
+                prop_assert_eq!(whole, closed, "{}", node);
+            }
+        }
     }
 
     /// Law 113: a walk starts at the steps of the piece in force. Where a
