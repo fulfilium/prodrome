@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 16 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 17 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -54,6 +54,7 @@ A program that links the library also reads these entries:
 | A commit of `main` that holds `Plan::level_series_with`, before entry 12 | 12 |
 | Any version that reads the entries of a todo | 14 |
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
+| Any version before entry 17, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 17 |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
 `prodrome_wasm_exports`, also reads entry 13.
@@ -762,6 +763,20 @@ defined: from_day
 
 **What a program changes.** No call is removed or changed. The new method
 `Linked::whole` gives a link as one term over the whole time axis.
+
+## 17. A record with a sum field is a `Sum`
+
+**What changed.** `#[derive(Literal)]` writes `codec::Sum` for a record with a
+field marked `#[literal(sum)]`, so a variant of an enum can hold the record.
+
+**What an old store reads as.** No stored byte, reading or verb changes, so no
+store needs a move.
+
+**What a program changes.** A program that wrote `impl Sum` or `impl Record`
+by hand for such a record does not compile: the impl conflicts with the
+derived one (error `E0119`). Delete the hand-written impl. A program that wrote
+the constructor table, the printer and the reader of an enum by hand, because
+a variant could not hold the record, can derive `Literal` for the enum.
 
 ## What did not break
 
