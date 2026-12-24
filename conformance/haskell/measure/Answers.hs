@@ -4,7 +4,7 @@
 --
 -- A store is given as the prints of its objects, one print on each line. An
 -- answer is one line for each todo or for each knot.
-module Answers (Question (..), answer) where
+module Answers (Question (..), answer, held, row) where
 
 import qualified Data.Map as M
 import Data.Text (Text)
@@ -19,7 +19,7 @@ import Hex
 import Link
 import Literal
 import Meaning (Value, meaning)
-import Object (object)
+import Object (Object, Name, object)
 import Series (series)
 import Standing (everything)
 import Chain (normalize)
@@ -33,12 +33,12 @@ data Question = List | Hashes | SeriesOf Text
 answer :: Question -> Text -> Text -> Either Why Text
 answer question at store = do
   now <- parsed instant at
-  objects <- traverse read1 (filter (not . T.null) (T.lines store))
-  let dag = history (M.fromList objects)
+  objects <- held store
+  let dag = history objects
       written = sideOf todos dag
       moment = Moment now everything
   case question of
-    List -> Right (T.unlines [line (snd (node e)) (reading (value e)) | e <- inListOrder (entries limitByDefault M.empty dag moment)])
+    List -> Right (T.unlines [row (node e) (value e) | e <- inListOrder (entries limitByDefault M.empty dag moment)])
     Hashes -> Right (T.unlines [line (snd x) (digits (hashOf (flatten written moment x))) | x <- M.keys (streams written)])
     SeriesOf todo -> do
       (from, to) <- (,) <$> parsed instant "datetime(2026, 9, 1, 0, 0)" <*> parsed instant "datetime(2026, 10, 1, 0, 0)"
@@ -47,14 +47,23 @@ answer question at store = do
         g : _ -> Right g
         [] -> Left (T.append "no todo " todo)
       Right (T.unlines [line (T.pack (show t)) (number v) | (t, v) <- over (link stores (home, todo)) from to])
-  where
-    read1 source = (,) (sha256 source) <$> parsed object source
-    line a b = T.unwords [a, b]
-    number :: Value -> Text
-    number = maybe "none" (T.pack . show . (fromRational :: Rational -> Double))
-    reading = \case
-      Reads v _ -> number v
-      Unlinked _ -> "none"
+
+-- | The objects whose prints are the lines of a text, by their names.
+held :: Text -> Either Why (M.Map Name Object)
+held = fmap M.fromList . traverse read1 . filter (not . T.null) . T.lines
+  where read1 source = (,) (sha256 source) <$> parsed object source
+
+-- | The line of a todo in the answer to 'List'.
+row :: Node -> Reading -> Text
+row x = line (snd x) . \case
+  Reads v _ -> number v
+  Unlinked _ -> "none"
+
+line :: Text -> Text -> Text
+line a b = T.unwords [a, b]
+
+number :: Value -> Text
+number = maybe "none" (T.pack . show . (fromRational :: Rational -> Double))
 
 -- | The series of a linked term over a window: the series of the normal form of
 -- the closed term of each stretch of the window, with no state bound. A stretch

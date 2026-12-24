@@ -24,6 +24,8 @@ use serde_json::Value;
 
 use crate::cost::{generated, ok};
 
+mod again;
+
 const SIZES: [usize; 3] = [100, 1_000, 10_000];
 const RUNS: usize = 5;
 /// The bound on one run, in seconds.
@@ -181,6 +183,20 @@ struct Bench {
 }
 
 impl Bench {
+    /// The bench of the package that `PRODROME_MEASURE` names, with a new
+    /// scratch directory.
+    fn open() -> Bench {
+        let package = std::env::var("PRODROME_MEASURE");
+        let scratch = std::env::temp_dir().join(format!("prodrome-measure-{}", std::process::id()));
+        std::fs::create_dir(&scratch).expect("a new directory");
+        Bench {
+            package: package
+                .expect("the package's directory: run a program of its bin")
+                .into(),
+            scratch,
+        }
+    }
+
     fn file(&self, path: &str) -> PathBuf {
         self.package.join(path)
     }
@@ -513,13 +529,7 @@ fn the_measurement() {
         std::fs::write(out, format!("{ms}\n{}\n", lines.join("\n"))).expect("a scratch file");
         return;
     }
-    let package = var("PRODROME_MEASURE").expect("the package's directory: run its bin/measure");
-    let scratch = std::env::temp_dir().join(format!("prodrome-measure-{}", std::process::id()));
-    std::fs::create_dir(&scratch).expect("a new directory");
-    let bench = Bench {
-        package: package.into(),
-        scratch,
-    };
+    let bench = Bench::open();
     machine(&bench);
     sizes(&bench);
     if let Some(run) = speeds(&bench) {

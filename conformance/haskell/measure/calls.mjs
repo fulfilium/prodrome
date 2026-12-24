@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { WASI } from "node:wasi";
+import { haskell } from "./haskell.mjs";
 
 const [kind, glue, wasm, question, file, at, todo] = process.argv.slice(2);
 const store = readFileSync(file, "utf8");
@@ -47,15 +47,7 @@ const callers = {
   async haskell() {
     const bytes = readFileSync(wasm);
     const start = performance.now();
-    const exports = {};
-    // The runtime of GHC exits at its start without a program name.
-    const wasi = new WASI({ version: "preview1", args: ["haskell"] });
-    const { instance } = await WebAssembly.instantiate(bytes, {
-      ghc_wasm_jsffi: module_.default(exports),
-      wasi_snapshot_preview1: wasi.wasiImport,
-    });
-    Object.assign(exports, instance.exports);
-    wasi.initialize(instance);
+    const exports = await haskell(module_, bytes);
     const ask = (text) => {
       const answer = question === "series" ? exports.series(text, at, todo) : exports[question === "list" ? "todos" : question](text, at);
       return () => answer.split("\n").filter(Boolean);

@@ -2,6 +2,7 @@
 -- that the command line does not show.
 module Laws (laws) where
 
+import Data.List (mapAccumL)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
 import Data.Maybe (isJust)
@@ -9,6 +10,7 @@ import qualified Data.Text as T
 import Test.QuickCheck
 import Test.QuickCheck.Random (mkQCGen)
 
+import Again (Tables (..), list, noTables)
 import Body (limitByDefault)
 import Chain (compile, normalize)
 import Definition (Defined (..))
@@ -20,16 +22,18 @@ import Form hiding (instant)
 import Generate
 import Goals
 import Join
+import Kept (Table, kept)
 import Literal
 import Meaning
 import Object (nameOf)
-import Plan hiding (share)
+import Plan hiding (share, value)
 import Script
 import Series
 import Standing (everything)
 import Term
 import Todo (effectsOf, todos)
-import View (Entry (..), Reading (..), entries)
+import Union (over)
+import View (Entry (..), Reading (..), entries, inListOrder)
 
 -- | Whether each law holds on cases drawn from a seed.
 laws :: Int -> IO Bool
@@ -44,6 +48,8 @@ laws seed = and <$> traverse holds
   , ("law 136: the order of the addresses does not show", mapSize (min 20) unordered)
   , ("a plan reads the deadline of the spec in force", mapSize (min 20) deadlineInForce)
   , ("no miss raises the reading of a goal", mapSize (min 20) missesRaiseNothing)
+  , ("a cata through a table is the cata", keptMeaning)
+  , ("a list through its tables is the list", mapSize (min 20) keptList)
   ]
   where
     arguments = stdArgs { replay = Just (mkQCGen seed, 0), maxSuccess = 500, chatty = False }
@@ -158,6 +164,35 @@ missesRaiseNothing = forAllBlind script \s -> forAll (elements days) \k ->
 -- instant.
 agrees :: (Closed -> Closed) -> (Closed -> Closed) -> Property
 agrees f g = everywhere \t env now -> meaning env (f t) now `close` meaning env (g t) now
+
+-- | Law 51, for the algebra of 'meaning' as it stands: a table that another term
+-- filled, without some of its pairs, gives the meaning of this term.
+keptMeaning :: Property
+keptMeaning = aTerm \other -> forAllBlind infiniteList \stays -> everywhere \t env now ->
+  let through = kept (hashOf . asTerm) (over @Means (means env))
+      table = without stays (snd (through M.empty other))
+  in fst (through table t) now == meaning env t now
+
+-- | Laws 51 and 58, for the question @list@: a reader asks after each act of a
+-- script, at one of two instants, with the tables of the last answer without
+-- some of their pairs. Each answer is the answer of the definition.
+keptList :: Property
+keptList = forAllBlind script \s -> forAllBlind (infiniteListOf (elements [s.asked, s.asked + day])) \instants ->
+  forAllBlind infiniteList \stays ->
+    let stores = [graph s { acts = take n s.acts } | n <- [0 .. length s.acts]]
+        ask tables (dag, now, keep) = (after, (now, rows, defined now dag))
+          where (rows, after) = list now dag (dropped keep tables)
+        defined now dag =
+          [(node e, value e) | e <- inListOrder (entries limitByDefault M.empty dag (Moment now everything))]
+        answers = snd (mapAccumL ask noTables (zip3 stores instants stays))
+    in counterexample (show s) (conjoin [rows === definition | (_, rows, definition) <- answers])
+  where
+    dropped (InfiniteList stays _) t =
+      Tables (without stays t.events) (without stays t.mentions) (without stays t.readings)
+
+-- | A table without the pairs whose places say so.
+without :: [Bool] -> Table k a -> Table k a
+without stays = M.fromDistinctAscList . map snd . filter fst . zip stays . M.toAscList
 
 everywhere :: (Closed -> Env -> Time -> Bool) -> Property
 everywhere law = aTerm \t -> forAllBlind world \env -> times t \now -> law t env now
