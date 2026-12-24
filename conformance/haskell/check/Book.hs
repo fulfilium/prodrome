@@ -4,24 +4,27 @@
 -- repository states.
 module Book (examples) where
 
-import Data.Function ((&))
+import Control.Applicative ((<|>))
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map as M
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
+import qualified Data.Text as T
 import Text.Printf (printf)
 
 import Body (limitByDefault)
 import Dag (Dag)
 import Event (Bound (..), Effects (Open), Event, Completed (..), Created (..), EffectsRevised (..), Move (Move), Portion, SpecRevised (..), about)
+import Flow
 import Fold (Moment (..))
 import Goals
 import Literal
-import Object (Object (Genesis), nameOf)
+import Hex
+import Object (Genesis (..), Object, nameOf)
 import Plan (Objective (tree), level)
 import Standing (everything)
 import Store
-import Term (Curve (..), CurvePoint (..), Decay (..), LeadUp (..), Length (..), Mean (..), Member (..), Offset (..), Ref (..), Rising (..), Start, Term, TodoId (..), Tree (Term), Unit, flat)
+import Term
 import Todo (todos)
 import Vector (Check, expect)
 
@@ -74,12 +77,10 @@ genesis :: Dag
 genesis = M.singleton (nameOf root) root
 
 root :: Object
-root = Genesis "book" ""
+root = Is (Genesis "book" (Hex (T.replicate 32 "0")))
 
 write :: Event -> Dag -> Dag
-write e dag = case append todos (nameOf root) e dag of
-  Right (name, Just o) -> M.insert name o dag
-  _ -> dag
+write e dag = either (const dag) id (wrote dag (append todos (nameOf root) e))
 
 spec :: Text -> Time -> Term -> Dag -> Dag
 spec x t f = write (about x t "ada" (Created x)) . write (about x t "ada" (SpecRevised f))
@@ -98,5 +99,5 @@ list what dag now want = expect what (M.fromList want) (M.fromList (mapMaybe num
   where
     plan = goals limitByDefault M.empty dag (Moment now everything)
     prices = M.mapKeys snd (pricesByRoot 0.5 plan now)
-    number (x, _) = (\n -> (x, printf "%.3f" (fromRational n :: Double))) <$> maybe (levelOf (nameOf root, x)) Just (M.lookup x prices)
+    number (x, _) = (\n -> (x, printf "%.3f" (fromRational n :: Double))) <$> (M.lookup x prices <|> levelOf (Just (nameOf root), x))
     levelOf n = let o = objective plan n in tree o (level o now M.empty (\_ _ -> 1)) now

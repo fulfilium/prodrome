@@ -8,20 +8,32 @@ import Data.Text (Text)
 import qualified Data.Text as T
 
 import Env (nothingBound)
-import Form (Written (form), printed)
+import Form
 import Literal
-import Meaning
-import Term (Power (..), Tree (Term), Within (..))
-import Terms (fplSamples)
+import Meaning (meaning)
+import Term (Closed, Power (..), Tree (Term), Within (..))
+import Terms
+import Vector (Print (..))
 import Window
+
+-- | A window of a term at an instant: its samples and its integral.
+data Gap = Gap { sampled, integral :: Rational, read' :: Closed, at :: Time }
 
 furthest :: Literal -> Either Why Text
 furthest file = do
-  cases <- fplSamples file
-  let gaps = [ (abs (sampled - integral), sampled, integral, t, now)
-             | (whole', nows) <- cases, (w, p, inner) <- windows whole', let t = Term (Within w (Power p) inner), now <- nows
-             , Just sampled <- [meaning nothingBound t now], Just integral <- [whole w p inner now] ]
-      (gap, sampled, integral, t, now) = maximumBy (comparing (\(g, _, _, _, _) -> g)) gaps
+  Fpl cases <- readAt form "" file
+  let gaps =
+        [ Gap sampled integral t now
+        | FplCase { term = Print t', samples } <- cases
+        , (w, p, inner) <- windows t'
+        , let t = Term (Within w (Power p) inner)
+        , Sample now _ <- samples
+        , Just sampled <- [meaning nothingBound t now]
+        , Just integral <- [whole w p inner now] ]
+      size gap = abs (gap.sampled - gap.integral)
+      most = maximumBy (comparing size) gaps
       number x = T.pack (renderFloat (fromRational x))
-  pure (T.concat [T.pack (show (length gaps)), " windows read, and the samples are at most ", number gap, " from the integral: ", number sampled, " for ", number integral, " at ", render (DateTime now), " in ", printed form t])
-
+  pure $ T.concat
+    [ T.pack (show (length gaps)), " windows read, and the samples are at most ", number (size most)
+    , " from the integral: ", number most.sampled, " for ", number most.integral
+    , " at ", render (DateTime most.at), " in ", printed form most.read' ]

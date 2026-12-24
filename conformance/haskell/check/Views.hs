@@ -1,66 +1,75 @@
+{-# LANGUAGE NoFieldSelectors #-}
 -- | @view/*.py@ and @absent/view.py@ (SPEC §6, item 7): the entry of each todo.
-module Views (viewFile) where
+module Views (views) where
 
 import qualified Data.Map as M
 import Data.Text (Text)
 import qualified Data.Text as T
+import GHC.Generics (Generic)
 
 import Body (limitByDefault)
 import Env
 import Explain (isoText)
-import Fold
-import Folds (as, sealed)
+import Flow
+import Fold (Moment (..))
+import Folds (sealed)
+import Form
 import Literal
+import Object (Name)
 import Standing
-import Terms (near)
-import Term (term)
+import Term (Term)
 import Vector
 import View
 
-viewFile :: Literal -> Check
-viewFile file = check "a view" (row "View" (do
-  _ <- get "policy" str
-  untrusted <- get "untrusted" (listOf str)
-  cases <- get "cases" (listOf (viewCase (reference untrusted)))
-  pure (concat cases)) file) id
+data Views = View { _policy :: Text, untrusted :: [Text], cases :: [ViewCase] } deriving (Generic, Written)
 
-viewCase :: Policy -> Literal -> Either Why Check
-viewCase who = row "ViewCase" $ do
-  seed <- get "seed" int
-  prints <- get "events" (listOf str)
-  instants <- get "instants" (listOf (row "Asked" ((,) <$> get "at" Vector.time <*> get "entries" (listOf entryRow))))
-  pure $ check (render (Int seed)) (sealed prints) $ \dag ->
-    concat [ expect name (map fst rows) (map (snd . node) got) ++ concat (zipWith (\(_, agrees) e -> agrees name e) rows got)
-           | (at, rows) <- instants
-           , let name = T.concat [render (Int seed), " at ", render (DateTime at)]
-                 got = entries limitByDefault M.empty dag (Moment at who) ]
+data ViewCase = ViewCase { seed :: Count, events :: [Print Literal], instants :: [Asked] }
+  deriving (Generic, Written)
 
--- | A row is the id of its todo, and the comparison of the rest with an entry.
-entryRow :: Literal -> Either Why (Text, Text -> Entry -> Check)
-entryRow = row "Row" $ do
-  x <- get "todo" str
-  state <- (,) <$> get "state" str <*> get "at" str
-  claimed <- get "claimed" str
-  number <- get "value" raw
-  doubtful <- get "unconfirmed" bool
-  conflicts' <- get "conflicts" (listOf raw)
-  record <- get "content" (optional str)
-  spec <- get "spec" (as term)
-  names <- get "stream" (listOf str)
-  pure (x, \name e ->
-    let place = name <> ", " <> x <> ": " in concat
-      [ expect (place <> "state") [state] [(kindOf b, since b) | b <- outcome e]
-      , expect (place <> "claimed") [claimed] (maybe [""] (map (wordOf . kindOf)) (claim e))
-      , case (number, value e) of
-          (None, Unlinked _) -> holds (place <> "value") True
-          (Str "absent", Reads v _) -> near (place <> "value") Nothing v
-          (_, Reads v _) | Right n <- num number -> near (place <> "value") (Just n) v
-          (want, got) -> expect (place <> "value") (T.pack (show want)) (T.pack (show got))
-      , expect (place <> "unconfirmed") doubtful (or [refusesClaim (confidence e), unconfirmed (confidence e)])
-      , expect (place <> "conflicts") (length conflicts') (length (conflicting e))
-      , expect (place <> "content") (maybe [] pure record) (content e)
-      , expect (place <> "spec") spec (function e)
-      , expect (place <> "stream") names (stream e) ])
+data Asked = Asked { at :: Time, entries :: [Row] } deriving (Generic, Written)
+
+data Row = Row
+  { todo :: Text
+  , state :: Text
+  , at :: Text
+  , claimed :: Text
+  , value :: Maybe Worth         -- ^ none where the value waits on a store
+  , unconfirmed :: Bool
+  , conflicts :: [Literal]
+  , content :: Maybe Name
+  , spec :: Print Term
+  , stream :: [Name]
+  } deriving (Generic, Written)
+
+views :: Literal -> Check
+views = rows @Views "a view" \file -> concatMap (viewCase (reference file.untrusted)) file.cases
+
+viewCase :: Policy -> ViewCase -> Check
+viewCase policy c = c.instants & concatMap \asked ->
+  let name = T.concat [seed, " at ", render (DateTime asked.at)]
+      got = entries limitByDefault M.empty dag (Moment asked.at policy)
+  in expect (at name) (map (.todo) asked.entries) (map ((.node) &. snd) got)
+    ++ concat (zipWith (agrees (at name)) asked.entries got)
+  where
+    seed = printed form c.seed
+    at name = seed <> ": " <> name
+    dag = M.fromList (sealed [e | Print e <- c.events])
+
+agrees :: Text -> Row -> Entry -> Check
+agrees name row e = concat
+  [ expect (at "state") [(row.state, row.at)] [(kindOf b, since b) | b <- e.outcome]
+  , expect (at "claimed") [row.claimed] (maybe [""] (map (kindOf &. wordOf)) e.claim)
+  , case (row.value, e.value) of
+      (Nothing, Unlinked _) -> holds (at "value") True
+      (Just (Worth want), Reads got _) -> near (at "value") want got
+      (want, got) -> expect (at "value") (T.pack (show want)) (T.pack (show got))
+  , expect (at "unconfirmed") row.unconfirmed (e.confidence.refusesClaim || e.confidence.unconfirmed)
+  , expect (at "conflicts") (length row.conflicts) (length e.conflicting)
+  , expect (at "content") (maybe [] pure row.content) e.content
+  , expect (at "spec") row.spec (Print e.function)
+  , expect (at "stream") row.stream e.stream
+  ]
+  where at field = T.concat [name, ", ", row.todo, ": ", field]
 
 -- | A row writes no word for a claim that the todo is open, so its @claimed@
 -- does not tell that claim from no claim.
@@ -72,4 +81,4 @@ since = \case
   StillOpen -> ""
   Done s -> said s
   Dropped s -> said s
-  where said = T.map (\c -> if c == 'T' then ' ' else c) . isoText
+  where said = isoText &. T.replace "T" " "

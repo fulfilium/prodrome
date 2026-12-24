@@ -12,6 +12,7 @@ common shared
     BlockArguments
     DataKinds
     DefaultSignatures
+    DeriveAnyClass
     DerivingVia
     DuplicateRecordFields
     LambdaCase
@@ -32,7 +33,7 @@ executable prodrome-conformance
   main-is:        Main.hs
   other-modules:  Bodies, Body, Book, Chain, Changes, Context, Dag, Dags,
                   Declared, Declareds, Definition, Ed25519, Env, Event, Explain,
-                  Findings, Flow, Fold, Folds, Form, Goals, Hashes, Husk, Husks, Join,
+                  Findings, Flow, Fold, Folds, Form, Goals, Hashes, Hex, Husk, Husks, Join,
                   Json, Link, Links, Literal, Meaning, Object, Plan, Series,
                   Standing, Store, Term, Terms, Todo, Union, Vector, Verify,
                   View, Views, Window, Windows, Words

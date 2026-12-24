@@ -8,30 +8,32 @@ module Main (main) where
 
 import Control.Monad (forM, unless)
 import Data.List (partition)
+import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.IO.Utf8 as Utf8
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
 import System.FilePath (takeExtension, (</>))
 
-import Hashes
-import Literal
 import Bodies
+import Book (examples)
 import Changes
-import Dags
-import Ed25519 (verifies)
-import Object (asHex)
+import Dags (dags)
 import Declareds
+import Ed25519 (verifies)
 import Findings
+import Flow
 import Folds
+import Hashes
+import Hex
 import Husks
 import Json (json, termJson)
 import Links
-import Book (examples)
+import Literal
 import Terms
+import Vector
 import Views
 import Windows (furthest)
-import Vector
 
 -- | Each vector file, and its check. The stores of @change.py@ start from those
 -- of @dag.py@.
@@ -40,60 +42,84 @@ files dagFile =
   [ ("hash.py", hashes)
   , ("dag.py", dags)
   , ("change.py", \file -> check "dag.py" dagFile (`changes` file))
-  , ("husk.py", huskFile)
+  , ("husk.py", husks)
   , ("folds.py", folds)
-  , ("effects.py", effectsFile)
-  , ("entries.py", entriesFile)
+  , ("effects.py", answers "effects.py")
+  , ("entries.py", answers "entries.py")
   , ("declared_term.py", declaredTerms)
   , ("finding.py", findings)
   , ("fpl.py", fpl)
   , ("absent/fpl.py", fpl)
-  , ("axis.py", axisFile)
+  , ("axis.py", axis)
   , ("recur.py", recurs)
-  , ("bodies.py", bodiesFile)
-  , ("link.py", linkFile)
-  , ("loops.py", loopsFile)
-  , ("snapshot.py", snapshotFile)
-  , ("define.py", defineFile)
-  , ("view/bassel-untrusted.py", viewFile)
-  , ("view/triage-untrusted.py", viewFile)
-  , ("absent/view.py", viewFile)
+  , ("bodies.py", expansions)
+  , ("link.py", links)
+  , ("loops.py", loops)
+  , ("snapshot.py", snapshots)
+  , ("define.py", defines)
+  , ("view/bassel-untrusted.py", views)
+  , ("view/triage-untrusted.py", views)
+  , ("absent/view.py", views)
   , ("../wasm/conformance/term-json.json", termJson)
-  , ("series.py", seriesFile)
-  , ("absent/series.py", seriesFile)
+  , ("series.py", knots)
+  , ("absent/series.py", knots)
   ]
 
 -- | The rows that disagree with this program. @DIFFERENCES.md@ says for each
 -- one why this program keeps its answer. A listed row that agrees is a failure
 -- too, so the list stays exact.
-disagreements :: [(FilePath, [T.Text])]
+disagreements :: [(FilePath, [Text])]
 disagreements =
-  [ ("absent/view.py", [ T.concat ["a view: 27: 27 at datetime(", at, "), beta: ", field]
-                       | at <- ["2026, 10, 11, 21, 40, 49", "2026, 10, 9, 16, 30, 51", "2029, 12, 14, 0, 0, 0"], field <- ["value", "spec"] ]) ]
+  [ ( "absent/view.py"
+    , [ T.concat ["a view: 27: 27 at datetime(", at, "), beta: ", field]
+      | at <- ["2026, 10, 11, 21, 40, 49", "2026, 10, 9, 16, 30, 51", "2029, 12, 14, 0, 0, 0"]
+      , field <- ["value", "spec"] ] )
+  ]
 
 main :: IO ()
 main = getArgs >>= \case
   directory : chosen -> do
-    unless (printableDigest == "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595") $
+    unless (sha256 printableRanges == ranges) $
       fail "the compiler's Unicode data does not give the printable set of SPEC §2"
     unless signs $ fail "Ed25519 does not verify the first test of RFC 8032, section 7.1"
     unless (null (failing examples)) $ fail ("the lists of docs/book differ: " ++ show (failing examples))
     putStrLn ("docs/book: " ++ show (length examples) ++ " lists agree")
-    dagFile <- load parse (directory </> "dag.py")
-    bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] $ \(path, run) -> do
-      outcomes <- either (\why -> check (T.pack path) (Left why) id) (\file -> run file ++ prints file) <$> load (if takeExtension path == ".json" then json else parse) (directory </> path)
-      let listed = concat (lookup path disagreements)
-          (known, new) = partition ((`elem` listed) . fst) (failing outcomes)
-          failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- listed, at `notElem` map fst known]
-      Utf8.putStrLn (T.pack (path ++ ": " ++ show (length outcomes) ++ " comparisons, " ++ show (length failures) ++ " differ"
-        ++ concat [", and " ++ show (length known) ++ " differ as DIFFERENCES.md lists" | not (null known)]))
-      mapM_ (\(at, why) -> Utf8.putStrLn ("  " <> at <> "\n      the file " <> why)) (take 12 failures)
-      pure (length failures)
-    load parse (directory </> "fpl.py") >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
+    dagFile <- load (directory </> "dag.py")
+    bad <- forM [f | f <- files dagFile, null chosen || fst f `elem` chosen] \(path, run) -> do
+      file <- load (directory </> path)
+      report path (either (\why -> check (T.pack path) (Left why) id) (\x -> run x ++ prints x) file)
+    load (directory </> "fpl.py")
+      >>= either (fail . T.unpack) (Utf8.putStrLn . ("Within: " <>)) . (>>= furthest)
     unless (sum bad == 0) exitFailure
   _ -> fail "usage: prodrome-conformance <the directory conformance/>"
 
+load :: FilePath -> IO (Either Why Literal)
+load path = reader <$> Utf8.readFile path
+  where reader = if takeExtension path == ".json" then json else parse
+
+-- | Print what a file gives, and count what differs.
+report :: FilePath -> Check -> IO Int
+report path outcomes = do
+  Utf8.putStrLn $ T.concat
+    [ T.pack path, ": ", count outcomes, " comparisons, ", count failures, " differ"
+    , if null known then "" else T.concat [", and ", count known, " differ as DIFFERENCES.md lists"] ]
+  mapM_ (\(at, why) -> Utf8.putStrLn (T.concat ["  ", at, "\n      the file ", why])) (take 12 failures)
+  pure (length failures)
+  where
+    listed = concat (lookup path disagreements)
+    (known, new) = partition (fst &. (`elem` listed)) (failing outcomes)
+    failures = new ++ [(at, "agrees, and the list of disagreements holds it") | at <- listed, at `notElem` map fst known]
+    count :: [a] -> Text
+    count = length &. show &. T.pack
+
+-- | The digest of the ranges of the printable characters of SPEC §2.
+ranges :: Hex 64
+ranges = Hex "b428bdfd5ffc52d306a2642112ab0f61bfd99eabef85e4d1a4f37ede2cc48595"
+
 -- | The first test of RFC 8032, section 7.1: a signature of the empty message.
 signs :: Bool
-signs = verifies (asHex "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a") "" $ asHex
-  "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+signs = verifies (bytesOf key) "" (bytesOf signature)
+  where
+    key = Hex "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a" :: Hex 64
+    signature = Hex
+      "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b" :: Hex 128

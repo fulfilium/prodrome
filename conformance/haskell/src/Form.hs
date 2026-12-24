@@ -12,7 +12,7 @@ module Form
   , boolean, integer, real, number, within, text, identifier, isIdentifier, todoId, actorName
   , instant, timespan, tupleOf, orNone
   , Written (..), Variants (..), fromDeclaration, oneWord, snake
-  , OrNone (..), OrEmpty (..), OrBlank (..), LeftOut (..)
+  , OrNone (..), OrEmpty (..), OrBlank (..), LeftOut (..), Count (..)
   ) where
 
 import Control.Monad.Trans.Class (lift)
@@ -305,10 +305,16 @@ instance Written Literal where form = Form id (const Right)
 instance Written Bool where form = boolean
 instance Written Text where form = text
 instance Written Time where form = instant
+instance Written Double where form = number
 instance Written a => Written [a] where form = tupleOf form
 instance Written a => Written (Maybe a) where
   form = orNone form
   asField name = fieldOr Nothing name form id
+
+-- | A whole number that is no instant.
+newtype Count = Count { count :: Integer }
+  deriving newtype (Eq, Ord, Show, Enum, Num, Real, Integral)
+instance Written Count where form = coerce integer
 
 -- | A value or @None@, which a literal always states.
 newtype OrNone a = OrNone (Maybe a)

@@ -19,7 +19,7 @@ import Fold hiding (Schema)
 import qualified Fold
 import Form
 import Literal
-import Object (nameForm)
+import Hex (Hex (..))
 import Term (Term, absent, leastOf, term)
 
 data Declaration = Schema { key :: Text, events :: [Kind], registers :: [Register] }
@@ -187,7 +187,7 @@ declared d = Fold.Schema
       _ | r.inflationary -> Inflationary atMost
         | otherwise -> Latest atMost
   , called = (.name)
-  , cites = \e -> [ (f.name, n, cited) | k <- d.events, k.name == constructorOf e, f <- k.fields
+  , cites = \e -> [ (f.name, n, Hex cited) | k <- d.events, k.name == constructorOf e, f <- k.fields
                   , Reference (LeftOut (Just n)) <- [innermost f.type'], Str cited <- leaves (valueAt f.name e) ]
   }
 
@@ -233,7 +233,7 @@ valueForm = \case
   Integer -> canonical integer
   Real -> realForm
   Instant -> canonical instant
-  Reference _ -> canonical nameForm
+  Reference _ -> canonical (form @(Hex 64))
   Enum alts -> canonical (text & must ("be one of " <> T.intercalate ", " alts) (`elem` alts))
   List t -> canonical (tupleOf (valueForm t))
   Term -> Form id \place x -> bimap ((place <> ": ") <>) (write (term :: Form Term)) (readAt term place x)

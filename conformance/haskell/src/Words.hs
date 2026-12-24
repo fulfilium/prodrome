@@ -37,12 +37,13 @@ shown :: [(Text, [Name])] -> Term -> Text
 shown names = renderWith asCall . write term
   where
     asCall = \case
-      Apply "Call" [(_, Str h), (_, Tuple args)] -> Just (T.concat [wordOf h, "(", T.intercalate ", " (map argument args), ")"])
+      Apply "Call" [(_, Str h), (_, Tuple args)] ->
+        Just (T.concat [wordOf (Hex h), "(", T.intercalate ", " (map argument args), ")"])
       _ -> Nothing
     wordOf h = case headOf names h of
       Named w -> w
       Contested w -> w <> "?"
-      Nameless -> "#" <> T.take 8 h
+      Nameless -> "#" <> T.take 8 (digits h)
     argument = \case
       DateTime t -> isoText t
       TimeDelta s | s `mod` day == 0 -> render (Int (s `div` day)) <> "d"
@@ -56,10 +57,6 @@ shown names = renderWith asCall . write term
 
 -- | The bodies that a term calls, in the order of the first call of each.
 callsOf :: Term -> [Name]
-callsOf t = nub (go (write term t))
+callsOf = cata calls &. nub
   where
-    go = \case
-      Apply "Call" [(_, Str h), (_, args)] -> h : go args
-      Apply _ args -> concatMap (go . snd) args
-      Tuple xs -> concatMap go xs
-      _ -> []
+    calls layer = [h | Is (Call (Digest h) _) <- [layer]] ++ fold layer

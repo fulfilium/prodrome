@@ -1,114 +1,165 @@
--- | @fpl.py@, @axis.py@ and @recur.py@ (SPEC §7 and §7.3): what a term means.
-module Terms (fpl, fplSamples, axisFile, recurs, seriesFile, near, agree, sampleRow, envRow) where
+{-# LANGUAGE NoFieldSelectors #-}
+-- | @fpl.py@, @axis.py@, @recur.py@ and @series.py@ (SPEC §7 and §7.3): what
+-- a term means.
+module Terms
+  ( Fpl (..), FplCase (..), Sample (..)
+  , fpl, axis, recurs, knots, samples, agree
+  ) where
 
 import qualified Data.Map as M
 import Data.Text (Text)
+import GHC.Generics (Generic)
 
 import Chain (normalize)
 import Env
 import Explain
 import Fold hiding (below)
-import Folds
-import Form (Written (form), printed)
+import Folds (chain)
+import Form
 import Literal
-import Meaning
+import Meaning (Value, meaning)
 import Series
 import Standing
-import Term (Closed, term)
+import Term (Closed)
 import Todo
 import Vector
 
+-- | The value of a term at an instant.
+data Sample = Sample { now :: Time, value :: Maybe Double } deriving (Generic, Written)
+
+samples :: Text -> [Sample] -> (Time -> Value) -> Check
+samples name given f = concat [near (at name now) want (f now) | Sample now want <- given]
+
+at :: Text -> Time -> Text
+at name t = name <> " at " <> render (DateTime t)
+
+-- * Values, normal forms and explanations
+
+newtype Fpl = Fpl { terms :: [FplCase] } deriving (Generic) deriving anyclass (Written)
+
+data FplCase = FplCase
+  { seed :: Count
+  , term :: Print Closed
+  , normalized :: Print Closed
+  , env :: [State]
+  , samples :: [Sample]
+  , explainAt :: Time
+  , explain :: Node
+  } deriving (Generic, Written)
+
 fpl :: Literal -> Check
-fpl file = check "fpl.py" (row "Fpl" (get "terms" (listOf fplCase)) file) concat
+fpl = rows @Fpl "fpl.py" \file -> concatMap fplCase file.terms
 
-fplCase :: Literal -> Either Why Check
-fplCase = row "FplCase" $ do
-  seed <- get "seed" int
-  t <- get "term" (as form)
-  normal <- get "normalized" (as form)
-  env <- envRow <$> get "env" (listOf boundRow)
-  given <- get "samples" (listOf sampleRow)
-  at <- get "explain_at" Vector.time
-  explained <- get "explain" explainedRow
-  let name = render (Int seed)
-  pure $ expect (name <> ": normalized") normal (normalize t)
-    ++ values (name <> ": value") given (meaning env t)
-    ++ values (name <> ": value of the normal form") given (meaning env normal)
-    ++ agree (name <> ": explain") explained (explain env at t)
-
--- | Each term of the file, with the instants of its samples.
-fplSamples :: Literal -> Either Why [(Closed, [Time])]
-fplSamples = row "Fpl" (get "terms" (listOf (row "FplCase" (do
-  _ <- (,,,,) <$> get "seed" raw <*> get "normalized" raw <*> get "env" raw <*> get "explain_at" raw <*> get "explain" raw
-  (,) <$> get "term" (as form) <*> (map fst <$> get "samples" (listOf sampleRow))))))
-
--- | The environment of a list of candidates.
-envRow :: [(Text, Binding)] -> Env
-envRow rows = nothingBound { bindings = \t -> [b | (t', b) <- rows, t == t'] }
-
-axisFile :: Literal -> Check
-axisFile file = check "axis.py" (row "Axis" (get "cases" (listOf (row "AxisCase" $ do
-  why <- get "why" str
-  t <- get "term" (as term)
-  given <- get "samples" (listOf sampleRow)
-  pure (values why given (meaning nothingBound t))))) file) concat
-
-recurs :: Literal -> Check
-recurs = \file -> check "recur.py" (row "Recurs" (do
-  untrusted <- get "untrusted" (listOf str)
-  prints <- get "events" (listOf str)
-  at <- get "at" Vector.time
-  cases <- get "cases" (listOf (row "RecurCase" ((,) <$> get "term" (as term) <*> get "samples" (listOf sampleRow))))
-  pure $ check "events" (chain prints) $ \l ->
-    let env = environment l (Moment at (reference untrusted)) (fst (fst (M.findMin (streams l))))
-     in concat [values (printed term t) given (meaning env t) | (t, given) <- cases]) file) id
-
--- | A series against its knots: the same instants, and a value at each.
-seriesFile :: Literal -> Check
-seriesFile file = check "series.py" (row "Series" (get "series" (listOf (row "SeriesCase" (do
-  seed <- get "seed" int
-  t <- get "term" (as form)
-  start <- get "from" Vector.time
-  end <- get "to" Vector.time
-  given <- get "exact" bool
-  knots <- get "knots" (listOf (row "Knot" ((,) <$> get "at" Vector.time <*> get "value" (optional num))))
-  let name = render (Int seed)
-      got = series (meaning nothingBound t) t start end
-  pure (expect (name <> ": exact") given (exact t)
-    ++ expect (name <> ": instants") (map fst knots) (map fst got)
-    ++ concat [near (name <> " at " <> render (DateTime i)) want x | ((i, want), (_, x)) <- zip knots got]))))) file) concat
-
-sampleRow :: Literal -> Either Why (Time, Maybe Double)
-sampleRow = row "Sample" ((,) <$> get "now" Vector.time <*> get "value" (optional num))
-
-values :: Text -> [(Time, Maybe Double)] -> (Time -> Value) -> Check
-values name given f = concat [near (name <> " at " <> render (DateTime at)) want (f at) | (at, want) <- given]
-
--- | SPEC §9: a value agrees within 1e-9.
-near :: Text -> Maybe Double -> Value -> Check
-near name want got = case (want, got) of
-  (Just x, Just y) | abs (toRational x - y) <= 1e-9 -> holds name True
-  _ -> expect name want (fromRational <$> got)
-
-explainedRow :: Literal -> Either Why Explained
-explainedRow = row "Node" $ Explained <$> get "kind" str <*> get "value" (optional (fmap toRational . num))
-  <*> get "notes" (listOf (row "NoteEntry" ((,) <$> get "key" str <*> get "note" note))) <*> get "terms" (listOf explainedRow)
+fplCase :: FplCase -> Check
+fplCase FplCase { seed, term = Print t, normalized = Print normal, env = states, samples = given, explainAt, explain = node } =
+  concat
+    [ expect (name <> ": normalized") normal (normalize t)
+    , samples (name <> ": value") given (meaning env t)
+    , samples (name <> ": value of the normal form") given (meaning env normal)
+    , agree (name <> ": explain") (explained node) (explain env explainAt t)
+    ]
   where
-    note x = case x of
-      Apply "One" _ -> row "One" (One <$> get "value" raw) x
-      Apply "Many" _ -> row "Many" (Many <$> get "values" (listOf raw)) x
-      _ -> row "Maps" (Rows <$> get "maps" (listOf (row "Fields" (get "pairs" (listOf (row "Pair" ((,) <$> get "key" str <*> get "value" raw))))))) x
+    name = printed form seed
+    env = statesOf states
+
+-- | A node of an explanation, and the terms below it.
+data Node = Node { kind :: Text, value :: Maybe Double, notes :: [NoteEntry], terms :: [Node] }
+  deriving (Generic, Written)
+
+data NoteEntry = NoteEntry { key :: Text, note :: NoteValue } deriving (Generic, Written)
+
+data NoteValue = One' { value :: Literal } | Many' { values :: [Literal] } | Maps { maps :: [Fields'] }
+  deriving (Generic, Written)
+
+newtype Fields' = Fields' { pairs :: [Pair] } deriving (Generic) deriving anyclass (Written)
+
+data Pair = Pair { key :: Text, value :: Literal } deriving (Generic, Written)
+
+explained :: Node -> Explained
+explained node = Explained node.kind (toRational <$> node.value)
+  [(entry.key, note entry.note) | entry <- node.notes]
+  (map explained node.terms)
+  where
+    note = \case
+      One' x -> One x
+      Many' xs -> Many xs
+      Maps rows -> Rows [[(pair.key, pair.value) | pair <- row.pairs] | row <- rows]
 
 -- | Two explanations agree where their numbers agree within 1e-9.
 agree :: Text -> Explained -> Explained -> Check
 agree name want got
-  | (kind want, map fst (notes want), length (below want)) /= (kind got, map fst (notes got), length (below got)) = expect name want got
-  | otherwise = near name (fromRational <$> worth want) (worth got)
-      ++ concat [if same a b then holds key True else expect (name <> "." <> key) a b | ((key, a), (_, b)) <- zip (notes want) (notes got)]
-      ++ concat (zipWith (agree (name <> " > " <> kind want)) (below want) (below got))
+  | outline want /= outline got = expect name want got
+  | otherwise = concat
+      [ near name (fromRational <$> want.worth) got.worth
+      , concat
+          [ if same a b then holds key True else expect (name <> "." <> key) a b
+          | ((key, a), (_, b)) <- zip want.notes got.notes ]
+      , concat (zipWith (agree (name <> " > " <> want.kind)) want.below got.below)
+      ]
   where
-    same a b = case (a, b) of
-      (One x, One y) -> close x y
-      (Many xs, Many ys) -> length xs == length ys && and (zipWith close xs ys)
-      _ -> a == b
-    close x y = case (x, y) of (Float m, Float n) -> abs (m - n) <= 1e-9; _ -> x == y
+    outline e = (e.kind, map fst e.notes, length e.below)
+    same = \cases
+      (One x) (One y) -> close x y
+      (Many xs) (Many ys) -> length xs == length ys && and (zipWith close xs ys)
+      a b -> a == b
+    close = \cases
+      (Float m) (Float n) -> abs (m - n) <= 1e-9
+      x y -> x == y
+
+-- * The time axis
+
+newtype Axis = Axis { cases :: [AxisCase] } deriving (Generic) deriving anyclass (Written)
+
+data AxisCase = AxisCase { why :: Text, term :: Print Closed, samples :: [Sample] }
+  deriving (Generic, Written)
+
+axis :: Literal -> Check
+axis = rows @Axis "axis.py" \file -> concat
+  [samples why given (meaning nothingBound t) | AxisCase why (Print t) given <- file.cases]
+
+-- * Terms that read a log
+
+data Recurs = Recurs
+  { untrusted :: [Text]
+  , events :: [Print Literal]
+  , at :: Time
+  , cases :: [RecurCase]
+  } deriving (Generic, Written)
+
+data RecurCase = RecurCase { term :: Print Closed, samples :: [Sample] } deriving (Generic, Written)
+
+recurs :: Literal -> Check
+recurs = rows @Recurs "recur.py" \file ->
+  check "events" (chain [e | Print e <- file.events]) \l ->
+    let (home, _) = fst (M.findMin l.streams)
+        env = environment l (Moment file.at (reference file.untrusted)) home
+     in concat [samples (printed form t) given (meaning env t) | RecurCase (Print t) given <- file.cases]
+
+-- * Series
+
+newtype Series = Series { series :: [SeriesCase] } deriving (Generic) deriving anyclass (Written)
+
+data SeriesCase = SeriesCase
+  { seed :: Count
+  , term :: Print Closed
+  , from :: Time
+  , to :: Time
+  , exact :: Bool
+  , knots :: [Knot]
+  } deriving (Generic, Written)
+
+data Knot = Knot { at :: Time, value :: Maybe Double } deriving (Generic, Written)
+
+-- | A series against its knots: the same instants, and a value at each.
+knots :: Literal -> Check
+knots = rows @Series "series.py" \file -> concatMap seriesCase file.series
+
+seriesCase :: SeriesCase -> Check
+seriesCase SeriesCase { seed, term = Print t, from, to, exact = given, knots = wanted } = concat
+  [ expect (name <> ": exact") given (exact t)
+  , expect (name <> ": instants") [t' | Knot t' _ <- wanted] (map fst got)
+  , concat [near (at name t') want x | (Knot t' want, (_, x)) <- zip wanted got]
+  ]
+  where
+    name = printed form seed
+    got = series (meaning nothingBound t) t from to

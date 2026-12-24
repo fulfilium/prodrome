@@ -10,7 +10,7 @@ module Event
   , SpecRevised (..), EffectsRevised (..), EntryRevised (..), Authored (..)
   , Effects (..), Move (..), Bound (..), Outcome (..), Portion (..), Level (..)
   , EntryKind (..), EntryState (..), Source (..), SubTodo (..), Note (..), Site (..)
-  , Prose (..), Identifier (..), Lines (..), EntryId (..)
+  , Prose (..), Identifier (..), Lines (..), EntryId
   ) where
 
 import Data.Coerce (coerce)
@@ -23,7 +23,7 @@ import GHC.Generics (Generic)
 import Flow
 import Form
 import Literal
-import Object (nameForm)
+import Hex (Hex)
 import Term (Term, cata, smart)
 import Union
 
@@ -167,8 +167,7 @@ instance Written Portion where
 newtype Level = Level Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
 instance Written Level where form = coerce (within 0 1 real)
 
-newtype EntryId = EntryId Text deriving newtype (Eq, Ord, Show, IsString)
-instance Written EntryId where form = coerce nameForm
+type EntryId = Hex 64
 
 newtype Identifier = Identifier Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Identifier where form = coerce identifier

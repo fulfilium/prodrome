@@ -124,7 +124,7 @@ raising x own' = \case
 
 -- | A mean over references to distinct todos, each bare or under an offset in
 -- [0, 1].
-groupIn :: Stores -> Name -> Expanded -> Maybe Group
+groupIn :: Stores -> Home -> Expanded -> Maybe Group
 groupIn stores home = \case
   Term (Mean ms p) -> do
     found <- traverse (\(Member w u) -> (\(d, n) -> (w, d, n)) <$> part u) (toList ms)
@@ -137,7 +137,7 @@ groupIn stores home = \case
       u -> (,) 0 <$> named u
     named = \case
       Term (Ref (TodoId x)) -> Just (home, x)
-      Term (RefIn (TodoId s) (Segment x)) -> Just (M.findWithDefault s s (names stores), x)
+      Term (RefIn (TodoId s) (Segment x)) -> Just (genesisOf stores s, x)
       _ -> Nothing
 
 -- | The reading of a node: the level of a situation, or the mean of the members
@@ -154,7 +154,7 @@ reading gs top levels t = go S.empty top
 
 -- | The groups of a prodrome that no group of the prodrome names. The root is
 -- the one such group.
-roots :: Goals -> Name -> [Node]
+roots :: Goals -> Home -> [Node]
 roots gs g = [n | n <- M.keys own, n `notElem` [k | Group ms _ <- M.elems own, (_, _, k) <- ms]]
   where own = M.filterWithKey (\n _ -> fst n == g) (groups gs)
 
