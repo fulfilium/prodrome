@@ -105,7 +105,8 @@ account o now plan world s@(home, name) t = case M.lookup s (situations o) of
   Just (Situation c judged) -> Account b (changed b (happened ++ recurred))
     where
       b = reads_ c t
-      movers = [(a, act, m, miss) | (a@(g, _), act) <- M.toList (actions o), g == home, Just (m, miss) <- [moveOn name (effects act)]]
+      movers = [ (a, act, m, miss) | (a@(g, _), act) <- M.toList (actions o), g == home
+                                   , Just (m, miss) <- [moveOn name (effects act)] ]
       events = sortOn place [e | (a, act, m, miss) <- movers, e <- happenings a act m miss, fst (place e) <= t]
       folded = scanl (&) b (map does events)
       happened = zip (map what events) (drop 1 folded)
@@ -194,7 +195,8 @@ days = [0, 1, 2, 4, 8, 16, 32]
 
 -- | The value of a function of time: the weighted power mean of its readings.
 valueOf :: Double -> Time -> (Time -> Value) -> Value
-valueOf p now f = powerMeanFrom 0 p [(toRational (0.1 ** (fromInteger d / 32) :: Double), f (now + d * day)) | d <- days]
+valueOf p now f = powerMeanFrom 0 p [(weight d, f (now + d * day)) | d <- days]
+  where weight d = toRational (0.1 ** (fromInteger d / 32) :: Double)
 
 value :: Double -> Objective -> Time -> Plan -> World -> Value
 value p o now plan world = valueOf p now (tree o (level o now plan world))
@@ -215,7 +217,8 @@ price p o now plan xs = case (value p o now plan everyMove, sum <$> traverse wei
   where
     worlds = traverse (\x -> [(x, w, q) | (w, q) <- maybe [(1, 0)] worldsOf (M.lookup x (actions o))]) (nub xs)
     plan' = M.fromSet (const 0) (S.fromList xs) <> plan
-    weighed world = (product [w | (_, w, _) <- world] *) <$> value p o now plan' (\a m -> if and [m.likelihood >= q | (x, _, q) <- world, x == a] then 1 else 0)
+    weighed world = (product [w | (_, w, _) <- world] *) <$> value p o now plan' (holds world)
+    holds world a m = if and [m.likelihood >= q | (x, _, q) <- world, x == a] then 1 else 0
 
 -- * The gaps
 

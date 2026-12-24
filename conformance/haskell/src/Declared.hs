@@ -3,7 +3,8 @@
 --
 -- An event of a declared schema is its literal, in the canonical spelling.
 module Declared
-  ( Declaration (..), Kind (..), Field (..), Register (..), Write (..), Type (..), Ranking (..), Cover (..), admit, declared, holding, priceOf ) where
+  ( Declaration (..), Kind (..), Field (..), Register (..), Write (..), Type (..), Ranking (..), Cover (..), admit, declared, holding, priceOf
+  ) where
 
 import Data.Bifunctor (bimap)
 import Data.List (find, nub, sort, sortOn)
@@ -81,10 +82,13 @@ laws source d =
   [ (printed form (sorted d) == source, "canonical: the text is not its own canonical print")
   , (all unique namesakes && not (any (`elem` taken) names), "unique: a name is taken")
   , (all (d.key `has` Text) d.events, "key: an event has no text field of the key")
-  , (all ("at" `has` Instant) d.events && all ("actor" `has` Text) d.events, "stamp: an event has no at or no actor")
-  , (and [n `elem` names | Reference (LeftOut (Just n)) <- types] && all (typed d) d.registers, "typing: a register is not written by fields of its type")
+  , (all ("at" `has` Instant) d.events && all ("actor" `has` Text) d.events
+    , "stamp: an event has no at or no actor")
+  , (and [n `elem` names | Reference (LeftOut (Just n)) <- types] && all (typed d) d.registers
+    , "typing: a register is not written by fields of its type")
   , (all acyclic machines, "acyclic: a machine's covers have a cycle")
-  , (all (bottomed d) (filter (.inflationary) d.registers), "bottom: an inflationary register needs an order with a least value")
+  , (all (bottomed d) (filter (.inflationary) d.registers)
+    , "bottom: an inflationary register needs an order with a least value")
   ]
   where
     names = map (.name) d.events
@@ -101,7 +105,10 @@ laws source d =
 
 -- | A declaration in the canonical order of its rows.
 sorted :: Declaration -> Declaration
-sorted d = d { events = map inKind (sortOn (.name) d.events), registers = map inRegister (sortOn (.name) d.registers) }
+sorted d = d
+  { events = d.events & sortOn (.name) &> inKind
+  , registers = d.registers & sortOn (.name) &> inRegister
+  }
   where
     inKind k = k { fields = [f { type' = inType f.type' } | f <- k.fields] }
     inType = \case
@@ -146,7 +153,8 @@ reaches cs a b = go S.empty [a]
   where
     go seen todo = case filter (`S.notMember` seen) todo of
       [] -> False
-      x : rest -> let next = [u | Cover l u <- cs, l == x] in b `elem` next || go (S.insert x seen) (next ++ rest)
+      x : rest -> b `elem` next || go (S.insert x seen) (next ++ rest)
+        where next = [u | Cover l u <- cs, l == x]
 
 bottomed :: Declaration -> Register -> Bool
 bottomed d r = case (r.order, typeOf d r) of
@@ -157,15 +165,21 @@ bottomed d r = case (r.order, typeOf d r) of
   (Discrete, _) -> False
 
 reserved, constructors :: [Text]
-reserved = T.words "Genesis Change Snapshot Sealed Woven Signed KeyAdded KeyRevoked None True False datetime timedelta"
-constructors = T.words "Absent After Arg Call Conj Curve CurvePoint Decay Flat Gate Importance Least Mean Member Offset OffsetBy Periodic Piece Piecewise Recur Ref RefIn Shift Within"
+reserved = T.words
+  "Genesis Change Snapshot Sealed Woven Signed KeyAdded KeyRevoked \
+  \None True False datetime timedelta"
+constructors = T.words
+  "Absent After Arg Call Conj Curve CurvePoint Decay Flat Gate Importance Least Mean Member \
+  \Offset OffsetBy Periodic Piece Piecewise Recur Ref RefIn Shift Within"
 
 -- | The schema that a declaration gives. A policy is asked about each event.
 declared :: Declaration -> Fold.Schema Literal Register
 declared d = Fold.Schema
   { events = oneOf id (map (constructorIn d) d.events)
   , entity = \e -> case valueAt d.key e of Str s -> s; _ -> ""
-  , stamped = \e -> case (valueAt "at" e, valueAt "actor" e) of (DateTime t, Str who) -> (t, who); _ -> (0, "")
+  , stamped = \e -> case (valueAt "at" e, valueAt "actor" e) of
+      (DateTime t, Str who) -> (t, who)
+      _ -> (0, "")
   , asks = const True
   , writing = \e -> [r | r <- d.registers, constructorOf e `elem` map (.event) r.writes]
   , order = \r -> let atMost a b = ranked r.order (valueOf r a) (valueOf r b) in case r.order of
@@ -182,7 +196,8 @@ constructorIn :: Declaration -> Kind -> Fields Literal Literal
 constructorIn d k = tag k.name *> (Apply k.name <$> traverse argument k.fields)
   where
     argument f = (,) (Just f.name) <$> field f.name (atLeast (boundsOf f.name) (valueForm f.type')) (valueAt f.name)
-    boundsOf f = [least | Register {order = Total (LeftOut (Just least)), writes = ws} <- d.registers, Write k.name f `elem` ws]
+    boundsOf f = [ least | Register {order = Total (LeftOut (Just least)), writes} <- d.registers
+                         , Write k.name f `elem` writes ]
     atLeast bounds form' = refine form' \x -> case filter (not . (`atMostNumber` x)) bounds of
       [] -> Nothing
       least : _ -> Just ("must be at least " <> render least <> ", got " <> render x)
@@ -219,17 +234,15 @@ valueForm = \case
   Real -> realForm
   Instant -> canonical instant
   Reference _ -> canonical nameForm
-  Enum alts -> canonical (refine text \s -> if s `elem` alts then Nothing else Just ("must be one of " <> T.intercalate ", " alts))
-  List t -> Form id \place -> \case
-    Tuple xs -> Tuple <$> traverse (readAt (valueForm t) place) xs
-    x -> Left (T.concat [place, " must be a tuple, got ", T.take 40 (render x)])
+  Enum alts -> canonical (text & must ("be one of " <> T.intercalate ", " alts) (`elem` alts))
+  List t -> canonical (tupleOf (valueForm t))
   Term -> Form id \place x -> bimap ((place <> ": ") <>) (write (term :: Form Term)) (readAt term place x)
 
 -- | A finite float with one spelling. No integer is one, and @-0.0@ is none.
 realForm :: Form Literal
 realForm = Form id \place -> \case
   x@(Float r) | not (isNegativeZero r), not (isNaN r), not (isInfinite r) -> Right x
-  x -> Left (T.concat [place, " must be a finite float that is not -0.0, got ", T.take 40 (render x)])
+  x -> mustBe place "a finite float that is not -0.0" x
 
 -- | The registers that hold terms.
 holding :: Declaration -> [Register]

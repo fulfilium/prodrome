@@ -24,7 +24,7 @@ import qualified Data.ByteString.Lazy as L
 import qualified Crypto.Hash.SHA256 as SHA256
 import Data.Char (isHexDigit, isUpper)
 import Data.Coerce (coerce)
-import Data.Foldable (toList)
+import Data.Foldable (fold, toList)
 import Control.Monad ((>=>))
 import Data.Functor.Foldable (cata, embed, hoist, project)
 import Data.List (nub)
@@ -37,6 +37,7 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import GHC.Generics (Generic)
 
+import Flow
 import Form
 import Literal
 import Union
@@ -180,7 +181,9 @@ instance Written Exponent where form = coerce (within (-32) 0 number)
 
 -- | The exponent of a 'Conj', which a literal can leave out.
 newtype Sharpness = Sharpness Exponent deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Sharpness where { form = coerce (form @Exponent); asField name = optionalField (-4) name form id }
+instance Written Sharpness where
+  form = coerce (form @Exponent)
+  asField name = optionalField (-4) name form id
 
 -- | The exponent of a 'Within'.
 newtype Power = Power Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
@@ -188,22 +191,22 @@ instance Written Power where form = coerce (within (-32) 32 number)
 
 newtype Weight = Weight Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
 instance Written Weight where
-  form = coerce (refine number \x -> if x > 0 then Nothing else Just "must be more than 0")
+  form = coerce (number & must "be more than 0" (> 0))
 
 -- | A span that 64 bits of microseconds hold.
 newtype Reach = Reach Span deriving newtype (Eq, Ord, Show, Num)
 instance Written Reach where
-  form = coerce (refine timespan \s ->
-    if abs s < bit 63 then Nothing else Just "must fit in 64 bits of microseconds")
+  form = coerce (timespan & must "fit in 64 bits of microseconds" (\s -> abs s < bit 63))
 
 newtype Length = Length Span deriving newtype (Eq, Ord, Show, Num)
 instance Written Length where
-  form = coerce (refine (form @Reach) \s ->
-    if s >= 1 then Nothing else Just ("must be at least " <> render (TimeDelta 1)))
+  form = coerce (form @Reach & must ("be at least " <> render (TimeDelta 1)) (>= 1))
 
 -- | The length of a decay, which a literal can leave out.
 newtype LeadUp = LeadUp Length deriving newtype (Eq, Ord, Show, Num)
-instance Written LeadUp where { form = coerce (form @Length); asField name = optionalField (LeadUp (Length (7 * day))) name form id }
+instance Written LeadUp where
+  form = coerce (form @Length)
+  asField name = optionalField (LeadUp (Length (7 * day))) name form id
 
 newtype TodoId = TodoId Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written TodoId where form = coerce todoId
@@ -211,13 +214,12 @@ instance Written TodoId where form = coerce todoId
 -- | The name of what an 'After' waits for.
 newtype EventName = EventName Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written EventName where
-  form = coerce (refine text \s -> if T.null s then Just "must name an event" else Nothing)
+  form = coerce (text & must "name an event" (not . T.null))
 
 -- | The name of an entity of another store.
 newtype Segment = Segment Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Segment where
-  form = coerce (refine text \s ->
-    if T.null s || T.any (== '/') s then Just "must be a text without /" else Nothing)
+  form = coerce (text & must "be a text without /" (\s -> not (T.null s) && T.all (/= '/') s))
 
 -- | A text that a literal can leave out where it is empty.
 newtype Label = Label Text deriving newtype (Eq, Ord, Show, IsString)
@@ -225,8 +227,7 @@ instance Written Label where { form = coerce text; asField name = optionalField 
 
 newtype Digest = Digest Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Digest where
-  form = coerce (refine text \s ->
-    if T.length s == 64 && T.all lowerHex s then Nothing else Just "must be 64 hex digits")
+  form = coerce (text & must "be 64 hex digits" (\s -> T.length s == 64 && T.all lowerHex s))
     where lowerHex c = isHexDigit c && not (isUpper c)
 
 -- | A row that has an instant.
@@ -239,8 +240,8 @@ newtype Rising t a = Rising (t a)
   deriving stock (Functor, Foldable, Traversable)
   deriving newtype (Eq, Ord)
 instance (Foldable t, Dated a, Written (t a)) => Written (Rising t a) where
-  form = coerce (refine (form @(t a)) \rows -> let ts = dated <$> toList rows in
-    if and (zipWith (<) ts (drop 1 ts)) then Nothing else Just "must have increasing instants")
+  form = coerce (form @(t a) & must "have increasing instants" increasing)
+    where increasing = toList &. map dated &. \ts -> distinct ts == ts
 
 instance Written a => Written (Argument a) where
   form = Form
@@ -341,7 +342,8 @@ layers literal = concat below ++ [(mine, name)]
   where
     (mine, kids) = own literal
     below = map layers kids
-    name = hexText (SHA256.hash (B.concat ("memo " : C.pack (show (B.length mine)) : ":" : mine : [" " <> encodeUtf8 (snd (last k)) | k <- below])))
+    name = hexText (SHA256.hash (B.concat (["memo ", C.pack (show (B.length mine)), ":", mine] ++ map named below)))
+    named kid = " " <> encodeUtf8 (snd (last kid))
     hexText = T.pack . concatMap (\b -> let s = hex b in if length s < 2 then '0' : s else s) . B.unpack
 
 -- | The index and the sort of a parameter of a body (SPEC §7.5).
@@ -355,28 +357,30 @@ parameter = \case
 -- numbers and instants, and no form of a field reads a hole.
 own :: Literal -> (B.ByteString, [Literal])
 own literal = case literal of
-  _ | Just p <- parameter literal -> (nameBytes "Arg" <> sorted p, [])
-  Apply constructor args' -> let parts = map keyed args' in (nameBytes constructor <> foldMap fst parts, concatMap snd parts)
+  _ | Just p <- parameter literal -> bytes (nameBytes "Arg" <> sorted p)
+  Apply constructor args' -> bytes (nameBytes constructor) <> foldMap keyed args'
   scalar -> tagged "" scalar
   where
-    keyed (key, x) = let name = maybe "" id key; (bytes, kids) = tagged name x in (nameBytes name <> bytes, kids)
+    bytes b = (b, [])
+    keyed (key, x) = bytes (nameBytes name) <> tagged name x where name = fold key
     tagged name x = case x of
-      Tuple xs | Just constructor <- lookup name [("points", "CurvePoint"), ("pieces", "Piece"), ("members", "Member")] ->
-        let rows = [map keyed fields | Apply _ fields <- xs]
-         in ("W" <> nameBytes constructor <> count (length xs) <> foldMap (foldMap fst) rows, concatMap (concatMap snd) rows)
-      Tuple xs | name == "args" -> let parts = map (tagged "") xs in ("L" <> count (length xs) <> foldMap fst parts, concatMap snd parts)
+      Tuple xs | Just constructor <- lookup name rowsOf ->
+        bytes ("W" <> nameBytes constructor <> count (length xs)) <> foldMap keyed (concat [row | Apply _ row <- xs])
+      Tuple xs | name == "args" -> bytes ("L" <> count (length xs)) <> foldMap (tagged "") xs
       Tuple xs -> ("L" <> count (length xs), xs)
-      Str s | name == "definition" -> ("H" <> B.pack (bytesOfHex (T.unpack s)), [])
-            | otherwise -> let bytes = encodeUtf8 s in ("T" <> count (B.length bytes) <> bytes, [])
-      Float r -> ("R" <> build (Builder.doubleBE (if r == 0 then 0 else r)), [])
+      Str s | name == "definition" -> bytes ("H" <> B.pack (bytesOfHex (T.unpack s)))
+            | otherwise -> let utf8 = encodeUtf8 s in bytes ("T" <> count (B.length utf8) <> utf8)
+      Float r -> bytes ("R" <> build (Builder.doubleBE (if r == 0 then 0 else r)))
       Int n -> tagged name (Float (fromInteger n))
-      DateTime t -> ("I" <> wide (1000 * (t - fromCivil (1, 1, 1))), [])
-      TimeDelta s -> ("S" <> wide (1000 * s), [])
-      None -> ("N", [])
+      DateTime t -> bytes ("I" <> wide (1000 * (t - fromCivil (1, 1, 1))))
+      TimeDelta s -> bytes ("S" <> wide (1000 * s))
+      None -> bytes "N"
       -- No field of a term holds a truth value, so SPEC §7.4 gives it no bytes.
-      Bool _ -> ("", [])
-      Apply _ _ | Just p <- parameter x, snd p /= "term" -> (sorted p, [])
+      Bool _ -> mempty
+      Apply _ _ | Just p <- parameter x, snd p /= "term" -> bytes (sorted p)
                 | otherwise -> ("C", [x])
+    -- The fields whose rows have no hash of their own, with the name of a row.
+    rowsOf = [("points", "CurvePoint"), ("pieces", "Piece"), ("members", "Member")]
     sorted (i, s) = "A" <> build (Builder.word16BE (fromIntegral i)) <> encodeUtf8 (T.take 1 s)
     nameBytes s = build (Builder.word8 (fromIntegral (T.length s))) <> encodeUtf8 s
     count n = build (Builder.word64BE (fromIntegral n))

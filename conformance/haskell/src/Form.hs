@@ -7,10 +7,12 @@
 -- The declaration of a record is such a list already: 'Written' reads the form
 -- of a type off its declaration, with the form of each field from its type.
 module Form
-  ( Form (..), printed, parsed, refine
+  ( Form (..), printed, parsed, refine, must, mustBe
   , Fields (..), tag, from, field, fieldOr, optionalField, suchThat, anyOf, oneOf, variants, only, canonical
-  , boolean, integer, real, number, within, text, identifier, todoId, actorName, instant, timespan, tupleOf, orNone
-  , Written (..), Variants (..), fromDeclaration, oneWord, OrNone (..), OrEmpty (..), OrBlank (..), LeftOut (..), snake
+  , boolean, integer, real, number, within, text, identifier, isIdentifier, todoId, actorName
+  , instant, timespan, tupleOf, orNone
+  , Written (..), Variants (..), fromDeclaration, oneWord, snake
+  , OrNone (..), OrEmpty (..), OrBlank (..), LeftOut (..)
   ) where
 
 import Control.Monad.Trans.Class (lift)
@@ -31,6 +33,7 @@ import qualified GHC.Generics as GHC
 import Generics.SOP (ConstructorInfo (..), FieldInfo (..), constructorInfo, constructorName)
 import Generics.SOP.GGP
 
+import Flow
 import Literal
 
 -- | The parser takes the name of the place, for the sentence of a refusal.
@@ -48,6 +51,15 @@ refine :: Form a -> (a -> Maybe Why) -> Form a
 refine form rule = Form (write form) $ \place x -> do
   a <- readAt form place x
   maybe (Right a) (\why -> Left (T.unwords [place, why])) (rule a)
+
+-- | The values of a form for which a test holds. @number & must "be more than
+-- 0" (> 0)@ reads the numbers above 0, and refuses each other with these words.
+must :: Why -> (a -> Bool) -> Form a -> Form a
+must rule holds form = refine form \a -> if holds a then Nothing else Just ("must " <> rule)
+
+-- | The refusal of a literal of the wrong kind.
+mustBe :: Text -> Text -> Literal -> Either Why a
+mustBe place kind x = Left (T.concat [place, " must be ", kind, ", got ", T.take 40 (render x)])
 
 -- | The fields of a value of @r@, which together give an @a@: what they write
 -- of an @r@, and for each constructor that they can have, how to read them.
@@ -106,19 +118,25 @@ infixl 3 `suchThat`
 
 suchThat :: Fields r a -> (a -> Maybe Why) -> Fields r a
 suchThat (Fields out into) rule = Fields out (kept <$$> into)
-  where kept (Compose (names, reader)) = Compose (names, reader >>= \a -> maybe (pure a) (lift . lift . Left) (rule a))
+  where
+    kept (Compose (names, reader)) = Compose (names, reader >>= checked)
+    checked a = maybe (pure a) (lift . lift . Left) (rule a)
 
 -- | The form of a value from its constructors.
 anyOf :: Fields r r -> Form r
-anyOf fields@(Fields out _) = oneOf (\r -> let (name, args) = out r in Apply name [(Just key, x) | (key, x) <- args]) [fields]
+anyOf fields@(Fields out _) = oneOf (written . out) [fields]
+  where written (name, args) = Apply name [(Just key, x) | (key, x) <- args]
 
 -- | A sum type, from its printer and the constructors that a literal can have.
 oneOf :: (r -> Literal) -> [Fields q r] -> Form r
 oneOf out constructors = Form out \place -> \case
   Apply name args | Just arguments <- lookup name table -> runArguments arguments name args
   Apply name _ | T.null place -> Left ("unknown constructor " <> T.concat ["\"", name, "\""])
-  literal -> Left (T.concat (["a " <> place <> " cannot be " | not (T.null place)] ++ [T.take 40 (render literal)]))
-  where table = concat [into | Fields _ into <- constructors]
+  literal | T.null place -> Left (start literal)
+          | otherwise -> Left (T.concat ["a ", place, " cannot be ", start literal])
+  where
+    table = concat [into | Fields _ into <- constructors]
+    start = T.take 40 . render
 
 -- | A type of one constructor, under a name.
 only :: Text -> Fields r r -> Form r
@@ -140,7 +158,8 @@ runArguments (Compose (names, reader)) name args = do
   where
     -- Positional arguments take the first fields, in declared order.
     align
-      | length positional > length names = Left (name <> " takes " <> T.pack (show (length names)) <> " fields")
+      | length positional > length names =
+          Left (T.concat [name, " takes ", T.pack (show (length names)), " fields"])
       | otherwise = Right (zip names (map snd positional) ++ [(key, x) | (Just key, x) <- keyed])
     (positional, keyed) = span ((== Nothing) . fst) args
 
@@ -151,7 +170,7 @@ canonical form = Form id (\place x -> write form <$> readAt form place x)
 -- * The forms of the plain values
 
 plain :: Text -> (a -> Literal) -> (Literal -> Maybe a) -> Form a
-plain kind out into = Form out $ \place x -> maybe (Left (T.concat [place, " must be ", kind, ", got ", T.take 40 (render x)])) Right (into x)
+plain kind out into = Form out \place x -> maybe (mustBe place kind x) Right (into x)
 
 boolean :: Form Bool
 boolean = plain "True or False" Bool (\case Bool b -> Just b; _ -> Nothing)
@@ -169,8 +188,9 @@ number = plain "a number" Float (\case Float x -> Just x; Int n -> Just (fromInt
 
 -- | The numbers of a form from @low@ to @high@.
 within :: Double -> Double -> Form Double -> Form Double
-within low high form = refine form $ \value -> if low <= value && value <= high then Nothing else
-  Just (T.concat ["must be in [", brief low, ", ", brief high, "], got ", brief value])
+within low high form = refine form \value ->
+  if low <= value && value <= high then Nothing
+  else Just (T.concat ["must be in [", brief low, ", ", brief high, "], got ", brief value])
   where brief x = let s = T.pack (renderFloat x) in maybe s id (T.stripSuffix ".0" s)
 
 text :: Form Text
@@ -178,11 +198,19 @@ text = plain "a text" Str (\case Str s -> Just s; _ -> Nothing)
 
 -- | The id of a todo, and the name of an actor (§4).
 identifier, todoId, actorName :: Form Text
-identifier = refine text $ \s -> if maybe False (isAsciiAlpha . fst) (T.uncons s) && T.all (\c -> isAsciiAlpha c || isDigit c || c == '_') s then Nothing else
-  Just "must be a letter of A-Z or a-z, and then any of A-Z, a-z, 0-9 and _"
-todoId = refine text $ \s -> if not (T.null s) && T.all idLetter s then Nothing else Just "must be one or more of a-z, 0-9, _ and -"
-actorName = refine text $ \s -> if maybe False (isAsciiLower . fst) (T.uncons s) && T.all idLetter s then Nothing else
-  Just "must be a letter of a-z, and then any of a-z, 0-9, _ and -"
+identifier = text & must "be a letter of A-Z or a-z, and then any of A-Z, a-z, 0-9 and _" isIdentifier
+todoId = text & must "be one or more of a-z, 0-9, _ and -" (spelled idLetter idLetter)
+actorName = text & must "be a letter of a-z, and then any of a-z, 0-9, _ and -" (spelled isAsciiLower idLetter)
+
+isIdentifier :: Text -> Bool
+isIdentifier = spelled isAsciiAlpha \c -> isAsciiAlpha c || isDigit c || c == '_'
+
+-- | A text whose first letter is one of the first set, and each other one of
+-- the second.
+spelled :: (Char -> Bool) -> (Char -> Bool) -> Text -> Bool
+spelled first other s = case T.uncons s of
+  Just (c, rest) -> first c && T.all other rest
+  Nothing -> False
 
 isAsciiAlpha, idLetter :: Char -> Bool
 isAsciiAlpha c = isAsciiLower c || isAsciiUpper c
@@ -197,7 +225,7 @@ timespan = plain "a span" TimeDelta (\case TimeDelta s -> Just s; _ -> Nothing)
 tupleOf :: Form a -> Form [a]
 tupleOf form = Form (Tuple . map (write form)) $ \place -> \case
   Tuple xs -> traverse (readAt form place) xs
-  x -> Left (T.concat [place, " must be a tuple, got ", T.take 40 (render x)])
+  x -> mustBe place "a tuple" x
 
 orNone :: Form a -> Form (Maybe a)
 orNone form = Form (maybe None (write form)) $ \place -> \case
@@ -236,14 +264,18 @@ fromDeclaration = Fields
     written :: All Written xs => ConstructorInfo xs -> NP I xs -> K (Text, [(Text, Literal)]) xs
     written given = let Fields out _ = constructor given in K . out
 
-    parsers :: All Written xs => ConstructorInfo xs -> Injection (NP I) (GCode r) xs -> K [(Text, Arguments r)] xs
-    parsers given (Fn put) = let Fields _ into = constructor given in K (fmap (gto . SOP . unK . put) <$$> into)
+    parsers :: All Written xs
+      => ConstructorInfo xs -> Injection (NP I) (GCode r) xs -> K [(Text, Arguments r)] xs
+    parsers given (Fn put) = K (fmap (gto . SOP . unK . put) <$$> into)
+      where Fields _ into = constructor given
 
 -- | One constructor. A name such as @endDate@ is written @end_date@.
-constructor :: All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
+constructor :: forall xs. All Written xs => ConstructorInfo xs -> Fields (NP I xs) (NP I xs)
 constructor given = tag (literalName (constructorName given)) *>
-  hsequence (hczipWith (Proxy @Written) (\(K key) (Fn get) -> from (unI . get . K) (asField key)) names projections)
+  hsequence (hczipWith (Proxy @Written) fieldAt names projections)
   where
+    fieldAt :: Written x => K Text x -> Projection I xs x -> Fields (NP I xs) x
+    fieldAt (K key) (Fn get) = from (unI . get . K) (asField key)
     names = case given of
       Record _ fields -> hmap (\(FieldInfo key) -> K (snake (literalName key))) fields
       _ -> hpure (K "")
@@ -274,7 +306,9 @@ instance Written Bool where form = boolean
 instance Written Text where form = text
 instance Written Time where form = instant
 instance Written a => Written [a] where form = tupleOf form
-instance Written a => Written (Maybe a) where { form = orNone form; asField name = fieldOr Nothing name form id }
+instance Written a => Written (Maybe a) where
+  form = orNone form
+  asField name = fieldOr Nothing name form id
 
 -- | A value or @None@, which a literal always states.
 newtype OrNone a = OrNone (Maybe a)
@@ -286,8 +320,8 @@ instance Written a => Written (OrNone a) where form = coerce (form @(Maybe a))
 instance Written a => Written (Map Text a) where
   form = Form (write (tupleOf pair) . M.toAscList) \place x -> M.fromDistinctAscList <$> readAt sorted place x
     where
-      sorted = refine (tupleOf pair) \pairs -> let ids = map fst pairs in
-        if and (zipWith (<) ids (drop 1 ids)) then Nothing else Just "must be sorted by situation, with each situation once"
+      sorted = tupleOf pair
+        & must "be sorted by situation, with each situation once" (map fst &. \ids -> distinct ids == ids)
       pair = Form (\(s, a) -> Tuple [Str s, write form a]) \place -> \case
         Tuple [s, x] -> (,) <$> readAt todoId place s <*> readAt form place x
         _ -> Left (place <> " must hold pairs of a situation and a move")

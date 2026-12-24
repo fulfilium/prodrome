@@ -20,6 +20,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import GHC.Generics (Generic)
 
+import Flow
 import Form
 import Literal
 import Object (nameForm)
@@ -161,7 +162,7 @@ instance Written Site where form = oneWord
 
 newtype Portion = Portion Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
 instance Written Portion where
-  form = coerce (refine (within 0 1 real) \x -> if x > 0 then Nothing else Just "must be in (0, 1], got 0")
+  form = coerce (within 0 1 real & must "be in (0, 1], got 0" (> 0))
 
 newtype Level = Level Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
 instance Written Level where form = coerce (within 0 1 real)
@@ -174,9 +175,9 @@ instance Written Identifier where form = coerce identifier
 
 newtype Lines = Lines [Text] deriving newtype (Eq, Ord, Show)
 instance Written Lines where
-  form = coerce (refine (form @[Text]) \ls -> if null ls then Just "must not be empty" else Nothing)
+  form = coerce (form @[Text] & must "not be empty" (not . null))
 
 -- | A text that holds more than white space.
 newtype Prose = Prose Text deriving newtype (Eq, Ord, Show, IsString)
 instance Written Prose where
-  form = coerce (refine text \s -> if T.null (T.strip s) then Just "must not be blank" else Nothing)
+  form = coerce (text & must "not be blank" (not . T.null . T.strip))

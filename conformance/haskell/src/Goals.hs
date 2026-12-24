@@ -1,6 +1,8 @@
 -- | SPEC §7.6, "The facts of a store" and "A set of stores": the plan that the
 -- todos of some prodromes state.
-module Goals (Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets) where
+module Goals
+  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets
+  ) where
 
 import Data.Foldable (toList)
 import Data.List (nub)
@@ -37,7 +39,11 @@ data Goals = Goals
   , priced :: S.Set Node }          -- ^ the open todos that act
 
 goals :: Integer -> Map Text Name -> Dag -> Moment -> Goals
-goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S.intersection (M.keysSet acting) (M.keysSet open))
+goals limit named dag m = Goals
+  { groups = grouped
+  , facts = M.mapWithKey situation alone
+  , works = acting
+  , priced = S.intersection (M.keysSet acting) (M.keysSet open) }
   where
     l = sideOf todos dag
     stores = storesOf limit named dag l m
@@ -45,7 +51,9 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
     -- A todo is open where each candidate of its state is (§6.4, item 1).
     open = M.filter (all (== StillOpen) . outcome . snd) rows
     -- An open todo whose function does not link is not counted.
-    alone = M.filterWithKey (\n (_, row) -> M.notMember n grouped && (M.notMember n open || links (V.value row))) rows
+    alone = M.withoutKeys rows (M.keysSet grouped)
+      & M.filterWithKey (\n (_, row) -> M.notMember n open || links (V.value row))
+    waiting = M.intersection open alone
     links = \case V.Reads _ _ -> True; V.Unlinked _ -> False
 
     grouped = M.mapMaybeWithKey (\n _ -> groupIn stores (fst n) (inForce n)) open
@@ -53,8 +61,9 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
     inForce = pieceAt (time m) . functionOf
 
     situation n (x, row)
-      | M.member n open = Situation (courseOf n) (Just (maximum (orElse [begun row] (map (.at) (candidates l m x Spec)))))
+      | M.member n open = Situation (courseOf n) (Just (maximum judged))
       | otherwise = Situation (progress 1) Nothing
+      where judged = candidates l m x Spec &> (.at) & orElse [begun row]
 
     -- A function that is a decay is due at its end, so its course can be missed
     -- (QUESTIONS.md, "The course of a todo with a deadline").
@@ -65,11 +74,13 @@ goals limit named dag m = Goals grouped (M.mapWithKey situation alone) acting (S
     acting = M.mapMaybeWithKey act (M.withoutKeys rows (M.keysSet grouped))
     act n@(g, x) (_, row)
       | all (null . targets) does = Nothing
-      | otherwise = (\how -> [Action (keeping (\s -> M.member (g, s) (M.intersection open alone)) f) how | f <- does]) <$> settled
+      | otherwise = settled &> \how -> [Action (keeping (\s -> M.member (g, s) waiting) f) how | f <- does]
       where
-        does = (if M.member n (M.intersection open alone) && S.notMember n moved then map (raising x (functionOf n)) else id) (stated M.! n)
+        does | M.member n waiting && S.notMember n moved = map (raising x (functionOf n)) (stated M.! n)
+             | otherwise = stated M.! n
         settled = case outcome row of
-          _ | M.member n open -> Just (if recurs (inForce n) then Recurs (\pass -> readAt (tended n pass) n) else Pending)
+          _ | M.member n open, recurs (inForce n) -> Just (Recurs \pass -> readAt (tended n pass) n)
+            | M.member n open -> Just Pending
           Done t : _ -> Just (DoneAt t)
           Dropped t : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
           _ -> Nothing
@@ -137,7 +148,8 @@ reading gs top levels t = go S.empty top
     go above' n
       | S.member n above' = Nothing
       | otherwise = case M.lookup n (groups gs) of
-          Just (Group ms p) -> powerMean p [(toRational w, offset (toRational d) <$> go (S.insert n above') k) | (w, d, k) <- ms]
+          Just (Group ms p) -> powerMean p
+            [(toRational w, offset (toRational d) <$> go (S.insert n above') k) | (w, d, k) <- ms]
           Nothing -> levels n t
 
 -- | The groups of a prodrome that no group of the prodrome names. The root is
@@ -156,9 +168,11 @@ objective gs top = Objective (facts gs) (M.mapMaybe listToMaybe (works gs)) (rea
 -- | The price of an open todo that acts: the least over its candidates.
 priceOf :: Double -> Goals -> Time -> Node -> Node -> Maybe Rational
 priceOf p gs now top x
-  | S.member x (priced gs) = Just (minimum [price p o { actions = M.insert x a (actions o) } now M.empty [x] | a <- works gs M.! x])
+  | S.member x (priced gs) = Just (minimum (map priceWith (works gs M.! x)))
   | otherwise = Nothing
-  where o = objective gs top
+  where
+    o = objective gs top
+    priceWith a = price p o { actions = M.insert x a (actions o) } now M.empty [x]
 
 -- | The price of each todo against the root of its own prodrome.
 pricesByRoot :: Double -> Goals -> Time -> Map Node Rational

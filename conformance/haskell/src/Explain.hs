@@ -176,7 +176,9 @@ iso :: Time -> Literal
 iso = Str . isoText
 
 isoText :: Time -> Text
-isoText t = T.concat [pad 4 y, "-", pad 2 m, "-", pad 2 d, "T", pad 2 h, ":", pad 2 mi, ":", pad 2 s, if rest == [] then "" else "." <> pad 6 (sum rest)]
+isoText t = T.concat
+  [ pad 4 y, "-", pad 2 m, "-", pad 2 d, "T", pad 2 h, ":", pad 2 mi, ":", pad 2 s
+  , if null rest then "" else "." <> pad 6 (sum rest) ]
   where
     (y, m, d, h, mi, s, rest) = case civil t of
       a : b : c : e : f : g : more -> (a, b, c, e, f, g, more)

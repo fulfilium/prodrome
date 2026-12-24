@@ -2,7 +2,9 @@
 --
 -- A view composes the folds with the links. Each field of an entry is one of
 -- them at one entity.
-module View (Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf, kindOf) where
+module View
+  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf, kindOf
+  ) where
 
 import Data.List (nub, sort, sortOn)
 import Data.Map (Map)
@@ -53,8 +55,9 @@ nodeOf dag (g, t) = case M.lookup g dag of
 
 -- | The functions of every prodrome of a graph, as they stand at a moment.
 storesOf :: Integer -> Map Text Name -> Dag -> Todos -> Moment -> Stores
-storesOf limit named dag l m = Stores (M.fromListWith joinIds [(fst (nodeOf dag x), one x) | x <- M.keys (streams l)]) named
+storesOf limit named dag l m = Stores prodromes' named
   where
+    prodromes' = M.fromListWith joinIds [(fst (nodeOf dag x), one x) | x <- M.keys (streams l)]
     defined = sideOf definitions dag
     one x@(g, t) = prodrome limit (bodiesOf defined g) (environment l m g) (M.singleton t (flatten l m x))
     joinIds a b = a { functions = M.union (functions a) (functions b) }
@@ -75,12 +78,13 @@ entries limit named dag m = map entry (M.toList (streams l))
       , conflicting = conflicts l m x
       , stream = causal (ancestry l) (map fst writes)
       , begun = minimum [e.at | (_, e) <- writes]
-      , confidence = Confidence (kinds (states m) /= kinds claimed) (or [not (policy m e.actor) | (name, e) <- writes, name `elem` records])
+      , confidence = Confidence (kinds (states m) /= kinds claimed) (or doubted)
       }
       where
         states m' = orElse [StillOpen] (bindings (environment l m' g) t)
         claimed = states m { policy = everything }
         records = reading l m x Content &> fst & sort
+        doubted = [not (policy m e.actor) | (name, e) <- writes, name `elem` records]
         kinds = map kindOf &. distinct
 
 -- | What a node reads at an instant.
@@ -93,7 +97,8 @@ valueAt stores x@(g, _) s = case standingAt (link stores x) s of
 -- | The references in force of a node's function at an instant: the first steps
 -- of its walk, or what the set lacks.
 inForceOf :: Stores -> Node -> Time -> [Either Lack Node]
-inForceOf stores (g, x) s = nub [to <$> r | Just p <- [M.lookup g (prodromes stores)], Just f <- [M.lookup x (functions p)], r <- steps stores g s f]
+inForceOf stores (g, x) s = nub [to <$> r | Just f <- [M.lookup g (prodromes stores) >>= functions &. M.lookup x]
+                                         , r <- steps stores g s f]
 
 -- | The word for a state.
 kindOf :: Binding -> Text
