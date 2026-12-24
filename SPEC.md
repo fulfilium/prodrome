@@ -3582,7 +3582,8 @@ series with no todo and the series with one todo say together what the todo
 does (law 262).
 
 Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262 and 266 to 268.
+198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262, 266 to 268,
+277 and 278.
 
 ## 8. Types an implementation must have
 
@@ -6914,6 +6915,24 @@ change to the wanted order.
     answers gives, after each part, the proof that `Proof::of` gives of the
     whole set.
     `signatures.rs::law_276_a_proof_that_grows_is_the_proof_of_the_whole`.
+
+277. **A plan reads the deadline of the spec in force.** Take a store, and a
+    todo that is revised to `d0` and then to `d`. At each instant from the
+    second revision on, the course of the todo and its own deadline are those
+    of the store where the todo was revised to `d` alone. The two stores hold
+    different functions of the todo before the second revision, so the law
+    takes stores in which no term reads the todo at such an instant, and in
+    which the same todos link (§6.3). Where `d` is a `Decay` that ended before
+    the plan, and the todo has no sub-todos, the todo is missed and reads the
+    end level of `d`. If its effects move no todo, its price is 1.
+    `course_laws.rs::law_277_a_plan_reads_the_deadline_of_the_spec_in_force`.
+
+278. **No miss raises the reading of a goal.** Take a store and a goal. Move
+    the deadline of an action that is not done, and that has passed, to after
+    the instant that is read. The goal then reads at least what it read, and
+    it reads `∅` exactly where it read `∅`. The tree holds no situation under
+    the gate of a `Gate`.
+    `plan_laws.rs::law_278_no_miss_raises_the_reading_of_a_goal`.
 
 ## 10. Non-goals
 

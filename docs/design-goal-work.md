@@ -77,7 +77,7 @@ prices, the gaps and the readings all ask it, so it takes the place of
 the module `pull`. The steps of the fold are maps `s ↦ max(a, min(b, r·s))` of the
 shortfall, and a triple `(a, b, r)` can hold a composition of them. `Timeline`
 carries the level itself in place of the triple, for two reasons. A course can
-read `∅`, and a miss then gives a level where there was none. And the level
+read `∅`, and a miss leaves it `∅`, where the triple holds numbers. And the level
 after a miss is the missed level to the last bit, where the triple gives it
 through two subtractions.
 

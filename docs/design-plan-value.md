@@ -712,8 +712,8 @@ worlds and plans:
   a situation at any instant, in any world, so it never lowers the value of a
   tree with no situation under a `Gate`, and `E(x)` is at least the value of
   the plan. This extends law 147. It needs a course that reads a number:
-  where a course reads `∅`, an action that is not done gives the missed
-  level, and doing it gives `∅`. The law holds for gains only: a cost can
+  where a course reads `∅`, a mean leaves the situation out, and a gain gives
+  it a number that the mean counts, which can lower the mean. The law holds for gains only: a cost can
   lower a level.
 - **Law 162, late changes nothing.** Doing an action after its deadline
   changes no level, in any world, for any bound and likelihood. This extends
