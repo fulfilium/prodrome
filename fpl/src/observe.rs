@@ -198,7 +198,7 @@ pub fn next_change_before(
             exact: true,
         }
     } else {
-        bounded(&term, now, env, observation, before)
+        searched(&term, now, env, observation, before)
     }
 }
 
@@ -365,22 +365,40 @@ pub fn linked_observed(
     Some(stretches.join().normal())
 }
 
-/// How far ahead, in powers of two of a microsecond, the conservative search
+/// How far ahead, in powers of two of a microsecond, the search
 /// looks: 2⁵⁵ µs is about 1142 years.
 const HORIZON: u32 = 55;
 
-/// The conservative answer, for a term that [`onward`] cut at `now`: the
-/// first microsecond `t` at which the enclosure
-/// over `[now, t]` is not one observed value, found by doubling and then
-/// bisection. Sound whatever the enclosure's tightness: the answer `t` is
-/// returned only where `[now, t − 1µs]` was proved one value, or `t` is the
-/// first microsecond after `now`.
+/// How many terms the search reads, in the enclosures of stretches and in the
+/// evaluator at single microseconds, before it answers a bound.
+/// Parts that move against each other and cancel at the edge of a step can
+/// keep every enclosure wider than the step, down to one microsecond.
+const WORK: usize = 1 << 16;
+
+/// The most terms under a window that is enclosed sample by sample, once for
+/// each of the samples. A window over more, for example over another window,
+/// is enclosed over the whole stretch that its samples cross: looser, but the
+/// cost of nested windows adds where it would multiply.
+const SAMPLED: usize = 64;
+
+/// The stretches that a search of any term may enclose: enough to halve the
+/// horizon to one microsecond, so that every bound is after `now`.
+const STRETCHES: usize = 2 * HORIZON as usize;
+
+/// The answer off the exact fragment, for a term that [`onward`] cut at
+/// `now`. The search walks the microseconds from `now` in aligned stretches
+/// of `2ᵏ`: a stretch whose enclosure is the one observed value holds no
+/// change and is passed; any other is halved, its earlier half first; and one
+/// microsecond is read, not enclosed. So the first microsecond that reads as
+/// another value is the change, and the answer is exact.
 ///
-/// The search proves no change before `before` and does not look past it.
-/// Where it proves that, the answer is `before`. The enclosure over `[now, t]`
-/// grows with `t`, so a search that ends at the horizon finds the same
-/// microsecond as one that does not, where that microsecond is before it.
-fn bounded(
+/// A bound is answered in two cases. No change comes before `before` or the
+/// horizon: the bound is that instant. Or the search has read
+/// [`WORK`] terms: the bound is the end of what it passed.
+///
+/// The stretches do not depend on `before`, which only ends the walk, so a
+/// search with a horizon is the first part of the search without one.
+fn searched(
     term: &Closed,
     now: Instant,
     env: &Env,
@@ -388,13 +406,13 @@ fn bounded(
     before: Option<Instant>,
 ) -> NextChange {
     let here = observation.observe(eval(term, now, env));
-    let holds =
-        |to: Option<Instant>| range(term, Span { from: now, to }, env).is(observation, here);
+    let enclosed = Enclosed::of(term);
+    let holds = |from, to| enclosed.range(Span { from, to }, env).is(observation, here);
     let never = NextChange {
         at: None,
         exact: true,
     };
-    if holds(None) {
+    if holds(now, None) {
         return never;
     }
     let base = grain(now);
@@ -409,58 +427,45 @@ fn bounded(
     // The last microsecond to look at, and the bound that the answer is where
     // nothing there changes.
     let (limit, end) = match before {
-        Some(before) if last_before(base, before) < farthest => (last_before(base, before), before),
+        Some(before) if before < at(farthest) => (
+            (before - base).num_microseconds().unwrap_or(farthest),
+            before,
+        ),
         _ => (farthest, at(farthest)),
     };
     let bound = |at| NextChange {
         at: Some(at),
         exact: false,
     };
-    // A change is at least a microsecond after `base`.
-    if limit < 1 {
-        return bound(end);
-    }
-    let holds_until = |us: i64| holds(Some(at(us)));
-    // The enclosure over `[now, t]` grows with `t`, so where it is one value
-    // up to the horizon, it is one value at every earlier microsecond.
-    if limit < farthest && holds_until(limit) {
-        return bound(end);
-    }
-    // `same` is proved one value, or is 0, which nothing needs proved.
-    let mut same = 0;
-    for bit in 0..=HORIZON {
-        let changed = (1i64 << bit).min(limit);
-        if !holds_until(changed) {
-            let mut changed = changed;
-            while changed - same > 1 {
-                let middle = same + (changed - same) / 2;
-                if holds_until(middle) {
-                    same = middle;
-                } else {
-                    changed = middle;
-                }
+    // Every microsecond before `base + passed` reads as `here`.
+    let mut passed = 0i64;
+    let mut width = 1i64 << HORIZON;
+    let mut work = WORK.max(STRETCHES * enclosed.terms);
+    while work > 0 {
+        if passed > limit {
+            return bound(end);
+        }
+        width = width.min(1 << passed.trailing_zeros().min(HORIZON));
+        let last = (passed + width - 1).min(farthest);
+        if width == 1 {
+            work = work.saturating_sub(enclosed.samples);
+            if observation.observe(eval(term, at(passed).max(now), env)) != here {
+                return NextChange {
+                    at: Some(at(passed)),
+                    exact: true,
+                };
             }
-            return bound(at(changed));
-        }
-        same = changed;
-        if changed == limit {
-            break;
-        }
-    }
-    bound(end)
-}
-
-/// The whole microseconds from `base` to the last instant before `before`,
-/// at most `i64::MAX`.
-fn last_before(base: Instant, before: Instant) -> i64 {
-    let span = before - base;
-    span.num_microseconds().map_or(i64::MAX, |us| {
-        if span == Duration::microseconds(us) {
-            us - 1
         } else {
-            us
+            work = work.saturating_sub(enclosed.terms);
+            if !holds(at(passed).max(now), Some(at(last))) {
+                width /= 2;
+                continue;
+            }
         }
-    })
+        passed += width;
+        width = 1 << HORIZON;
+    }
+    bound(at(passed))
 }
 
 /// A stretch of time, `[from, to]`, for ever where `to` is `None`.
@@ -572,13 +577,6 @@ impl Range {
         }
     }
 
-    fn map_high(self, f: impl Fn(f64) -> f64) -> Range {
-        Range {
-            values: self.values.map(|(low, high)| (low, f(high))),
-            ..self
-        }
-    }
-
     /// Whether every reading in the range is observed as `step`. Monotone
     /// observation makes the two ends enough.
     fn is(self, observation: Observation, step: Option<u32>) -> bool {
@@ -608,91 +606,154 @@ fn hull_of(ranges: impl IntoIterator<Item = Range>) -> Range {
         .expect("a stretch has a part")
 }
 
-/// The enclosure of `term` over `span`: exact on the exact fragment, and
-/// composed from the children's enclosures above it.
-fn range(term: &Closed, span: Span, env: &Env) -> Range {
-    let breaks = breakpoints(&term.normalize());
-    if breaks.exact {
-        return exact_range(term, span, env, &breaks);
-    }
-    let of = |span: Span, read: (&Closed, Reach)| range_read(span, read, env);
-    match reading(term.out()) {
-        KernelF::Conj { terms, p } => conj_range(terms.into_iter().map(|child| of(span, child)), p),
-        KernelF::Least { terms } => least_range(terms.into_iter().map(|child| of(span, child))),
-        KernelF::Mean { members, p } => mean_range(
-            &members
-                .into_iter()
-                .map(|member| (member.weight, of(span, member.term)))
-                .collect::<Vec<_>>(),
-            p,
-        ),
-        KernelF::Offset { delta, term } => of(span, term).map(|x| offset(x, delta)),
-        KernelF::Importance { w, term } => of(span, term).map(|x| x.powf(w)),
-        KernelF::Shift { term, .. } | KernelF::Periodic { term, .. } => of(span, term),
-        // An absent gate is no gate; otherwise `max(1 − gate, body)`,
-        // antitone in the gate and monotone in the body.
-        KernelF::Gate { gate, body } => modulated(
-            of(span, gate),
-            of(span, body),
-            |(g_low, g_high), (b_low, b_high)| {
-                ((1.0 - g_high).max(b_low), (1.0 - g_low).max(b_high))
-            },
-        ),
-        // An absent delta is no offset; `offset` is monotone in both.
-        KernelF::OffsetBy { delta, term } => modulated(
-            of(span, delta),
-            of(span, term),
-            |(d_low, d_high), (x_low, x_high)| (offset(x_low, d_low), offset(x_high, d_high)),
-        ),
-        // Every sample of every instant of the span lies in the span widened
-        // by the window, and a power mean lies between its least and greatest
-        // member, each clamped up to 0.001.
-        KernelF::Within { term, .. } => of(span, term).map_high(|high| high.max(0.001)),
-        KernelF::After {
-            event,
-            term,
-            pending,
-            ..
-        } => after_range(&event, term, pending, span, env),
-        KernelF::Piecewise(schedule) => hull_of(
-            span.parts(&schedule)
-                .into_iter()
-                .map(|(piece, part)| of(part, *piece)),
-        ),
-        // `pending` until the first tending, and after each the term re-anchored to it.
-        KernelF::Recur {
-            todo,
-            term,
-            pending,
-            ..
-        } => {
-            // The last tending, a step function: none, then each from its instant.
-            let tendings = env.tended.get(&todo).into_iter().flatten();
-            let last = Schedule::of(None, tendings.map(|at| (*at, Some(*at))).collect());
-            hull_of(
-                span.parts(&last)
-                    .into_iter()
-                    .map(|(tended, part)| match tended {
-                        None => of(part, pending),
-                        Some(tended) => of(part, (term.0, term.1.slid(*tended))),
-                    }),
-            )
-        }
-        // Exact, and taken above.
-        KernelF::Flat { .. } | KernelF::Decay { .. } | KernelF::Curve { .. } | KernelF::Absent => {
-            exact_range(term, span, env, &breaks)
-        }
-    }
+/// A child as its layer reads it.
+type Read<'t> = (Enclosed<'t>, Reach);
+
+/// A term with its breakpoints at each node, found once for a search that
+/// encloses it over many stretches.
+struct Enclosed<'t> {
+    term: &'t Closed,
+    breaks: Breaks,
+    /// How many terms the evaluator reads at one instant: each child once, and
+    /// the child of a `Within` once at each sample.
+    samples: usize,
+    /// How many terms one enclosure reads: as many, but the child of a
+    /// `Within` once where it holds more than [`SAMPLED`].
+    terms: usize,
+    layer: Box<KernelF<Read<'t>>>,
 }
 
-/// The range of a child over the stretches of `span` that its layer reads it
-/// in.
-fn range_read(span: Span, (child, reach): (&Closed, Reach), env: &Env) -> Range {
-    hull_of(
-        span.through(reach)
-            .into_iter()
-            .map(|part| range(child, part, env)),
-    )
+impl<'t> Enclosed<'t> {
+    fn of(term: &'t Closed) -> Enclosed<'t> {
+        let breaks = breakpoints(&term.normalize());
+        let layer = reading(term.out()).map(|(child, reach)| (Enclosed::of(child), *reach));
+        let (mut samples, mut terms) = (1usize, 1);
+        if !breaks.exact {
+            layer.each_child(|(child, reach)| {
+                let instants = reach.instants(LAST).count();
+                samples = samples.saturating_add(instants.saturating_mul(child.samples));
+                terms += if child.terms <= SAMPLED {
+                    instants * child.terms
+                } else {
+                    child.terms
+                };
+            });
+        }
+        Enclosed {
+            term,
+            breaks,
+            samples,
+            terms,
+            layer: Box::new(layer),
+        }
+    }
+
+    /// The enclosure over the stretches of `span` that a layer with `reach`
+    /// reads the term in.
+    fn over(&self, span: Span, reach: Reach, env: &Env) -> Range {
+        hull_of(
+            span.through(reach)
+                .into_iter()
+                .map(|part| self.range(part, env)),
+        )
+    }
+
+    /// The enclosure over `span`: exact on the exact fragment, and composed
+    /// from the children's enclosures above it.
+    fn range(&self, span: Span, env: &Env) -> Range {
+        if self.breaks.exact {
+            return exact_range(self.term, span, env, &self.breaks);
+        }
+        let of = |span: Span, read: &Read<'_>| read.0.over(span, read.1, env);
+        match &*self.layer {
+            KernelF::Conj { terms, p } => conj_range(terms.iter().map(|child| of(span, child)), *p),
+            KernelF::Least { terms } => least_range(terms.iter().map(|child| of(span, child))),
+            KernelF::Mean { members, p } => mean_range(
+                &members
+                    .iter()
+                    .map(|member| (member.weight, of(span, &member.term)))
+                    .collect::<Vec<_>>(),
+                *p,
+            ),
+            KernelF::Offset { delta, term } => of(span, term).map(|x| offset(x, *delta)),
+            KernelF::Importance { w, term } => of(span, term).map(|x| x.powf(*w)),
+            KernelF::Shift { term, .. } | KernelF::Periodic { term, .. } => of(span, term),
+            // An absent gate is no gate; otherwise `max(1 − gate, body)`,
+            // antitone in the gate and monotone in the body.
+            KernelF::Gate { gate, body } => modulated(
+                of(span, gate),
+                of(span, body),
+                |(g_low, g_high), (b_low, b_high)| {
+                    ((1.0 - g_high).max(b_low), (1.0 - g_low).max(b_high))
+                },
+            ),
+            // An absent delta is no offset; `offset` is monotone in both.
+            KernelF::OffsetBy { delta, term } => modulated(
+                of(span, delta),
+                of(span, term),
+                |(d_low, d_high), (x_low, x_high)| (offset(x_low, d_low), offset(x_high, d_high)),
+            ),
+            // A power mean lies between its least and greatest member, each
+            // clamped up to 0.001.
+            KernelF::Within { term, .. } if term.0.terms > SAMPLED => {
+                let read = of(span, term);
+                Range {
+                    values: read.values.map(|(low, high)| (low, high.max(0.001))),
+                    ..read
+                }
+            }
+            // The power mean of its samples, each read over the span moved to it.
+            KernelF::Within {
+                term: (child, reach),
+                p,
+                ..
+            } => {
+                let ends = span.to.map(|to| reach.instants(to).collect::<Vec<_>>());
+                conj_range(
+                    reach.instants(span.from).enumerate().map(|(sample, from)| {
+                        let to = ends.as_ref().map(|ends| ends[sample]);
+                        child.range(Span { from, to }, env)
+                    }),
+                    *p,
+                )
+            }
+            KernelF::After {
+                event,
+                term,
+                pending,
+                ..
+            } => after_range(event, term, pending, span, env),
+            KernelF::Piecewise(schedule) => hull_of(
+                span.parts(schedule)
+                    .into_iter()
+                    .map(|(piece, part)| of(part, piece)),
+            ),
+            // `pending` until the first tending, and after each the term re-anchored to it.
+            KernelF::Recur {
+                todo,
+                term,
+                pending,
+                ..
+            } => {
+                // The last tending, a step function: none, then each from its instant.
+                let tendings = env.tended.get(todo).into_iter().flatten();
+                let last = Schedule::of(None, tendings.map(|at| (*at, Some(*at))).collect());
+                hull_of(
+                    span.parts(&last)
+                        .into_iter()
+                        .map(|(tended, part)| match tended {
+                            None => of(part, pending),
+                            Some(tended) => term.0.over(part, term.1.slid(*tended), env),
+                        }),
+                )
+            }
+            // Exact, and taken above.
+            KernelF::Flat { .. }
+            | KernelF::Decay { .. }
+            | KernelF::Curve { .. }
+            | KernelF::Absent => exact_range(self.term, span, env, &self.breaks),
+        }
+    }
 }
 
 /// A term `of` modulated by `by`, which is no modulation where `by` is `∅`:
@@ -712,19 +773,13 @@ fn modulated(by: Range, of: Range, f: impl Fn((f64, f64), (f64, f64)) -> (f64, f
 
 /// `After`: the least over the candidates, each `pending` until its binding
 /// comes into force and its reading from then.
-fn after_range(
-    event: &str,
-    term: (&Closed, Reach),
-    pending: (&Closed, Reach),
-    span: Span,
-    env: &Env,
-) -> Range {
+fn after_range(event: &str, term: &Read<'_>, pending: &Read<'_>, span: Span, env: &Env) -> Range {
     let Some(candidates) = env.outcomes.get(event) else {
-        return range_read(span, pending, env);
+        return pending.0.over(span, pending.1, env);
     };
     least_range(candidates.iter().map(|candidate| {
         let Some(outcome) = candidate else {
-            return range_read(span, pending, env);
+            return pending.0.over(span, pending.1, env);
         };
         hull_of(
             span.parts(&Schedule::of(
@@ -733,10 +788,8 @@ fn after_range(
             ))
             .into_iter()
             .map(|(binding, part)| match binding {
-                None => range_read(part, pending, env),
-                Some(Outcome::Completed(done)) => {
-                    range_read(part, (term.0, term.1.slid(*done)), env)
-                }
+                None => pending.0.over(part, pending.1, env),
+                Some(Outcome::Completed(done)) => term.0.over(part, term.1.slid(*done), env),
                 Some(Outcome::Cancelled(_)) => Range::point(Some(1.0)),
             }),
         )
@@ -802,7 +855,9 @@ fn mean_range(members: &[(f64, Range)], p: f64) -> Range {
     if bounds.is_empty() {
         return Range::ABSENT;
     }
-    let values = if members.iter().any(|(_, member)| member.absent) {
+    // A member with no value anywhere in the stretch is no member of the mean.
+    let wavers = |member: &Range| member.absent && member.values.is_some();
+    let values = if members.iter().any(|(_, member)| wavers(member)) {
         Some((
             bounds
                 .iter()
