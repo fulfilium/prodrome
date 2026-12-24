@@ -8,20 +8,6 @@ The entries below come from the comparison with the command line on random
 stores (`compare/`). An event in an input is written without the fields that
 have no effect. An entry keeps its number when another entry is removed.
 
-
-## 6. One damaged object hides an early instant everywhere
-
-- **Input** (seed 5093): `Completed(c, 2026-01-02, ada)`, and
-  `Reopened(c, 2026-01-01, bob)` that rests on it, with `bob` untrusted. The
-  file of another object, on which neither of them rests, is damaged.
-- **The command line:** `verify` reports the damaged object, and does not report
-  that the `Reopened` is `dated`. Without the damage it reports it.
-- **This program:** it reports `dated` in both cases.
-- **The SPEC:** §3 limits `dated` and `below` to the history. The two events are
-  in the history, because the store holds all that they rest on.
-- **Judgement:** the command line is probably wrong. A person who repairs a store
-  sees the early event only after the last repair (question 7).
-
 ## 9. A course that can be missed
 
 - **Input** (seed 139194): `d = Decay(0.55, 0.05, 2026-01-03T17:00:00, 3 days)`

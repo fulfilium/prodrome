@@ -6,16 +6,6 @@ choice rests on, where it rests on more than the text: "the vectors" are the
 files in `conformance/`, and "the command line" is the Rust program, which was
 run for the comparison after the choice was made.
 
-## Sections 3 and 4, objects and events
-
-7. **`dated` and the edits of a loop outside the history.** Section 3 limits
-   `dated` and `below` to the events of the history. The command line gives
-   neither where the store has any object that is missing or damaged, so one
-   missing object hides a wrong instant everywhere. This program follows the
-   text (`DIFFERENCES.md`, entry 6). The text does not state what the command
-   line does, because a person who repairs a store needs each finding that the
-   objects at hand can show.
-
 ## Section 6, folds and rows
 
 16. **The checklist.** The text gives a `Conj` over the items and not its

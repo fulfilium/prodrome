@@ -293,9 +293,8 @@ fn broken(m: &Markers) -> Vec<Finding> {
     found.extend(verify_prints(&root));
     fs::remove_dir_all(&root).expect("removes the store");
 
-    // Dated: an untrusted writer dated before what it rests on. `verify`
-    // reads the dates only where no parent is missing, so in a store of its
-    // own.
+    // Dated: an untrusted writer dated before what it rests on, in a store
+    // of its own.
     let root = scratch(&m.of("x"));
     let files = Files {
         root: &root,

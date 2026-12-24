@@ -48,7 +48,7 @@ data Difference = Difference { answer :: Text, both :: Text, explained :: [Int] 
 
 -- | A seed for each entry of DIFFERENCES.md that a random store can show.
 seeds :: [(Int, Int)]
-seeds = [(6, 5093), (9, 139194)]
+seeds = [(9, 139194)]
 
 -- | Write the store of a script into a new directory, ask the command line
 -- about it, and remove the directory.
@@ -91,8 +91,7 @@ against prodrome directory s = do
     -- The entries of DIFFERENCES.md: the answers that each one changes, and
     -- whether the store holds its case.
     known =
-      [ (6, ["number", "a sentence"], all (`elem` map kind found) ["broken", "dated"])
-      , (9, ["price", "level"], any (missable . node) rows) ]
+      [ (9, ["price", "level"], any (missable . node) rows) ]
     -- Whether the link of a todo is a decay that ended, over the whole of time,
     -- where the function of the todo is no decay as it is stored.
     missable n = isNothing (endOf (functionOf stores n)) && case link stores n of

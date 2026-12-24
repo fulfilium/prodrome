@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 91355e278a9d0b996210a7ec31b1736d253c584f0d517c58940d51f5390ff927 # shrinks to draw = ([Change { event: Said { probe: 0, minute: 11, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [] }, Change { event: Said { probe: 0, minute: 0, actor: "bob", says: Measured(0) }, genesis: Genesis(0), deps: [43] }, Genesis(1), Genesis(2), Change { event: Said { probe: 0, minute: 0, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [] }, Change { event: Said { probe: 0, minute: 0, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [0] }, Change { event: Said { probe: 0, minute: 0, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [1] }, Change { event: Said { probe: 0, minute: 0, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [2] }, Change { event: Said { probe: 0, minute: 0, actor: "ada", says: Measured(0) }, genesis: Genesis(0), deps: [43] }], 0, []), dropped = {7}, groups = []
