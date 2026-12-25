@@ -2178,7 +2178,7 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | `fold/register` | `GrowSet` | keep | prodrome-todo | The register algebra (SPEC §6). |
 | `fold/sole` | `Only` | keep | wasm exports | Named by a program of this repository. |
 | `fold/sole` | `Sole` | keep | core tests | The register algebra (SPEC §6): the author of a schema of one's own implements it. |
-| `fold/sole` | `Hold` | keep | core tests | The register algebra (SPEC §6): the author of a schema of one's own implements it. |
+| `fold/hold` | `Hold` | keep | core tests | The register algebra (SPEC §6): the author of a schema of one's own implements it. |
 | `fold/sole` | `One` | keep | core tests, prodrome-tags, tests of prodrome-data | The register algebra (SPEC §6): the author of a schema of one's own implements it. |
 | `fold/sole` | `Whole` | keep | core tests, tests of prodrome-data | The register algebra (SPEC §6): the author of a schema of one's own implements it. |
 | `fold/sole` | `Bodies` | keep | core tests, prodrome-tags | The register algebra (SPEC §6): the author of a schema of one's own implements it. |

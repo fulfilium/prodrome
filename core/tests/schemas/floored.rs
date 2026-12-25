@@ -11,8 +11,8 @@
 
 use std::convert::Infallible;
 
-use prodrome::fold::sole::{Hold, One, Only, Sole};
-use prodrome::fold::{Climb, Frontier, RegisterType};
+use prodrome::fold::sole::{One, Only, Sole};
+use prodrome::fold::{Climb, Frontier, Hold, RegisterType};
 use prodrome::literal::codec::{Constructor, Fields};
 use prodrome::literal::{ProdromeError, Value};
 use prodrome::registers::Stamp;
@@ -61,6 +61,8 @@ impl Sole for Phases {
 pub struct Floor<'a>(Climb<'a, Floored>);
 
 impl<'a> Hold<'a, Phases> for Floor<'a> {
+    type Schema = Floored;
+
     fn join(&mut self, stamp: &'a Stamp<Floored>) {
         self.0.join::<Phases>(stamp);
     }
@@ -100,8 +102,8 @@ impl<'a> Hold<'a, Phases> for Floor<'a> {
         self.0.climbed::<Phases>(&earlier.0)
     }
 
-    fn climbing(&self) -> Vec<Only> {
-        vec![Only]
+    fn climbing<N>(&self, name: N) -> Vec<N> {
+        vec![name]
     }
 }
 

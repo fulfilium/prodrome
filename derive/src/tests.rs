@@ -1,10 +1,11 @@
-//! The derive's refusals: each type that has no literal form is refused, and
-//! the message says what to write instead. The compiler shows these
-//! messages; the `compile_fail` examples on the derive's page check that
-//! the compiler refuses such a type.
+//! The derives' refusals: each type that has no literal form, or that is no
+//! product of registers, is refused, and the message says what to write
+//! instead. The compiler shows these messages; the `compile_fail` examples on
+//! the derives' pages check that the compiler refuses such a type.
 
 use syn::{parse_quote, DeriveInput};
 
+use crate::product;
 use crate::shape::Derived;
 
 fn refusal(input: &DeriveInput) -> String {
@@ -299,4 +300,35 @@ fn a_tail_needs_a_field_marked_sum() {
         struct Line { by: String, #[literal(sum)] shape: Shape, #[literal(tail)] words: Vec<String> }
     })
     .is_ok());
+}
+
+/// A name that is missing or given twice is the compiler's refusal, through
+/// the match that the derive writes.
+#[test]
+fn a_struct_that_is_not_a_product_of_registers_is_refused() {
+    let each = "write `#[register(NAME = TYPE)]` on each field: the register's name and its type";
+    let lifetime = "a product has one lifetime, the lifetime of the writes that it holds";
+    let refused: [(DeriveInput, &str); 5] = [
+        (
+            parse_quote! { enum Bed<'a> { Crop(Frontier<'a, Work>) } },
+            "a product is a struct with one field for each register",
+        ),
+        (parse_quote! { struct Bed; }, lifetime),
+        (
+            parse_quote! { struct Bed<'a, 'b>(&'a (), &'b ()); },
+            lifetime,
+        ),
+        (
+            parse_quote! { struct Bed<'a> {} },
+            "a product has at least one register",
+        ),
+        (
+            parse_quote! { struct Bed<'a> { crop: Frontier<'a, Work> } },
+            each,
+        ),
+    ];
+    for (input, message) in refused {
+        let error = product::expand(&input).expect_err("the derive refuses it");
+        assert_eq!(error.to_string(), message);
+    }
 }

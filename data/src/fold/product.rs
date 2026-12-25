@@ -11,17 +11,21 @@ use crate::stamp::Stamp;
 /// joined componentwise, so the order of the writes changes no value (SPEC
 /// §6.6).
 ///
-/// [`crate::fold::sole::One`] is the product of a schema with one register.
-/// A schema with more registers has a struct with one field for each: a
-/// [`Frontier`], or a [`Climb`](crate::fold::Climb) for a value that may only
-/// grow. In this example a garden bed has two registers, so a watering does
-/// not replace a sowing:
+/// A schema with several registers derives it: a struct has one field for
+/// each register, with the register's name and its
+/// [`RegisterType`](crate::fold::RegisterType). The field is a [`Frontier`],
+/// or a [`Climb`](crate::fold::Climb) for a value that may only grow.
+/// [`crate::fold::sole::One`] is the derived product of a schema with one
+/// register. A product with a component beside its named registers implements
+/// this trait itself.
+///
+/// In this example a garden bed has two registers, so a watering does not
+/// replace a sowing:
 ///
 /// ```
-/// use prodrome_data::fold::{Frontier, Product, Register as _}; // for `Frontier::join`
-/// use prodrome_data::literal::{codec::Literal, ProdromeError};
+/// use prodrome_data::fold::{Discrete, Frontier, Product, RegisterType};
+/// use prodrome_data::literal::codec::Literal;
 /// use prodrome_data::schema::headed::{Body, Event};
-/// use prodrome_data::stamp::Stamp; // `prodrome::registers::Stamp` in `prodrome-core`
 ///
 /// #[derive(Debug, Clone, PartialEq, Eq, Literal)]
 /// #[literal(crate = prodrome_data, key = "bed")] // no `crate` with `prodrome-core`
@@ -50,44 +54,35 @@ use crate::stamp::Stamp;
 ///     }
 /// }
 ///
-/// #[derive(Debug, Clone, PartialEq, Default)]
-/// struct Bed<'a> {
-///     crop: Frontier<'a, Event<Work>>,
-///     water: Frontier<'a, Event<Work>>,
+/// struct Crop;
+/// impl RegisterType<Event<Work>> for Crop {
+///     type Value<'e> = Discrete<&'e str>;
+///     fn value(event: &Event<Work>) -> Option<Discrete<&str>> {
+///         match event.body() {
+///             Work::Sown { crop } => Some(Discrete(crop)),
+///             Work::Watered => None,
+///         }
+///     }
 /// }
 ///
-/// impl<'a> Product<'a> for Bed<'a> {
-///     type Schema = Event<Work>;
+/// struct Water;
+/// impl RegisterType<Event<Work>> for Water {
+///     type Value<'e> = Discrete<()>;
+///     fn value(event: &Event<Work>) -> Option<Discrete<()>> {
+///         match event.body() {
+///             Work::Sown { .. } => None,
+///             Work::Watered => Some(Discrete(())),
+///         }
+///     }
+/// }
 ///
-///     fn registers(&self) -> Vec<Part> {
-///         vec![Part::Crop, Part::Water]
-///     }
-///     fn frontier(&self, part: Part) -> &Frontier<'a, Event<Work>> {
-///         match part {
-///             Part::Crop => &self.crop,
-///             Part::Water => &self.water,
-///         }
-///     }
-///     fn join_to(&mut self, part: Part, stamp: &'a Stamp<Event<Work>>) {
-///         match part {
-///             Part::Crop => self.crop.join(stamp),
-///             Part::Water => self.water.join(stamp),
-///         }
-///     }
-///     // Two events that no writer saw together are two candidates.
-///     fn reading(&self, part: Part) -> Vec<&'a Stamp<Event<Work>>> {
-///         self.frontier(part).candidates()
-///     }
-///     // The last three are for a `Climb`, and this struct has none.
-///     fn grows(&self, _: &Event<Work>) -> Result<(), ProdromeError> {
-///         Ok(())
-///     }
-///     fn climbed(&self, _: &Self) -> Result<(), ProdromeError> {
-///         Ok(())
-///     }
-///     fn climbing(&self) -> Vec<Part> {
-///         Vec::new()
-///     }
+/// #[derive(Debug, Clone, PartialEq, Default, Product)]
+/// #[product(crate = prodrome_data)] // no `crate` with `prodrome-core`
+/// struct Bed<'a> {
+///     #[register(Part::Crop = Crop)]
+///     crop: Frontier<'a, Event<Work>>,
+///     #[register(Part::Water = Water)]
+///     water: Frontier<'a, Event<Work>>,
 /// }
 ///
 /// let sown = Work::Sown { crop: "peas".to_owned() };

@@ -1,6 +1,7 @@
 //! `#[derive(Literal)]`: the stored form of a type, written from the type.
 //! `#[derive(FromJson)]`: the read of a type from JSON, written from the
 //! type and its `#[serde(...)]` options.
+//! `#[derive(Product)]`: the product of a struct of registers.
 //!
 //! A type that a store holds needs a `Literal` impl
 //! (`prodrome::literal::codec::Literal`): its constructors with their field
@@ -18,6 +19,7 @@ mod attribute;
 mod expand;
 mod json;
 mod options;
+mod product;
 mod shape;
 
 use proc_macro::TokenStream;
@@ -572,6 +574,58 @@ pub fn derive_from_json(input: TokenStream) -> TokenStream {
         .map_or_else(syn::Error::into_compile_error, |derived| {
             json::expand(&derived)
         })
+        .into()
+}
+
+/// A struct of registers is their product: the derive writes the impl of
+/// `prodrome::fold::Product`, field by field.
+///
+/// Each field holds one register through `prodrome::fold::Hold`: a `Frontier`
+/// for a value that may go back, a `Climb` for an inflationary one, or a
+/// holder of the program's own. `#[register(NAME = TYPE)]` gives the
+/// register's name, a variant of the schema's `Register`, and its
+/// `RegisterType`. The registers are listed in the order of the fields. The
+/// compiler refuses a struct that leaves out a name or that gives one name
+/// twice. The page of `prodrome::fold::Product` shows an example.
+///
+/// The struct also derives `Debug`, `Clone`, `PartialEq` and `Default`. A
+/// program that does not import the core as `prodrome` writes
+/// `#[product(crate = path)]` on the struct.
+///
+/// A name that no field holds is an error:
+///
+/// ```compile_fail,E0004
+/// # use prodrome::fold::{Discrete, Frontier, Product, RegisterType};
+/// # use prodrome::schema::headed::{Body, Event};
+/// # use prodrome::literal::codec::Literal;
+/// # #[derive(Debug, Clone, PartialEq, Literal)]
+/// # #[literal(key = "bed")]
+/// # enum Work { Sown { crop: String } }
+/// # #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// # enum Part { Crop, Water }
+/// # impl Body for Work {
+/// #     type Key = u32;
+/// #     type Register = Part;
+/// #     type Registers<'a> = Bed<'a>;
+/// #     type Refusal = std::convert::Infallible;
+/// #     fn writes(&self) -> impl Iterator<Item = Part> { std::iter::once(Part::Crop) }
+/// # }
+/// # struct Crop;
+/// # impl RegisterType<Event<Work>> for Crop {
+/// #     type Value<'e> = Discrete<&'e Work>;
+/// #     fn value(event: &Event<Work>) -> Option<Discrete<&Work>> { Some(Discrete(event.body())) }
+/// # }
+/// #[derive(Debug, Clone, PartialEq, Default, Product)]
+/// struct Bed<'a> {
+///     #[register(Part::Crop = Crop)]
+///     crop: Frontier<'a, Event<Work>>,
+/// }
+/// ```
+#[proc_macro_derive(Product, attributes(register, product))]
+pub fn derive_product(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    product::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
 

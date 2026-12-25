@@ -12,7 +12,6 @@ pub use prodrome_data::fold::*;
 
 use prodrome_data::instant::{instant_of, Instant};
 use prodrome_data::schema::Schema;
-use prodrome_data::stamp::Stamp;
 
 use crate::policy::Policy;
 

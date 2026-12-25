@@ -7,11 +7,10 @@
 use std::collections::BTreeSet;
 
 use prodrome::event::{Actor, Hash};
-use prodrome::fold::{Frontier, Product, Register, RegisterType};
+use prodrome::fold::{Frontier, Product, RegisterType};
 use prodrome::literal::{Call, Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome::nest::{Heads, Nests};
 use prodrome::payload::{datetime_field, string_field};
-use prodrome::registers::Stamp;
 use prodrome::schema::Schema;
 
 /// A shelf's name: `^[a-z0-9-]+$`.
@@ -87,50 +86,14 @@ impl<I: Schema> RegisterType<Holder<I>> for HeldRegister {
     }
 }
 
-/// A shelf's registers: a product of one, what it holds.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Slots<'a, I: Schema>(Frontier<'a, Holder<I>>);
+/// A shelf's registers: a product of one, what it holds. It is not
+/// inflationary: a pointer moves to what its writer saw.
+#[derive(Debug, Clone, PartialEq, Product)]
+pub struct Slots<'a, I: Schema>(#[register(Slot::Held = HeldRegister)] Frontier<'a, Holder<I>>);
 
 impl<I: Schema> Default for Slots<'_, I> {
     fn default() -> Self {
         Slots(Frontier::default())
-    }
-}
-
-impl<'a, I: Schema> Product<'a> for Slots<'a, I> {
-    type Schema = Holder<I>;
-
-    fn registers(&self) -> Vec<Slot> {
-        vec![Slot::Held]
-    }
-
-    fn join(&mut self, stamp: &'a Stamp<Holder<I>>) {
-        self.0.join(stamp);
-    }
-
-    fn frontier(&self, _held: Slot) -> &Frontier<'a, Holder<I>> {
-        &self.0
-    }
-
-    fn join_to(&mut self, _held: Slot, stamp: &'a Stamp<Holder<I>>) {
-        self.0.join(stamp);
-    }
-
-    fn reading(&self, _held: Slot) -> Vec<&'a Stamp<Holder<I>>> {
-        self.0.reading::<HeldRegister>()
-    }
-
-    /// Not inflationary: a pointer moves to what its writer saw.
-    fn grows(&self, _event: &Holder<I>) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbed(&self, _: &Self) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbing(&self) -> Vec<Slot> {
-        Vec::new()
     }
 }
 

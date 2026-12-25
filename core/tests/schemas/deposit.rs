@@ -8,11 +8,10 @@
 //! cipher, because the vectors of `conformance/husk.py` hold its prints.
 
 use prodrome::event::{Actor, Hash};
-use prodrome::fold::{Discrete, Frontier, Product, Register, RegisterType};
+use prodrome::fold::{Discrete, Frontier, Product, RegisterType};
 use prodrome::literal::codec::Constructor;
 use prodrome::literal::{Call, Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome::payload::{datetime_field, string_field, tuple_field};
-use prodrome::registers::Stamp;
 use prodrome::schema::Schema;
 use prodrome::slot::{Slot, DROPPED, SEALED};
 use prodrome::store::{HuskObject, Husking, Other};
@@ -112,51 +111,12 @@ impl RegisterType<Deposit> for LabelRegister {
 }
 
 /// An item's registers: a product of two frontiers.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Product)]
 pub struct Registers<'a> {
+    #[register(Field::Content = ContentRegister)]
     content: Frontier<'a, Deposit>,
+    #[register(Field::Label = LabelRegister)]
     label: Frontier<'a, Deposit>,
-}
-
-impl<'a> Product<'a> for Registers<'a> {
-    type Schema = Deposit;
-
-    fn registers(&self) -> Vec<Field> {
-        vec![Field::Content, Field::Label]
-    }
-
-    fn frontier(&self, field: Field) -> &Frontier<'a, Deposit> {
-        match field {
-            Field::Content => &self.content,
-            Field::Label => &self.label,
-        }
-    }
-
-    fn join_to(&mut self, field: Field, stamp: &'a Stamp<Deposit>) {
-        match field {
-            Field::Content => self.content.join(stamp),
-            Field::Label => self.label.join(stamp),
-        }
-    }
-
-    fn reading(&self, field: Field) -> Vec<&'a Stamp<Deposit>> {
-        match field {
-            Field::Content => self.content.reading::<ContentRegister>(),
-            Field::Label => self.label.reading::<LabelRegister>(),
-        }
-    }
-
-    fn grows(&self, _: &Deposit) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbed(&self, _: &Self) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbing(&self) -> Vec<Field> {
-        Vec::new()
-    }
 }
 
 fn field(name: &str, value: Value) -> (String, Value) {

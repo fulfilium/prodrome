@@ -349,9 +349,11 @@ Do not make `admits` stricter after a store holds events. A store on disk that
 holds one event that `admits` refuses fails every write.
 
 To give each kind of event a register of its own, make `Register` an enum, and
-make `Registers` a struct with one field for each register. The documentation
-of the trait `fold::Product` shows such a struct. Its method `conflicts` lists
-each register that has a conflict, with the events in it.
+make `Registers` a struct with one field for each register. Derive
+`fold::Product` on the struct, and give each field the name and the type of its
+register with `#[register(NAME = TYPE)]`. The documentation of the trait
+`fold::Product` shows such a struct. Its method `conflicts` lists each register
+that has a conflict, with the events in it.
 
 To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
 
