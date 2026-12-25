@@ -11,7 +11,8 @@ specification.
   chapters how to price work: what a number means, what a todo does for a
   goal, and how to find a number and correct it.
 - [`guide.md`](guide.md) describes the model, the Rust API, the files on
-  disk, and WebAssembly.
+  disk, and WebAssembly. For an event of your own, not a todo, start with
+  [its program that signs one](guide.md#an-event-of-your-own-signed).
 - [`guide-a-store-you-can-share-later.md`](guide-a-store-you-can-share-later.md)
   describes the choices that cannot change after a store's first object,
   for a program that keeps a store alone today and may share it later.

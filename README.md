@@ -6,6 +6,11 @@ semantics.
 [![CI](https://github.com/fulfilium/prodrome/actions/workflows/ci.yml/badge.svg)](https://github.com/fulfilium/prodrome/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 
+**To store something that is not a todo, start here:**
+[An event of your own, signed](docs/guide.md#an-event-of-your-own-signed). It
+is one program that declares your kind of event in Rust, signs it, joins two
+copies and reads who said what.
+
 Prodrome stores a history of events about todos. A program adds events to
 the history and never changes or deletes them. To read the store, you choose
 a time. Prodrome then computes the state of each todo at that time from the
@@ -158,10 +163,9 @@ opens a store in a directory, writes three events, reads the events back
 as a fold, and prices each todo at a time that you choose. The facade crate
 `prodrome-core` has the name `prodrome` in the code. `cargo test` compiles
 and runs this program. For a longer program, see the
-[quick start](core/src/lib.rs) in the crate documentation. For a short page
-that keeps its own signed events and joins two copies of them, read
-[the board](https://github.com/fulfilium/prosopon/blob/master/crates/prosopon-board/src/lib.rs)
-in Prosopon.
+[quick start](core/src/lib.rs) in the crate documentation. For a program
+with its own kind of event, read
+[An event of your own, signed](docs/guide.md#an-event-of-your-own-signed).
 
 ```rust
 use prodrome::composed::{self, Composed};
@@ -268,7 +272,8 @@ documentation lists the forms and the options.
   who has never seen this project. It teaches how to say how much a piece of
   work matters, so that the list puts the right thing first.
 - [The guide](docs/guide.md) describes the model first. Then it describes the
-  Rust API, the files on disk, and WebAssembly.
+  Rust API, the files on disk, and WebAssembly. Its Part II begins with a
+  program that signs an event of its own.
 - [The term kernel](docs/kernel.md) lists the forms of a term on one page,
   with an example that the documentation tests run.
 - [A store you can share later](docs/guide-a-store-you-can-share-later.md)
