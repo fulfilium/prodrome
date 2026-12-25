@@ -1135,7 +1135,7 @@ key and the body, and the core reads `at` and `actor`:
 -        let key = fields.get("key")?;
 -        let at = fields.get("at")?;
 -        let actor = fields.get("actor")?;
--        Event::new(key, at, actor, Numbered { number: fields.get("number")? })
+-        Ok(Event::of(key, at, actor, Numbered { number: fields.get("number")? }))
 +    fn parse(fields: &mut Fields) -> Result<(String, Self), ProdromeError> {
 +        Ok((fields.get("key")?, Numbered { number: fields.get("number")? }))
      }

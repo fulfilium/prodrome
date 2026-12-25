@@ -1015,9 +1015,9 @@ since this grammar has tuples and no mapping.
   store in memory, or an overlay. `receive(seeds)` takes in what `seeds`
   rest on that it lacks, verifying every object as `adopt` does before it
   takes any, parents first. `put(object)` receives one object that the caller
-  holds, such as a genesis, a key or a signature (law 283). An append decides on what the replica holds by
-  the rules above, so two replicas holding the same objects write the same
-  bytes, wherever each is held.
+  holds, such as a genesis, a key or a signature (law 283). An append decides
+  on what the replica holds by the rules above, so two replicas holding the
+  same objects write the same bytes, wherever each is held.
 - **A replica in memory is a value.** A program can copy it. The copy holds
   the same set and writes into the same genesis, and a write to either is not
   seen by the other (law 255).
