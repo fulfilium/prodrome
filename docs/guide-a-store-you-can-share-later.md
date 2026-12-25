@@ -776,8 +776,14 @@ these places:
   ([`design-viewer-stores.md`](design-viewer-stores.md), section 1).
 - **Prints that arrive by another way.** In Rust, `EventStore::adopt`,
   `adopt_objects`, `sync` and `Replica::receive` take objects in. Each
-  checks every object before it takes any, and takes nothing from a
-  `Sender::Stranger` that does not hash to its name.
+  checks first that the schema reads every object, and that the parents of
+  each object are in the store or arrive with it. From a `Sender::Stranger`,
+  it checks also that each print hashes to its name. If one object fails, the
+  store takes none. `sync` sends only what the other store can read (see
+  [An event of your own, signed](guide.md#an-event-of-your-own-signed)).
+  These calls do not check all that `verify` checks, such as the writes that a
+  change rests on. `EventStore::admit` checks these also, so use it for the
+  objects of a program that you do not control.
 
 **Merging two replicas of one store.** A merge is the union of the two sets
 of objects (law 35, "Sync is the join"). A union of two directories, or a
@@ -855,14 +861,28 @@ the library uses no clock.
   that its reader lacks. The report states whether the letter *begins*, because
   its writer had a reason of its own to send it, or *answers* a letter of its
   reader.
-- A `Peer` is what you know of one other holder. `hear` takes a report from
-  it. `begin` gives a letter that begins. `answer` gives the answer to what you
+- A `Peer` is what you know of one other holder. `Peer::new([])` starts with
+  nothing known. If you stored the `names` of an earlier run, give it those, and
+  the first letter leaves out what the other reported before. If the other lost
+  its store, start with `Peer::new([])` again. `hear` takes a report from it.
+  `begin` gives a letter that begins. `answer` gives the answer to what you
   heard, or none. `owes` answers whether the other can still lack something, or
   not know something. `names` gives every name that a report of it stated.
 - `Dag::from_texts` reads the prints of a letter. It computes the name of each
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
+- A program that has nothing yet opens its store on an empty directory. The
+  genesis arrives with the first letter that carries prints. Do not call `init`
+  or `append` before it arrives, also if an error tells you to call `init`.
+- For a store on disk, give `&*store.dag()?` and `|name| store.kept(name)` to
+  `begin` and `answer`. (`kept` is a method of the trait `Replica`.)
+- To take the prints of a letter into a store on disk, compute the name of each
+  with `dag::read_text`. Then call `EventStore::admit` for each print in the
+  order of the letter, with a map of that one name to its print,
+  `Unit::One(name)` and `Sender::Stranger`. The answer is `Admission::Taken`, or
+  `Admission::Refused` with the reason. If your schema refuses the event, the
+  reason is `Why::Unread`, and it holds the text of your `Refusal`.
 
 Your application decides when a letter goes:
 
@@ -872,10 +892,13 @@ Your application decides when a letter goes:
   answers a letter that begins, one time. It gives no answer twice in one
   exchange, so two programs that each refuse an object of the other do not answer
   each other for ever.
-- The writer of a letter cannot know that it arrived. When your clock says that
-  a letter was lost, ask `owes`, and send what `begin` gives if it is true. The
-  other program answers a letter that begins, also with an answer that it sent
-  before. So a lost letter needs no new connection.
+- The writer of a letter cannot know that it arrived. If no answer arrives in
+  the time that you chose, call `owes`. If it returns `true`, send what `begin`
+  gives. The other program answers a letter that begins, also with an answer
+  that it sent before. So a lost letter needs no new connection.
+- If the other program refuses an object, `owes` stays `true`, and each letter
+  that begins carries that object again. So wait longer after each letter that
+  changes nothing.
 
 Rest each change that you write on what `registers::deps_for` gives, as a
 store's `append` does. These are the newest writes to its entity that you hold.

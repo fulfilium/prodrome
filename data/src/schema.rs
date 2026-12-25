@@ -73,7 +73,9 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
         Vec::new()
     }
 
-    /// Whether this event is about standing (SPEC §5).
+    /// Whether this event is about standing (SPEC §5): whether a policy such
+    /// as `Untrusted` can make it a claim. The default is `true` for every
+    /// event.
     fn asks(&self) -> bool {
         true
     }

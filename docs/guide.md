@@ -139,11 +139,19 @@ confirmed state.
 
 The crate has two ready-made policies:
 
-- `Untrusted` takes a list of actor names. The lifecycle events of these
-  actors only claim.
+- `Untrusted` takes a list of actors, as in
+  `Untrusted::of([Actor::new("cy")?])`. The events of these actors only
+  claim, except the events for which the schema's method `asks` returns
+  `false`. In the todo schema, it returns `false` for a record and for a
+  `Created`. In a schema of your own, it returns `true` for every event unless
+  you write `asks`.
 - `Proven` lets an event bind only when a signature proves who wrote it.
 
-If you need a different rule, implement the `Policy` trait.
+If you need a different rule about who may write what, implement the `Policy`
+trait. A policy only decides whether an event binds, so `append` stores an
+event also when the policy makes it a claim. To refuse an event for what it
+says, write a rule in your schema, as [An event of your
+own](#an-event-of-your-own-signed) describes.
 
 ### 5. Records, payloads and schemas
 
@@ -204,7 +212,7 @@ use prodrome::literal::codec::Literal;
 use prodrome::literal::Datetime;
 use prodrome::policy::{Everything, Proven};
 use prodrome::schema::headed::{Body, Event};
-use prodrome::schema::Schema;
+use prodrome::schema::Schema; // gives an event `actor()`, `at()` and `key()`
 use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
 
@@ -219,11 +227,14 @@ enum Words {
 type Said = Event<Words>; // a `Words`, with its board, time and actor
 
 // 2. The register: one that keeps each whole event, so that two lines written
-// apart both stay.
+// apart both stay. Every kind of event writes this one register, so an event
+// of any kind replaces the events that its writer held.
 impl Body for Words {
-    type Key = String;
+    type Key = String; // any type that is `Literal` and `Ord`, such as a `u32`
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Said>>;
+    // Why the schema refuses an event: a type with `Display`. This one refuses
+    // none.
     type Refusal = std::convert::Infallible;
 
     fn writes(&self) -> impl Iterator<Item = Only> {
@@ -254,7 +265,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         first.put(Envelope::Signed(root.sign(&added)))?;
     }
 
-    // 6. A second copy, so that each can write without the other.
+    // 6. A second copy, so that each can write without the other. (Only a
+    // store in memory is copied by `clone`.)
     let second = first.clone();
 
     // 7. Sign the name of each write: the name is the hash of the bytes, so the
@@ -277,6 +289,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     write(&second, "ada", &bo, "lunch is off")?;
 
     // 8. Join: each copy takes what it lacks, so that both hold the same set.
+    // (`Stranger`: take only bytes that hash to their name.)
     sync(&second, &first, Sender::Stranger)?;
     sync(&first, &second, Sender::Stranger)?;
 
@@ -284,7 +297,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for copy in [&first, &second] {
         let held = copy.held()?;
         let policy = Proven::new(Everything, [root.public()], &held.dag);
-        // One board's writes. (`held.folded.entities()` lists every board.)
+        // One board's history: every write, claims included, each one after the
+        // writes that it rests on. (`held.folded.entities()` lists every board.)
         let stream = held.folded.stream(&Some(genesis), &"lobby".to_owned());
         // `None` reads every write; a time reads the board as it was then.
         let board = fold::read(stream, None, &policy);
@@ -307,14 +321,52 @@ fn main() -> Result<(), Box<dyn Error>> {
 A line that a person writes after they saw another one replaces it. Lines
 that are written apart stay side by side, as the lines of `ada` and `bo` do
 here. Two or more lines are a conflict, and a later line by a person who saw
-them all replaces them. The forged line is still in the store, because a store never drops an
-object. The policy makes it a claim: a reading does not count it. Put
-`Everything` in place of `Proven::new(...)`, and the forged line counts: it
+them all replaces them. The forged line is still in the store, because a store
+does not remove an object. The policy makes it a claim: a reading does not
+count it.
+Put `Everything` in place of `Proven::new(...)`, and the forged line counts: it
 replaces the line that `bo` wrote before it.
 
 `append` and the signature are two writes. Until a copy holds the signature,
-it reads the line as a claim. A store on disk is an `EventStore`; section 12
-describes its files.
+it reads the line as a claim. `line.event.at().isoformat()` gives the time of
+a line as text.
+
+To refuse an event, write the function `admits(key, body)` in your `Body`, and
+name the type of its error as `Refusal`. The function gets the key and the
+body. It does not get the actor, the time or the other events. Build each event
+with `Event::new`, which returns that error. You can call `Event::of` only if
+`Refusal` is `Infallible`. The documentation of the module `schema::headed` has
+a schema with an `admits`.
+
+A store calls `admits` again for each event that it reads, because another
+program can write without your rule. `sync(from, to, sender)` sends only what
+`from` can read. It leaves out an event that `admits` refuses, and every write
+that rests on it, and it returns no error. To learn the reason, call
+`EventStore::verify` on a store on disk that holds the refused event, or take
+the object with [`EventStore::admit`](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
+
+Do not make `admits` stricter after a store holds events. A store on disk that
+holds one event that `admits` refuses fails every write.
+
+To give each kind of event a register of its own, make `Register` an enum, and
+make `Registers` a struct with one field for each register. The documentation
+of the trait `fold::Product` shows such a struct. Its method `conflicts` lists
+each register that has a conflict, with the events in it.
+
+To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
+
+- `EventStore::<Said, _>::new(directory, Everything)` opens the store in a
+  directory.
+- `init("board")` writes the genesis. Call it one time in the life of the
+  board, for the first copy. A second call on one store is an error.
+- To make a second copy, open a store on an empty directory, and `sync` the
+  first into it. Do not call `init` there, because the genesis arrives with the
+  other objects. `clone` makes a second copy only of a store in memory. The
+  clone of an `EventStore` writes into the same directory.
+
+Section 12 describes the files. `sync` needs both stores in one program. Two
+programs send each other letters, with `exchange::Peer`: read
+[Exchange a store with another program](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
 
 ### 10. Your program: a payload and a policy
 
@@ -431,9 +483,10 @@ If the program crashes during a write, the store contains at most one
 temporary file. `prodrome verify` reports it. If a file does not hash to its
 name, or does not parse, every read leaves it out, together with every
 object that depends on it. The read reports what it left out. While such a
-file exists, every write fails. `prodrome fsck` moves each such file to
-`quarantine/`, and then the store accepts writes again. `prodrome verify`
-does the same checks and changes nothing.
+file exists, every write fails. `prodrome fsck` moves each file that does not
+hash to its name to `quarantine/`, and it leaves a file that hashes to its name
+but does not parse. When no such file is left, the store accepts writes again.
+`prodrome verify` does the same checks and changes nothing.
 
 **If you keep a store in git, its `.gitattributes` must contain
 `objects/** -text -diff`.** The first write to a store creates this file if
@@ -690,8 +743,7 @@ its `unlinked`.
   [draws the curves](book/04-shapes-over-time.md) of a deadline, a decay, a
   chore that repeats on the calendar, a wait, and a thing that is good for a
   while.
-- Sync between programs that run apart, the overlay, and a `Decision` (design
-  note section 6.1).
+- The overlay, and a `Decision` (design note section 6.1).
 - Revoking a key, and `Vouched` records (SPEC sections 3 and 5). The first
   section of Part II shows how to sign.
 - A schema that is written as text (SPEC section 6).

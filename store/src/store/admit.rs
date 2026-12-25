@@ -57,7 +57,8 @@ pub enum Why {
     /// The post holds no print for this object of the unit.
     Missing(Hash),
     /// The print of this object of the unit is no object at the store's
-    /// schema.
+    /// schema. This is also the answer to an event that the schema's own rule
+    /// refuses (`Body::admits`), and `why` then holds the text of the refusal.
     Unread { object: Hash, why: Unread },
     /// An object of the unit rests on a name that neither the history nor
     /// the unit holds, or the unit's objects make a cycle

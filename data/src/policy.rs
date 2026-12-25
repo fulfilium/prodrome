@@ -70,6 +70,8 @@ impl Untrusted {
         Untrusted(BTreeSet::new())
     }
 
+    /// The policy that makes each event of `actors` a claim, except an event
+    /// for which [`Schema::asks`](crate::schema::Schema::asks) is `false`.
     pub fn of(actors: impl IntoIterator<Item = Actor>) -> Untrusted {
         Untrusted(actors.into_iter().collect())
     }
