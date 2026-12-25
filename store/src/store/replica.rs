@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::store::Sender;
+use crate::store::{Sender, Verified};
 use prodrome_dag::dag::{Dag, Heads};
 use prodrome_dag::registers::Folded;
-use prodrome_data::event::Hash;
+use prodrome_data::event::{Envelope, Hash};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::Schema;
 
@@ -89,6 +89,32 @@ pub trait Replica<E: Schema> {
         print_of: &dyn Fn(&Hash) -> Option<Vec<u8>>,
         sender: Sender,
     ) -> Result<Vec<Hash>, ProdromeError>;
+
+    /// Take in one object that the caller holds, such as a genesis, a key or
+    /// a signature, and answer its name: [`Replica::receive`] of its print,
+    /// from a stranger (SPEC law 283).
+    ///
+    /// The object is taken as it is, with the parents that it names. For an
+    /// event, [`Replica::append`] chooses the parents from what the replica
+    /// holds. A replica that keeps the name, whole or as a husk, does not
+    /// change.
+    ///
+    /// # Errors
+    ///
+    /// [`Replica::receive`] refuses the print: the object names a parent that
+    /// the replica lacks, does not read at the replica's schema or nests
+    /// deeper than a reader parses (SPEC law 126), or the store cannot be read
+    /// or written. The replica then takes nothing.
+    fn put(&self, object: Envelope<E>) -> Result<Hash, ProdromeError> {
+        let (sealed, print) = Verified::sealed(object)?;
+        let name = *sealed.name();
+        self.receive(
+            [name].into(),
+            &|asked| (*asked == name).then(|| print.clone()),
+            Sender::Stranger,
+        )?;
+        Ok(name)
+    }
 }
 
 /// A replica borrowed is that replica: an overlay over `&store` reads and

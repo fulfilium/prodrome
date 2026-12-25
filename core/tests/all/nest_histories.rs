@@ -22,9 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use prodrome::dag::Dag;
-use prodrome::event::{
-    canonical_envelope, mk_created, mk_tended, seal_hash, Envelope, Hash, TodoEvent,
-};
+use prodrome::event::{mk_created, mk_tended, Envelope, Hash, TodoEvent};
 use prodrome::genesis::mk_genesis;
 use prodrome::memo::{fold, Algebra, Cache, Outcome};
 use prodrome::nest::{pointer, History, Holding, Leaf, Level, Nest, Path, Segment};
@@ -51,12 +49,8 @@ pub(crate) struct Sub<E: Schema> {
 /// `label`'s, writing into it.
 pub(crate) fn sub<E: Schema>(schema: E::Vocabulary, label: &str) -> Sub<E> {
     let object = Envelope::<E>::Genesis(mk_genesis(label, &nonce_of(label)).expect("a genesis"));
-    let print = canonical_envelope(&object).into_bytes();
-    let name = seal_hash(&object);
     let store = MemoryStore::at(schema);
-    store
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("a genesis verifies");
+    let name = store.put(object).expect("a genesis verifies");
     Sub {
         store: store.in_genesis(name),
     }

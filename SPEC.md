@@ -1014,9 +1014,10 @@ since this grammar has tuples and no mapping.
   objects, their fold, its tips), appends and receives: a store on disk, a
   store in memory, or an overlay. `receive(seeds)` takes in what `seeds`
   rest on that it lacks, verifying every object as `adopt` does before it
-  takes any, parents first. An append decides on what the replica holds by
-  the rules above, so two replicas holding the same objects write the same
-  bytes, wherever each is held.
+  takes any, parents first. `put(object)` receives one object that the caller
+  holds, such as a genesis, a key or a signature (law 283). An append decides
+  on what the replica holds by the rules above, so two replicas holding the
+  same objects write the same bytes, wherever each is held.
 - **A replica in memory is a value.** A program can copy it. The copy holds
   the same set and writes into the same genesis, and a write to either is not
   seen by the other (law 255).
@@ -7027,6 +7028,15 @@ change to the wanted order.
     conflict. `content.rs::law_282_two_texts_for_one_todo_are_a_conflict`,
     and the rows of `conformance/content.py`
     (`content.rs::every_content_vector_reads_the_conflict_it_states`).
+
+283. **An object put is an object received.** Let a caller `put` an object
+    into a replica: a store on disk, a store in memory or an overlay (§3, "A
+    replica"). The replica then is as if it had received the object's name
+    from a stranger, where the only print offered is the object's. If the
+    replica takes the object, `put` answers its name. If it refuses, as it
+    does where it lacks a parent of the object, `put` refuses, and the replica
+    does not change. To put an object that the replica holds changes nothing.
+    `replica.rs::law_283_an_object_put_is_an_object_received`.
 
 ## 10. Non-goals
 

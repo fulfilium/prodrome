@@ -396,50 +396,44 @@ enum Said {
 The option `key = "name"` on an enum says that the enum is the body of
 events whose key is stored as `name`. The head of each constructor is then
 `name`, `at` and `actor`, followed by the variant's fields. The derive
-writes `Sum` as before, and it also writes an impl of
-`schema::headed::Stored`. A trait is needed because Rust has no partial
-impl of `Body`: `Body` also holds `writes`, `asks`, `admits` and four
-associated types, which only the host knows.
+writes `Sum` as before, and it also writes the impl of
+`schema::headed::Stored`, the trait of a body's stored form. `Body: Stored`
+holds the rest: `writes`, `asks`, `admits` and the four associated types,
+which only the host knows. The form is a trait of its own because Rust has no
+partial impl of `Body`.
 
-`Stored: Body + Sum` holds:
+`Stored` holds four items, and the derive writes each of them:
 
-- `KEY`, the stored name of the key's field.
-- `HEADED`, which the derive builds with `headed_table`, with the head
-  `[KEY, "at", "actor"]` and the constructors of the sum. A `const` item
-  next to the impl refuses a variant that has a field named `KEY`, `at` or
-  `actor`, as the derive of a record with a sum does. The host gives
-  `HEADED` to `Body::EVENTS`.
-- `headed_arm`, one function of the core for every body: the constructor
-  of the variant from `HEADED`, and the values of the variant's fields. The
-  host gives it to `Body::fields`. A print of an event needs the
-  constructor with the head, and `Sum::arm` gives the constructor without
-  it. `headed_arm` finds the entry of `HEADED` with `Sum::position`, a new
-  method of `Sum` that gives the place of the variant's constructor in
-  `Literal::CONSTRUCTORS`. A name lookup would need a case for a missing
-  name, and the position has no such case.
-- `parse_event`, one function of the core for every body: it reads the body
-  with `Sum::from_arm`, then the three head fields with `Fields::get`, and
-  builds the event with `Event::new`. Its bound is `Self::Key: Literal`. The
-  host gives it to `Body::parse`.
+- `NAME`, the name of the enum, which a refusal of an unknown event
+  constructor names.
+- `EVENTS`, which the derive builds with `headed_table`, with the head
+  `[key, "at", "actor"]` and the constructors of the sum. A `const` item
+  next to the impl refuses a variant that has a field named as the key, `at`
+  or `actor`, as the derive of a record with a sum does.
+- `fields`, the constructor of the variant from `EVENTS`, and the values of
+  the variant's fields. A print of an event needs the constructor with the
+  head, and `Sum::arm` gives the constructor without it. `fields` finds the
+  entry of `EVENTS` with `Sum::position`, which gives the place of the
+  variant's constructor in `Literal::CONSTRUCTORS`. A name lookup would need a
+  case for a missing name, and the position has no such case.
+- `parse`, which reads the body with `Sum::from_arm` and the key with
+  `Fields::get`, and answers the two. The core reads `at` and `actor` and
+  builds the event with `Event::new`, so an impl of `parse` cannot skip what
+  `admits` refuses.
 
-The host's `Body` impl forwards three items, and keeps the rest:
+The host's `Body` impl names none of them:
 
 ```rust
 impl Body for Said {
-    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
-    fn fields(&self) -> (Constructor, Vec<Value>) { self.headed_arm() }
-    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
-        <Self as Stored>::parse_event(fields)
-    }
-    // type Key, Register, Registers, Refusal, NAME, writes, asks, admits
+    // type Key, Register, Registers, Refusal, writes, asks, admits
 }
 ```
 
 The key is one field with a `Literal` type. A key of several fields
 (`KeyFields` implemented by hand) is not a shape of this derive: the host
-writes `Body` by hand for it. A host does not call `headed_table`,
+writes `Stored` by hand for it. A host does not call `headed_table`,
 `headed_names` or `headed_len`; they stay `#[doc(hidden)]`. A host that
-writes `Body` by hand, and whose events print with a head, builds its table
+writes `Stored` by hand, and whose events print with a head, builds its table
 with `headed_constructors!` (see "A table with a head").
 
 The refusals are the ones that the hand-written body gave. A call whose

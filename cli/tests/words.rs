@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use prodrome::composed::{self, Composed};
 use prodrome::definitions::mk_defined;
-use prodrome::event::{canonical_envelope, mk_spec_revised, seal_hash, Actor, Envelope, Hash};
+use prodrome::event::{mk_spec_revised, seal_hash, Actor, Envelope, Hash};
 use prodrome::fold::sole::Only;
 use prodrome::fold::{prodrome_of, read, specs, Product};
 use prodrome::fpl::{self, Prodrome, Stores};
@@ -129,16 +129,9 @@ fn day(n: usize, back: i64) -> Datetime {
 /// A replica that writes into the prodrome of `genesis`, and holds it.
 fn replica(genesis: &Envelope<Kept>) -> MemoryStore<Kept> {
     let name = seal_hash(genesis);
-    let print = canonical_envelope(genesis).into_bytes();
     let memory =
         MemoryStore::at(composed::vocabulary().expect("the schemas compose")).in_genesis(name);
-    memory
-        .receive(
-            [name].into(),
-            &|held| (*held == name).then(|| print.clone()),
-            Sender::Stranger,
-        )
-        .expect("receives its genesis");
+    memory.put(genesis.clone()).expect("receives its genesis");
     memory
 }
 

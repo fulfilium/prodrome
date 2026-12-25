@@ -10,7 +10,7 @@ use prodrome_data::fold::sole::{Bodies, One, Only};
 use prodrome_data::fold::Order;
 use prodrome_data::literal::codec::{no_arm, Constructor, Fields, Literal as _};
 use prodrome_data::literal::{Datetime, ProdromeError, Value};
-use prodrome_data::schema::headed::{Body, Constructors, Event};
+use prodrome_data::schema::headed::{Body, Constructors, Event, Stored};
 
 /// What a tag's name stands for.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,15 +80,33 @@ impl<S: Tagging> Order for Alias<S> {
     }
 }
 
+impl<S: Tagging> Stored for Alias<S> {
+    const NAME: &'static str = "Alias";
+
+    const EVENTS: &'static [Constructor] = &[Self::ALIASED, Self::UNALIASED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        match self {
+            Alias::As(to) => (Self::ALIASED, vec![to.to_value()]),
+            Alias::Itself => (Self::UNALIASED, Vec::new()),
+        }
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        let alias = match fields.name() {
+            "Aliased" => Alias::As(fields.get("to")?),
+            "Unaliased" => Alias::Itself,
+            other => return Err(no_arm(Self::NAME, other)),
+        };
+        Ok((fields.get(S::TAG)?, alias))
+    }
+}
+
 impl<S: Tagging> Body for Alias<S> {
     type Key = S::Tag;
     type Register = Only;
     type Registers<'a> = One<'a, Bodies<Self>>;
     type Refusal = OfItself<S::Tag>;
-
-    const NAME: &'static str = "Alias";
-
-    const EVENTS: &'static [Constructor] = &[Self::ALIASED, Self::UNALIASED];
 
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
@@ -99,27 +117,5 @@ impl<S: Tagging> Body for Alias<S> {
             Alias::As(to) if to == tag => Err(OfItself(tag.clone())),
             Alias::As(_) | Alias::Itself => Ok(()),
         }
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        match self {
-            Alias::As(to) => (Self::ALIASED, vec![to.to_value()]),
-            Alias::Itself => (Self::UNALIASED, Vec::new()),
-        }
-    }
-
-    fn parse(fields: &mut Fields) -> Result<AliasEvent<S>, ProdromeError> {
-        let alias = match fields.name() {
-            "Aliased" => Alias::As(fields.get("to")?),
-            "Unaliased" => Alias::Itself,
-            other => return Err(no_arm(Self::NAME, other)),
-        };
-        Event::new(
-            fields.get(S::TAG)?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            alias,
-        )
-        .map_err(|refused| ProdromeError::invalid(refused.to_string()))
     }
 }

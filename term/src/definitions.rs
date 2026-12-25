@@ -28,7 +28,7 @@ use prodrome_data::event::Actor;
 use prodrome_data::fold::sole::{One, Only, Whole};
 use prodrome_data::literal::codec::{Constructor, Fields, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Value, Vocabulary};
-use prodrome_data::schema::headed::{Body as Part, Constructors, Event};
+use prodrome_data::schema::headed::{Body as Part, Constructors, Event, Stored};
 
 use crate::term::schema::signatures;
 use crate::term::Body;
@@ -87,15 +87,29 @@ pub fn mk_defined(
     )
 }
 
+impl Stored for Definition {
+    const NAME: &'static str = "Definition";
+
+    const EVENTS: &'static [Constructor] = &[DEFINED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        (DEFINED, vec![self.body.to_value(), self.note.to_value()])
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(Word, Self), ProdromeError> {
+        let definition = Definition {
+            body: fields.get("body")?,
+            note: fields.get("note")?,
+        };
+        Ok((fields.get("name")?, definition))
+    }
+}
+
 impl Part for Definition {
     type Key = Word;
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Definitions>>;
     type Refusal = Infallible;
-
-    const NAME: &'static str = "Definition";
-
-    const EVENTS: &'static [Constructor] = &[DEFINED];
 
     /// The terms of SPEC §7, with `Arg` and `Call`.
     fn nested(name: &str) -> Option<Signature<'static>> {
@@ -109,19 +123,5 @@ impl Part for Definition {
     /// A `Defined` writes the register of its name.
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        (DEFINED, vec![self.body.to_value(), self.note.to_value()])
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Definitions, ProdromeError> {
-        Ok(mk_defined(
-            fields.get("name")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            fields.get("body")?,
-            fields.get::<String>("note")?,
-        ))
     }
 }

@@ -19,14 +19,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use prodrome::dag::{Dag, Finding, Heads};
-use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
+use prodrome::event::{Envelope, Hash};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::ProdromeError;
 use prodrome::policy::Untrusted;
 use prodrome::schema::Schema;
-use prodrome::store::{
-    Decision, Doors, EventStore, Husking, MemoryStore, Replica, Sender, Stopped,
-};
+use prodrome::store::{Decision, Doors, EventStore, Husking, MemoryStore, Replica, Stopped};
 use sha2::{Digest, Sha256};
 
 /// The number in the name of each new directory, so that no two stores of a
@@ -512,12 +510,7 @@ pub(crate) fn copy_prints<E: Schema>(
 pub(crate) fn begin<E: Schema>(replica: &(impl Replica<E> + ?Sized), label: &str) -> Hash {
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis(label, &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
-    replica
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
-    name
+    replica.put(genesis).expect("begins")
 }
 
 /// The heads that a fresh handle on `store` derives from its history.

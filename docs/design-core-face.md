@@ -2233,6 +2233,7 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | `schema` | `Schema` | keep | examples, wasm exports | Named by a program of this repository. |
 | `schema/headed` | `Event` (+3: 2 L, 1 P) | keep | core tests, prodrome-tags, tests of prodrome-data | The headed schema: an author of a schema of one's own builds events with it. |
 | `schema/headed` | `Body` | keep | core tests, prodrome-tags, tests of prodrome-data | The headed schema: an author of a schema of one's own builds events with it. |
+| `schema/headed` | `Stored` | keep | examples, core tests, prodrome-derive, prodrome-tags, tests of prodrome-data | The stored form of a body: the derive writes it, or an author writes it by hand. |
 | `schema/headed` | `KeyFields` | keep | prodrome-tags | The headed schema: an author of a schema of one's own builds events with it. |
 | `schema/headed` | `Constructors` | keep | core tests, prodrome-tags, tests of prodrome-data | The headed schema: an author of a schema of one's own builds events with it. |
 | `segment` | `Segment` (+2: 2 L) | keep | core tests, prodrome-nest, prodrome-term | A path segment, with its rule for valid text; `prodrome-nest` and `prodrome-term` name it. |

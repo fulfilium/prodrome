@@ -16,7 +16,7 @@ use prodrome::fold::{Climb, Frontier, RegisterType};
 use prodrome::literal::codec::{Constructor, Fields};
 use prodrome::literal::{ProdromeError, Value};
 use prodrome::registers::Stamp;
-use prodrome::schema::headed::{Body, Event};
+use prodrome::schema::headed::{Body, Event, Stored};
 
 use crate::review::Phase;
 
@@ -105,32 +105,29 @@ impl<'a> Hold<'a, Phases> for Floor<'a> {
     }
 }
 
+impl Stored for Move {
+    const NAME: &'static str = "Move";
+
+    const EVENTS: &'static [Constructor] = &[MOVED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        (MOVED, vec![Value::str(self.0.as_str())])
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        let phase: String = fields.get("phase")?;
+        Ok((fields.get("review")?, Move(Phase::parse(&phase)?)))
+    }
+}
+
 impl Body for Move {
     type Key = String;
     type Register = Only;
     type Registers<'a> = One<'a, Phases>;
     type Refusal = Infallible;
 
-    const NAME: &'static str = "Move";
-
-    const EVENTS: &'static [Constructor] = &[MOVED];
-
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        (MOVED, vec![Value::str(self.0.as_str())])
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Floored, ProdromeError> {
-        let phase: String = fields.get("phase")?;
-        Ok(Event::of(
-            fields.get("review")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            Move(Phase::parse(&phase)?),
-        ))
     }
 }
 

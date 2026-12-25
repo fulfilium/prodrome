@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::declared::{Declaration, Declared};
-use prodrome::event::{canonical_envelope, parse_event, seal_hash, Envelope};
+use prodrome::event::{parse_event, Envelope};
 use prodrome::fold;
 use prodrome::fpl::{
     self, instant_of, lacks, link, loop_path, mk_absent, parse_term, print_term, steps, Env, First,
@@ -53,12 +53,8 @@ fn schema(text: &str) -> Declaration {
 fn begun(schema: &Declaration, nonce: &str) -> (MemoryStore<Declared>, Prodrome) {
     let genesis: Envelope<Declared> =
         Envelope::Genesis(mk_genesis("aims", &nonce.repeat(16)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
-    let name = seal_hash(&genesis);
     let store = MemoryStore::at(schema.clone());
-    store
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
+    let name = store.put(genesis).expect("begins");
     (store, Prodrome::Genesis(name))
 }
 

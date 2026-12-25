@@ -12,13 +12,13 @@
 use std::convert::Infallible;
 
 use prodrome::dag::Dag;
-use prodrome::event::{canonical, canonical_envelope, seal_hash, Actor, Envelope, Hash};
+use prodrome::event::{canonical, seal_hash, Actor, Envelope, Hash};
 use prodrome::exchange::Peer;
 use prodrome::fold::sole::{One, Only, Whole};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::codec::{Constructor, Fields, Literal};
 use prodrome::literal::{Datetime, ProdromeError, Value};
-use prodrome::schema::headed::{Body, Event};
+use prodrome::schema::headed::{Body, Event, Stored};
 use prodrome::store::{MemoryStore, Replica as _, Sender};
 use proptest::prelude::*;
 use serde_json::{json, Value as Json};
@@ -43,31 +43,45 @@ type Kept = Event<Mood>;
 /// The schema that the replica reads the store at.
 type Lossy = Event<Plain>;
 
+impl Stored for Mood {
+    const NAME: &'static str = "Mood";
+
+    const EVENTS: &'static [Constructor] = &[NOTED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        (NOTED, vec![self.0.to_value()])
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        Ok((fields.get("note")?, Mood(fields.get("mood")?)))
+    }
+}
+
 impl Body for Mood {
     type Key = String;
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Kept>>;
     type Refusal = Infallible;
 
-    const NAME: &'static str = "Mood";
-
-    const EVENTS: &'static [Constructor] = &[NOTED];
-
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
     }
+}
+
+impl Stored for Plain {
+    const NAME: &'static str = "Plain";
+
+    const EVENTS: &'static [Constructor] = &[NOTED];
 
     fn fields(&self) -> (Constructor, Vec<Value>) {
-        (NOTED, vec![self.0.to_value()])
+        (NOTED, vec!["plain".to_owned().to_value()])
     }
 
-    fn parse(fields: &mut Fields) -> Result<Kept, ProdromeError> {
-        Ok(Event::of(
-            fields.get("note")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            Mood(fields.get("mood")?),
-        ))
+    /// Reads the mood, so that a note without one does not parse, and
+    /// keeps none of it.
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        let _mood: String = fields.get("mood")?;
+        Ok((fields.get("note")?, Plain))
     }
 }
 
@@ -77,28 +91,8 @@ impl Body for Plain {
     type Registers<'a> = One<'a, Whole<Lossy>>;
     type Refusal = Infallible;
 
-    const NAME: &'static str = "Plain";
-
-    const EVENTS: &'static [Constructor] = &[NOTED];
-
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        (NOTED, vec!["plain".to_owned().to_value()])
-    }
-
-    /// Reads the mood, so that a note without one does not parse, and
-    /// keeps none of it.
-    fn parse(fields: &mut Fields) -> Result<Lossy, ProdromeError> {
-        let _mood: String = fields.get("mood")?;
-        Ok(Event::of(
-            fields.get("note")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            Plain,
-        ))
     }
 }
 
@@ -116,12 +110,8 @@ fn ada() -> Actor {
 fn a_kept_store() -> (MemoryStore<Kept>, Hash) {
     let genesis: Envelope<Kept> =
         Envelope::Genesis(mk_genesis("notes", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::<Kept>::default();
-    store
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
+    let name = store.put(genesis).expect("begins");
     (store, name)
 }
 

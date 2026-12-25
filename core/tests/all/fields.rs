@@ -90,7 +90,7 @@ mod readers {
 
     use prodrome::event::Hash;
     use prodrome::literal::{ProdromeError, Value};
-    use prodrome::schema::headed::{Body, Event};
+    use prodrome::schema::headed::{Event, Stored};
     use prodrome::tags::alias::{Alias, AliasEvent};
     use prodrome::tags::membership::{added, removed, Membership, MembershipEvent};
 

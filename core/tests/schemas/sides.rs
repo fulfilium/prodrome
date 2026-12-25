@@ -10,7 +10,7 @@ use prodrome::fold::{Climb, Inflationary, Order, RegisterType};
 use prodrome::literal::codec::{no_arm, Constructor, Fields, Literal};
 use prodrome::literal::{Datetime, ProdromeError, Value};
 use prodrome::schema::both::{Both, Union};
-use prodrome::schema::headed::{Body, Constructors, Event as HeadedEvent};
+use prodrome::schema::headed::{Body, Constructors, Event as HeadedEvent, Stored};
 
 const MARKED: Constructor = ("Marked", &["item", "at", "actor", "mark"]);
 const GLANCED: Constructor = ("Glanced", &["item", "at", "actor"]);
@@ -27,23 +27,10 @@ pub enum Marking {
 /// actor)`. Its register may go back, so two concurrent marks conflict.
 pub type Mark = HeadedEvent<Marking>;
 
-impl Body for Marking {
-    type Key = String;
-    type Register = Only;
-    type Registers<'a> = One<'a, Whole<Mark>>;
-    type Refusal = Infallible;
-
+impl Stored for Marking {
     const NAME: &'static str = "Marking";
 
     const EVENTS: &'static [Constructor] = &[MARKED, GLANCED];
-
-    fn writes(&self) -> impl Iterator<Item = Only> {
-        match self {
-            Marking::Marked(_) => Some(Only),
-            Marking::Glanced => None,
-        }
-        .into_iter()
-    }
 
     fn fields(&self) -> (Constructor, Vec<Value>) {
         match self {
@@ -52,18 +39,28 @@ impl Body for Marking {
         }
     }
 
-    fn parse(fields: &mut Fields) -> Result<Mark, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
         let marking = match fields.name() {
             "Marked" => Marking::Marked(fields.get("mark")?),
             "Glanced" => Marking::Glanced,
             other => return Err(no_arm(Self::NAME, other)),
         };
-        Ok(HeadedEvent::of(
-            fields.get("item")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            marking,
-        ))
+        Ok((fields.get("item")?, marking))
+    }
+}
+
+impl Body for Marking {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = One<'a, Whole<Mark>>;
+    type Refusal = Infallible;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        match self {
+            Marking::Marked(_) => Some(Only),
+            Marking::Glanced => None,
+        }
+        .into_iter()
     }
 }
 
@@ -101,31 +98,28 @@ impl Sole for Rises {
     type Held<'a> = Climb<'a, Peak>;
 }
 
+impl Stored for Height {
+    const NAME: &'static str = "Height";
+
+    const EVENTS: &'static [Constructor] = &[RAISED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        (RAISED, vec![self.0.to_value()])
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        Ok((fields.get("peak")?, Height(fields.get("height")?)))
+    }
+}
+
 impl Body for Height {
     type Key = String;
     type Register = Only;
     type Registers<'a> = One<'a, Rises>;
     type Refusal = Infallible;
 
-    const NAME: &'static str = "Height";
-
-    const EVENTS: &'static [Constructor] = &[RAISED];
-
     fn writes(&self) -> impl Iterator<Item = Only> {
         std::iter::once(Only)
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        (RAISED, vec![self.0.to_value()])
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Peak, ProdromeError> {
-        Ok(HeadedEvent::of(
-            fields.get("peak")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            Height(fields.get("height")?),
-        ))
     }
 }
 

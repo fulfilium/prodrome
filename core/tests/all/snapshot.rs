@@ -16,8 +16,8 @@ use chrono::Duration;
 use prodrome::composed::{self, Composed, ComposedVocabulary};
 use prodrome::definitions::mk_defined;
 use prodrome::event::{
-    canonical, canonical_envelope, mk_completed, mk_created, mk_spec_revised, mk_tended,
-    parse_event, seal_hash, Actor, Envelope, Hash, TodoEvent,
+    canonical, mk_completed, mk_created, mk_spec_revised, mk_tended, parse_event, Actor, Envelope,
+    Hash, TodoEvent,
 };
 use prodrome::fold;
 use prodrome::fpl::{
@@ -53,16 +53,8 @@ fn kept() -> ComposedVocabulary<Todo> {
 fn replica(label: &str) -> (Hash, MemoryStore<Kept>) {
     let genesis: Envelope<Kept> =
         Envelope::Genesis(mk_genesis(label, &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let memory = MemoryStore::at(kept());
-    memory
-        .receive(
-            [name].into(),
-            &|held| (*held == name).then(|| print.clone()),
-            Sender::Stranger,
-        )
-        .expect("receives its genesis");
+    let name = memory.put(genesis).expect("receives its genesis");
     (name, memory)
 }
 

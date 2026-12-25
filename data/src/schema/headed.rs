@@ -1,5 +1,6 @@
 //! A generic event type `Event<B>` that prints as `Constructor(<key fields>,
-//! at, actor, <body fields>)`; a schema implements [`Body`].
+//! at, actor, <body fields>)`; a schema implements [`Body`], and [`Stored`]
+//! where `#[derive(Literal)]` does not write it.
 //!
 //! Every event passed [`Body::admits`]: [`Event::new`] asks it, and
 //! [`Event::of`] serves only a body whose `admits` refuses nothing.
@@ -35,8 +36,9 @@ pub struct Event<B: Body> {
     body: B,
 }
 
-/// The part of an event that a schema defines.
-pub trait Body: Clone + PartialEq + Debug + Send + Sync + 'static {
+/// The part of an event that a schema defines: its key, its registers and
+/// what it refuses. How the event prints is its [`Stored`] form.
+pub trait Body: Stored + Clone + PartialEq + Debug + Send + Sync + 'static {
     type Key: KeyFields;
 
     type Register: Copy + Ord + Debug + Send + Sync + 'static;
@@ -46,16 +48,6 @@ pub trait Body: Clone + PartialEq + Debug + Send + Sync + 'static {
     /// Why [`Body::admits`] refuses; `Infallible` for a schema that refuses
     /// nothing.
     type Refusal: Display;
-
-    /// The name of the body's type, which a refusal of an unknown event
-    /// constructor names ([`no_arm`](crate::literal::codec::no_arm)).
-    const NAME: &'static str;
-
-    /// Each event constructor, with the key's fields, `at`, `actor`, then the
-    /// body's fields; no constructor may have an envelope's name
-    /// ([`crate::event::ENVELOPE_SIGNATURES`]), because a parse looks up the
-    /// envelopes first.
-    const EVENTS: &'static [Constructor];
 
     /// The constructors that occur inside the fields of an event.
     const NESTED: &'static [Constructor] = &[];
@@ -93,17 +85,6 @@ pub trait Body: Clone + PartialEq + Debug + Send + Sync + 'static {
     fn admits(_key: &Self::Key, _body: &Self) -> Result<(), Self::Refusal> {
         Ok(())
     }
-
-    /// The body's constructor, and the values of its fields after `actor`.
-    fn fields(&self) -> (Constructor, Vec<Value>);
-
-    /// The event that `fields` print, built with [`Event::new`] so that the
-    /// parse refuses what [`Body::admits`] refuses.
-    ///
-    /// # Errors
-    ///
-    /// A field is missing or does not read, or [`Body::admits`] refuses.
-    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError>;
 }
 
 /// The fields of a key, at the start of an event's print; a key of several
@@ -215,7 +196,10 @@ impl<B: Body> Schema for Event<B> {
     }
 
     fn from_value(_: &Constructors<B>, value: Value) -> Result<Self, ProdromeError> {
-        B::parse(&mut Fields::among(value, B::NAME, B::EVENTS)?)
+        let mut fields = Fields::among(value, B::NAME, B::EVENTS)?;
+        let (key, body) = B::parse(&mut fields)?;
+        Self::new(key, fields.get("at")?, fields.get("actor")?, body)
+            .map_err(|refused| ProdromeError::invalid(refused.to_string()))
     }
 
     fn key(&self) -> &B::Key {

@@ -9,9 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::declared::{Datum, Declaration, Declared, Form, Law, TermDatum};
-use prodrome::event::{
-    canonical, canonical_envelope, parse_envelope, parse_event, seal_hash, Envelope, Hash,
-};
+use prodrome::event::{canonical, parse_envelope, parse_event, seal_hash, Envelope, Hash};
 use prodrome::fold::{read, Order, Product};
 use prodrome::fpl::{
     self, fulfillment, link_term, mk_flat, mk_offset, parse_term, print_term, steps, First, Member,
@@ -131,15 +129,8 @@ fn prints(datum: &Datum) -> Vec<String> {
 fn begun(schema: &Declaration) -> MemoryStore<Declared> {
     let genesis: Envelope<Declared> =
         Envelope::Genesis(mk_genesis("aims", &"ef".repeat(16)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::at(schema.clone());
-    store
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 

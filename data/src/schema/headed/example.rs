@@ -13,7 +13,7 @@ use prodrome_data::event::Actor;
 use prodrome_data::fold::sole::{One, Only, Whole};
 use prodrome_data::literal::codec::{Constructor, Fields, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Value};
-use prodrome_data::schema::headed::{Body, Event};
+use prodrome_data::schema::headed::{Body, Event, Stored};
 
 /// `Titled(note, at, actor, title)`.
 pub const TITLED: Constructor = ("Titled", &["note", "at", "actor", "title"]);
@@ -42,15 +42,33 @@ impl std::fmt::Display for Unnamed {
     }
 }
 
+impl Stored for Entry {
+    const NAME: &'static str = "Entry";
+
+    const EVENTS: &'static [Constructor] = &[TITLED, VIEWED];
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        match self {
+            Entry::Titled(title) => (TITLED, vec![title.to_value()]),
+            Entry::Viewed => (VIEWED, Vec::new()),
+        }
+    }
+
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        let entry = match fields.name() {
+            "Titled" => Entry::Titled(fields.get("title")?),
+            "Viewed" => Entry::Viewed,
+            other => return Err(prodrome_data::literal::codec::no_arm(Self::NAME, other)),
+        };
+        Ok((fields.get("note")?, entry))
+    }
+}
+
 impl Body for Entry {
     type Key = String;
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Note>>;
     type Refusal = Unnamed;
-
-    const NAME: &'static str = "Entry";
-
-    const EVENTS: &'static [Constructor] = &[TITLED, VIEWED];
 
     fn writes(&self) -> impl Iterator<Item = Only> {
         match self {
@@ -66,28 +84,6 @@ impl Body for Entry {
         } else {
             Ok(())
         }
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        match self {
-            Entry::Titled(title) => (TITLED, vec![title.to_value()]),
-            Entry::Viewed => (VIEWED, Vec::new()),
-        }
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Note, ProdromeError> {
-        let entry = match fields.name() {
-            "Titled" => Entry::Titled(fields.get("title")?),
-            "Viewed" => Entry::Viewed,
-            other => return Err(prodrome_data::literal::codec::no_arm(Self::NAME, other)),
-        };
-        Event::new(
-            fields.get("note")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            entry,
-        )
-        .map_err(|refused| ProdromeError::invalid(refused.to_string()))
     }
 }
 

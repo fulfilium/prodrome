@@ -19,7 +19,7 @@ use prodrome::literal::codec::{Constructor, Fields};
 use prodrome::literal::{Datetime, ProdromeError, Value};
 use prodrome::reference::Todo;
 use prodrome::registers::Stamp;
-use prodrome::schema::headed::{Body, Event};
+use prodrome::schema::headed::{Body, Event, Stored};
 use prodrome::schema::Schema;
 use prodrome::store::{Held, MemoryStore, Replica, Sender};
 use proptest::prelude::*;
@@ -142,23 +142,10 @@ impl<'a> Product<'a> for Last<'a> {
     }
 }
 
-impl Body for Mark {
-    type Key = String;
-    type Register = Only;
-    type Registers<'a> = Last<'a>;
-    type Refusal = std::convert::Infallible;
-
+impl Stored for Mark {
     const NAME: &'static str = "Mark";
 
     const EVENTS: &'static [Constructor] = &[SET, SEEN];
-
-    fn writes(&self) -> impl Iterator<Item = Only> {
-        match self {
-            Mark::Set => Some(Only),
-            Mark::Seen => None,
-        }
-        .into_iter()
-    }
 
     fn fields(&self) -> (Constructor, Vec<Value>) {
         match self {
@@ -167,18 +154,28 @@ impl Body for Mark {
         }
     }
 
-    fn parse(fields: &mut Fields) -> Result<MarkEvent, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
         let mark = match fields.name() {
             "Set" => Mark::Set,
             "Seen" => Mark::Seen,
             other => return Err(prodrome::literal::codec::no_arm(Self::NAME, other)),
         };
-        Ok(Event::of(
-            fields.get("mark")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            mark,
-        ))
+        Ok((fields.get("mark")?, mark))
+    }
+}
+
+impl Body for Mark {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = Last<'a>;
+    type Refusal = std::convert::Infallible;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        match self {
+            Mark::Set => Some(Only),
+            Mark::Seen => None,
+        }
+        .into_iter()
     }
 }
 

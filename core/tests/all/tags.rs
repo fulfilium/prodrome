@@ -11,7 +11,7 @@ use crate::common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::event::{canonical, canonical_envelope, parse_event, seal_hash, Actor, Envelope};
+use prodrome::event::{canonical, parse_event, seal_hash, Actor, Envelope};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::registers::{fold, Prodrome, Stamp};
@@ -101,15 +101,7 @@ pub(crate) fn genesis<E: Schema>() -> Envelope<E> {
 /// A store at schema `E` holding its genesis.
 pub(crate) fn begun<E: Schema<Vocabulary: Default>>() -> MemoryStore<E> {
     let store = MemoryStore::default();
-    let genesis = genesis::<E>();
-    let print = canonical_envelope(&genesis).into_bytes();
-    store
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    store.put(genesis()).expect("begins");
     store
 }
 
@@ -739,7 +731,7 @@ fn the_events_print_with_the_tagging_s_field_names() {
 #[test]
 fn the_tag_schemas_pin_their_stored_names() {
     use prodrome::literal::codec::assert_pinned;
-    use prodrome::schema::headed::Body;
+    use prodrome::schema::headed::Stored;
     assert_pinned(
         membership::Membership::<Labels>::EVENTS,
         "

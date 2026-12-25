@@ -16,11 +16,10 @@ use crate::common;
 use std::collections::BTreeSet;
 
 use prodrome::dag::Dag;
-use prodrome::event::{canonical_envelope, parents_of, seal_hash, Envelope, Hash, TodoEvent};
+use prodrome::event::{parents_of, Envelope, Hash, TodoEvent};
 use prodrome::genesis::mk_genesis;
 use prodrome::reference::Todo;
 use prodrome::store::frontier::{Frontiers, Reached, Since, Token, KEPT};
-use prodrome::store::Sender;
 use prodrome::store::{MemoryStore, Replica};
 use proptest::prelude::*;
 
@@ -34,18 +33,8 @@ const STORE: &str = "notes";
 fn begun() -> MemoryStore<Event> {
     let genesis: Envelope<Event> =
         Envelope::Genesis(mk_genesis(STORE, &"0".repeat(32)).expect("32 hex digits are a nonce"));
-    let (name, print) = (
-        seal_hash(&genesis),
-        canonical_envelope(&genesis).into_bytes(),
-    );
     let store = MemoryStore::default();
-    store
-        .receive(
-            [name].into(),
-            &|asked| (*asked == name).then(|| print.clone()),
-            Sender::Stranger,
-        )
-        .expect("a genesis is an object");
+    store.put(genesis).expect("a genesis is an object");
     store
 }
 

@@ -62,17 +62,9 @@ fn roster() -> Untrusted {
 fn two_replicas<E: Schema>(vocabulary: &E::Vocabulary) -> [MemoryStore<E>; 2] {
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis("both", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let begun = || {
         let memory = MemoryStore::at(vocabulary.clone());
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [begun(), begun()]

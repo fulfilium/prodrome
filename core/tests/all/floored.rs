@@ -7,7 +7,7 @@
 
 use prodrome::change::mk_change;
 use prodrome::dag::Finding;
-use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
+use prodrome::event::{seal_hash, Envelope, Hash};
 use prodrome::laws::script::{self, a_script, an_honest_script, Kind, Script, Step, Who, Writing};
 use prodrome::policy::Everything;
 use prodrome::registers::heads;
@@ -73,9 +73,7 @@ fn the_append_refuses_what_verify_finds<E: Schema<Vocabulary: Default>>(
         let copy = MemoryStore::default();
         sync(&store, &copy, Sender::Stranger).expect("syncs");
         let change = Envelope::Change(mk_change(root, deps, event).expect("a change"));
-        let (name, print) = (seal_hash(&change), canonical_envelope(&change).into_bytes());
-        copy.receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-            .expect("a receipt takes a valid object");
+        let name = copy.put(change).expect("a receipt takes a valid object");
         let found = copy.held().expect("memory reads").dag.verify(&Everything);
         prop_assert!(
             matches!(found.as_slice(), [Finding::Below { write, .. }] if *write == name),

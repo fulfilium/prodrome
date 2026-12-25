@@ -97,7 +97,7 @@ Terms used below:
 
 ### 1.1 What both forms share today
 
-`Replica` (in `store/src/store/replica.rs`) has six required methods and two
+`Replica` (in `store/src/store/replica.rs`) has six required methods and three
 provided ones. Each has a law in SPEC section 3 or 9:
 
 | Method | What it answers | Law |
@@ -110,6 +110,7 @@ provided ones. Each has a law in SPEC section 3 or 9:
 | `print(name)` | only bytes that hash to the name, provided | §3 |
 | `append(event)` | the name of the change written, or of its twin | 35, 36, 76 |
 | `receive(seeds, print_of, sender)` | what it took, parents first, all verified | 35, 39 |
+| `put(object)` | the name of one object that the caller holds, provided from `receive` | 283 |
 
 None of these methods needs a directory. The memory store and the overlay
 implement all of them without one. So the smallest interface that both
