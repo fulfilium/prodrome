@@ -1222,7 +1222,9 @@ objects, and pass it to each call:
 A program that wants no table passes `&Checks::new(0)`, which remembers
 nothing. A program that chose between `Proof::grow` and `Proof::through` by
 the number of new objects can call `Proof::through` for the first proof and
-`Proof::grow` after that.
+`Proof::grow` after that. It calls `Proof::through` again only where `grow`
+needs a new proof: a history lost an object, or holds as a husk one that was
+whole.
 
 ## What did not break
 

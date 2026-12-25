@@ -343,9 +343,12 @@ signature, and, when a key object starts to count, each object that the key
 signed. The proof keeps these facts, and so it can grow in any order. `Proof::of` is the empty proof grown by the whole set, so there is one
 function that decides, and the proof holds no cache. Whether a signature
 verifies is a function of the `Signed` object, so `grow` takes a table of
-checks (`sign::Checks`, law 49) that remembers that function. Proofs under
-different registrars share the table, and then check a signature once while
-the table holds it. The names in `T` come from
+checks (`sign::Checks`, law 49) that remembers the results of that function.
+Proofs under different registrars can share the table, and then check a
+signature once while the table holds it. There is one `grow` and no second
+method without a table: a program that wants no table passes
+`&Checks::new(0)`, and pays only for a hash of each new signature. The names
+in `T` come from
 `Dag::grow`, which answers the objects that joined. A set that loses objects, or
 in which an object becomes a husk, needs a new proof.
 
