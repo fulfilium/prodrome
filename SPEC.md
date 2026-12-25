@@ -212,9 +212,14 @@ since this grammar has tuples and no mapping.
     that history. A receipt that begins a second one is refused, and nothing
     is taken: `receive`, and so `put`, `accept`, `sync`, `adopt` and an
     overlay's flush, answers an error, and `admit` answers
-    `Why::SecondHistory`, with the genesis held and the genesis that arrives.
-    A second legacy root begins no second history, because every legacy
-    object is in one prodrome.
+    `Why::SecondHistory`. Both name the two geneses. Where two histories
+    reach an empty replica in one receipt, it is refused too. A second legacy
+    root begins no second history, because every legacy object is in one
+    prodrome.
+  - An object that waits is held (a genesis whose group is not complete, or
+    an object whose genesis is missing). So its history is the one history of
+    the replica, and `init` is refused. The replica takes the missing objects
+    of that history.
   - A handle that `in_genesis(genesis)` gives states SEVERAL histories, and it
     writes into the one of `genesis`. It receives every history. A write is
     refused until `genesis` arrives, and `init` is refused, because a new
@@ -222,13 +227,17 @@ since this grammar has tuples and no mapping.
   - An empty replica takes the first history that arrives. An append into an
     empty replica is refused, and the refusal says that a copy receives the
     objects of the other store first.
-  - The handle decides about receipts only. A program can join two stores by
-    a union of their files. A handle that names no genesis then reads the
+  - The handle decides about receipts only. `Dag::grow` on a DAG that no
+    store holds is the union (law 35), and it refuses no history. A union of
+    the files of two stores, a `git merge` among them, can also give one
+    store two histories. A handle that names no genesis then reads the
     union, takes more objects of the histories held, refuses one more
     history, and refuses a write.
   - An overlay follows its own handle, and its flush follows the handle of its
-    base. So an overlay over an empty base can begin a history, and its flush
-    is refused where the base has received another history since.
+    base. So an overlay over an empty base can begin a history. Where the
+    base then receives another history, the overlay reads both, and its
+    append and its flush are refused. No object is lost: `accept` from the
+    overlay gives its objects to another replica.
   Law 284.
 - **A write is durable.** Every file the store writes goes to a randomly
   named temp file in the directory it is written to, created exclusively
@@ -1029,7 +1038,8 @@ since this grammar has tuples and no mapping.
   before writing any, and writing parents before children, since an object
   belongs to the store as soon as its file exists. Placement falls out of the
   derivation: a tip already contained changes nothing; a tip containing every
-  tip fast-forwards; otherwise it is a second tip. The source may be another
+  tip fast-forwards; otherwise it is a second tip. A tip of a second history
+  is refused where the store holds one (law 284). The source may be another
   store or a map of prints that arrived over a wire (`adopt_objects`); only
   where the bytes are read from differs. A change's bytes do not show
   which store holds it, so moving its file between two stores of one genesis
@@ -1143,7 +1153,8 @@ since this grammar has tuples and no mapping.
 - **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
   prints: the join restricted to what `chosen` rest on. Where `chosen` is
   closed under parents over `to`, `to` reads as it did plus exactly
-  `chosen` (law 39). `sync`, an overlay's flush and `adopt` are it, with
+  `chosen` (law 39). A `to` that holds one history refuses a second one, and
+  then nothing is taken (law 284). `sync`, an overlay's flush and `adopt` are it, with
   everything, all of the overlay's own objects and one tip chosen.
 - **`sync(from, to)`** is `to.receive(from.tips())`: `to ∪ from`, the join.
   It reads no register. It is idempotent and order-free, and a sync cut
@@ -7067,14 +7078,15 @@ change to the wanted order.
 
 284. **A store of one history takes no second one.** Take a store on disk, a
     store in memory and an overlay, each empty and each with a handle that
-    names no genesis, and any script that begins histories, appends, and
-    moves objects between them by `put`, `accept`, `sync`, `admit` and a
-    flush. After each step, each of them holds the objects of at most one
+    names no genesis, and any script that begins histories by `init` and
+    `put`, appends, and moves objects between them by `put`, `accept`,
+    `sync`, `admit` and a flush. After each step, each of them holds the objects of at most one
     history (§3, "One history or several"). A receipt whose objects are of the
     history held, or that arrives in an empty replica, takes the union, as law
     35 states. A receipt that begins a second history is refused, and the
-    replica does not change. An append into an empty replica is refused, and
-    the replica does not change. A store whose handle names a genesis takes
+    replica does not change. `init` begins a history in an empty store on
+    disk, and any other store refuses it. An append into an empty replica is
+    refused, and the replica does not change. A store whose handle names a genesis takes
     the union of them all, so laws 35, 61 and 62 hold for it as they are.
     `one_history.rs::law_284_a_store_of_one_history_takes_no_second_one`.
 

@@ -1,7 +1,7 @@
 ### Changed: a store takes one history, unless its handle names a genesis
 
 - **A second copy cannot take a second history by mistake.** A history is the
-  objects that one genesis begins. A store on disk, a store in memory or an
+  objects that one genesis begins, or all the legacy objects. A store on disk, a store in memory or an
   overlay whose handle names no genesis now refuses a receipt that begins a
   second history, and it takes nothing. `EventStore::admit` answers the new
   reason `Why::SecondHistory { held, arriving }`. An earlier build took both

@@ -29,6 +29,21 @@ struct Objects<E: Schema> {
     prints: BTreeMap<Hash, Vec<u8>>,
 }
 
+impl<E: Schema> Objects<E> {
+    /// Hold `taken`, and answer their names.
+    fn take(&mut self, taken: Vec<Printed<E>>) -> Vec<Hash> {
+        let mut names = Vec::new();
+        let mut fresh = Vec::new();
+        for (verified, print) in taken {
+            names.push(*verified.name());
+            self.prints.insert(*verified.name(), print);
+            fresh.push((verified, None));
+        }
+        self.memory.admit(&[], fresh);
+        names
+    }
+}
+
 /// A store is a value: a clone holds the same objects, under the same prints,
 /// and writes into the same genesis, and a write to either is not seen by the
 /// other. It reads no print again. It copies the prints and the indexes over
@@ -62,12 +77,29 @@ impl<E: Schema> MemoryStore<E> {
         }
     }
 
-    /// This store, writing into the prodrome that `genesis` begins. The handle
-    /// says with it that the store can hold several histories, so a receipt
-    /// can begin another one. A handle that names no genesis says that the
-    /// store holds one history (SPEC §3, "One history or several"): it writes
-    /// into the only genesis, and it refuses a receipt that begins a second
-    /// history.
+    /// For this library's own code; no promise.
+    /// A store over the objects that a caller holds already: `tips` and
+    /// everything that they rest on, read from `print_of` as their keeper's.
+    /// As where [`super::EventStore::at`] opens a directory, nothing is
+    /// received, so the objects can be of several histories.
+    ///
+    /// # Errors
+    ///
+    /// A name with no print, or a print that is no object at `schema`.
+    #[doc(hidden)]
+    pub fn over(
+        schema: E::Vocabulary,
+        tips: BTreeSet<Hash>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+    ) -> Result<Self, ProdromeError> {
+        let store = MemoryStore::at(schema);
+        let held = memory::receive(&store.schema, |_| false, tips, print_of, Sender::Keeper)?;
+        store.objects().take(held);
+        Ok(store)
+    }
+
+    /// This store, writing into the prodrome that `genesis` begins, and able to
+    /// hold several histories, as [`super::EventStore::in_genesis`] says.
     #[must_use]
     pub fn in_genesis(self, genesis: Hash) -> MemoryStore<E> {
         MemoryStore {
@@ -164,15 +196,7 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
         };
         let mut objects = self.objects();
         let taken = objects.memory.unkept(taken);
-        objects.memory.admits(&self.histories, &taken)?;
-        let mut names = Vec::new();
-        let mut fresh = Vec::new();
-        for (verified, print) in taken {
-            names.push(*verified.name());
-            objects.prints.insert(*verified.name(), print);
-            fresh.push((verified, None));
-        }
-        objects.memory.admit(&[], fresh);
-        Ok(names)
+        self.histories.admits(objects.memory.dag(), &taken)?;
+        Ok(objects.take(taken))
     }
 }

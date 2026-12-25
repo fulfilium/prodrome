@@ -46,12 +46,8 @@ impl<E: Schema, B: Replica<E>> Overlay<E, B> {
         }
     }
 
-    /// This overlay, writing into the prodrome that `genesis` begins. The handle
-    /// says with it that the store can hold several histories, so a receipt
-    /// can begin another one. A handle that names no genesis says that the
-    /// store holds one history (SPEC §3, "One history or several"): it writes
-    /// into the only genesis, and it refuses a receipt that begins a second
-    /// history.
+    /// This overlay, writing into the prodrome that `genesis` begins, and able to
+    /// hold several histories, as [`super::EventStore::in_genesis`] says.
     #[must_use]
     pub fn in_genesis(self, genesis: Hash) -> Overlay<E, B> {
         Overlay {
@@ -199,7 +195,7 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
         };
         let mut layer = self.lock();
         let taken = layer.union.unkept(taken);
-        layer.union.admits(&self.histories, &taken)?;
+        self.histories.admits(layer.union.dag(), &taken)?;
         let mut names = Vec::new();
         let mut fresh = Vec::new();
         for (verified, print) in taken {

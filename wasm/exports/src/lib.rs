@@ -1134,30 +1134,27 @@ fn write<E: Schema>(
     genesis: Option<Hash>,
     write: impl FnOnce(&MemoryStore<E>) -> Result<Hash, Refusal>,
 ) -> Result<String, Refusal> {
-    // The store says which genesis it writes into before it receives, so that
-    // it takes a page of several histories.
-    let named = |store: MemoryStore<E>| match genesis {
-        Some(genesis) => store.in_genesis(genesis),
-        None => store,
-    };
     let store = match std::mem::replace(&mut replica.writer, Writer::Sent(Arc::default())) {
-        Writer::Store(store) => named(*store),
+        Writer::Store(store) => *store,
         Writer::Sent(prints) => {
             // The replica's own history, from the prints as they were sent,
             // read as its keeper's: a husk it holds is taken as it is held
             // (SPEC §3).
-            let store = named(MemoryStore::at(replica.schema.clone()));
-            let received = store.receive(
-                replica.history.tips(),
-                &|name| prints.get(name).cloned(),
-                Sender::Keeper,
-            );
-            if let Err(refusal) = received {
-                replica.writer = Writer::Sent(prints);
-                return Err(refusal.to_string());
+            let held = MemoryStore::over(replica.schema.clone(), replica.history.tips(), |name| {
+                prints.get(name).cloned()
+            });
+            match held {
+                Ok(store) => store,
+                Err(refusal) => {
+                    replica.writer = Writer::Sent(prints);
+                    return Err(refusal.to_string());
+                }
             }
-            store
         }
+    };
+    let store = match genesis {
+        Some(genesis) => store.in_genesis(genesis),
+        None => store,
     };
     // The store's objects are shared with this replica's history; let go of
     // them, so the write extends them where they are rather than copying.

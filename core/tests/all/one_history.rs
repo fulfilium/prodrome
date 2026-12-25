@@ -10,10 +10,11 @@
 //! begin one history (SPEC §3), so the pool holds three histories.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use prodrome::dag::{Finding, Group};
 use prodrome::event::{
-    canonical_envelope, mk_created, mk_sealed, seal_hash, Envelope, Hash, TodoEvent,
+    canonical_envelope, mk_created, mk_sealed, parents_of, seal_hash, Envelope, Hash, TodoEvent,
 };
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::ProdromeError;
@@ -29,17 +30,18 @@ type Event = TodoEvent<Todo>;
 type Memory = MemoryStore<Event>;
 type Objects = BTreeMap<Hash, Envelope<Event>>;
 
-/// The histories of the pool.
+/// The history that an object with no parents begins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum History {
-    Shared,
-    Other,
+    /// The one that this genesis begins.
+    Of(Hash),
+    /// The one of every legacy object.
     Legacy,
 }
 
-/// The objects of the pool that begin a history, each with the history
-/// that it begins.
-fn beginnings() -> [(History, Envelope<Event>); 4] {
+/// The objects of the pool that begin a history: two geneses, and then two
+/// legacy roots.
+fn beginnings() -> [Envelope<Event>; 4] {
     let genesis =
         |digit: &str| Envelope::Genesis(mk_genesis("list", &digit.repeat(32)).expect("a genesis"));
     let root = |todo: &str| {
@@ -48,25 +50,15 @@ fn beginnings() -> [(History, Envelope<Event>); 4] {
             mk_created(todo, moment(0), "ada", "", "").expect("an event"),
         )
     };
-    [
-        (History::Shared, genesis("0")),
-        (History::Other, genesis("1")),
-        (History::Legacy, root("first")),
-        (History::Legacy, root("second")),
-    ]
+    [genesis("0"), genesis("1"), root("first"), root("second")]
 }
 
-/// The history that the parentless object `root` begins.
-fn begun_by(root: &Hash) -> History {
-    beginnings()
-        .into_iter()
-        .find(|(_, object)| seal_hash(object) == *root)
-        .map(|(history, _)| history)
-        .expect("a history of the pool")
+fn an_event(todo: &str) -> Event {
+    mk_created(todo, moment(1), "ada", "", "").expect("an event")
 }
 
-/// The replicas that a script writes into, and the one beneath the overlay,
-/// which takes only what the overlay flushes.
+/// The replicas that a script writes into. The store beneath the overlay is
+/// none of them: it takes only what the overlay flushes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Disk,
@@ -94,6 +86,8 @@ enum Step {
     Admit(Place, Index),
     /// The overlay writes its objects to the store beneath it.
     Flush,
+    /// The store on disk begins a new history of its own.
+    Init,
 }
 
 fn a_step() -> impl Strategy<Value = Step> {
@@ -109,6 +103,7 @@ fn a_step() -> impl Strategy<Value = Step> {
         2 => (place(), place(), any::<Index>()).prop_map(|(from, to, one)| Step::Put(from, to, one)),
         2 => (place(), any::<Index>()).prop_map(|(from, one)| Step::Admit(from, one)),
         1 => Just(Step::Flush),
+        1 => Just(Step::Init),
     ]
 }
 
@@ -121,22 +116,20 @@ fn objects(replica: &dyn Replica<Event>) -> Objects {
 fn histories(objects: &Objects) -> BTreeSet<History> {
     objects
         .iter()
-        .filter(|(_, object)| prodrome::event::parents_of(object).is_empty())
-        .map(|(name, _)| begun_by(name))
+        .filter(|(_, object)| parents_of(object).is_empty())
+        .map(|(name, object)| match object {
+            Envelope::Genesis(_) => History::Of(*name),
+            _ => History::Legacy,
+        })
         .collect()
 }
 
-/// `object` of `held`, with all that it rests on.
-fn with_its_past(held: &Objects, object: Hash) -> Objects {
-    let mut past = Objects::new();
-    let mut pending = vec![object];
-    while let Some(name) = pending.pop() {
-        if let Some(object) = held.get(&name) {
-            pending.extend(prodrome::event::parents_of(object));
-            past.insert(name, object.clone());
-        }
-    }
-    past
+/// `object` of `from`, with all that it rests on.
+fn with_its_past(from: &dyn Replica<Event>, object: Hash) -> Objects {
+    let dag = from.held().expect("the replica reads").dag;
+    let past = dag.closure([object]);
+    let held = dag.objects().clone().into_iter();
+    held.filter(|(name, _)| past.contains(name)).collect()
 }
 
 /// One object of `held`, where there is one.
@@ -200,7 +193,7 @@ proptest! {
         for step in &steps {
             match step {
                 Step::Begin(to, which) => {
-                    let (_, object) = beginnings()[*which].clone();
+                    let object = beginnings()[*which].clone();
                     let arriving = Objects::from([(seal_hash(&object), object.clone())]);
                     let before = objects(at(*to));
                     let answer = at(*to).put(object);
@@ -229,13 +222,13 @@ proptest! {
                     let (held, before) = (objects(at(*from)), objects(at(*to)));
                     let Some(one) = one_of(&held, one) else { continue };
                     let answer = accept(at(*from), at(*to), [one].into(), Sender::Stranger);
-                    received(&before, &with_its_past(&held, one), &objects(at(*to)), &answer)?;
+                    received(&before, &with_its_past(at(*from), one), &objects(at(*to)), &answer)?;
                 }
                 Step::Put(from, to, one) => {
                     let (held, before) = (objects(at(*from)), objects(at(*to)));
                     let Some(one) = one_of(&held, one) else { continue };
                     let answer = at(*to).put(held[&one].clone());
-                    let rests = prodrome::event::parents_of(&held[&one])
+                    let rests = parents_of(&held[&one])
                         .iter()
                         .all(|parent| before.contains_key(parent));
                     if rests {
@@ -249,7 +242,7 @@ proptest! {
                 Step::Admit(from, one) => {
                     let (held, before) = (objects(at(*from)), objects(&disk));
                     let Some(one) = one_of(&held, one) else { continue };
-                    let arriving = with_its_past(&held, one);
+                    let arriving = with_its_past(at(*from), one);
                     let unit = Group::new(arriving.keys().copied().collect())
                         .map_or(Unit::One(one), Unit::Group);
                     let prints = arriving
@@ -259,6 +252,7 @@ proptest! {
                     let answer = disk.admit(&prints, unit, Sender::Stranger).expect("judged");
                     let mut union = before.clone();
                     union.extend(arriving);
+                    let begun_by = |name| histories(&Objects::from([(name, union[&name].clone())]));
                     if histories(&union).len() > 1 {
                         let Admission::Refused(refused) = answer else {
                             return Err(TestCaseError::fail("a second history is admitted"));
@@ -266,7 +260,7 @@ proptest! {
                         let Why::SecondHistory { held, arriving } = refused.why else {
                             return Err(TestCaseError::fail(format!("{:?}", refused.why)));
                         };
-                        prop_assert_ne!(begun_by(&held), begun_by(&arriving));
+                        prop_assert_ne!(begun_by(held), begun_by(arriving));
                         prop_assert_eq!(&objects(&disk), &before);
                     } else {
                         // A stranger's event dated before one that it rests
@@ -291,6 +285,18 @@ proptest! {
                     overlay.flush().expect("the overlay's history is its base's");
                     prop_assert_eq!(&objects(&beneath), &whole);
                 }
+                Step::Init => {
+                    let before = objects(&disk);
+                    let answer = disk.init("list");
+                    let after = objects(&disk);
+                    if before.is_empty() {
+                        let begun = answer.expect("an empty store begins a history");
+                        prop_assert_eq!(histories(&after), [History::Of(begun)].into());
+                    } else {
+                        prop_assert!(answer.is_err(), "a second history begins");
+                        prop_assert_eq!(&after, &before);
+                    }
+                }
             }
             for place in PLACES {
                 let held = histories(&objects(at(place)));
@@ -298,7 +304,7 @@ proptest! {
             }
         }
         // The union of several histories is taken where the store names one.
-        let named = seal_hash(&beginnings()[0].1);
+        let named = seal_hash(&beginnings()[0]);
         let several = Memory::default().in_genesis(named);
         let mut union = Objects::new();
         for place in PLACES {
@@ -315,7 +321,7 @@ proptest! {
 #[test]
 fn init_is_refused_where_the_handle_names_a_genesis() {
     let scratch = Scratch::new("named-init");
-    let named = seal_hash(&beginnings()[0].1);
+    let named = seal_hash(&beginnings()[0]);
     let copy = scratch.store("copy").in_genesis(named);
     let refused = copy
         .init("list")
@@ -326,10 +332,9 @@ fn init_is_refused_where_the_handle_names_a_genesis() {
     );
     assert!(objects(&copy).is_empty());
 
-    copy.put(beginnings()[0].1.clone())
+    copy.put(beginnings()[0].clone())
         .expect("the named genesis arrives");
-    copy.append(mk_created("alpha", moment(1), "ada", "", "").expect("an event"))
-        .expect("the copy writes");
+    copy.append(an_event("alpha")).expect("the copy writes");
 }
 
 /// A store can hold two histories, because another program joined its files.
@@ -338,19 +343,118 @@ fn init_is_refused_where_the_handle_names_a_genesis() {
 #[test]
 fn a_store_that_holds_two_histories_receives_what_begins_none() {
     let scratch = Scratch::new("two-held");
-    let [(_, shared), (_, other), (_, legacy), _] = beginnings();
+    let [shared, other, legacy, _] = beginnings();
     let named = seal_hash(&shared);
     let both = scratch.store("both").in_genesis(named);
     both.put(shared).expect("one history");
     both.put(other).expect("another history");
     let from = Memory::default().in_genesis(named);
     sync(&both, &from, Sender::Stranger).expect("syncs");
-    let written = from
-        .append(mk_created("alpha", moment(1), "ada", "", "").expect("an event"))
-        .expect("writes");
+    let written = from.append(an_event("alpha")).expect("writes");
 
     let unnamed = scratch.store("both");
     accept(&from, &unnamed, [written].into(), Sender::Stranger).expect("no history begins");
     let refused = unnamed.put(legacy).expect_err("a third history");
     assert!(refused.to_string().contains("second history"), "{refused}");
+}
+
+/// The file of the object `name` in the store `store` of `scratch`.
+fn file(scratch: &Scratch, store: &str, name: &Hash) -> PathBuf {
+    let objects = scratch.0.join(store).join("objects");
+    objects.join(format!("{}.py", name.to_hex()))
+}
+
+/// A fresh handle on the store `store` of `scratch`, whose history waits,
+/// refuses a second history and `init`, and changes nothing.
+fn takes_no_second_history(scratch: &Scratch, store: &str, second: &Envelope<Event>) {
+    let copy = scratch.store(store);
+    assert!(objects(&copy).is_empty(), "every object waits");
+    let refused = copy.put(second.clone()).expect_err("a second history");
+    assert!(refused.to_string().contains("second history"), "{refused}");
+    let refused = copy.init("list").expect_err("a history is held");
+    assert!(refused.to_string().contains("already holds"), "{refused}");
+    assert!(!file(scratch, store, &seal_hash(second)).exists());
+}
+
+/// A store whose beginning is missing still holds its history: what rests
+/// on the beginning waits for it. The store refuses another history, and it
+/// takes the beginning back.
+#[test]
+fn a_history_whose_beginning_is_missing_is_still_held() {
+    let [shared, other, legacy, second] = beginnings();
+    for (case, (first, second)) in [(shared, other), (legacy, second)].iter().enumerate() {
+        let scratch = Scratch::new("missing");
+        let whole = scratch.store("copy");
+        let name = whole.put(first.clone()).expect("a history begins");
+        whole.append(an_event("alpha")).expect("writes");
+        let before = objects(&whole);
+        std::fs::remove_file(file(&scratch, "copy", &name)).expect("the file goes");
+
+        takes_no_second_history(&scratch, "copy", second);
+        let copy = scratch.store("copy");
+        copy.put(first.clone()).expect("the beginning comes back");
+        assert_eq!(objects(&copy), before, "case {case}");
+        copy.append(an_event("beta")).expect("the copy writes");
+    }
+}
+
+/// A receipt of a group that stopped after its record and its genesis leaves
+/// a store in which the genesis waits. The store holds that history, and it
+/// takes the rest of the group.
+#[test]
+fn a_history_whose_genesis_waits_for_its_group_is_still_held() {
+    let scratch = Scratch::new("group-waits");
+    let [shared, other, _, _] = beginnings();
+    let from = Memory::default();
+    let genesis = from.put(shared).expect("a history begins");
+    from.append(an_event("alpha")).expect("writes");
+    let sent = objects(&from);
+    let prints: BTreeMap<Hash, String> = sent
+        .iter()
+        .map(|(name, object)| (*name, canonical_envelope(object)))
+        .collect();
+    let group = Group::new(prints.keys().copied().collect()).expect("two objects");
+
+    let groups = scratch.0.join("copy").join("groups");
+    let genesis_file = file(&scratch, "copy", &genesis);
+    for dir in [Some(groups.as_path()), genesis_file.parent()] {
+        std::fs::create_dir_all(dir.expect("a directory")).expect("is made");
+    }
+    let record = groups.join(format!("{}.py", group.name().to_hex()));
+    std::fs::write(record, group.print()).expect("is written");
+    std::fs::write(genesis_file, &prints[&genesis]).expect("is written");
+
+    takes_no_second_history(&scratch, "copy", &other);
+    let copy = scratch.store("copy");
+    let answer = copy
+        .admit(&prints, Unit::Group(group), Sender::Stranger)
+        .expect("judged");
+    assert!(matches!(answer, Admission::Taken(_)), "{answer:?}");
+    assert_eq!(objects(&copy), sent);
+}
+
+/// An overlay reads its base as the base is. Where the base receives another
+/// history after the overlay began one, the overlay reads both. Its append
+/// and its flush are refused, and another store can take its objects.
+#[test]
+fn an_overlay_over_a_base_that_began_apart_loses_nothing() {
+    let [shared, other, _, _] = beginnings();
+    let base = Memory::default();
+    let overlay = Overlay::new(&base);
+    let begun = overlay.put(shared).expect("a history begins");
+    let written = overlay.append(an_event("alpha")).expect("writes");
+    let own = with_its_past(&overlay, written);
+    base.put(other).expect("another history begins");
+    let before = objects(&base);
+
+    let refused = overlay.append(an_event("beta")).expect_err("two are read");
+    assert!(refused.to_string().contains("holds 2 geneses"), "{refused}");
+    let refused = overlay.flush().expect_err("the base holds another");
+    assert!(refused.to_string().contains("second history"), "{refused}");
+    assert_eq!(objects(&base), before);
+
+    let copy = Memory::default();
+    accept(&overlay, &copy, [written].into(), Sender::Stranger).expect("the copy takes them");
+    assert_eq!(objects(&copy), own);
+    assert!(own.contains_key(&begun));
 }

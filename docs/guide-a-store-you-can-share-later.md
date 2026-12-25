@@ -271,8 +271,8 @@ let waits = mk_ref_in(shared_genesis.to_hex(), "plan-the-picnic".to_owned())?;
 private.append(mk_spec_revised("buy-the-bread", at, "ada", waits, "")?)?;
 
 // The owner reads the two stores together in a replica in memory. The
-// files of the two stores do not change. A replica takes one history. To
-// hold several, it names the genesis of one of them.
+// files of the two stores do not change. A replica that holds more than one
+// genesis names the one it writes into.
 let both = MemoryStore::<Event>::default().in_genesis(shared_genesis);
 sync(&shared, &both, Sender::Stranger)?;
 sync(&private, &both, Sender::Stranger)?;
@@ -780,9 +780,8 @@ these places:
   checks first that the schema reads every object, and that the parents of
   each object are in the store or arrive with it. From a `Sender::Stranger`,
   it checks also that each print hashes to its name. If one object fails, the
-  store takes none. A store takes one history: it refuses the objects of a
-  second genesis, unless you opened it with `in_genesis` (SPEC §3, "One history
-  or several"). `sync` sends only what the other store can read (see
+  store takes none. A store refuses a second genesis, unless you opened it with
+  `in_genesis` (SPEC §3, "One history or several"). `sync` sends only what the other store can read (see
   [An event of your own, signed](guide.md#an-event-of-your-own-signed)).
   These calls do not check all that `verify` checks, such as the writes that a
   change rests on. `EventStore::admit` checks these also, so use it for the
@@ -791,7 +790,8 @@ these places:
 **Merging two replicas of one store.** A merge is the union of the two sets
 of objects (law 35, "Sync is the join"). A union of two directories, or a
 `git merge` of two clones, is this union, and it cannot conflict (SPEC §3,
-"Tips are derived"). Two writes to one register that do not see each other
+"Tips are derived"). It does not refuse a second genesis, so merge only the
+files of stores that began as one: otherwise the next write is refused. Two writes to one register that do not see each other
 are a CONFLICT. A reader shows both writes and prices the todo as its most
 urgent candidate (law 24). The next write that has seen both settles the
 conflict (SPEC §6, item 6; law 37).
@@ -876,9 +876,8 @@ the library uses no clock.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
 - A program that has nothing yet opens its store on an empty directory. The
-  genesis arrives with the first letter that carries prints. Before that, an
-  append is refused. Do not call `init` there: it begins another history, and the
-  store then refuses the letter.
+  genesis arrives with the first letter that carries prints. Do not call `init`
+  there: a store that began a history of its own refuses the letter.
 - For a store on disk, give `&*store.dag()?` and `|name| store.kept(name)` to
   `begin` and `answer`. (`kept` is a method of the trait `Replica`.)
 - To take the prints of a letter into a store on disk, compute the name of each

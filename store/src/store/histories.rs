@@ -6,7 +6,7 @@ use std::fmt;
 use super::memory::Printed;
 use prodrome_dag::dag::Dag;
 use prodrome_dag::registers::Genesis;
-use prodrome_data::event::{parents_of, Hash};
+use prodrome_data::event::{parents_of, Envelope, Hash};
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::schema::Schema;
 
@@ -42,8 +42,8 @@ impl Histories {
                     (Some(one), None) => Ok(*one),
                     (None, _) => Err(ProdromeError::Store(
                         "the store has no genesis: if it is a copy of another store, receive \
-                         that store's objects first, by `sync` or from its first letter. Call \
-                         `init` only to begin a new history"
+                         that store's objects first: copy its files, `sync` from it, or take its \
+                         first letter. Call `init` only to begin a new history"
                             .to_owned(),
                     )),
                     (Some(_), Some(_)) => Err(ProdromeError::Store(format!(
@@ -55,68 +55,95 @@ impl Histories {
         }
     }
 
-    /// Whether the handle can begin a history in an empty store.
+    /// Whether the handle can begin a history in the store that holds `dag`.
     ///
     /// # Errors
     ///
-    /// The handle writes into a genesis that exists, and a new history
-    /// would begin at another one.
-    pub fn begin(&self) -> Result<(), ProdromeError> {
+    /// The store keeps an object of a history; or the handle writes into a
+    /// genesis that exists, and a new history would begin at another one.
+    pub fn begin<E: Schema>(&self, dag: &Dag<E>) -> Result<(), ProdromeError> {
+        if let Some((_, genesis)) = kept(dag).first() {
+            return Err(ProdromeError::Store(format!(
+                "the store already holds objects of the genesis {}",
+                genesis.to_hex()
+            )));
+        }
         match self {
             Histories::One => Ok(()),
             Histories::Several { own } => Err(not_received(own)),
         }
     }
 
-    /// Whether the store that holds the history `dag` can take `arriving`.
-    /// Every legacy root begins the same prodrome, so a second legacy root
-    /// begins no second history. A store that already holds several
-    /// histories takes more objects of each of them.
+    /// Whether the store that holds `dag` can take `arriving`, objects that
+    /// it does not keep. Every legacy root begins the same prodrome, so a
+    /// second legacy root begins no second history. A store that already
+    /// holds several histories takes more objects of each of them.
     ///
     /// # Errors
     ///
     /// The store holds one history, and `arriving` begins a second one.
-    pub fn admits<E: Schema>(
-        &self,
-        dag: &Dag<E>,
-        geneses: &BTreeSet<Hash>,
-        arriving: &[Printed<E>],
-    ) -> Result<(), Second> {
-        match self {
-            Histories::Several { .. } => Ok(()),
-            Histories::One => {
-                let mut held: Vec<(Genesis, Hash)> = geneses
-                    .iter()
-                    .map(|genesis| (dag.key(genesis), *genesis))
-                    .collect();
-                for (verified, _) in arriving {
-                    let (name, object) = (*verified.name(), verified.object());
-                    if !parents_of(object).is_empty() {
-                        continue;
-                    }
-                    let key = dag.prodrome(&name, object);
-                    if held.iter().any(|(one, _)| *one == key) {
-                        continue;
-                    }
-                    if let Some((_, first)) = held.first() {
-                        return Err(Second {
-                            held: *first,
-                            arriving: name,
-                        });
-                    }
-                    held.push((key, name));
-                }
-                Ok(())
-            }
+    pub fn admits<E: Schema>(&self, dag: &Dag<E>, arriving: &[Printed<E>]) -> Result<(), Second> {
+        let Histories::One = self else { return Ok(()) };
+        let mut begun = arriving
+            .iter()
+            .map(|(verified, _)| (verified.name(), verified.object()))
+            .filter(|(_, object)| parents_of(object).is_empty())
+            .map(|(name, object)| (dag.prodrome(name, object), *name))
+            .peekable();
+        // `kept` walks every object, and few receipts begin a history.
+        if begun.peek().is_none() {
+            return Ok(());
         }
+        let mut held = kept(dag);
+        for (key, name) in begun {
+            // The name also counts: a change can name a legacy root that the
+            // store lacks, and the change alone does not say that it is one.
+            if held
+                .iter()
+                .any(|(one, genesis)| *one == key || *genesis == name)
+            {
+                continue;
+            }
+            if let Some((_, first)) = held.first() {
+                return Err(Second {
+                    held: *first,
+                    arriving: name,
+                });
+            }
+            held.push((key, name));
+        }
+        Ok(())
     }
+}
+
+/// The histories that `dag` keeps an object of, each with its genesis:
+/// those of its history first, and then those of the objects that wait. An
+/// object waits where the store lacks one that it rests on, for example a
+/// genesis that was set aside, or the rest of a group. Its history is held,
+/// although its genesis can be missing. An object that waits and names no
+/// genesis stands for it. A signature that waits does not say which history
+/// it belongs to.
+fn kept<E: Schema>(dag: &Dag<E>) -> Vec<(Genesis, Hash)> {
+    let waiting = dag
+        .held()
+        .filter(|(name, _)| dag.get(name).is_none())
+        .filter(|(_, object)| !matches!(object, Envelope::Signed(_)))
+        .map(|(name, object)| {
+            let genesis = object.genesis().unwrap_or(name);
+            (dag.prodrome(name, object), *genesis)
+        });
+    dag.geneses()
+        .into_iter()
+        .map(|genesis| (dag.key(&genesis), genesis))
+        .chain(waiting)
+        .collect()
 }
 
 /// A receipt that would give a store of one history a second one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Second {
-    /// The genesis of the history that the store holds, or, for an empty
-    /// store, of the first history that arrives.
+    /// The genesis of the history that the store holds. For an empty store
+    /// that two histories reach at once, the genesis of one of the two.
     pub held: Hash,
     /// The genesis that would begin the second history.
     pub arriving: Hash,
@@ -147,7 +174,8 @@ impl From<Second> for ProdromeError {
 fn not_received(own: &Hash) -> ProdromeError {
     ProdromeError::Store(format!(
         "the store holds no genesis {}, which its handle writes into: receive that genesis \
-         first, by `sync` or from its first letter",
+         first: copy the files of a store that holds it, `sync` from that store, or take its \
+         first letter",
         own.to_hex()
     ))
 }

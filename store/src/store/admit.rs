@@ -62,7 +62,8 @@ pub enum Why {
     Unread { object: Hash, why: Unread },
     /// The store holds one history, because its handle names no genesis
     /// ([`EventStore::in_genesis`]), and this unit would begin a second one
-    /// at the genesis `arriving`. `held` is the genesis of the first one.
+    /// at the genesis `arriving`. `held` is the genesis of the other one,
+    /// which the store holds, or which arrives in the same unit.
     SecondHistory { held: Hash, arriving: Hash },
     /// An object of the unit rests on a name that neither the history nor
     /// the unit holds, or the unit's objects make a cycle
@@ -129,7 +130,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
             Ok(taken) => taken,
             Err(why) => return Ok(Admission::Refused(Refused { unit, why })),
         };
-        if let Err(second) = self.memory.admits(&self.store.histories, &taken) {
+        if let Err(second) = self.store.histories.admits(self.memory.dag(), &taken) {
             let why = Why::SecondHistory {
                 held: second.held,
                 arriving: second.arriving,

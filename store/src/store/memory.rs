@@ -8,7 +8,7 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use super::histories::{Histories, Second};
+use super::histories::Histories;
 use super::twins::Twins;
 use crate::snapshot::{attest, Attestation};
 use crate::store::{Form, HuskObject, Sender};
@@ -232,16 +232,6 @@ impl<E: Schema> Memory<E> {
         &self.dag
     }
 
-    /// Whether the store can take `arriving`, objects that it does not
-    /// keep, as its handle says ([`Histories::admits`]).
-    ///
-    /// # Errors
-    ///
-    /// They begin a second history in a store of one.
-    pub fn admits(&self, histories: &Histories, arriving: &[Printed<E>]) -> Result<(), Second> {
-        histories.admits(&self.dag, &self.geneses, arriving)
-    }
-
     /// WHAT AN APPEND OF `event` WRITES, decided on what is held and the
     /// same for every replica (SPEC §3): its name, and the object sealed
     /// with its print, or no object where the writer's prodrome holds a
@@ -360,11 +350,6 @@ impl<E: Schema> Memory<E> {
     /// The tips of the history and the count of its objects.
     pub fn heads(&self) -> Heads {
         Heads::new(self.tips(), self.dag.objects().len())
-    }
-
-    /// Every prodrome's genesis, as [`Dag::geneses`] answers it.
-    pub fn geneses(&self) -> &BTreeSet<Hash> {
-        &self.geneses
     }
 
     /// The held names, each with its file as it was seen.

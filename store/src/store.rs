@@ -611,17 +611,11 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     ///
     /// # Errors
     ///
-    /// The store has a genesis, or this handle names one
+    /// The store keeps an object of a history, or this handle names one
     /// ([`EventStore::in_genesis`]), which a new genesis cannot be.
     pub fn init(&self, label: &str) -> Result<Hash, ProdromeError> {
         let mut decision = self.decision()?;
-        if let Some(genesis) = decision.memory.geneses().first() {
-            return Err(ProdromeError::Store(format!(
-                "the store already has a genesis, {}",
-                genesis.to_hex()
-            )));
-        }
-        self.histories.begin()?;
+        self.histories.begin(decision.memory.dag())?;
         let nonce = format!("{:016x}{:016x}", random(), random());
         let genesis = Envelope::Genesis(mk_genesis(label, &nonce)?);
         decision.write(Verified::sealed(genesis)?)
@@ -711,6 +705,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     ///
     /// From [`Sender::Keeper`] it takes the husks that `source` keeps; from a
     /// stranger it refuses them.
+    ///
+    /// # Errors
+    ///
+    /// [`accept`]'s, a second history among them.
     pub fn adopt(
         &self,
         source: &EventStore<E, Pol>,
@@ -723,6 +721,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
 
     /// [`EventStore::adopt`] from prints that arrived over a wire: `objects`
     /// maps a name to the canonical print that the name is the hash of.
+    ///
+    /// # Errors
+    ///
+    /// As [`EventStore::adopt`].
     pub fn adopt_objects(
         &self,
         objects: &BTreeMap<Hash, String>,
@@ -770,7 +772,9 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// naming an object it does not hold. Written in this order, every prefix
     /// of the adoption is a store closed under parents, and an adoption cut
     /// short is completed by the next. What is written was verified on the
-    /// way in, so it enters the memory without a second read.
+    /// way in, so it enters the memory without a second read. Objects that
+    /// begin a history which the handle does not take are refused before
+    /// anything is written ([`Histories::admits`]).
     fn copy_in_from(
         &self,
         seeds: impl IntoIterator<Item = Hash>,
@@ -791,7 +795,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         // file, already here, is kept as it is, whole or husk, and the
         // object it holds joins the history when what it waits for does.
         let taken = memory.unkept(taken);
-        memory.admits(&self.histories, &taken)?;
+        self.histories.admits(memory.dag(), &taken)?;
         decision.place(taken)?;
         Ok(names)
     }

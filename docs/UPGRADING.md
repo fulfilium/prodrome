@@ -1200,8 +1200,8 @@ The other changes follow from this one:
 
 ## 27. A store takes one history, unless its handle names a genesis
 
-**What changed.** A *history* is the objects that one genesis begins. A store
-took the objects of any genesis, and only a later append said "the store holds 2
+**What changed.** A *history* is the objects that one genesis begins. All the
+objects of a store from before geneses are one history too. A store took the objects of any genesis, and only a later append said "the store holds 2
 geneses". Now a store whose handle names no genesis takes one history. `sync`,
 `accept`, `adopt`, `adopt_objects`, `receive`, `put` and an overlay's flush
 refuse a second one with the text "the genesis … arrives, and it begins a second
@@ -1216,8 +1216,10 @@ receive the objects of the other store first.
 **What an old store reads as.** Each store reads as it did, also a store that
 holds several histories. No stored byte changes.
 
-**Move the store.** No move is needed. A store that already holds several
-histories takes more objects of each of them. To let it take one more history,
+**Move the store.** No move is needed, and no verb of the command line changes.
+A store that already holds several histories takes more objects of each of them
+(the test `a_store_that_holds_two_histories_receives_what_begins_none` reads
+such a store). To let it take one more history,
 open it with `in_genesis`.
 
 **What a program changes.** A program that keeps several histories in one store
@@ -1231,8 +1233,8 @@ names the genesis that it writes into:
 ```
 
 A program that matches on `Why` adds an arm for
-`Why::SecondHistory { held, arriving }`, which names the genesis of the history
-held and the genesis that arrives. A program that calls `init` and then writes
+`Why::SecondHistory { held, arriving }`, which names the genesis that arrives
+and the genesis of the other history. A program that calls `init` and then writes
 through `in_genesis` calls `init` on the handle that names no genesis.
 
 ## What did not break

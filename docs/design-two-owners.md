@@ -500,7 +500,7 @@ times are of one run on generated data, on the machine that ran the trial.
 | **A very large print.** | The depth of a print is at most 128 (`MAX_DEPTH`, `data/src/literal.rs:680`). | Its length. A print of 10 MB took 0.17 s to open. The application limits the bytes of a message before it parses it. |
 | **A message that is no message**, such as one whose `hold` is not a list of names. | The program reads the message once, where it opens it, and does not hear a bad one (section 1). | Nothing more is needed. |
 | **An erased object** on one side. | The side sends its sendable part and names the rest, so the exchange ends (section 1). | The number of names in `unsendable`. |
-| **A second genesis** from the peer. | A replica whose handle names no genesis refuses it: `receive` answers an error, `admit` answers `Why::SecondHistory`, and nothing is taken (law 284). | Nothing more is needed. |
+| **A second genesis** from the peer. | A store whose handle names no genesis takes nothing of it: `receive` answers an error, and `admit` answers `Why::SecondHistory` (law 284). `Dag::grow` takes it. The chat names its genesis in each append, so it still writes into its own history. | Nothing more is needed. |
 
 Two of these need a rule in the chat:
 
