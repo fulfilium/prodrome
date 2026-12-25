@@ -106,7 +106,7 @@ fn streams(nodes: &[Node<Event>]) -> BTreeMap<String, Vec<(Hash, Event)>> {
     let mut out: BTreeMap<String, Vec<(Hash, Event)>> = BTreeMap::new();
     for node in nodes {
         if let Some(event) = node.event() {
-            out.entry(event.todo().as_str().to_owned())
+            out.entry(event.header.todo.as_str().to_owned())
                 .or_default()
                 .push((*node.name(), event.clone()));
         }
@@ -223,7 +223,12 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
         ("at", Value::String(iso(instant_of(moment)))),
         ("env", json_env(&env)),
         ("specs", json_candidates(&specs, json::to_json)),
-        ("content", json_candidates(&content, json_record)),
+        (
+            "content",
+            json_candidates(&content, |record| {
+                json_record(&record.header, &record.payload)
+            }),
+        ),
         ("flatten", json_terms(&flat)),
         ("functions", functions),
         ("history", history),

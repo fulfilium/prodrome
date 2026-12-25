@@ -13,7 +13,7 @@ use crate::signatures::{a_step, build, root, roster};
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::dag::Dag;
-use prodrome::event::{canonical_envelope, parents_of, Envelope, Hash};
+use prodrome::event::{canonical_envelope, parents_of, Envelope, EventKind, Hash};
 use prodrome::payload::Payload;
 use prodrome::policy::Proven;
 use prodrome::schema::Schema;
@@ -73,16 +73,16 @@ fn names(listed: &[(&Hash, &Envelope<Event>)]) -> Vec<Hash> {
 /// The todos that the terms of `event` name: by a reference, or by a
 /// recurrence on a todo.
 fn named_by(event: &Event) -> BTreeSet<String> {
-    let term: Option<&Term> = match event {
-        Event::SpecRevised(revised) => Some(&revised.spec),
-        Event::Authored(authored) => authored.payload.spec(),
-        Event::Created(_)
-        | Event::Completed(_)
-        | Event::Cancelled(_)
-        | Event::Reopened(_)
-        | Event::Tended(_)
-        | Event::EffectsRevised(_)
-        | Event::EntryRevised(_) => None,
+    let term: Option<&Term> = match &event.kind {
+        EventKind::SpecRevised { spec, .. } => Some(spec),
+        EventKind::Authored(payload) => payload.spec(),
+        EventKind::Created { .. }
+        | EventKind::Completed { .. }
+        | EventKind::Cancelled { .. }
+        | EventKind::Reopened { .. }
+        | EventKind::Tended { .. }
+        | EventKind::EffectsRevised { .. }
+        | EventKind::EntryRevised(_) => None,
     };
     let mut named = BTreeSet::new();
     if let Some(term) = term {

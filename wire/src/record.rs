@@ -1,7 +1,7 @@
 //! A content record as JSON.
 
 use prodrome_fpl::fpl;
-use prodrome_todo::event::Authored;
+use prodrome_todo::event::Header;
 use prodrome_todo::payload::Payload;
 use serde_json::{Map, Value};
 
@@ -15,21 +15,21 @@ use crate::literal::json_literal;
 /// markup would be a second answer to "may this string become nodes"), and a
 /// field's meaning is the host's anyway. A caller that renders adds its own
 /// keys beside these.
-pub fn json_record<P: Payload>(record: &Authored<P>) -> Value {
+pub fn json_record<P: Payload>(header: &Header, payload: &P) -> Value {
     let mut out = Map::new();
     out.insert(
         "todo".to_owned(),
-        Value::String(record.todo.as_str().to_owned()),
+        Value::String(header.todo.as_str().to_owned()),
     );
     out.insert(
         "at".to_owned(),
-        Value::String(fpl::iso(fpl::instant_of(record.at))),
+        Value::String(fpl::iso(fpl::instant_of(header.at))),
     );
     out.insert(
         "actor".to_owned(),
-        Value::String(record.actor.as_str().to_owned()),
+        Value::String(header.actor.as_str().to_owned()),
     );
-    for (name, value) in record.payload.fields() {
+    for (name, value) in payload.fields() {
         out.insert(name.to_owned(), json_literal(&value));
     }
     Value::Object(out)

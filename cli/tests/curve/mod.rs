@@ -92,7 +92,7 @@ impl Drawing {
             .rows
             .nodes()
             .iter()
-            .filter_map(|node| node.event().map(|event| instant_of(event.at())))
+            .filter_map(|node| node.event().map(|event| instant_of(event.header.at)))
             .filter(|at| (self.from..self.to).contains(at))
             .collect();
         starts.insert(self.from);

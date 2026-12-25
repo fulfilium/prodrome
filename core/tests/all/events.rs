@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use prodrome::change::mk_change;
 use prodrome::event::{
     canonical, canonical_envelope, event_id, parents_of, parse_envelope, seal_hash, Actor,
-    Envelope, Hash, TodoEvent, ENVELOPE_SIGNATURES,
+    Envelope, EventKind, Hash, TodoEvent, ENVELOPE_SIGNATURES,
 };
 use prodrome::event::{Bound, Effects, Move, Outcome};
 use prodrome::genesis::mk_genesis;
@@ -104,16 +104,16 @@ fn the_corpus_uses_the_closed_vocabulary_and_every_spec_it_carries_evaluates() {
         if policy.standing(&name, event).claims() {
             provisional += 1;
         }
-        if let TodoEvent::Authored(authored) = event {
+        if let EventKind::Authored(payload) = &event.kind {
             // A content record binds whoever wrote it (§5) — and is still shown
             // as its writer's, which is what `confirms` is for.
             assert!(policy.standing(&name, event).binds());
-            if let Some(spec) = &authored.payload.spec {
-                let now = prodrome::fpl::instant_of(authored.at);
+            if let Some(spec) = &payload.spec {
+                let now = prodrome::fpl::instant_of(event.header.at);
                 let spec = prodrome::fpl::Closed::of(spec).expect("no Ref");
                 let value = prodrome::fpl::fulfillment(&spec, now, &prodrome::fpl::Env::new())
                     .expect("the corpus's specs hold no Absent");
-                assert!((0.0..=1.0).contains(&value), "todo {:?}", authored.todo);
+                assert!((0.0..=1.0).contains(&value), "todo {:?}", event.header.todo);
                 priced += 1;
             }
         }

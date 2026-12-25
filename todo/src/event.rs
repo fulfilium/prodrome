@@ -6,15 +6,16 @@
 //! canonical print, so no stored object would match its hash any more. Store
 //! new data in a new kind.
 
-pub use crate::effects::{Effects, EffectsRevised};
+pub use crate::effects::Effects;
 pub use crate::entry::{mk_entry_revised, Entry, EntryKind, EntryRevised, EntryState};
+pub use crate::header::Header;
 pub use crate::word::Word;
 pub use prodrome_data::event::*;
 pub use prodrome_data::level::{Level, Likelihood, Share};
 pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
 
 use crate::payload::{datetime_field, required, string_field, string_or_empty, Payload};
-use prodrome_data::literal::codec::{headed, Literal};
+use prodrome_data::literal::codec::{Constructor, Literal};
 use prodrome_data::literal::{Call, Datetime, ProdromeError, Value};
 use prodrome_term::term::Term;
 
@@ -27,124 +28,139 @@ use prodrome_term::term::Term;
 // (`Flat`'s 0..1, `Conj`'s `p`, `Decay`'s lead-up), so a stored spec that
 // parses is a spec that evaluates.
 
-// --- the records ------------------------------------------------------------
+// --- the event --------------------------------------------------------------
 
-/// `Created(todo, at, actor, text, note)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Created {
-    pub todo: TodoId,
-    pub at: Datetime,
-    pub actor: Actor,
-    pub text: String,
-    pub note: String,
-}
-
-/// `SpecRevised(todo, at, actor, spec, note)`: a new authored price, effective
-/// at `at`. It does not change the environment; the query layer picks the
-/// latest spec.
+/// An event of the todo schema (SPEC §4): a fact about one todo, at an
+/// instant, by somebody.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SpecRevised {
-    pub todo: TodoId,
-    pub at: Datetime,
-    pub actor: Actor,
-    pub spec: Term,
-    pub note: String,
+pub struct TodoEvent<P> {
+    pub header: Header,
+    pub kind: EventKind<P>,
 }
 
-/// A content record: a todo's whole content as of `at`.
+/// What an event says beyond its header: the closed kinds of the todo schema
+/// (SPEC §4), each with its own fields.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EventKind<P> {
+    Created {
+        text: String,
+        note: String,
+    },
+    Completed {
+        note: String,
+    },
+    Cancelled {
+        note: String,
+    },
+    Reopened {
+        note: String,
+    },
+    /// A pass at a recurring todo: it records care and changes no state.
+    /// `Recur` re-anchors to these events (SPEC §7.3).
+    Tended {
+        note: String,
+    },
+    /// A new authored price, effective at the event's instant. It does not
+    /// change the environment; the query layer picks the latest spec.
+    SpecRevised {
+        spec: Term,
+        note: String,
+    },
+    /// What doing the todo does, from the event's instant.
+    EffectsRevised {
+        effects: Effects,
+        note: String,
+    },
+    EntryRevised(EntryRevised),
+    /// The todo's whole content, as the payload of [`mk_record`].
+    ///
+    /// Boxed, because a content record is an order of magnitude wider than a
+    /// lifecycle event, and a log holds mostly lifecycle events.
+    Authored(Box<P>),
+}
+
+/// A content record with its header: a todo's whole content as of the
+/// header's instant.
 ///
 /// An edit is a new record for the same id, and the fold keeps the latest.
 /// The core reads only the `spec` and the `checklist_len` of the [`Payload`]
 /// (SPEC §4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Authored<P> {
-    pub todo: TodoId,
-    pub at: Datetime,
-    pub actor: Actor,
+    pub header: Header,
     pub payload: P,
 }
 
-/// The closed kinds of the todo schema (SPEC §4).
-#[derive(Debug, Clone, PartialEq)]
-pub enum TodoEvent<P> {
-    Created(Created),
-    Completed(Lifecycle),
-    Cancelled(Lifecycle),
-    Reopened(Lifecycle),
-    /// A pass at a recurring todo: it records care and changes no state.
-    /// `Recur` re-anchors to these events (SPEC §7.3).
-    Tended(Lifecycle),
-    SpecRevised(SpecRevised),
-    EffectsRevised(EffectsRevised),
-    EntryRevised(EntryRevised),
-    /// Boxed, because a content record is an order of magnitude wider than a
-    /// lifecycle event, and a log holds mostly lifecycle events.
-    Authored(Box<Authored<P>>),
-}
+const CREATED: Constructor = ("Created", &["text", "note"]);
+const COMPLETED: Constructor = ("Completed", &["note"]);
+const CANCELLED: Constructor = ("Cancelled", &["note"]);
+const REOPENED: Constructor = ("Reopened", &["note"]);
+const TENDED: Constructor = ("Tended", &["note"]);
+const SPEC_REVISED: Constructor = ("SpecRevised", &["spec", "note"]);
+const EFFECTS_REVISED: Constructor = ("EffectsRevised", &["effects", "note"]);
+const ENTRY_REVISED: Constructor = ("EntryRevised", &["entry", "kind", "words", "state", "note"]);
 
-impl<P: Payload> TodoEvent<P> {
-    pub fn todo(&self) -> &TodoId {
+/// The eight kinds of the core, each with the fields that are its own.
+pub(crate) const KINDS: &[Constructor] = &[
+    CREATED,
+    COMPLETED,
+    CANCELLED,
+    REOPENED,
+    TENDED,
+    SPEC_REVISED,
+    EFFECTS_REVISED,
+    ENTRY_REVISED,
+];
+
+impl<P: Payload> EventKind<P> {
+    /// The constructor of the kind; for a record, the payload's.
+    fn constructor(&self) -> Constructor {
         match self {
-            TodoEvent::Created(e) => &e.todo,
-            TodoEvent::Completed(e)
-            | TodoEvent::Cancelled(e)
-            | TodoEvent::Reopened(e)
-            | TodoEvent::Tended(e) => &e.todo,
-            TodoEvent::SpecRevised(e) => &e.todo,
-            TodoEvent::EffectsRevised(e) => &e.todo,
-            TodoEvent::EntryRevised(e) => &e.todo,
-            TodoEvent::Authored(e) => &e.todo,
+            EventKind::Created { .. } => CREATED,
+            EventKind::Completed { .. } => COMPLETED,
+            EventKind::Cancelled { .. } => CANCELLED,
+            EventKind::Reopened { .. } => REOPENED,
+            EventKind::Tended { .. } => TENDED,
+            EventKind::SpecRevised { .. } => SPEC_REVISED,
+            EventKind::EffectsRevised { .. } => EFFECTS_REVISED,
+            EventKind::EntryRevised(_) => ENTRY_REVISED,
+            EventKind::Authored(_) => P::CONSTRUCTOR,
         }
     }
 
-    /// The instant that the writer stamped: data, never an order, so no clock
-    /// decides which event wins (SPEC §1).
-    pub fn at(&self) -> Datetime {
+    /// The value of each field of [`EventKind::constructor`], in its order.
+    fn values(&self) -> Vec<Value> {
         match self {
-            TodoEvent::Created(e) => e.at,
-            TodoEvent::Completed(e)
-            | TodoEvent::Cancelled(e)
-            | TodoEvent::Reopened(e)
-            | TodoEvent::Tended(e) => e.at,
-            TodoEvent::SpecRevised(e) => e.at,
-            TodoEvent::EffectsRevised(e) => e.at,
-            TodoEvent::EntryRevised(e) => e.at,
-            TodoEvent::Authored(e) => e.at,
-        }
-    }
-
-    pub fn actor(&self) -> &Actor {
-        match self {
-            TodoEvent::Created(e) => &e.actor,
-            TodoEvent::Completed(e)
-            | TodoEvent::Cancelled(e)
-            | TodoEvent::Reopened(e)
-            | TodoEvent::Tended(e) => &e.actor,
-            TodoEvent::SpecRevised(e) => &e.actor,
-            TodoEvent::EffectsRevised(e) => &e.actor,
-            TodoEvent::EntryRevised(e) => &e.actor,
-            TodoEvent::Authored(e) => &e.actor,
-        }
-    }
-
-    /// The constructor name of the kind; for a record, the payload's
-    /// constructor name.
-    pub fn kind_name(&self) -> &'static str {
-        match self {
-            TodoEvent::Created(_) => "Created",
-            TodoEvent::Completed(_) => "Completed",
-            TodoEvent::Cancelled(_) => "Cancelled",
-            TodoEvent::Reopened(_) => "Reopened",
-            TodoEvent::Tended(_) => "Tended",
-            TodoEvent::SpecRevised(_) => "SpecRevised",
-            TodoEvent::EffectsRevised(_) => "EffectsRevised",
-            TodoEvent::EntryRevised(_) => "EntryRevised",
-            TodoEvent::Authored(_) => P::CONSTRUCTOR.0,
+            EventKind::Created { text, note } => {
+                vec![Value::str(text.clone()), Value::str(note.clone())]
+            }
+            EventKind::Completed { note }
+            | EventKind::Cancelled { note }
+            | EventKind::Reopened { note }
+            | EventKind::Tended { note } => vec![Value::str(note.clone())],
+            EventKind::SpecRevised { spec, note } => {
+                vec![spec.to_value(), Value::str(note.clone())]
+            }
+            EventKind::EffectsRevised { effects, note } => {
+                vec![effects.to_value(), Value::str(note.clone())]
+            }
+            EventKind::EntryRevised(revised) => revised.values(),
+            EventKind::Authored(payload) => payload.values(),
         }
     }
 }
 
 // --- smart constructors ------------------------------------------------------
+
+fn mk<P>(
+    todo: &str,
+    at: Datetime,
+    actor: &str,
+    kind: EventKind<P>,
+) -> Result<TodoEvent<P>, ProdromeError> {
+    let header = Header::new(todo, at, actor)?;
+    Ok(TodoEvent { header, kind })
+}
 
 pub fn mk_created<P: Payload>(
     todo: &str,
@@ -153,27 +169,15 @@ pub fn mk_created<P: Payload>(
     text: &str,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Created(Created {
-        todo: TodoId::new(todo)?,
+    mk(
+        todo,
         at,
-        actor: Actor::new(actor)?,
-        text: text.to_owned(),
-        note: note.to_owned(),
-    }))
-}
-
-fn mk_lifecycle(
-    todo: &str,
-    at: Datetime,
-    actor: &str,
-    note: &str,
-) -> Result<Lifecycle, ProdromeError> {
-    Ok(Lifecycle {
-        todo: TodoId::new(todo)?,
-        at,
-        actor: Actor::new(actor)?,
-        note: note.to_owned(),
-    })
+        actor,
+        EventKind::Created {
+            text: text.to_owned(),
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_completed<P: Payload>(
@@ -182,7 +186,14 @@ pub fn mk_completed<P: Payload>(
     actor: &str,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Completed(mk_lifecycle(todo, at, actor, note)?))
+    mk(
+        todo,
+        at,
+        actor,
+        EventKind::Completed {
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_cancelled<P: Payload>(
@@ -191,7 +202,14 @@ pub fn mk_cancelled<P: Payload>(
     actor: &str,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Cancelled(mk_lifecycle(todo, at, actor, note)?))
+    mk(
+        todo,
+        at,
+        actor,
+        EventKind::Cancelled {
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_reopened<P: Payload>(
@@ -200,7 +218,14 @@ pub fn mk_reopened<P: Payload>(
     actor: &str,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Reopened(mk_lifecycle(todo, at, actor, note)?))
+    mk(
+        todo,
+        at,
+        actor,
+        EventKind::Reopened {
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_tended<P: Payload>(
@@ -209,7 +234,14 @@ pub fn mk_tended<P: Payload>(
     actor: &str,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Tended(mk_lifecycle(todo, at, actor, note)?))
+    mk(
+        todo,
+        at,
+        actor,
+        EventKind::Tended {
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_spec_revised<P: Payload>(
@@ -219,13 +251,15 @@ pub fn mk_spec_revised<P: Payload>(
     spec: Term,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::SpecRevised(SpecRevised {
-        todo: TodoId::new(todo)?,
+    mk(
+        todo,
         at,
-        actor: Actor::new(actor)?,
-        spec,
-        note: note.to_owned(),
-    }))
+        actor,
+        EventKind::SpecRevised {
+            spec,
+            note: note.to_owned(),
+        },
+    )
 }
 
 pub fn mk_effects_revised<P: Payload>(
@@ -235,13 +269,15 @@ pub fn mk_effects_revised<P: Payload>(
     effects: Effects,
     note: &str,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::EffectsRevised(EffectsRevised {
-        todo: TodoId::new(todo)?,
+    mk(
+        todo,
         at,
-        actor: Actor::new(actor)?,
-        effects,
-        note: note.to_owned(),
-    }))
+        actor,
+        EventKind::EffectsRevised {
+            effects,
+            note: note.to_owned(),
+        },
+    )
 }
 
 /// A content record: the core's three fields and the host's payload.
@@ -254,97 +290,33 @@ pub fn mk_record<P: Payload>(
     actor: &str,
     payload: P,
 ) -> Result<TodoEvent<P>, ProdromeError> {
-    Ok(TodoEvent::Authored(Box::new(Authored {
-        todo: TodoId::new(todo)?,
-        at,
-        actor: Actor::new(actor)?,
-        payload,
-    })))
+    mk(todo, at, actor, EventKind::Authored(Box::new(payload)))
 }
 
 // --- the literal round trip --------------------------------------------------
 
 impl<P: Payload> TodoEvent<P> {
+    /// The constructor name of the kind; for a record, the payload's
+    /// constructor name.
+    pub fn kind_name(&self) -> &'static str {
+        self.kind.constructor().0
+    }
+
     /// The event as a literal with every field, in declared order and in
     /// keyword form, so the print does not depend on how the value was built.
     pub fn to_value(&self) -> Value {
-        match self {
-            TodoEvent::Created(e) => Value::call(
-                "Created",
-                vec![
-                    field("todo", Value::str(e.todo.as_str())),
-                    field("at", Value::Datetime(e.at)),
-                    field("actor", Value::str(e.actor.as_str())),
-                    field("text", Value::str(e.text.clone())),
-                    field("note", Value::str(e.note.clone())),
-                ],
-            ),
-            TodoEvent::Completed(e)
-            | TodoEvent::Cancelled(e)
-            | TodoEvent::Reopened(e)
-            | TodoEvent::Tended(e) => Value::call(
-                self.kind_name(),
-                vec![
-                    field("todo", Value::str(e.todo.as_str())),
-                    field("at", Value::Datetime(e.at)),
-                    field("actor", Value::str(e.actor.as_str())),
-                    field("note", Value::str(e.note.clone())),
-                ],
-            ),
-            TodoEvent::SpecRevised(e) => Value::call(
-                "SpecRevised",
-                vec![
-                    field("todo", Value::str(e.todo.as_str())),
-                    field("at", Value::Datetime(e.at)),
-                    field("actor", Value::str(e.actor.as_str())),
-                    field("spec", e.spec.to_value()),
-                    field("note", Value::str(e.note.clone())),
-                ],
-            ),
-            TodoEvent::EffectsRevised(e) => Value::call(
-                "EffectsRevised",
-                vec![
-                    field("todo", Value::str(e.todo.as_str())),
-                    field("at", Value::Datetime(e.at)),
-                    field("actor", Value::str(e.actor.as_str())),
-                    field("effects", e.effects.to_value()),
-                    field("note", Value::str(e.note.clone())),
-                ],
-            ),
-            TodoEvent::EntryRevised(e) => e.to_value(),
-            TodoEvent::Authored(e) => e.to_value(),
-        }
+        self.header
+            .print(self.kind.constructor(), self.kind.values())
     }
 }
 
 impl<P: Payload> Authored<P> {
-    /// A content record as a literal: the core's three fields, then the
-    /// payload's fields in the order of its constructor.
-    ///
-    /// [`TodoEvent::to_value`] prints a record through this function too,
-    /// because a consumer compares the prints of the content fold's records
-    /// (SPEC §6.3).
+    /// The record as a literal, the same as [`TodoEvent::to_value`] of the
+    /// event that wrote it, because a consumer compares the prints of the
+    /// content fold's records (SPEC §6.3).
     pub fn to_value(&self) -> Value {
-        headed(
-            vec![
-                ("todo", Value::str(self.todo.as_str())),
-                ("at", Value::Datetime(self.at)),
-                ("actor", Value::str(self.actor.as_str())),
-            ],
-            P::CONSTRUCTOR,
-            self.payload.values(),
-        )
+        self.header.print(P::CONSTRUCTOR, self.payload.values())
     }
-}
-
-/// The fields that every event of SPEC §4 starts with: its todo, its time
-/// and its actor, read in that order.
-fn core_fields(call: &mut Call) -> Result<(String, Datetime, String), ProdromeError> {
-    Ok((
-        string_field(call, "todo")?,
-        datetime_field(call, "at")?,
-        string_field(call, "actor")?,
-    ))
 }
 
 pub(crate) fn event_from_value<P: Payload>(value: Value) -> Result<TodoEvent<P>, ProdromeError> {
@@ -354,64 +326,62 @@ pub(crate) fn event_from_value<P: Payload>(value: Value) -> Result<TodoEvent<P>,
         )));
     };
     let call = &mut call;
-    match call.name.as_str() {
-        "Created" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_created(
-                &todo,
-                at,
-                &actor,
-                &string_or_empty(call, "text")?,
-                &string_or_empty(call, "note")?,
-            )
-        }
+    /// Reads the kind's own fields, then builds the event with the fields of
+    /// its header.
+    type Read<P> = fn(&str, Datetime, &str, &mut Call) -> Result<TodoEvent<P>, ProdromeError>;
+    let read: Read<P> = match call.name.as_str() {
+        "Created" => |todo, at, actor, call| {
+            let text = string_or_empty(call, "text")?;
+            mk_created(todo, at, actor, &text, &string_or_empty(call, "note")?)
+        },
         "Completed" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_completed(&todo, at, &actor, &string_or_empty(call, "note")?)
+            |todo, at, actor, call| mk_completed(todo, at, actor, &string_or_empty(call, "note")?)
         }
         "Cancelled" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_cancelled(&todo, at, &actor, &string_or_empty(call, "note")?)
+            |todo, at, actor, call| mk_cancelled(todo, at, actor, &string_or_empty(call, "note")?)
         }
         "Reopened" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_reopened(&todo, at, &actor, &string_or_empty(call, "note")?)
+            |todo, at, actor, call| mk_reopened(todo, at, actor, &string_or_empty(call, "note")?)
         }
         "Tended" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_tended(&todo, at, &actor, &string_or_empty(call, "note")?)
+            |todo, at, actor, call| mk_tended(todo, at, actor, &string_or_empty(call, "note")?)
         }
-        "SpecRevised" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_spec_revised(
-                &todo,
+        "SpecRevised" => |todo, at, actor, call| {
+            let spec = Term::from_value(&required(call, "spec")?)?;
+            mk_spec_revised(todo, at, actor, spec, &string_or_empty(call, "note")?)
+        },
+        "EffectsRevised" => |todo, at, actor, call| {
+            let effects =
+                Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?;
+            mk_effects_revised(todo, at, actor, effects, &string_or_empty(call, "note")?)
+        },
+        "EntryRevised" => |todo, at, actor, call| {
+            mk_entry_revised(
+                todo,
                 at,
-                &actor,
-                Term::from_value(&required(call, "spec")?)?,
+                actor,
+                Hash::from_field(required(call, "entry")?, &"EntryRevised.entry")?,
+                &string_field(call, "kind")?,
+                &string_field(call, "words")?,
+                &string_field(call, "state")?,
                 &string_or_empty(call, "note")?,
             )
-        }
-        "EffectsRevised" => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_effects_revised(
-                &todo,
-                at,
-                &actor,
-                Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?,
-                &string_or_empty(call, "note")?,
-            )
-        }
-        "EntryRevised" => EntryRevised::from_call(call).map(TodoEvent::EntryRevised),
+        },
         // THE PAYLOAD'S KIND IS TRIED LAST, so a payload cannot name its record
         // after one of §4's own and take its place.
         name if name == P::CONSTRUCTOR.0 => {
-            let (todo, at, actor) = core_fields(call)?;
-            mk_record(&todo, at, &actor, P::from_call(call)?)
+            |todo, at, actor, call| mk_record(todo, at, actor, P::from_call(call)?)
         }
-        other => Err(ProdromeError::invalid(format!(
-            "{other} is not one of SPEC §4's kinds"
-        ))),
-    }
+        other => {
+            return Err(ProdromeError::invalid(format!(
+                "{other} is not one of SPEC §4's kinds"
+            )))
+        }
+    };
+    let todo = string_field(call, "todo")?;
+    let at = datetime_field(call, "at")?;
+    let actor = string_field(call, "actor")?;
+    read(&todo, at, &actor, call)
 }
 
 #[cfg(test)]

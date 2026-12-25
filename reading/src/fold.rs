@@ -84,10 +84,11 @@ pub fn content<P: Payload>(
         .iter()
         .map(|(todo, stream)| {
             let records = read(stream, Some(at), &Everything).records();
-            (
-                todo.clone(),
-                records.into_iter().cloned().collect::<Vec<_>>(),
-            )
+            let owned = records.into_iter().map(|(header, payload)| Authored {
+                header: header.clone(),
+                payload: payload.clone(),
+            });
+            (todo.clone(), owned.collect::<Vec<_>>())
         })
         .filter(|(_, records)| !records.is_empty())
         .collect()

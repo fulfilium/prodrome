@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use prodrome::event::{Actor, Authored, Level, TodoEvent};
+use prodrome::event::{mk_record, Level, TodoEvent};
 use prodrome::fpl::{instant_of, mk_flat, Library, Stores};
 use prodrome::groups::{in_force, located, Moves, Plan};
 use prodrome::literal::codec::{Constructor, Literal};
@@ -20,8 +20,8 @@ use proptest::prelude::*;
 use crate::common::cases::cases;
 use crate::common::chain_of;
 use crate::common::links_form::{
-    a_due, a_step, entry, evening, hour, id, level, links, old_events, same, wanted, Due, Step,
-    DUE, NEWER,
+    a_due, a_step, entry, evening, hour, level, links, old_events, same, wanted, Due, Step, DUE,
+    NEWER,
 };
 
 /// A record of an application: the function of the todo, and a title.
@@ -46,15 +46,11 @@ impl Payload for Errand {
 type Event = TodoEvent<Errand>;
 
 fn authored(todo: &str, at: Datetime, reads: Term) -> Event {
-    TodoEvent::Authored(Box::new(Authored {
-        todo: id(todo),
-        at,
-        actor: Actor::new("ada").expect("an actor"),
-        payload: Errand {
-            title: "an errand".to_owned(),
-            reads: Some(reads),
-        },
-    }))
+    let errand = Errand {
+        title: "an errand".to_owned(),
+        reads: Some(reads),
+    };
+    mk_record(todo, at, "ada", errand).expect("a record")
 }
 
 /// The rows of the store that holds `log`, and the stores that they read.

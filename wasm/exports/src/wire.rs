@@ -654,9 +654,9 @@ pub fn json_terms(terms: &BTreeMap<TodoId, Term>) -> Value {
 /// and what a locally folded entry's `stream` is a list of.
 pub fn json_marker<P: Payload>(name: &Hash, event: &TodoEvent<P>) -> Value {
     json!({
-        "at": fpl::iso(fpl::instant_of(event.at())),
+        "at": fpl::iso(fpl::instant_of(event.header.at)),
         "kind": event.kind_name(),
-        "actor": event.actor().as_str(),
+        "actor": event.header.actor.as_str(),
         "hash": name.to_hex(),
     })
 }

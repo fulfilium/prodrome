@@ -5,7 +5,7 @@ use std::fmt;
 use prodrome_data::event::Hash;
 use prodrome_data::instant::{instant_of, Instant};
 
-use crate::event::{Authored, Effects, EntryRevised, TodoEvent};
+use crate::event::{Effects, EntryRevised, EventKind, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::Outcome;
 use prodrome_term::term::Term;
@@ -20,7 +20,7 @@ pub enum Write<'e, P> {
     Effects(&'e Effects),
     /// A revision of one entry, which supersedes in the register of its entry.
     Entry(&'e EntryRevised),
-    Content(&'e Authored<P>),
+    Content(&'e P),
 }
 
 /// The name of a register of a todo: every register whose frontier can hold a
@@ -39,17 +39,17 @@ impl<'e, P: Payload> Write<'e, P> {
     /// The writes of `event`. A record writes its content and, where it
     /// carries a spec, its spec. `Created` writes nothing.
     pub fn of(event: &'e TodoEvent<P>) -> impl Iterator<Item = Write<'e, P>> {
-        let at = instant_of(event.at());
-        let (first, second) = match event {
-            TodoEvent::Created(_) => (None, None),
-            TodoEvent::Completed(_) => (Some(Write::State(Some(Outcome::Completed(at)))), None),
-            TodoEvent::Cancelled(_) => (Some(Write::State(Some(Outcome::Cancelled(at)))), None),
-            TodoEvent::Reopened(_) => (Some(Write::State(None)), None),
-            TodoEvent::Tended(_) => (Some(Write::Tend(at)), None),
-            TodoEvent::SpecRevised(e) => (Some(Write::Spec(&e.spec)), None),
-            TodoEvent::EffectsRevised(e) => (Some(Write::Effects(&e.effects)), None),
-            TodoEvent::EntryRevised(e) => (Some(Write::Entry(e)), None),
-            TodoEvent::Authored(e) => (Some(Write::Content(e)), e.payload.spec().map(Write::Spec)),
+        let at = instant_of(event.header.at);
+        let (first, second) = match &event.kind {
+            EventKind::Created { .. } => (None, None),
+            EventKind::Completed { .. } => (Some(Write::State(Some(Outcome::Completed(at)))), None),
+            EventKind::Cancelled { .. } => (Some(Write::State(Some(Outcome::Cancelled(at)))), None),
+            EventKind::Reopened { .. } => (Some(Write::State(None)), None),
+            EventKind::Tended { .. } => (Some(Write::Tend(at)), None),
+            EventKind::SpecRevised { spec, .. } => (Some(Write::Spec(spec)), None),
+            EventKind::EffectsRevised { effects, .. } => (Some(Write::Effects(effects)), None),
+            EventKind::EntryRevised(e) => (Some(Write::Entry(e)), None),
+            EventKind::Authored(e) => (Some(Write::Content(&**e)), e.spec().map(Write::Spec)),
         };
         first.into_iter().chain(second)
     }

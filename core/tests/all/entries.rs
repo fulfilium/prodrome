@@ -8,9 +8,9 @@ use crate::common::entries::{a_revision, entry_id, revised};
 use crate::registers::{at, read_vectors, Prodrome, Vectors};
 use prodrome::context::context;
 use prodrome::event::{
-    canonical_envelope, mk_effects_revised, mk_entry_revised, mk_sealed, parse_envelope, Bound,
-    Effects, Entry, EntryKind, EntryRevised, EntryState, Hash, Level, Likelihood, Move, TodoEvent,
-    TodoId, Word,
+    canonical_envelope, mk_effects_revised, mk_entry_revised, mk_sealed, mk_spec_revised,
+    parse_envelope, Bound, Effects, Entry, EntryKind, EntryRevised, EntryState, EventKind, Hash,
+    Level, Likelihood, Move, TodoEvent, TodoId, Word,
 };
 use prodrome::fold::{read, Kind, Product};
 use prodrome::fpl::instant_of;
@@ -23,6 +23,14 @@ use proptest::prelude::*;
 
 type Event = TodoEvent<Todo>;
 
+/// What a drawn revision says of its entry.
+fn revision(event: &Event) -> &EntryRevised {
+    let EventKind::EntryRevised(revision) = &event.kind else {
+        panic!("a revision of an entry, and not {event:?}");
+    };
+    revision
+}
+
 proptest! {
     #![proptest_config(cases(256))]
 
@@ -30,7 +38,7 @@ proptest! {
     /// kind, each state and any words.
     #[test]
     fn entry_revised_prints_and_parses_back(revised in a_revision()) {
-        let envelope = mk_sealed(None, TodoEvent::<Todo>::EntryRevised(revised));
+        let envelope = mk_sealed(None, revised);
         let parsed = parse_envelope::<TodoEvent<Todo>>(&Default::default(), &canonical_envelope(&envelope))
             .expect("a canonical print parses");
         prop_assert_eq!(parsed, envelope);
@@ -93,9 +101,9 @@ proptest! {
         let mut revisions: Vec<EntryRevised> = Vec::new();
         for (index, (text, held)) in acts.iter().enumerate() {
             let deps: Vec<&Hash> = (0..index).filter(|dep| held >> dep & 1 == 1).map(|dep| &names[dep]).collect();
-            let revision = revised("alpha", at(index as u32 + 1), "ada", *text, "");
-            names.push(p.write(&deps, TodoEvent::EntryRevised(revision.clone())));
-            revisions.push(revision);
+            let event = revised("alpha", at(index as u32 + 1), "ada", *text, "");
+            revisions.push(revision(&event).clone());
+            names.push(p.write(&deps, event));
         }
         // The model: the writes that descend from each write, by the held
         // writes only.
@@ -167,10 +175,8 @@ proptest! {
     ) {
         let id = entry_id(0);
         let revise = |day, state: EntryState, words: &str| {
-            TodoEvent::EntryRevised(
-                mk_entry_revised("alpha", at(day), "ada", id, kind.as_str(), words, state.as_str(), "")
-                    .expect("valid"),
-            )
+            mk_entry_revised("alpha", at(day), "ada", id, kind.as_str(), words, state.as_str(), "")
+                .expect("valid")
         };
         let mut p = Prodrome::new();
         let mut heads: Vec<Hash> = Vec::new();
@@ -293,13 +299,8 @@ proptest! {
             if !members.is_empty() {
                 let edges = members.iter().map(|member| Edge::to(todo(*member))).collect();
                 let group = Group::new(ALL_OF, edges).expect("valid");
-                p.write(&[], TodoEvent::SpecRevised(prodrome::event::SpecRevised {
-                    todo: todo(index),
-                    at: next_day(),
-                    actor: prodrome::event::Actor::new("ada").expect("valid"),
-                    spec: group.term().clone(),
-                    note: String::new(),
-                }));
+                let event = mk_spec_revised(&id, next_day(), "ada", group.term().clone(), "");
+                p.write(&[], event.expect("valid"));
             }
             let (first, second) = world.moves[index];
             let mut write_moves = |mask: u8| {
@@ -314,13 +315,14 @@ proptest! {
             let mut last = None;
             let mut by_entry = BTreeMap::new();
             for text in &world.entries[index] {
-                let revision = revised(&id, next_day(), "ada", *text, "");
+                let event = revised(&id, next_day(), "ada", *text, "");
+                let revision = revision(&event);
                 by_entry.insert(
                     revision.entry.id,
                     (revision.entry.kind, revision.entry.words.as_str().to_owned(), revision.state),
                 );
                 let deps: Vec<&Hash> = last.iter().collect();
-                last = Some(p.write(&deps, TodoEvent::EntryRevised(revision)));
+                last = Some(p.write(&deps, event));
             }
             expected_entries.push(by_entry);
         }

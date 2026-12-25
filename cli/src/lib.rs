@@ -41,7 +41,7 @@ use prodrome::dag::{Absent, Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
-    Actor, Effects, Hash, TodoEvent, TodoId,
+    Actor, Effects, EventKind, Hash, TodoEvent, TodoId,
 };
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
@@ -402,10 +402,10 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
 
     let mut bodies = BTreeMap::new();
     for event in &events {
-        if let TodoEvent::Created(e) = event {
+        if let EventKind::Created { text, .. } = &event.kind {
             // An empty text states no text, so it replaces none.
-            if !e.text.is_empty() {
-                bodies.insert(e.todo.clone(), e.text.clone());
+            if !text.is_empty() {
+                bodies.insert(event.header.todo.clone(), text.clone());
             }
         }
     }
@@ -501,7 +501,7 @@ pub(crate) fn writable(store: &Store, at: Datetime) -> Result<Writable, Error> {
     // The todos that `show` reads: each key that an event of the todo side writes.
     let known = nodes
         .iter()
-        .filter_map(|node| node.event().map(|event| event.todo().clone()))
+        .filter_map(|node| node.event().map(|event| event.header.todo.clone()))
         .collect();
     Ok(Writable {
         known,
@@ -691,9 +691,10 @@ fn taken(
             let event = object.event()?;
             let read = prodrome::fpl::Node::new(
                 prodrome::fold::prodrome_of(object.genesis().as_ref()),
-                event.todo().as_str(),
+                event.header.todo.as_str(),
             );
-            (event.at() > at && taken.reads().contains(&read)).then_some((event.at(), read))
+            (event.header.at > at && taken.reads().contains(&read))
+                .then_some((event.header.at, read))
         })
         .min()
         .map(|(written, read)| Later {

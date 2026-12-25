@@ -1074,7 +1074,7 @@ proptest! {
             let theirs = todos[*writer].append(event.clone());
             prop_assert_eq!(ours.ok(), theirs.ok());
             if *mark {
-                let mark = marked(event.todo().as_ref(), event.at(), "ada", "seen");
+                let mark = marked(event.header.todo.as_ref(), event.at(), "ada", "seen");
                 composed[*writer].append(Both::of(Side::Right(mark))).map_err(fails)?;
             }
             if index == log.len() / 2 {

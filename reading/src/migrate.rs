@@ -244,10 +244,10 @@ pub fn migrate<P: Payload>(
             .stream(&entry.genesis, &entry.key)
             .iter()
             .filter(|stamp| {
-                instant_of(stamp.event.at()) <= now
+                instant_of(stamp.event.header.at) <= now
                     && policy.standing(&stamp.name, stamp.event.as_ref()).binds()
             })
-            .flat_map(|stamp| Write::of(&stamp.event).map(|write| (stamp.event.at(), write)))
+            .flat_map(|stamp| Write::of(&stamp.event).map(|write| (stamp.event.header.at, write)))
     };
 
     let mut held: Vec<(&Entry<TodoEvent<P>>, Links)> = Vec::new();
