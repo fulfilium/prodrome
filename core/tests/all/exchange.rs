@@ -167,6 +167,11 @@ fn room(objects: &[(Hash, Envelope<Said>)], sides: &[Holder; 2]) -> usize {
     }
 }
 
+/// Gives the print of each object of `held`.
+fn print_in(held: &Held) -> impl Fn(&Hash) -> Option<Vec<u8>> + '_ {
+    |name| Some(held.get(name)?.clone().into_bytes())
+}
+
 /// One holder: its prints, what it knows of the other, and the names that it
 /// refuses. Its device keeps the names of `peer`.
 #[derive(Debug, Clone)]
@@ -195,14 +200,14 @@ impl Holder {
 
     /// The letter that goes when the transport connects or the holder wrote.
     fn begin(&mut self, limit: usize) -> Letter {
-        let print_of = |name: &Hash| Some(self.held.get(name)?.clone().into_bytes());
+        let print_of = print_in(&self.held);
         let letter = self.peer.begin(&open(&self.held), print_of, limit);
         letter.expect("a set of objects has a causal order")
     }
 
     /// The letter that goes after one was heard.
     fn answer(&mut self, limit: usize) -> Option<Letter> {
-        let print_of = |name: &Hash| Some(self.held.get(name)?.clone().into_bytes());
+        let print_of = print_in(&self.held);
         let letter = self.peer.answer(&open(&self.held), print_of, limit);
         letter.expect("a set of objects has a causal order")
     }
@@ -387,9 +392,12 @@ fn connect(
 ) -> Result<usize, TestCaseError> {
     let mail = vec![(1 - who, sides[who].begin(limit))];
     let letters = 1 + deliver(size, sides, mail, &[(0, false)], [limit; 2])?;
-    // Each letter but the first two and the last two adds an object to one
-    // holder, or to what the two know that both hold.
-    prop_assert!(letters <= 3 * size + 4, "{} letters", letters);
+    // The letters alternate. After its first answer, each holder answers only
+    // where its set grew, or the part of it that it knows the other to hold.
+    // The two sets grow at most `size` times together, and each known part at
+    // most `size` times. The letter that begins and the first answer of each
+    // holder add three.
+    prop_assert!(letters <= 3 * size + 3, "{} letters", letters);
     Ok(letters)
 }
 
@@ -509,19 +517,15 @@ proptest! {
         prop_assert_eq!(&both[1].held, &want[1]);
     }
 
-    /// Law 270: two holders of one whole set end after at most two letters,
-    /// and the second letter has no object. A holder of no object owes no
-    /// answer to a holder of none.
+    /// Law 270: two holders of one whole set end after two letters, and the
+    /// second letter has no object. This holds for two empty sets also.
     #[test]
     fn law_270_two_that_want_nothing_end(objects in a_history(), masks in a_masks()) {
         let held = share(&objects, Masks { husks: 0, holes: 0, ..masks });
         let mut sides = [held.clone(), held].map(Holder::new);
         let first = sides[0].begin(usize::MAX);
         sides[1].hear(first);
-        let Some(second) = sides[1].answer(usize::MAX) else {
-            prop_assert!(sides[1].held.is_empty());
-            return Ok(());
-        };
+        let second = sides[1].answer(usize::MAX).expect("one that begins gets an answer");
         prop_assert!(second.prints.is_empty());
         sides[0].hear(second);
         prop_assert_eq!(sides[0].answer(usize::MAX), None);
@@ -530,7 +534,7 @@ proptest! {
 
     /// Law 271: what is reached only grows with the letters, and it is the
     /// same when a letter's objects arrive before its report or after it.
-    /// To hear a letter twice is to hear it once.
+    /// To hear a letter twice, with no answer between, is to hear it once.
     #[test]
     fn law_271_what_is_reached_only_grows(
         objects in a_history(),
@@ -641,7 +645,10 @@ proptest! {
 
         sides[0] = Holder::new(Held::new());
         sides[0].hear(old);
-        prop_assert_eq!(sides[0].answer(usize::MAX), None);
+        // The answer names nothing, and joins what the other one heard before.
+        let empty = sides[0].answer(usize::MAX).expect("one that begins gets an answer");
+        sides[1].hear(empty);
+        prop_assert_eq!(sides[1].answer(usize::MAX), None);
         prop_assert!(!sides[0].owes());
         prop_assert!(!sides[1].owes());
 
@@ -821,8 +828,7 @@ proptest! {
         let [a, b] = [a, b].map(|masks| share(&objects, Masks { husks: 0, holes: 0, ..masks }));
         let clone_of = |held: &Held| {
             let clone = MemoryStore::<Said>::default();
-            let print_of = |name: &Hash| Some(held.get(name)?.clone().into_bytes());
-            clone.receive(names(held), &print_of, Sender::Stranger).expect("a closed set");
+            clone.receive(names(held), &print_in(held), Sender::Stranger).expect("a closed set");
             clone
         };
         let clones = [clone_of(&a), clone_of(&b)];
@@ -885,6 +891,50 @@ proptest! {
         deliver(objects.len(), &mut sides, mail, &order, limits)?;
         prop_assert_eq!(&sides[0].held, &want[0]);
         prop_assert_eq!(&sides[1].held, &want[1]);
+    }
+
+    /// Law 279: a last answer that is lost goes again when the other holder
+    /// begins, although it is equal to the answer that its writer sent last.
+    #[test]
+    fn law_279_a_lost_answer_goes_again_when_the_other_begins(
+        objects in a_history(),
+        a in a_masks(),
+        b in a_masks(),
+        limit in a_limit(),
+    ) {
+        let mut sides = holders(&objects, [a, b], [0, 0]);
+        let want = settled(&sides);
+        // Ada begins, and each answer of bo is lost.
+        for _ in 0..3 {
+            let begun = sides[0].begin(limit);
+            sides[1].hear(begun);
+            let lost = sides[1].answer(limit);
+            prop_assert!(lost.is_some());
+        }
+        connect(objects.len(), &mut sides, 0, limit)?;
+        prop_assert_eq!(&sides[0].held, &want[0]);
+        prop_assert_eq!(&sides[1].held, &want[1]);
+    }
+
+    /// Law 279: where neither holder refuses an object, one that still owes
+    /// after the exchange begins once, and then neither owes. So a program
+    /// that begins when its clock runs and it owes a letter stops.
+    #[test]
+    fn law_279_one_more_letter_that_begins_ends_what_is_owed(
+        objects in a_history(),
+        a in a_masks(),
+        b in a_masks(),
+        limit in a_limit(),
+        who in 0..2_usize,
+    ) {
+        let mut sides = holders(&objects, [a, b], [0, 0]);
+        connect(objects.len(), &mut sides, who, limit)?;
+        for who in 0..2 {
+            if sides[who].owes() {
+                connect(objects.len(), &mut sides, who, limit)?;
+            }
+        }
+        prop_assert!(!sides[0].owes() && !sides[1].owes());
     }
 
     /// Law 280: the answers end, however many letters are on their way,

@@ -876,9 +876,10 @@ Your application decides when a letter goes:
 
 - When the transport connects, send what `begin` gives.
 - After you write, send what `begin` gives.
-- After you hear a letter, send what `answer` gives, if it gives one. It gives
-  no answer twice in one exchange, so two programs that each refuse an object of
-  the other do not answer each other for ever.
+- After you hear a letter, send what `answer` gives, if it gives one. It always
+  answers a letter that begins, one time. It gives no answer twice in one
+  exchange, so two programs that each refuse an object of the other do not answer
+  each other for ever.
 - The writer of a letter cannot know that it arrived. When your clock says that
   a letter was lost, ask `owes`, and send what `begin` gives if it is true. The
   other program answers a letter that begins, also with an answer that it sent

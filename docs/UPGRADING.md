@@ -1012,7 +1012,8 @@ parse_literal: unknown constructor "Report"
 An earlier build refuses a letter of this build also, and names the word `Begin`
 or `Answer`. So two programs that exchange a store take the new build together. A
 program that holds an old letter drops it: the next letter that begins carries
-what the reader lacks.
+what the reader lacks. No vector in `conformance/` holds a letter, and the second
+implementation reads none, so neither changes.
 
 **What a program changes.** A program that calls `tell` or `letter` does not
 compile. Send `begin` when the transport connects and after a write. Send what
@@ -1029,6 +1030,9 @@ if peer.owes(&held)? {
     let again = peer.begin(&held, |name| held.print(name), limit)?;
 }
 ```
+
+A letter that begins always gets one answer. So where two stores are equal, a
+connection costs two letters, also where both are empty.
 
 Delete the comparison with the last letter that the program sent. `answer` does
 not repeat an answer, and a program that compares again can hold back a letter

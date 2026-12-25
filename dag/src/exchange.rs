@@ -5,8 +5,9 @@
 //! A store is a set of objects, and the exchange is the union of two sets.
 //! A letter only ever adds objects, so the letters can be lost, repeated and
 //! reordered. Each letter states whether its writer begins with it, or
-//! answers one of the reader. A holder answers what begins, whatever it sent
-//! before. It does not repeat an answer to answers, so the letters end.
+//! answers one of the reader. A holder always answers a letter that begins,
+//! whatever it sent before. It does not repeat an answer to answers, so the
+//! letters end.
 
 use std::collections::BTreeSet;
 use std::mem;
@@ -30,8 +31,8 @@ use prodrome_data::sign::{PublicKey, Said, Signature};
 #[literal(crate = prodrome_data)]
 pub enum Report {
     /// The writer sent the letter for a reason of its own: its transport
-    /// connected, it wrote, or its clock ran. The reader answers it from this
-    /// report alone, also with a letter that it sent before.
+    /// connected, it wrote, or its clock ran. The reader always answers it,
+    /// from this report alone, also with a letter that it sent before.
     Begin {
         both: BTreeSet<Hash>,
         more: BTreeSet<Hash>,
@@ -183,9 +184,9 @@ pub struct Peer {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Last {
     Unheard,
-    /// `report` is the last letter that began, or the first answer after this
-    /// holder began, joined with the answers that arrived after it
-    /// ([`Report::join`]).
+    /// `report` is the last letter that began, or the first answer that this
+    /// holder heard after it started or began, joined with the answers that
+    /// arrived after it ([`Report::join`]).
     Heard {
         report: Report,
         then: Then,
@@ -195,7 +196,10 @@ enum Last {
 /// What this holder sent after it heard the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Then {
+    /// No answer yet to an answer: it sends one where it owes one.
     Nothing,
+    /// No answer yet to a letter that began: it sends one, owed or not.
+    Asked,
     /// It began again, so the next answer replaces the report.
     Began,
     /// The report of its last answer.
@@ -232,8 +236,8 @@ impl Peer {
 
     /// The letter that begins an exchange, owed or not. A caller sends it
     /// when its transport connects, when it wrote, and when its clock runs
-    /// and it [owes](Peer::owes) a letter. The other holder answers what it
-    /// owes, also where it sent the same answer before.
+    /// and it [owes](Peer::owes) a letter. The other holder answers it once,
+    /// also where it owes nothing or sent the same answer before.
     ///
     /// `print_of` gives the stored print of an object, as a store's `kept`
     /// and [`Dag::print`] do. The letter carries prints of up to `limit`
@@ -268,10 +272,12 @@ impl Peer {
         Ok(letter)
     }
 
-    /// The answer to the letters heard, or none where this holder owes
-    /// nothing, where its answer would be equal to its last one, or where it
-    /// heard nothing since it began. A caller asks after each letter that it
-    /// hears, and sends what this gives.
+    /// The answer to the letters heard, or none where this holder heard
+    /// nothing since it began. A letter that begins is always answered once:
+    /// its writer then knows what this holder has, and stops owing. After an
+    /// answer there is none where this holder owes nothing, or where its
+    /// answer would be equal to its last one. A caller asks after each letter
+    /// that it hears, and sends what this gives.
     ///
     /// Two holders that each refuse an object of the other owe each other a
     /// letter always. Their answers end, because none is sent twice in one
@@ -287,14 +293,19 @@ impl Peer {
         print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
         limit: usize,
     ) -> Result<Option<Letter>, ProdromeError> {
-        let (heard, then) = match &mut self.last {
-            Last::Unheard
-            | Last::Heard {
-                then: Then::Began, ..
-            } => return Ok(None),
-            Last::Heard { report, then } => (report, then),
+        let Last::Heard {
+            report: heard,
+            then,
+        } = &mut self.last
+        else {
+            return Ok(None);
         };
-        if answered(mine, heard)? {
+        let silent = match then {
+            Then::Began => true,
+            Then::Asked => false,
+            Then::Nothing | Then::Answered(_) => answered(mine, heard)?,
+        };
+        if silent {
             return Ok(None);
         }
         let (known, lack) = (under(mine, heard.names())?, mine.lack(heard.names())?);
@@ -321,15 +332,16 @@ impl Peer {
             (
                 Last::Heard {
                     report: heard,
-                    then: Then::Nothing | Then::Answered(_),
+                    then: Then::Nothing | Then::Asked | Then::Answered(_),
                 },
                 Report::Answer { both, more },
             ) => heard.join(both, more),
             (Last::Unheard | Last::Heard { .. }, report) => {
-                self.last = Last::Heard {
-                    report,
-                    then: Then::Nothing,
+                let then = match report {
+                    Report::Begin { .. } => Then::Asked,
+                    Report::Answer { .. } => Then::Nothing,
                 };
+                self.last = Last::Heard { report, then };
             }
         }
     }
@@ -375,10 +387,10 @@ fn under<'d, 'n, E: Schema>(
 /// Whether `report` shows that its writer knows all that a letter can tell:
 /// that this holder has each object that `report` calls common, that both
 /// have each object that `report` states and this holder has, and that both
-/// have the whole of what this holder can send. A report that names objects
-/// and calls none common is the first of its writer, who left out the
-/// objects that an earlier run saw reported. A holder that lost its store
-/// has none of them, and must say so.
+/// have the whole of what this holder can send. The writer of a report
+/// that names objects and calls none common knows of nothing that both have.
+/// It can have left out objects that an earlier run saw reported, and a
+/// holder that lost its store since then must say so.
 fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeError> {
     let common = under(mine, report.both())?;
     let known = under(mine, report.names())?;

@@ -41,7 +41,7 @@ word that states what caused the letter:
 
 | Field | What it denotes |
 |---|---|
-| `both` | The objects that the writer knows both hold: `mine ∩ ↓(the last report of the reader)`. |
+| `both` | The objects that the writer knows both hold: `mine ∩ ↓(what the reader reported in this exchange)`. |
 | `more` | Other names whose objects the writer holds: the tips of its set, and the tips of the objects in this letter. |
 
 The writer holds `↓(both ∪ more)`. We call it what the report *holds*.
@@ -83,8 +83,8 @@ that the two know they share then grows with each letter.
 clock, counter or list of sent letters.
 
 - If I have heard nothing, I owe a letter. It says what I hold.
-- If the other's report names objects and has an empty `both`, it is the first
-  letter of its writer, who has not heard me. I owe a letter.
+- If the other's report names objects and has an empty `both`, its writer knows
+  of nothing that we both have. I owe a letter.
 - If the other's `both` covers what I can send and what I know both hold, and I
   hold each object that it names, then the other knows all that I could tell
   it. I owe nothing.
@@ -96,16 +96,13 @@ objects that an earlier run saw reported. If I lost my store in the meantime, I
 must say so, or neither of us sends anything. The third rule asks whether I
 hold what `both` names for the same reason.
 
-Two holders that hold nothing end after one letter: the first sends an empty
-report, and the second has nothing to tell.
-
 `both` answers "did my objects arrive?". The writer does not need to remember
 what it sent, because the other says it.
 
-Each letter is a report, a request and an answer. A letter that is lost leaves
-the same letter owed. The holder that writes the last letter still owes
-it until it hears again. It cannot be otherwise: over a transport that loses
-letters, no holder can know that its last letter arrived.
+A letter that is lost leaves the same letter owed. The holder that writes the
+last letter can still owe it until it hears again, because over a transport that
+loses letters no holder can know that its last letter arrived. If that holder
+begins once more, the answer shows it what arrived, and it stops owing.
 
 ### When a program sends
 
@@ -116,12 +113,19 @@ The library says what a letter holds, and the program says when it begins:
 - When its clock runs, it sends `begin` if `owes` is true.
 - After it hears a letter, it sends what `answer` gives, or nothing.
 
-`answer` gives nothing where the program owes nothing, and nothing where the
-answer has the same report as its last answer in this exchange. This makes the
-answers end where a reader refuses objects. Let each of two programs refuse an
-object of the other. Each then owes the other the same letter for ever, and each
-letter that arrives would cause the next. An equal answer to an answer tells the
-other nothing new.
+`answer` always gives one answer to a letter that begins, also where the program
+owes nothing. Without that answer the other program could owe for ever: let ada
+begin with an object that bo lacks, let bo answer, and let ada have nothing more
+to tell. Bo cannot know that its answer arrived. When bo's clock runs, bo
+begins, and the answer of ada tells bo what ada has. Two empty stores also send
+two letters, and not one.
+
+After a letter that answers, `answer` gives nothing where the program owes
+nothing, and nothing where the answer has the same report as its last answer in
+this exchange. This makes the answers end where a reader refuses objects. Let
+each of two programs refuse an object of the other. Each then owes the other the
+same letter for ever, and each letter that arrives would cause the next. An
+equal answer to an answer tells the other nothing new.
 
 A letter that begins opens a new exchange. The `Peer` forgets its last answer
 when it hears one, so the reader answers what it owes, whatever it sent before.
@@ -152,13 +156,32 @@ join. It must be able to shrink: when the other loses its store, its next report
 says less, and it gets the objects again. So a report that begins replaces what
 was heard before, and so does the first answer after I began.
 
-The answers after that are a join. They come from one exchange, in which the
-writer keeps its store, and an older one can arrive after a newer one. We first
-let each report replace the one before it. The runs of law 280 then found two
-holders with several letters on their way, each refusing objects, that answered
-each other for ever: each late report took away what a newer one had said. When
-the names of the answers add up, each new answer states more than the last, and a
-history has a limited number of names. This gives the bounds of law 280.
+The answers after that are a join. In one exchange the writer keeps its store,
+and an older answer can arrive after a newer one. We first let each report
+replace the one before it. The runs of law 280 then found two holders with
+several letters on their way, each refusing objects, that answered each other
+for ever: each late report took away what a newer one had said. When the names
+of the answers add up, each new answer states more than the last, and a history
+has a limited number of names. This gives the bounds of law 280.
+
+### Why the answers end
+
+Let a history have `n` objects. With a fixed limit, the report of an answer is a
+function of two sets: what I hold, and the part of it that I know the other to
+hold. After the last letter that begins has arrived, both sets only grow, because
+answers add up. An answer that has the report of the last one does not go, so
+each answer after the first one needs that one of the two sets grew.
+
+- Each of my two sets grows at most `n` times, so I send at most `2n + 1`
+  answers, and the two holders send at most `4n + 2`.
+- After the last new object has arrived, what each one holds is fixed. Only the
+  known part grows, so each sends at most `n + 1` answers, and the two send at
+  most `2n + 2`.
+- Where one side begins and nothing else is on its way, an object can arrive at
+  one side only, because the other side sent it. So the two sets that the sides
+  hold grow at most `n` times together, and the two known parts at most `2n`
+  times. The letter that begins and the first answer of each side add three:
+  `3n + 3` letters.
 
 One list needs care: the `both` of a letter that begins. Its writer took it from
 an earlier exchange, and I can have lost my store since then. The first answer
@@ -237,9 +260,9 @@ gives the texts to its set and gives nothing to a `Peer`.
 
 The signature covers the key of the reader, because `both` is a statement about
 one reader. Let three programs read one line. If bo hears ada's answer to a
-third program, its `both` is not about bo, so bo owes ada a letter. Each of the
-three then answers a letter that was not for it, and they do not end. With the
-binding, bo ignores that report, and the objects of the letter still join.
+third program, its `both` is not about bo, and bo sends ada objects and answers
+that ada did not ask for, or holds back what ada lacks. With the binding, bo
+ignores that report, and the objects of the letter still join.
 
 A program can answer a writer that it does not know. It hears the report with a
 new `Peer`, sends one `answer`, and drops the `Peer`. It believes nothing about
@@ -325,18 +348,18 @@ in which an object becomes a husk, needs a new proof.
 ## Five questions for each concept
 
 **`Peer`.** (1) What one other holder said. (2) The set does not hold it: it is
-about another set. (3) `hear` is a join on `reached`. On the last
-report it is a replacement where an exchange begins, and a join after that.
-(4) A program cannot repeat an answer or keep a wrong "sent" list, because the
-`Peer` holds the last answer. (5) The hand-written exchange
-of an application, and its rule for when to answer.
+about another set. (3) `hear` is a join on `reached`. On what the other reported
+it is a replacement where an exchange begins, and a join after that. (4) A
+program cannot repeat an answer or keep a wrong "sent" list, because the `Peer`
+holds the last answer. (5) The hand-written exchange of an application, and its
+rule for when to answer.
 
-**`Begin` and `Answer`.** (1) What caused a letter: its writer, or a letter of the
-reader. (2) No other part of a letter holds this fact: see "A report". (3) One
-that begins gets what is owed (law 279), and the answers end (law 280). (4) Only
-`begin` and `answer` make a letter with prints, and each writes its own word. (5)
-The comparison with the last text that each program sent, and the wait for the
-next connection of the writer.
+**`Begin` and `Answer`.** (1) What caused a letter: its writer, or a letter of
+the reader. (2) No other part of a letter holds this fact: see "A report". (3)
+One that begins gets what is owed (law 279), and the answers end (law 280). (4)
+Of the library, only `begin` and `answer` make a letter with prints, and each
+writes its own word. (5) The comparison with the last text that each program
+sent, and the wait for the next connection of the writer.
 
 **`Report`, with `both`.** (1) Two sets that its writer states. (2) `both`
 follows from my set and the last report. It must be in the report because the
@@ -394,15 +417,15 @@ SPEC section 9 states them, with the test of each:
 
 - **269.** After any loss, repeat and order, and whatever each holder refuses,
   the answers end once letters arrive again and either side begins, or both at
-  one moment. Each then holds all that it takes of the sendable part of the other. This holds for
-  any limit where nobody refuses, and otherwise for a limit with room for the
-  refused objects and what rests on them.
-- **270.** Two that hold the same whole set end after at most two letters.
+  one moment. Each then holds all that it takes of the sendable part of the
+  other. This holds for any limit where nobody refuses, and otherwise for a
+  limit with room for the refused objects and what rests on them.
+- **270.** Two that hold the same whole set end after two letters.
 - **271.** What is reached only grows. It does not depend on whether a report or
-  the objects that it names came first. To hear a letter twice is to hear it
-  once.
-- **272.** What the other reported can shrink. When the other lost its store, it gets
-  again what it lacks.
+  the objects that it names came first. To hear a letter twice, with no answer
+  between, is to hear it once.
+- **272.** What the other reported can shrink. When the other lost its store, it
+  gets again what it lacks, once either side begins.
 - **273.** A signed report opens for its reader alone and names its writer. So a
   report by a third writer changes nothing that is known of the other.
 - **274.** A stranger's text is an object only in its canonical form, and the
@@ -414,7 +437,7 @@ SPEC section 9 states them, with the test of each:
 - **280.** The answers end. In a history of `n` objects the two send at most
   `4n + 2` answers after the last letter that begins has arrived, and at most
   `2n + 2` after the last new object has arrived also. Where one side begins and
-  nothing else is on its way, at most `3n + 4` letters go.
+  nothing else is on its way, at most `3n + 3` letters go.
 - **281.** The word of a letter costs no byte, and a letter with the word
   `Report` is refused.
 
@@ -423,8 +446,13 @@ SPEC section 9 states them, with the test of each:
 The runs of law 269 found this case. Ada holds an object, and bo has said that
 bo holds it. Bo loses the store. Then an old letter arrives, which ada wrote
 when ada held nothing. Bo now holds nothing, and hears that ada holds nothing,
-so bo owes nothing. Ada still has bo's report from before the loss, so ada owes
-nothing. Both are silent.
+so bo owes nothing. The old letter begins, so bo answers it with a report that
+has no name. For ada this is one more answer of the exchange before the loss, and
+it adds no name. So ada owes nothing. Both are silent.
+
+An answer that bo wrote before the loss can do the same. If it arrives at ada
+after the loss, ada adds its names to what bo reported, and does not send the
+objects that they name.
 
 No function of the set and the letters can tell this from two empty holders
 that are done, because bo has the same set and has heard the same letter in
@@ -434,6 +462,9 @@ A letter that begins ends the silence instead. A program that lost its store has
 started again, so its transport connects, and it begins. If the old letter
 arrives after that, the next letter of either program that begins ends the
 silence.
+
+For the same reason a program keeps one `Peer` for each store of the other
+holder. Two programs of one holder with two stores are two peers.
 
 ## What it does not do
 
