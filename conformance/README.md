@@ -47,6 +47,11 @@ store, broken in one way, and the findings that a person expects from it.
 No program read the findings from the code. The names of the objects in a
 row are the SHA-256 of their prints.
 
+A person wrote `content.py` (SPEC law 279) by hand. Each row is a tiny DAG
+of one todo, and the writes that the content conflict of the todo names. The
+names of the objects are the SHA-256 of their prints. The Haskell
+implementation reads the same rows.
+
 A person also wrote `declared_term.py` (SPEC laws 125 and 126) by hand.
 Each row is one event at a declared schema with a term field, and either
 its canonical print, the object that a store writes and the name of that
