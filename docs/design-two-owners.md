@@ -751,7 +751,7 @@ A caller could expect a snapshot to shorten every list. Three cases differ:
 
 ### Stage 3: two programs exchange a store
 
-This stage is done for Rust (SPEC laws 269 to 276).
+This stage is done for Rust (SPEC laws 269 to 276, and 279 to 281).
 [`design-exchange.md`](design-exchange.md) is its design. A native program
 reads the texts of a stranger with `Dag::from_texts`, joins them with
 `Dag::grow`, which takes the largest closed set and keeps the objects that
