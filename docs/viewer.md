@@ -25,8 +25,10 @@ example:
 https://fulfilium.github.io/prodrome/#/?gh:owner/repository@roadmap-data/roadmap
 ```
 
-[`design-viewer-stores.md`](design-viewer-stores.md) describes the grammar
-of the address.
+[`design-viewer-stores.md`](design-viewer-stores.md), section 1, describes
+the grammar of the address. The published viewer differs from that grammar in
+two ways. It has no `#/in/<label>` route. After the stores, a link can end
+with `&+<genesis>/<id>`, which names the group under which the list is priced.
 
 ## The listing of a store
 
