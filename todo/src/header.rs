@@ -1,4 +1,8 @@
 //! What every event of the todo schema has in common (SPEC §4).
+//!
+//! `prodrome_data::schema::headed::Event` is the same product for a schema
+//! of a program's own. A todo event is not an instance of it, because the two
+//! readers refuse a wrong print in other words and in another order.
 
 use prodrome_data::event::{Actor, TodoId};
 use prodrome_data::literal::codec::{headed, Constructor};

@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 25 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 26 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -60,6 +60,7 @@ A program that links the library also reads these entries:
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 24, and the program reads content conflicts | 24 |
 | Any version before entry 25, and the program implements `Body` | 25 |
+| Any version before entry 26, and the program matches on `TodoEvent` or reads its `todo()`, `at()` or `actor()` | 26 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1171,11 +1172,11 @@ kind, and it reads the todo, the instant and the actor from the header:
 -    let todo = event.todo();
 -    match event {
 -        TodoEvent::Created(e) => format!("{todo}: {} by {}", e.text, e.actor),
--        TodoEvent::Completed(e) => format!("{todo}: done at {}", iso(e.at)),
+-        TodoEvent::Completed(e) => format!("{todo}: done at {}", iso(instant_of(e.at))),
 +    let (todo, at, actor) = (&event.header.todo, event.header.at, &event.header.actor);
 +    match &event.kind {
 +        EventKind::Created { text, .. } => format!("{todo}: {text} by {actor}"),
-+        EventKind::Completed { .. } => format!("{todo}: done at {}", iso(at)),
++        EventKind::Completed { .. } => format!("{todo}: done at {}", iso(instant_of(at))),
          // the other kinds
      }
  }

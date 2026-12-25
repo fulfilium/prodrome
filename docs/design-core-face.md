@@ -18,7 +18,9 @@ Section 14 reviews every public item of the crates and completes the
 issue. Sections 9 and 11 name the records `Lifecycle`, `Created` and
 `SpecRevised` of the todo schema. A later pull request deleted these
 records and wrote their fields in
-`prodrome_todo::event::{Header, EventKind}`. For what is implemented, see `SPEC.md` and `CHANGELOG.md`.
+`prodrome_todo::event::{Header, EventKind}`. It also made
+`Write::Content` hold a payload in place of an `Authored`. For what is
+implemented, see `SPEC.md` and `CHANGELOG.md`.
 
 Terms used below:
 
@@ -1135,7 +1137,7 @@ builds and passes the three commands of `AGENTS.md`:
    `tags` to `tags/src/`, and of `digest` to `digest/src/`. The CI's lint
    check runs `scripts/edges.py` over the source directory of each new
    crate.
-3. The move of `Lifecycle` to `data/src/event/lifecycle.rs`.
+3. The move of `Lifecycle` to the module `event::lifecycle` of the data crate.
 
 Another commit records the stage in this note, in `CHANGELOG.md`, in
 `README.md` and in `docs/development.md`. `prodrome-core` re-exports every
@@ -2450,8 +2452,8 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 
 | Module | Items | Decision | Who names them outside the crate | Reason |
 |---|---|---|---|---|
-| `event` | `Authored` (+5), `TodoEvent` (+12), `mk_created`, `mk_completed`, `mk_cancelled`, `mk_reopened`, `mk_tended`, `mk_spec_revised` | keep | cli, examples, github program, wasm, wasm exports | Named by a program of this repository. |
-| `event` | `Header`, `EventKind` | keep | cli, github program, prodrome-wire | The two fields of `TodoEvent`: what every event has, and the sum of the kinds (SPEC §4). |
+| `event` | `Authored` (+3), `TodoEvent` (+4), `mk_created`, `mk_completed`, `mk_cancelled`, `mk_reopened`, `mk_tended`, `mk_spec_revised` | keep | cli, examples, github program, wasm, wasm exports | Named by a program of this repository. |
+| `event` | `Header` (+4), `EventKind` (+9) | keep | cli, github program, prodrome-wire | The two fields of `TodoEvent`: what every event has, and the sum of the kinds (SPEC §4). |
 | `event` | `mk_record` | keep | none; kept for the second todo program: builds a record event | The constructor of an `Authored` event, beside the other `mk_*` of the todo schema. |
 | `payload` | `Payload` | keep | wasm exports | Named by a program of this repository. |
 | `payload` | `RECORD_PREFIX` | keep | none; kept for the author of another payload: pins the record's first fields | The fields that every record kind starts with; the author of a payload checks a signature against it. |
