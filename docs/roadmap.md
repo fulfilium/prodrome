@@ -46,10 +46,11 @@ price uses the scale in the branch's
 A pricing bot (Claude) suggests a price for every new issue. The workflow
 stores the suggestion as a claim by the actor `pricing-bot`. A claim is a
 suggestion that does not take effect. The suggestion takes effect only when a
-maintainer replies `/price accept`. The [viewer](viewer.md) shows the
-suggestion and its reason in the history on the item's page. The viewer names
-no actor untrusted, so the price that it shows counts the suggestion, as
-`prodrome list` without `--untrusted` does.
+maintainer replies `/price accept`. In the [viewer](viewer.md), the history
+on the item's page shows each suggestion as an event by `pricing-bot`, with
+its reason, but not the suggested price. The viewer names no actor untrusted,
+so a price that it shows can come from a suggestion that no maintainer
+accepted. `prodrome list` without `--untrusted` does the same.
 
 The workflows are `.github/workflows/mirror.yml` and `price.yml`. Both run
 one binary, `prodrome-github`, which is deterministic and works offline. The

@@ -26,9 +26,10 @@ https://fulfilium.github.io/prodrome/#/?gh:owner/repository@roadmap-data/roadmap
 ```
 
 [`design-viewer-stores.md`](design-viewer-stores.md), section 1, describes
-the grammar of the address. The published viewer differs from that grammar in
-two ways. It has no `#/in/<label>` route. After the stores, a link can end
-with `&+<genesis>/<id>`, which names the group under which the list is priced.
+the grammar of the address. The published viewer differs from that grammar.
+For example, it has no `#/in/<label>` route, and it accepts plain `http` from
+this machine. After the stores, a link can end with `&+<genesis>/<id>`, which
+names the group under which the list is priced.
 
 ## The listing of a store
 
