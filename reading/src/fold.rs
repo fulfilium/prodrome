@@ -14,7 +14,6 @@ use prodrome_dag::registers::{Folded, Node, Prodrome};
 use prodrome_data::policy::Everything;
 use prodrome_data::schema::both::{Both, Listed};
 use prodrome_data::schema::side::Side;
-use prodrome_data::stamp::Stamp;
 use prodrome_fpl::fpl::{self, Env, FplError, Instant, Library};
 use prodrome_term::definitions::Definitions;
 use prodrome_term::schedule::Schedule;

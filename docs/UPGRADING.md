@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 27 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 29 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -62,6 +62,7 @@ A program that links the library also reads these entries:
 | Any version before entry 25, and the program implements `Body` | 25 |
 | Any version before entry 26, and the program matches on `TodoEvent` or reads its `todo()`, `at()` or `actor()` | 26 |
 | Any version before entry 28, and the program receives several histories into one store, or matches on `Why` | 28 |
+| Any version before entry 29, and the program implements `fold::sole::Hold` | 29 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1265,6 +1266,40 @@ A program that matches on `Why` adds an arm for
 `Why::SecondHistory { held, arriving }`, which names the genesis that arrives
 and the genesis of the other history. A program that calls `init` and then writes
 through `in_genesis` calls `init` on the handle that names no genesis.
+
+## 29. The holder of one register is `fold::Hold`
+
+This entry is for a program with a register holder of its own, which
+implements the trait `Hold`. No stored form and no reading changes, so no
+store needs a step. A program that uses `Frontier`, `Climb`, `Whole` or
+`Bodies` changes nothing, and a product written by hand compiles as before.
+
+The trait `Hold` now also holds the registers of a schema that has several,
+so it no longer names a one-register schema. A program that uses the old form
+does not compile. Make three changes:
+
+1. Import `prodrome::fold::Hold` in place of `prodrome::fold::sole::Hold`.
+2. Name the schema in the impl.
+3. Take the register's name in `climbing`, and answer it if the register is
+   inflationary.
+
+```diff
+ impl<'a> Hold<'a, Phases> for Floor<'a> {
++    type Schema = Floored;
++
+     // the other methods
+-    fn climbing(&self) -> Vec<Only> {
+-        vec![Only]
++    fn climbing<N>(&self, name: N) -> Vec<N> {
++        vec![name]
+     }
+ }
+```
+
+A schema with several registers can now derive its product. Put
+`#[derive(Product)]` on the struct and `#[register(NAME = TYPE)]` on each
+field, and delete the impl of `Product`. The documentation of the trait
+`fold::Product` has an example.
 
 ## What did not break
 

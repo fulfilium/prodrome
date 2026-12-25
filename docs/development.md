@@ -167,10 +167,10 @@ core/         prodrome-core, the facade: it re-exports every crate above at
               the paths that a program names, and holds the law kit behind
               the feature `laws`. The module list in core/src/lib.rs gives
               the SPEC section of each module.
-derive/       prodrome-derive, the procedural macros `#[derive(Literal)]`,
-              which the data crate and the core re-export as
-              literal::codec::Literal, and `#[derive(FromJson)]`, which
-              the JSON crate re-exports
+derive/       prodrome-derive, the procedural macros `#[derive(Literal)]`
+              and `#[derive(Product)]`, which the data crate and the core
+              re-export as literal::codec::Literal and fold::Product, and
+              `#[derive(FromJson)]`, which the JSON crate re-exports
 json/         prodrome-json, a JSON reader that checks a text once into a
               tape of 16 bytes for each value, and reads typed values from
               the tape, for a small WebAssembly module. It is not a part of

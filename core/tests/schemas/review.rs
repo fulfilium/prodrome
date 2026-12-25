@@ -8,11 +8,10 @@
 use std::collections::HashSet;
 
 use prodrome::event::Actor;
-use prodrome::fold::{Climb, Frontier, Inflationary, Order, Product, RegisterType};
+use prodrome::fold::{Climb, Inflationary, Order, Product, RegisterType};
 use prodrome::fpl::{mk_flat, FplError};
 use prodrome::literal::{Call, Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome::payload::{datetime_field, string_field};
-use prodrome::registers::Stamp;
 use prodrome::schema::{Price, Schema};
 use prodrome::term::Term;
 
@@ -156,8 +155,8 @@ impl RegisterType<Review> for PhaseRegister {
 }
 
 /// A review's registers: a product of one, its phase, which climbs.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Phases<'a>(Climb<'a, Review>);
+#[derive(Debug, Clone, PartialEq, Default, Product)]
+pub struct Phases<'a>(#[register(Field::Phase = PhaseRegister)] Climb<'a, Review>);
 
 impl Phases<'_> {
     /// The reading: the greatest phases of all its writes.
@@ -167,41 +166,6 @@ impl Phases<'_> {
             .into_iter()
             .filter_map(|stamp| PhaseRegister::value(&stamp.event))
             .collect()
-    }
-}
-
-impl<'a> Product<'a> for Phases<'a> {
-    type Schema = Review;
-
-    fn registers(&self) -> Vec<Field> {
-        vec![Field::Phase]
-    }
-
-    fn frontier(&self, _phase: Field) -> &Frontier<'a, Review> {
-        self.0.frontier()
-    }
-
-    fn join_to(&mut self, _phase: Field, stamp: &'a Stamp<Review>) {
-        self.0.join::<PhaseRegister>(stamp);
-    }
-
-    fn reading(&self, _phase: Field) -> Vec<&'a Stamp<Review>> {
-        self.0.reading::<PhaseRegister>()
-    }
-
-    /// The phase is inflationary: a move must not fall below, or beside,
-    /// the phase it supersedes.
-    fn grows(&self, event: &Review) -> Result<(), ProdromeError> {
-        self.0.grows::<PhaseRegister>(event)
-    }
-
-    /// The phase never falls (law 32).
-    fn climbed(&self, earlier: &Self) -> Result<(), ProdromeError> {
-        self.0.climbed::<PhaseRegister>(&earlier.0)
-    }
-
-    fn climbing(&self) -> Vec<Field> {
-        vec![Field::Phase]
     }
 }
 

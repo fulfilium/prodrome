@@ -13,11 +13,10 @@ use std::collections::BTreeSet;
 
 use prodrome::event::Actor;
 use prodrome::fold::{
-    Climb, Discrete, Frontier, Inflationary, Order, Product, Register, RegisterType, Total,
+    Climb, Discrete, Frontier, Inflationary, Order, Product, RegisterType, Total,
 };
 use prodrome::literal::{Call, Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome::payload::{datetime_field, required, string_field, strings, tuple_field};
-use prodrome::registers::Stamp;
 use prodrome::schema::Schema;
 use proptest::prelude::*;
 
@@ -210,63 +209,16 @@ impl RegisterType<Proposal> for TextRegister {
 
 /// A proposal's registers: two frontiers, and the two inflationary
 /// registers, which climb.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Product)]
 pub struct Registers<'a> {
+    #[register(Field::Attempts = AttemptsRegister)]
     attempts: Frontier<'a, Proposal>,
+    #[register(Field::State = StateRegister)]
     state: Climb<'a, Proposal>,
+    #[register(Field::Tags = TagsRegister)]
     tags: Climb<'a, Proposal>,
+    #[register(Field::Text = TextRegister)]
     text: Frontier<'a, Proposal>,
-}
-
-impl<'a> Product<'a> for Registers<'a> {
-    type Schema = Proposal;
-
-    fn registers(&self) -> Vec<Field> {
-        FIELDS.to_vec()
-    }
-
-    fn frontier(&self, field: Field) -> &Frontier<'a, Proposal> {
-        match field {
-            Field::Attempts => &self.attempts,
-            Field::State => self.state.frontier(),
-            Field::Tags => self.tags.frontier(),
-            Field::Text => &self.text,
-        }
-    }
-
-    fn join_to(&mut self, field: Field, stamp: &'a Stamp<Proposal>) {
-        match field {
-            Field::Attempts => self.attempts.join(stamp),
-            Field::State => self.state.join::<StateRegister>(stamp),
-            Field::Tags => self.tags.join::<TagsRegister>(stamp),
-            Field::Text => self.text.join(stamp),
-        }
-    }
-
-    fn reading(&self, field: Field) -> Vec<&'a Stamp<Proposal>> {
-        match field {
-            Field::Attempts => self.attempts.reading::<AttemptsRegister>(),
-            Field::State => self.state.reading::<StateRegister>(),
-            Field::Tags => self.tags.reading::<TagsRegister>(),
-            Field::Text => self.text.reading::<TextRegister>(),
-        }
-    }
-
-    /// The state and the tags are inflationary.
-    fn grows(&self, event: &Proposal) -> Result<(), ProdromeError> {
-        self.state.grows::<StateRegister>(event)?;
-        self.tags.grows::<TagsRegister>(event)
-    }
-
-    /// The state and the tags never fall (law 32).
-    fn climbed(&self, earlier: &Self) -> Result<(), ProdromeError> {
-        self.state.climbed::<StateRegister>(&earlier.state)?;
-        self.tags.climbed::<TagsRegister>(&earlier.tags)
-    }
-
-    fn climbing(&self) -> Vec<Field> {
-        vec![Field::State, Field::Tags]
-    }
 }
 
 fn field(name: &str, value: Value) -> (String, Value) {

@@ -7,11 +7,10 @@
 use std::cell::Cell;
 
 use prodrome::event::Actor;
-use prodrome::fold::{Discrete, Frontier, Product, Register, RegisterType};
+use prodrome::fold::{Discrete, Frontier, Product, RegisterType};
 use prodrome::fpl::{self, FplError};
 use prodrome::literal::{Call, Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome::payload::{datetime_field, string_field};
-use prodrome::registers::Stamp;
 use prodrome::schema::{Price, Schema};
 use prodrome::term::Term;
 
@@ -101,51 +100,12 @@ impl RegisterType<Inbox> for TextRegister {
 }
 
 /// A proposal's registers: a product of two frontiers.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Product)]
 pub struct Registers<'a> {
+    #[register(Field::Serves = ServesRegister)]
     serves: Frontier<'a, Inbox>,
+    #[register(Field::Text = TextRegister)]
     text: Frontier<'a, Inbox>,
-}
-
-impl<'a> Product<'a> for Registers<'a> {
-    type Schema = Inbox;
-
-    fn registers(&self) -> Vec<Field> {
-        vec![Field::Serves, Field::Text]
-    }
-
-    fn frontier(&self, field: Field) -> &Frontier<'a, Inbox> {
-        match field {
-            Field::Serves => &self.serves,
-            Field::Text => &self.text,
-        }
-    }
-
-    fn join_to(&mut self, field: Field, stamp: &'a Stamp<Inbox>) {
-        match field {
-            Field::Serves => self.serves.join(stamp),
-            Field::Text => self.text.join(stamp),
-        }
-    }
-
-    fn reading(&self, field: Field) -> Vec<&'a Stamp<Inbox>> {
-        match field {
-            Field::Serves => self.serves.reading::<ServesRegister>(),
-            Field::Text => self.text.reading::<TextRegister>(),
-        }
-    }
-
-    fn grows(&self, _: &Inbox) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbed(&self, _: &Self) -> Result<(), ProdromeError> {
-        Ok(())
-    }
-
-    fn climbing(&self) -> Vec<Field> {
-        Vec::new()
-    }
 }
 
 fn field(name: &str, value: Value) -> (String, Value) {
