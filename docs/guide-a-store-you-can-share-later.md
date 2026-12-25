@@ -449,7 +449,8 @@ admits the same text with `Declaration::admit` in Rust or `new
 Declared(schema, objects)` in WebAssembly, and reads your store without
 your code. Under law 112, "A declared schema is its interpretation", a
 declared schema reads every history as its twin in Rust does. A declared
-schema has no price.
+schema has no price. To declare your events as Rust types instead, read
+[An event of your own, signed](guide.md#an-event-of-your-own-signed).
 
 The library does not decide where a store keeps its schema's text, because
 no object holds a schema. Publish the text beside the store, for example
