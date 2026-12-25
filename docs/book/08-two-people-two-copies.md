@@ -147,9 +147,9 @@ chose the name `salt`, it is one todo, with two writers. If one of them chose
 the name `buy-salt`, there are two todos, and the program cannot know that they
 mean the same. Somebody closes one of them with `cancel`.
 
-Under one name, the two texts can differ. If each of them also wrote a longer
-text with `--detail`, the program reports the difference, as it does for two
-numbers:
+Under one name, the two texts can differ. The program then reports the
+difference, as it does for two numbers. Here each of them also wrote a longer
+text with `--detail`:
 
 ```console
 $ prodrome init soap-ada
@@ -167,9 +167,13 @@ settles it, as `revise` settles two numbers:
 $ prodrome restate soap --body "Buy soap" --detail "The green one, it has no scent" --store soap-ada --actor ada --at 2026-05-17
 ```
 
-If they wrote only the short text with `--body`, the list shows one of the two
-texts, and `show` reports no conflict. Both texts are still in the files. So if
-a difference in the words matters, write it with `--detail`.
+The program also reports it when they wrote only the short text with `--body`.
+The list then shows both texts, with `|` between them. One case is different.
+If only one of them wrote a longer text, that person's two texts take the place
+of the other short text, and the program reports nothing. The other text is
+still in the files.
+
+The same command changes the text of a thing when nobody disagrees.
 
 ## Whom do you believe?
 

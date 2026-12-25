@@ -62,7 +62,7 @@ use prodrome::todo::TodoVocabulary;
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
 use prodrome::words::Words;
-use prodrome_wire::{Ambiguous, Rows};
+use prodrome_wire::{conflicting_texts, Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
@@ -302,8 +302,9 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// What the todo asks for: the winning record's body, and the `Created`
-    /// event's text for a todo with no record.
+    /// What the todo asks for: the body of the winning record, and the text of
+    /// the `Created` event for a todo with no record. Where several texts
+    /// conflict, they stand here with ` | ` between them.
     pub fn body(&self, todo: &TodoId) -> &str {
         self.bodies.get(todo).map_or("", String::as_str)
     }
@@ -402,7 +403,10 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
     let mut bodies = BTreeMap::new();
     for event in &events {
         if let TodoEvent::Created(e) = event {
-            bodies.insert(e.todo.clone(), e.text.clone());
+            // An empty text states no text, so it replaces none.
+            if !e.text.is_empty() {
+                bodies.insert(e.todo.clone(), e.text.clone());
+            }
         }
     }
     let mut details = BTreeMap::new();
@@ -418,6 +422,14 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
                 bodies.insert(todo.clone(), body);
             }
             details.insert(todo, joined(|todo| todo.detail.as_str()));
+        }
+    }
+    // A content conflict of a todo that has no record names `Created` events.
+    // The body shows the text of each one. A conflict of records names none.
+    for entry in rows.entries() {
+        let texts = conflicting_texts(rows.dag(), entry);
+        if !texts.is_empty() {
+            bodies.insert(entry.key.clone(), texts.join(" | "));
         }
     }
 

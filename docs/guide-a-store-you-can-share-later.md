@@ -839,12 +839,16 @@ $ prodrome verify --store shared
 ok: 8 objects, 1 head
 ```
 
-A content conflict arises in the same way, when two copies each add a todo
-under one id with a `--detail`, and the copies are united. The command
-`restate` settles it. It writes a content record that has seen every content
-record that the store holds, with the body that the writer chooses. The
-record replaces the whole content, so a detail that the writer does not give
-is empty:
+To change the text of a todo, use the command `restate`. It writes a content
+record that has seen every content record that the store holds, with the body
+that the writer chooses. The record replaces the whole content, so a detail
+that the writer does not give is empty.
+
+A content conflict arises in the same way as the conflict of the spec, when
+two copies each add a todo under one id with different bodies, and the copies
+are united. If only one of the two copies gave a `--detail`, its record
+replaces the other body, and no conflict is reported. `restate` settles a
+content conflict:
 
 ```console
 $ prodrome restate --store shared --actor ada plan-the-picnic \

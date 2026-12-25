@@ -231,9 +231,9 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
     ]))
 }
 
-/// §6.6 — the registers whose frontier holds more than one write: a DAG's
-/// concurrent writes that no later write has settled, by todo and by register
-/// name, each write named by the object that made it.
+/// §6.6 — the registers that are in conflict: a DAG's concurrent writes that
+/// no later write has settled, by todo and by register name, each write named
+/// by the object that made it.
 ///
 /// `{}` on a chain, which is why this is a separate call and not a sixth key
 /// on [`fold()`]: the answer is empty on today's store, and an ancestry bitset
@@ -298,7 +298,10 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
 /// from. Every `Created` in the chain counts, before `at` or after, exactly
 /// as the command line gathers them; the rows say what `at` believes. Whether
 /// a todo exists at `at` is each row's `begun`, and not `created`: an item
-/// that content records alone make has no `Created` (law 87).
+/// that content records alone make has no `Created` (law 87). Where a row's
+/// `conflicts.content` names `Created` events, `created` holds the texts of
+/// those events, joined by `" | "`. Such a todo has no record, and a page
+/// shows these texts as its body.
 #[wasm_bindgen]
 pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
     let replica = composed(objects)?;

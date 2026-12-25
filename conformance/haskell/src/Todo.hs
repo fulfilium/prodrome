@@ -37,7 +37,14 @@ class Writes p where
   claims :: p a -> Bool
   claims _ = True
 
-instance Writes Created
+  -- | The short text of the todo that it states.
+  said :: p a -> Maybe T.Text
+  said _ = Nothing
+
+-- | The text of a @Created@ renders whoever wrote it, as a record does.
+instance Writes Created where
+  claims _ = False
+  said c = if T.null c.text then Nothing else Just c.text
 instance Writes Completed where binding t _ = Just (Done t)
 instance Writes Cancelled where binding t _ = Just (Dropped t)
 instance Writes Reopened where binding _ _ = Just StillOpen
@@ -54,7 +61,8 @@ todos = Schema
   , asks = over @Writes claims . (.payload)
   , writing = \e -> toList (over @Writes other e.payload) ++ [State | isJust (stateOf e)] ++ [Spec | isJust (specOf e)]
   , order = const discrete
-  , called = T.toLower . T.pack . show, cites = const [] }
+  , called = T.toLower . T.pack . show, cites = const []
+  , saying = \e -> (Content,) <$> over @Writes said e.payload }
 
 stateOf :: Event -> Maybe Binding
 stateOf e = over @Writes (binding e.at) e.payload

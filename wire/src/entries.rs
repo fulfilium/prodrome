@@ -12,6 +12,7 @@ use prodrome_reading::sides::Sided;
 use prodrome_reading::view::{list_order, Entry};
 use prodrome_todo::event::{Authored, Created, Envelope, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
+use prodrome_todo::todo::Kind;
 use serde_json::{json, Map, Value};
 
 use crate::entry::{json_definitions, json_entry};
@@ -76,7 +77,9 @@ impl std::error::Error for Ambiguous {}
 ///   instant of its first one and the text of its last one. A reader uses
 ///   this as the body of a todo that has no record. Every `Created` event of
 ///   the todo counts, whether it is dated before the instant of the reading
-///   or after.
+///   or after. Where the row's content conflict names `Created` events, the
+///   text is instead their texts, in the order of their names, joined by
+///   `" | "` (SPEC §6).
 /// - `definitions`: for each prodrome of the DAG that holds a `Defined`,
 ///   each of its words, with the hash of each body that its register reads
 ///   under the policy of the reading ([`crate::json_definitions`]).
@@ -118,10 +121,20 @@ where
         .filter_map(|entry| {
             let mut all = events(dag, entry).filter_map(created);
             let first = all.next()?;
-            let last = all.last().unwrap_or(first);
+            // An empty text states no text, so it replaces none.
+            let last = std::iter::once(first)
+                .chain(all)
+                .filter(|created| !created.text.is_empty())
+                .last();
+            let conflicting = conflicting_texts(dag, entry);
+            let text = if conflicting.is_empty() {
+                last.map_or("", |created| created.text.as_str()).to_owned()
+            } else {
+                conflicting.join(" | ")
+            };
             Some((
                 entry.key.as_str().to_owned(),
-                json!({ "at": fpl::iso(instant_of(first.at)), "text": last.text }),
+                json!({ "at": fpl::iso(instant_of(first.at)), "text": text }),
             ))
         })
         .collect();
@@ -134,6 +147,22 @@ where
         "created": created,
         "definitions": json_definitions(rows.names()),
     }))
+}
+
+/// The text of each `Created` event that the row's content conflict names.
+pub fn conflicting_texts<'a, E, P>(dag: &'a Dag<E>, entry: &Entry<TodoEvent<P>>) -> Vec<&'a str>
+where
+    E: Sided<Side = TodoEvent<P>>,
+    P: Payload,
+{
+    entry
+        .conflicts
+        .get(&Kind::Content)
+        .into_iter()
+        .flatten()
+        .filter_map(|name| created(event_of(dag, name)?))
+        .map(|created| created.text.as_str())
+        .collect()
 }
 
 /// The events of a row's todo, in causal order.

@@ -52,6 +52,7 @@ pub const VECTORS: Table = Table(&[
     ("Defines", &["untrusted", "cases", "unread"]),
     ("Snapshots", &["cases"]),
     ("Findings", &["schema", "untrusted", "cases"]),
+    ("Contents", &["cases"]),
     ("DeclaredTerms", &["schema", "genesis", "cases"]),
     ("EffectsVectors", &["prints", "folds"]),
     ("EntryVectors", &["prints", "folds"]),
@@ -159,6 +160,9 @@ pub const VECTORS: Table = Table(&[
         "FindingCase",
         &["why", "kind", "check", "files", "findings"],
     ),
+    // A tiny DAG, and the writes that the content conflict of `alpha` names
+    // (law 282).
+    ("ContentCase", &["why", "objects", "writes"]),
     // --- what a case is made of ---------------------------------------------
     // One layer of a term: its own bytes, as hex, and its hash.
     ("Layer", &["own", "hash"]),

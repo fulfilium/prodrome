@@ -26,7 +26,7 @@ mod literal;
 mod record;
 mod rows;
 
-pub use entries::{json_entries, Ambiguous, Select};
+pub use entries::{conflicting_texts, json_entries, Ambiguous, Select};
 pub use entry::{json_calls, json_definitions, json_entry, json_path};
 pub use literal::json_literal;
 pub use record::json_record;

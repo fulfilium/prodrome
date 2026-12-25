@@ -1,6 +1,6 @@
 //! The registers of a todo, as a product of the register algebra.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome_data::event::{Hash, TodoId};
 use prodrome_data::fold::{Frontier, GrowSet, Product, Register};
@@ -27,6 +27,9 @@ pub struct Registers<'a, P: Payload> {
     /// supersedes another entry.
     pub entries: BTreeMap<Hash, Frontier<'a, TodoEvent<P>>>,
     pub tended: GrowSet<Instant>,
+    /// The `Created` events with a text, none of which descends from
+    /// another. Their texts are the content of a todo that no record writes.
+    created: Frontier<'a, TodoEvent<P>>,
 }
 
 impl<P: Payload> Default for Registers<'_, P> {
@@ -38,6 +41,7 @@ impl<P: Payload> Default for Registers<'_, P> {
             effects: Frontier::default(),
             entries: BTreeMap::new(),
             tended: GrowSet::new(),
+            created: Frontier::default(),
         }
     }
 }
@@ -53,6 +57,9 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     }
 
     fn join(&mut self, stamp: &'a Stamp<TodoEvent<P>>) {
+        if matches!(&*stamp.event, TodoEvent::Created(e) if !e.text.is_empty()) {
+            self.created.join(stamp);
+        }
         for write in Write::of(&stamp.event) {
             match write {
                 Write::State(_) => self.join_to(Kind::State, stamp),
@@ -88,6 +95,18 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
         }
     }
 
+    /// The content register is also in conflict where no record writes it and
+    /// the `Created` events state two different texts (SPEC §6, law 282).
+    fn conflict(&self, kind: Kind) -> Option<Vec<Hash>> {
+        match kind {
+            Kind::Content => self.content_conflict(),
+            Kind::State | Kind::Spec | Kind::Effects | Kind::Entry(_) => {
+                let frontier = self.frontier(kind);
+                frontier.is_conflict().then(|| frontier.names())
+            }
+        }
+    }
+
     fn reading(&self, kind: Kind) -> Vec<&'a Stamp<TodoEvent<P>>> {
         match kind {
             Kind::State => self.state.reading::<State>(),
@@ -115,6 +134,35 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
 }
 
 impl<'a, P: Payload> Registers<'a, P> {
+    /// The candidates of the content conflict, where there is one: each
+    /// record of the content register or, where no record writes it, for each
+    /// text of the `Created` events the first of them by name.
+    fn content_conflict(&self) -> Option<Vec<Hash>> {
+        if !self.content.writes().is_empty() {
+            return self.content.is_conflict().then(|| self.content.names());
+        }
+        let mut texts = BTreeSet::new();
+        // The writes of a frontier are in the order of their names.
+        let names: Vec<Hash> = self
+            .created
+            .writes()
+            .iter()
+            .filter(|stamp| match &*stamp.event {
+                TodoEvent::Created(e) => texts.insert(e.text.as_str()),
+                TodoEvent::Authored(_)
+                | TodoEvent::Completed(_)
+                | TodoEvent::Cancelled(_)
+                | TodoEvent::Reopened(_)
+                | TodoEvent::Tended(_)
+                | TodoEvent::SpecRevised(_)
+                | TodoEvent::EffectsRevised(_)
+                | TodoEvent::EntryRevised(_) => false,
+            })
+            .map(|stamp| stamp.name)
+            .collect();
+        (names.len() > 1).then_some(names)
+    }
+
     /// The candidate bindings, `{None}` for an open todo.
     pub fn outcomes(&self) -> Candidates {
         let mut out: Candidates = self

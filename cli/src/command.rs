@@ -98,15 +98,18 @@ pub enum Command {
         stamp: Stamp,
     },
 
-    /// Append a content record on a todo that the store holds: its body, its
-    /// detail and a note.
+    /// Change the text of a todo: append a content record with its new body,
+    /// its detail and a note.
     ///
-    /// A todo that two copies of a store added under one id, with different
-    /// bodies, reads with `conflict:content` after the copies are joined.
-    /// `restate` settles it. Its record has seen every content record that
-    /// the store holds for the todo, so `show` prints its body and no
-    /// `conflict:content`. A reader that has seen only one of the two bodies
-    /// should first read both with `show`.
+    /// `restate` also settles a content conflict. A todo that two copies of a
+    /// store added under one id, with different bodies, reads with
+    /// `conflict:content` after the copies are joined. Where only one of the
+    /// two copies gave a `--detail`, its record replaces the other body, and
+    /// no conflict is reported. The record of `restate` has seen every content
+    /// record that the store holds for the todo, so `show` prints its body and
+    /// no `conflict:content`. A reader that has seen only one of the two
+    /// bodies should first read both with `show`. Two copies that each ran
+    /// `restate` on one todo also read a conflict after they are joined.
     ///
     /// The record replaces the whole content of the todo: a detail that is
     /// not given is empty after `restate`. `restate` writes no price and does

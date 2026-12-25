@@ -99,12 +99,12 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`, `DeclaredTerms`, `EffectsVectors`, `EntryVectors`;
+`Findings`, `Contents`, `DeclaredTerms`, `EffectsVectors`, `EntryVectors`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
 `BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
-`DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`, `EntryPrint`,
+`ContentCase`, `DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`, `EntryPrint`,
 `EntryFold`, `EntryWrite`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
@@ -1425,7 +1425,7 @@ takes one; nothing in the database reads an actor name to decide anything.
 A policy is asked of every object carrying an event. The SCHEMA says which
 of its events are about standing (§4): the reference policy binds any other
 whoever wrote it, and a policy that requires signatures asks of every one.
-The todo schema asks about every kind but the record.
+The todo schema asks about every kind but the record and the `Created`.
 
 A policy answers one further question, whose default is the reading above:
 `confirms(event)`, "is this the host's own word", which is `standing(event) ==
@@ -1437,9 +1437,10 @@ separately. `Claims` implies not `confirms`.
 **The reference policy** — the one `conformance/*.py`'s `untrusted` fields
 name, and the one this repository's vectors were taken under — is a set of
 actor names, over any schema. An event `Claims` when its actor is on the set
-and the schema asks about it — under the todo schema, a lifecycle, `Tended`
-or `SpecRevised` event; everything else `Binds`, a
-content record included, because writing content is what such a writer is for
+and the schema asks about it — under the todo schema, a `Completed`,
+`Cancelled`, `Reopened`, `Tended` or `SpecRevised` event; everything else
+`Binds`, a content record and a `Created` included, because writing content is
+what such a writer is for
 and a fold that hid its writes would be an outage that reports success. It
 `confirms` an event exactly when the actor is not on the set — so a content
 record from a named actor binds and is still shown as that actor's. The empty
@@ -1723,7 +1724,22 @@ order of the names of the objects that hold them, and
 twins (§3) are one candidate; the tendings are a grow-only set, ordered by
 inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
-FPL, below. A content record joins whoever wrote it.
+FPL, below. A content record and a `Created` join whoever wrote them.
+
+**The text of a todo.** The short text of a todo is the `text` of a
+`Created`, and a content record replaces it: where one or more records write
+the content register, the records hold the content, and the register is in
+conflict exactly where its frontier holds two or more of them (law 37). Where
+no record writes it, the `Created` events are the content. Take the
+`Created` events whose `text` is not `''` and of which no other such event
+descends. The register is in conflict where they state two or more different
+texts, and it then names, for each text, the first of them by name that states
+it. A reader that shows the body of a todo in this conflict shows each of
+those texts. So two copies of a store that each add one id with another short
+text read a conflict, and two that add it with one text read none. A later
+`Created` that descends from each of them settles the conflict, and so does a
+record that a writer adds, because the record replaces the short texts. A
+record also replaces a short text that was written apart from it (law 282).
 
 **The entry registers.** A todo has one register for each entry that an
 `EntryRevised` wrote to it, and the id of the entry names the register. An
@@ -1843,11 +1859,16 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    register supersedes nothing there, and a conflict is two or more writes
    to one register none of which descends from another (law 37). A write
    that descends from a conflict settles it, and nothing else does: a merge
-   settles nothing.
+   settles nothing. The content register of a todo that no record
+   writes is the one register that conflicts on its values and not on its
+   writes: it is in conflict where its `Created` events state two or more
+   texts (law 282).
    Ancestry is indexed within each `(genesis, todo)` for changes, whose deps
    never leave a todo, and over every legacy object for legacy objects, so
    only a mixed store pays for both. `conflicts_of` names each register whose
-   frontier holds more than one write.
+   frontier holds more than one write, and the content register of a todo that
+   no record writes where two short texts stand against each other ("The text
+   of a todo", above).
 7. **The entry**, under a schema with a valuation; here the todo's.
    `entries(nodes, t, policy) : [Entry]`, one row per todo
    any event mentions, per genesis and by id. It is the composition of the
@@ -6995,6 +7016,17 @@ change to the wanted order.
     build wrote, and an answer has the same length. A letter with the word
     `Report` is refused, and the refusal names the word.
     `exchange.rs::law_281_the_word_of_a_letter_costs_no_byte`.
+
+282. **Two short texts for one todo are a conflict.** Where no record writes
+    the content register of a todo, the register is in conflict exactly where
+    the `Created` events with a text, none of which descends from another,
+    state two or more texts, and it names for each text the first of those by
+    name. Where a record writes it, law 37 alone decides the conflict (§6,
+    "The text of a todo"). The reading does not depend on the order in which
+    the writes arrive, and a record that descends from every write leaves no
+    conflict. `content.rs::law_282_two_texts_for_one_todo_are_a_conflict`,
+    and the rows of `conformance/content.py`
+    (`content.rs::every_content_vector_reads_the_conflict_it_states`).
 
 ## 10. Non-goals
 

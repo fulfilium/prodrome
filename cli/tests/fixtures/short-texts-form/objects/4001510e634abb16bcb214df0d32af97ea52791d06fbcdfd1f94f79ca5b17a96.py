@@ -1,0 +1,1 @@
+Genesis(label='shared', nonce='ab6ca3bd13bd00c2991c4b379d0c29a4')

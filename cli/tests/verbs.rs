@@ -3627,6 +3627,70 @@ mod law_140 {
     }
 }
 
+/// Law 282: two copies each add one id with a short text and no detail, and
+/// are joined. `show` reads both texts and `conflict:content`, and `restate`
+/// settles the two.
+#[test]
+fn two_short_texts_for_one_id_are_a_content_conflict() {
+    for into_first in [true, false] {
+        let (one, two) = (a_store(), a_store());
+        said(&one, &["init", &one.display().to_string()]);
+        std::fs::create_dir_all(two.join("objects")).expect("creates");
+        join_objects(&one, &two);
+        for (root, actor, body) in [(&one, "ada", "buy milk"), (&two, "lin", "buy oat milk")] {
+            said(
+                root,
+                &[
+                    "add",
+                    "t",
+                    "--body",
+                    body,
+                    "--actor",
+                    actor,
+                    "--at",
+                    &day(2),
+                ],
+            );
+        }
+        let (kept, other) = if into_first { (one, two) } else { (two, one) };
+        join_objects(&other, &kept);
+
+        let before = content_of(&kept, "t", 3);
+        assert_eq!(before.conflict.len(), 2, "{}", shown(&kept, "t", 3));
+        assert!(before.body.contains("buy milk"), "{}", before.body);
+        assert!(before.body.contains("buy oat milk"), "{}", before.body);
+        assert_eq!(before.records, 0);
+        // The JSON answer has the same two texts for a page to show. It
+        // refuses a store whose `.heads` does not list the joined objects.
+        std::fs::remove_file(kept.join(".heads")).expect("the store has .heads");
+        let json = said(&kept, &["show", "t", "--json", "--at", &day(3)]);
+        let json: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+        assert_eq!(json["created"]["t"]["text"], before.body.as_str());
+
+        write(&kept, &["restate", "t", "--body", "buy either milk"], 4);
+        let after = content_of(&kept, "t", 5);
+        assert_eq!(after.conflict, Vec::<String>::new());
+        assert_eq!(after.body, "buy either milk");
+        let _ = std::fs::remove_dir_all(&kept);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+}
+
+/// Law 282: an empty short text states no text, so a later write that has one
+/// replaces no text of the todo.
+#[test]
+fn an_empty_short_text_replaces_no_text() {
+    let root = store_of(&["t"]);
+    Store::new(&root, Untrusted::none())
+        .append(mk_created("t", noon(2), "ada", "", "").expect("an event"))
+        .expect("writes");
+    assert_eq!(content_of(&root, "t", 3).body, "write t");
+    let json = said(&root, &["show", "t", "--json", "--at", &day(3)]);
+    let json: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+    assert_eq!(json["created"]["t"]["text"], "write t");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Law 140: on a todo with no conflict, `restate` changes the text like an
 /// edit: the body and the detail read as given, and the todo reads no
 /// conflict. Its record is dated and attributed as any write is.

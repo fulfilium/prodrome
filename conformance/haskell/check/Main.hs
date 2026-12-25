@@ -17,6 +17,7 @@ import System.FilePath (takeExtension, (</>))
 import Bodies
 import qualified Book
 import Changes
+import Contents
 import Dags (dags)
 import qualified Deadlines
 import Declareds
@@ -44,6 +45,7 @@ files dagFile =
   , ("change.py", \file -> check "dag.py" dagFile (`changes` file))
   , ("husk.py", husks)
   , ("folds.py", folds)
+  , ("content.py", contents)
   , ("effects.py", answers "effects.py")
   , ("entries.py", answers "entries.py")
   , ("declared_term.py", declaredTerms)

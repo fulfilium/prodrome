@@ -42,6 +42,7 @@ todo.
 | Any version before entry 16, with a group or effects, where a loop of references or an unknown node exists at some instant | 16, beside the entries of its version |
 | Any of these, with a todo without a spec whose later record dropped every item | 17 |
 | Any version before entry 21, with a todo whose spec was revised and that has a deadline, or with effects that have a deadline | 21 |
+| Any version before entry 24, where two copies each added one id with different texts and no `--detail` | 24 |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -57,6 +58,7 @@ A program that links the library also reads these entries:
 | Any version that reads the entries of a todo | 14 |
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
 | Any version that calls `History::moment` | 17 |
+| Any version before entry 24, and the program reads content conflicts | 24 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1038,11 +1040,57 @@ Delete the comparison with the last letter that the program sent. `answer` does
 not repeat an answer, and a program that compares again can hold back a letter
 that is owed.
 
+## 24. Two short texts for one todo are a conflict
+
+**What changed.** Two copies of a store can each add a todo under one id,
+with different texts and no `--detail`. After the copies are joined, an
+earlier build showed one of the two texts and reported nothing. The new build
+reports a content conflict. It holds while no content record writes the todo.
+No stored byte changes. In the library, `TodoEvent::asks` returns false for a
+`Created`: a policy of untrusted actors binds it, as it binds a content record.
+
+**What an old store reads as.** Take a store in which `ada` added the todo
+`soap` with the body `buy soap`, and `lin` added it with the body `buy two
+soaps`. An earlier build lists it with the text `buy two soaps`. The new build
+shows both texts and names the two `Created` events:
+
+```console
+$ prodrome list --at 2026-09-03
+1 open at 2026-09-03T00:00:00 — standing behind every writer
+  ∅    soap  buy soap | buy two soaps
+$ prodrome show soap --at 2026-09-03
+todo       soap
+read at    2026-09-03T00:00:00
+state      open
+confidence confirmed
+created    2026-09-02T12:00:00
+price      absent
+spec       Absent()
+body       buy soap | buy two soaps
+conflict:content b6386bb700f0476834e86c56af9e03226b22964553fed69a4b2d2bc7291cec13 f5d0c01c13cf080f2e0c02bc6486de407b2c390bd8bb9eb452291cc9434a67ce
+stream     b6386bb700f0476834e86c56af9e03226b22964553fed69a4b2d2bc7291cec13
+           f5d0c01c13cf080f2e0c02bc6486de407b2c390bd8bb9eb452291cc9434a67ce
+```
+
+**Move the store.** No move is needed. To end the conflict, choose the text:
+
+```console
+$ prodrome restate soap --actor ada --body "buy two soaps" --at 2026-09-04T12:00:00
+$ prodrome list --at 2026-09-05
+1 open at 2026-09-05T00:00:00 — standing behind every writer
+  ∅    soap  buy two soaps
+```
+
+**What a program changes.** The row of such a todo has `content` in
+`conflicts`, and `created.text` of the JSON reading holds both texts with
+` | ` between them. A program that reads the texts of the candidates reads
+the text of each named `Created` event.
+
 ## What did not break
 
 - Each verb of v0.12.0 and of v0.13.0 takes the same arguments. For a store
-  that v0.12.0 wrote, `list` and `show` print the same text, and `show --json`
-  adds the key `effects`. The new verbs (`restate`, `manifest`, `effects`,
+  that v0.12.0 wrote, `list` and `show` print the same text, except for a todo
+  of entry 24, and `show --json` adds the key `effects`. The new verbs (`restate`, `manifest`, `effects`,
   `link`, `migrate-work`) and the new options (`--all-of`, `--weight`,
   `--offset`, `--exponent`, `--without`, `list --groups`) only add.
 - A declared schema that names an event `Mean` or `Member` is refused only

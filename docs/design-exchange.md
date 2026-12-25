@@ -208,7 +208,7 @@ pub struct Letter<R = Report> { pub report: R, pub prints: Vec<String> }
 /// What one other holder said, and what we answered.
 pub struct Peer { last: Last, reached: BTreeSet<Hash> }
 enum Last { Unheard, Heard { report: Report, then: Then } }
-enum Then { Nothing, Began, Answered(Report) }
+enum Then { Nothing, Asked, Began, Answered(Report) }
 
 impl Peer {
     pub fn new(reached: impl IntoIterator<Item = Hash>) -> Peer;

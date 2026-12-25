@@ -163,10 +163,11 @@ impl<P: Payload> Schema for TodoEvent<P> {
         Write::of(self).filter_map(|write| write.kind())
     }
 
-    /// A content record binds whoever wrote it (§6.2, §6.3): writing content
-    /// is what a writer the policy does not stand behind is for.
+    /// A content record and a `Created` bind whoever wrote them (§6.2,
+    /// §6.3): writing text is what a writer the policy does not stand
+    /// behind is for.
     fn asks(&self) -> bool {
-        !matches!(self, TodoEvent::Authored(_))
+        !matches!(self, TodoEvent::Authored(_) | TodoEvent::Created(_))
     }
 }
 

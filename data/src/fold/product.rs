@@ -133,13 +133,20 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     /// first write.
     fn climbing(&self) -> Vec<<Self::Schema as Schema>::Register>;
 
-    /// Every register with more than one write in its frontier, with the
-    /// names of those writes.
+    /// The names of the writes that stand against each other in
+    /// `register`, where it is in conflict: each write of its frontier,
+    /// where the frontier holds more than one. A schema whose register is
+    /// in conflict for another reason says so here.
+    fn conflict(&self, register: <Self::Schema as Schema>::Register) -> Option<Vec<Hash>> {
+        let frontier = self.frontier(register);
+        frontier.is_conflict().then(|| frontier.names())
+    }
+
+    /// Every register in conflict, with [`Product::conflict`]'s names.
     fn conflicts(&self) -> BTreeMap<<Self::Schema as Schema>::Register, Vec<Hash>> {
         self.registers()
             .into_iter()
-            .filter(|register| self.frontier(*register).is_conflict())
-            .map(|register| (register, self.frontier(register).names()))
+            .filter_map(|register| Some((register, self.conflict(register)?)))
             .collect()
     }
 }
