@@ -1188,7 +1188,6 @@ The other changes follow from this one:
 - The methods `todo()`, `at()` and `actor()` of `TodoEvent` are deleted. A
   function that is generic over a schema calls `key()`, `at()` and `actor()`
   of the trait `Schema`, as before.
-- `kind_name()` is a method of `EventKind`.
 - `EntryRevised` holds only the entry, its state and the note, and
   `mk_entry_revised` answers the whole event.
 - `EventKind::Authored` and `Write::Content` hold the payload. The struct
