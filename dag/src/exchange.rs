@@ -260,14 +260,12 @@ impl Peer {
                 (under(mine, report.names())?, mine.lack(report.names())?)
             }
         };
-        let (both, more, prints) = contents(mine, &known, &lack.objects, print_of, limit)?;
+        let begins = |both, more| Report::Begin { both, more };
+        let letter = write(begins, mine, &known, &lack.objects, print_of, limit)?;
         if let Last::Heard { then, .. } = &mut self.last {
             *then = Then::Began;
         }
-        Ok(Letter {
-            report: Report::Begin { both, more },
-            prints,
-        })
+        Ok(letter)
     }
 
     /// The answer to the letters heard, or none where this holder owes
@@ -300,14 +298,14 @@ impl Peer {
             return Ok(None);
         }
         let (known, lack) = (under(mine, heard.names())?, mine.lack(heard.names())?);
-        let (both, more, prints) = contents(mine, &known, &lack.objects, print_of, limit)?;
-        let report = Report::Answer { both, more };
-        let said = Then::Answered(report.clone());
+        let answers = |both, more| Report::Answer { both, more };
+        let letter = write(answers, mine, &known, &lack.objects, print_of, limit)?;
+        let said = Then::Answered(letter.report.clone());
         if *then == said {
             return Ok(None);
         }
         *then = said;
-        Ok(Some(Letter { report, prints }))
+        Ok(Some(letter))
     }
 
     /// Takes a report of the other holder, and adds its names to
@@ -392,19 +390,23 @@ fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeE
         && known.len() == common.len())
 }
 
-/// The two lists of a report and the prints of a letter. The other holds
-/// `known` of `mine`, and lacks `objects`.
-fn contents<E: Schema>(
+/// A letter whose report is `report` of its two lists, `both` and `more`. The
+/// other holds `known` of `mine`, and lacks `objects`.
+fn write<E: Schema>(
+    report: impl FnOnce(BTreeSet<Hash>, BTreeSet<Hash>) -> Report,
     mine: &Dag<E>,
     known: &Reach<'_>,
     objects: &[&Hash],
     print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
     limit: usize,
-) -> Result<(BTreeSet<Hash>, BTreeSet<Hash>, Vec<String>), ProdromeError> {
+) -> Result<Letter, ProdromeError> {
     let (sent, prints) = batch(objects, print_of, limit)?;
     let both = known.tips();
     let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
-    Ok((both, more, prints))
+    Ok(Letter {
+        report: report(both, more),
+        prints,
+    })
 }
 
 /// The first of `objects` whose prints fit in `limit` bytes, and at least
