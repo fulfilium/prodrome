@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 26 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 27 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -1196,6 +1196,35 @@ The other changes follow from this one:
   `Authored`, which `fold::content` answers, holds a `header` and the
   `payload`. `Registers::records` answers pairs of a header and a payload,
   and `json_record` of `prodrome-wire` takes the two as its arguments.
+
+## 27. `Proof::grow` takes a table of checks
+
+**What changed.** `Proof::grow(dag, taken)` is now
+`Proof::grow(dag, taken, checks)`, and it checks each signature through
+`checks`, a `sign::Checks`, as `Proof::through` does. No stored byte changes,
+no command changes, and no proof answers differently. `Proof::grow` is not in
+a release, so this entry is for a program that pins a commit of `main`.
+
+**What an old store reads as.** Each store reads as it did.
+
+**Move the store.** No move is needed.
+
+**What a program changes.** Keep one table for the proofs over the same
+objects, and pass it to each call:
+
+```diff
++let checks = Checks::new(1 << 16);
+ let taken = dag.grow(arrived);
+-proof.grow(&dag, &taken);
++proof.grow(&dag, &taken, &checks);
+```
+
+A program that wants no table passes `&Checks::new(0)`, which remembers
+nothing. A program that chose between `Proof::grow` and `Proof::through` by
+the number of new objects can call `Proof::through` for the first proof and
+`Proof::grow` after that. It calls `Proof::through` again only where `grow`
+needs a new proof: a history lost an object, or holds as a husk one that was
+whole.
 
 ## What did not break
 
