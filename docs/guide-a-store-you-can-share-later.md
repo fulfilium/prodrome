@@ -872,6 +872,9 @@ the library uses no clock.
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
+  `Proof::grow` also takes a `sign::Checks`, a table of signature checks. Give
+  the same table to each proof over these objects, so that they check a
+  signature once while the table holds it.
 - A program that has nothing yet opens its store on an empty directory. The
   genesis arrives with the first letter that carries prints. Do not call `init`
   or `append` before it arrives, also if an error tells you to call `init`.

@@ -9,5 +9,5 @@
 - **`fold::Hold` is the trait of the holder of one register.** It replaces
   `fold::sole::Hold`: it has the type `Schema`, and its method `climbing` takes
   the register's name. `fold::sole::One` is a derived product. See
-  `docs/UPGRADING.md`, entry 27.
+  `docs/UPGRADING.md`, entry 28.
 - `fold` re-exports `Stamp`.

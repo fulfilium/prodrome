@@ -214,13 +214,16 @@ impl Proof {
     /// Makes this proof of a history the proof of `dag`, which is that
     /// history after a [`Dag::grow`] that answered `taken`. It reads the
     /// objects of `taken` and the objects whose answer they change, and no
-    /// other object.
+    /// other object. It checks each signature in `taken` through `checks`,
+    /// so that several proofs that share a table check a signature once
+    /// while the table holds it. A program that keeps no table passes
+    /// `&Checks::new(0)`, which remembers nothing.
     ///
-    /// Law 276: the result equals [`Proof::of`] the grown history. A history
-    /// that lost an object, or that holds one as a husk that was whole,
-    /// needs a new proof.
-    pub fn grow<E: Schema>(&mut self, dag: &Dag<E>, taken: &[Hash]) {
-        self.join(dag, taken, Signed::verifies);
+    /// Law 276: the result equals [`Proof::of`] the grown history, whatever
+    /// `checks` holds. A history that lost an object, or that holds one as a
+    /// husk that was whole, needs a new proof.
+    pub fn grow<E: Schema>(&mut self, dag: &Dag<E>, taken: &[Hash], checks: &Checks) {
+        self.join(dag, taken, |signed| checks.verifies(signed));
     }
 
     /// Adds the facts of the objects `taken` of `dag`, then decides again
