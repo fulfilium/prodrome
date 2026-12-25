@@ -3660,6 +3660,12 @@ fn two_short_texts_for_one_id_are_a_content_conflict() {
         assert!(before.body.contains("buy milk"), "{}", before.body);
         assert!(before.body.contains("buy oat milk"), "{}", before.body);
         assert_eq!(before.records, 0);
+        // The JSON answer has the same two texts for a page to show. It
+        // refuses a store whose `.heads` does not list the joined objects.
+        std::fs::remove_file(kept.join(".heads")).expect("the store has .heads");
+        let json = said(&kept, &["show", "t", "--json", "--at", &day(3)]);
+        let json: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+        assert_eq!(json["created"]["t"]["text"], before.body.as_str());
 
         write(&kept, &["restate", "t", "--body", "buy either milk"], 4);
         let after = content_of(&kept, "t", 5);

@@ -298,7 +298,10 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
 /// from. Every `Created` in the chain counts, before `at` or after, exactly
 /// as the command line gathers them; the rows say what `at` believes. Whether
 /// a todo exists at `at` is each row's `begun`, and not `created`: an item
-/// that content records alone make has no `Created` (law 87).
+/// that content records alone make has no `Created` (law 87). Where a row's
+/// `conflicts.content` names `Created` events, `created` holds the texts of
+/// those events, joined by `" | "`, and a page shows them beside the bodies
+/// of the records.
 #[wasm_bindgen]
 pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
     let replica = composed(objects)?;
