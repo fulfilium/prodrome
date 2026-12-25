@@ -1,0 +1,1 @@
+Change(genesis='e44b01205cdace6f30ebc3c48eee515a5e1ef4d70aae9a18b591ba5f45a131a9', deps=('c39bb2a99bc4f42562f71bacb433f8b8bf0956160a62f7ebf0718afffc820894',), event=Completed(todo='viewer-shows-event-notes', at=datetime(2026, 12, 25, 9, 23, 13, 726802), actor='bmabsout', note='The published page takes the viewer that shows the note of each event (pull request 295).'))
