@@ -1289,13 +1289,7 @@ mod tests {
         } else {
             mk_sealed(on.into_iter().next(), event)
         };
-        put(store, object).expect("writes")
-    }
-
-    /// One object written as the writers above write theirs: under a
-    /// decision, into a memory that has just looked.
-    fn put(store: &Store, object: Envelope<TodoEvent<Todo>>) -> Result<Hash, ProdromeError> {
-        store.decision()?.write(Verified::sealed(object)?)
+        store.put(object).expect("writes")
     }
 
     fn change(store: &Store, name: &Hash) -> Change<TodoEvent<Todo>> {
@@ -1465,14 +1459,12 @@ mod tests {
             &store,
             mk_completed("alpha", at(2), "bob", "").expect("valid"),
         );
-        let aside = put(
-            &store,
-            mk_sealed(
+        let aside = store
+            .put(mk_sealed(
                 Some(first),
                 mk_created("beta", at(2), "bob", "", "").expect("valid"),
-            ),
-        )
-        .expect("writes");
+            ))
+            .expect("writes");
         fs::write(store.root().join("HEAD"), second.to_hex()).expect("writes HEAD");
         let refs = store.root().join("refs");
         fs::create_dir_all(&refs).expect("creates refs/");
@@ -2207,7 +2199,7 @@ mod tests {
                     Store::new(scratch(&format!("doors-{doors:?}")), roster()).with_doors(doors);
                 let genesis: Envelope<TodoEvent<Todo>> =
                     Envelope::Genesis(mk_genesis("doors", &"0".repeat(32)).expect("a genesis"));
-                put(&store, genesis).expect("begins");
+                store.put(genesis).expect("begins");
                 for day in 1..6 {
                     store
                         .append(
@@ -2257,14 +2249,12 @@ mod tests {
             &store,
             mk_created("alpha", at(1), "bob", "", "").expect("valid"),
         );
-        let other = put(
-            &store,
-            mk_sealed(
+        let other = store
+            .put(mk_sealed(
                 None,
                 mk_created("beta", at(1), "bob", "", "").expect("valid"),
-            ),
-        )
-        .expect("writes");
+            ))
+            .expect("writes");
         assert_eq!(tips(&store), [first, other].into_iter().collect());
         assert_eq!(findings(&store), Vec::<String>::new());
         assert_eq!(store.events().expect("reads").len(), 2);

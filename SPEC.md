@@ -7031,9 +7031,10 @@ change to the wanted order.
 
 283. **An object put is an object received.** Let a caller `put` an object
     into a replica: a store on disk, a store in memory or an overlay (§3, "A
-    replica"). Where the replica holds every parent of the object, `put`
-    answers the object's name, and the replica reads as one that received the
-    object's print. Where it lacks a parent, `put` refuses, and the replica
+    replica"). The replica then is as if it had received the object's name
+    from a stranger, where the only print offered is the object's. If the
+    replica takes the object, `put` answers its name. If it refuses, as it
+    does where it lacks a parent of the object, `put` refuses, and the replica
     does not change. To put an object that the replica holds changes nothing.
     `replica.rs::law_283_an_object_put_is_an_object_received`.
 

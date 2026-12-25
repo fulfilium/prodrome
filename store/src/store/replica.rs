@@ -101,8 +101,10 @@ pub trait Replica<E: Schema> {
     ///
     /// # Errors
     ///
-    /// The object names a parent that the replica lacks, or nests deeper
-    /// than a reader parses (SPEC law 126). The replica then takes nothing.
+    /// [`Replica::receive`] refuses the print: the object names a parent that
+    /// the replica lacks, does not read at the replica's schema or nests
+    /// deeper than a reader parses (SPEC law 126), or the store cannot be read
+    /// or written. The replica then takes nothing.
     fn put(&self, object: Envelope<E>) -> Result<Hash, ProdromeError> {
         let (sealed, print) = Verified::sealed(object)?;
         let name = *sealed.name();

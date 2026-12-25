@@ -10,8 +10,8 @@ use super::Body;
 use crate::literal::codec::{Constructor, Fields};
 use crate::literal::{ProdromeError, Value};
 
-/// How the events of a body print: `Constructor(<key fields>, at, actor,
-/// <body fields>)`.
+/// How the events of a body print:
+/// `Constructor(<key fields>, at, actor, <body fields>)`.
 pub trait Stored: Sized + 'static {
     /// The name of the body's type, which a refusal of an unknown event
     /// constructor names ([`no_arm`](crate::literal::codec::no_arm)).

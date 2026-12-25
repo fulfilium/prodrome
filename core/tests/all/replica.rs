@@ -356,8 +356,8 @@ fn a_pick() -> impl Strategy<Value = Pick> {
     ]
 }
 
-/// What `there` holds, with a key for `ada`, a signature of that key and a
-/// signature of each object: every kind of object that a caller puts.
+/// What `there` holds, with a key for `ada`, and a signature of each of these
+/// objects.
 fn the_pool(there: &impl Replica<Event>) -> BTreeMap<Hash, Envelope<Event>> {
     let dag = there.held().expect("reads").dag;
     let genesis = *dag.geneses().first().expect("the replica began");
@@ -380,17 +380,19 @@ fn the_pool(there: &impl Replica<Event>) -> BTreeMap<Hash, Envelope<Event>> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
 
-    /// Law 283: an object put is an object received. A caller puts objects of
-    /// a pool, in any order and with repeats, into an empty store on disk, an
-    /// empty store in memory and an overlay over a third. A fourth replica
-    /// receives, from a map of the pool's prints, each object whose parents
-    /// it holds. After every step each of the three answers the object's name
-    /// where it held the parents and refuses where it lacked one, and reads
-    /// as the fourth does: so an object put twice, and an object refused,
-    /// change nothing.
+    /// Law 283: an object put is an object received. Four replicas start with
+    /// the same objects of a pool: a store on disk, a store in memory, an
+    /// overlay over a third store, and a store that only receives. A caller
+    /// puts objects of the pool into the first three, in any order and with
+    /// repeats. The fourth receives, from a map of the pool's prints, each
+    /// object whose parents it holds. After every step each of the three
+    /// answers the object's name where it held the parents and refuses where
+    /// it lacked one, and holds and reads what the fourth does: so an object
+    /// put twice, and an object refused, change nothing.
     #[test]
     fn law_283_an_object_put_is_an_object_received(
         logs in two_writers(),
+        started in 0usize..8,
         picks in prop::collection::vec(a_pick(), 1..40),
     ) {
         let scratch = Scratch::new("put");
@@ -400,8 +402,24 @@ proptest! {
         let disk = scratch.store("put");
         let memory = Memory::default();
         let beneath = Memory::default();
-        let overlay = Overlay::new(&beneath);
         let received = Memory::default();
+        let start: BTreeSet<Hash> = there
+            .held()
+            .expect("reads")
+            .dag
+            .linearise()
+            .expect("an order")
+            .iter()
+            .take(started)
+            .copied()
+            .collect();
+        let starts: [&dyn Replica<Event>; 4] = [&disk, &memory, &beneath, &received];
+        for replica in starts {
+            replica.receive(start.clone(), &print_of, Sender::Stranger).expect("starts");
+        }
+        let overlay = Overlay::new(&beneath);
+        let puts: [(&str, &dyn Replica<Event>); 3] =
+            [("on disk", &disk), ("in memory", &memory), ("in an overlay", &overlay)];
         for pick in &picks {
             let held = reading(&received).objects;
             let rests = |object: &Envelope<Event>| parents_of(object).iter().all(|parent| held.contains(parent));
@@ -421,15 +439,13 @@ proptest! {
             if expected.is_some() {
                 received.receive([*name].into(), &print_of, Sender::Stranger).expect("receives");
             }
-            prop_assert_eq!(disk.put(object.clone()).ok(), expected, "on disk");
-            prop_assert_eq!(memory.put(object.clone()).ok(), expected, "in memory");
-            prop_assert_eq!(overlay.put(object.clone()).ok(), expected, "in an overlay");
             let reads = reading(&received);
-            prop_assert_eq!(&reading(&disk), &reads, "on disk, after {}", name);
-            prop_assert_eq!(&reading(&memory), &reads, "in memory, after {}", name);
-            prop_assert_eq!(&reading(&overlay), &reads, "in an overlay, after {}", name);
-            prop_assert_eq!(memory.print(name), received.print(name));
+            for (place, replica) in puts {
+                prop_assert_eq!(replica.put(object.clone()).ok(), expected, "{}", place);
+                prop_assert_eq!(&reading(replica), &reads, "{}, after {}", place, name);
+                prop_assert_eq!(replica.print(name), received.print(name), "{}", place);
+            }
         }
-        prop_assert_eq!(reading(&beneath).objects, BTreeSet::new(), "the store under the overlay");
+        prop_assert_eq!(reading(&beneath).objects, start, "the store under the overlay");
     }
 }
