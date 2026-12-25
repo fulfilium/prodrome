@@ -1,8 +1,8 @@
 ### Added: the exchange of two holders of one store
 
 - **`exchange::Peer` is what one holder of a store knows about another.**
-  `tell` gives the letter that the holder owes, or none, up to a size that the
-  caller gives. `hear` takes a report, and `reached` answers which objects the
+  `begin` and `answer` give the letters that the holder sends, up to a size that
+  the caller gives. `hear` takes a report, and `reached` answers which objects the
   other has reported. The letters can be lost, repeated and reordered (SPEC
   §3, "An exchange", laws 269 to 272). The sharing guide shows two programs
   that exchange a store.

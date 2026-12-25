@@ -161,7 +161,7 @@ pub const VECTORS: Table = Table(&[
         &["why", "kind", "check", "files", "findings"],
     ),
     // A tiny DAG, and the writes that the content conflict of `alpha` names
-    // (law 279).
+    // (law 282).
     ("ContentCase", &["why", "objects", "writes"]),
     // --- what a case is made of ---------------------------------------------
     // One layer of a term: its own bytes, as hex, and its hash.

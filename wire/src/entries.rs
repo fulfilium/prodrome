@@ -162,7 +162,6 @@ where
         .flatten()
         .filter_map(|name| created(event_of(dag, name)?))
         .map(|created| created.text.as_str())
-        .filter(|text| !text.is_empty())
         .collect()
 }
 

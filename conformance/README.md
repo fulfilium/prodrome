@@ -47,7 +47,7 @@ store, broken in one way, and the findings that a person expects from it.
 No program read the findings from the code. The names of the objects in a
 row are the SHA-256 of their prints.
 
-A person wrote `content.py` (SPEC law 279) by hand. Each row is a tiny DAG
+A person wrote `content.py` (SPEC law 282) by hand. Each row is a tiny DAG
 of one todo, and the writes that the content conflict of the todo names. The
 names of the objects are the SHA-256 of their prints. The Haskell
 implementation reads the same rows.

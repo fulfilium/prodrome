@@ -136,11 +136,11 @@ fn stated_conflict(
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 279: the content conflict is the one that SPEC §6 defines, over
+    /// Law 282: the content conflict is the one that SPEC §6 defines, over
     /// `Created` events and records, joined and apart. A record written over
     /// every write settles it.
     #[test]
-    fn law_279_two_texts_for_one_todo_are_a_conflict(script in script()) {
+    fn law_282_two_texts_for_one_todo_are_a_conflict(script in script()) {
         let (mut prodrome, names, ancestors) = build(&script);
         prop_assert_eq!(content_conflict(&prodrome), stated_conflict(&script, &names, &ancestors));
 
@@ -150,7 +150,7 @@ proptest! {
     }
 }
 
-/// Law 279 on the hand-written DAGs of `conformance/content.py`.
+/// Law 282 on the hand-written DAGs of `conformance/content.py`.
 #[test]
 fn every_content_vector_reads_the_conflict_it_states() {
     for case in each(&vectors("content.py"), "cases") {

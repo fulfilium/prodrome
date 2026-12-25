@@ -6,7 +6,7 @@
   `conflict:content`. Before, they printed one text and reported nothing.
   `restate` settles the conflict. While a content record writes the todo, the
   records decide its content, as before. No stored byte changes. See
-  `docs/UPGRADING.md`, entry 23, and `SPEC.md` §6, law 279.
+  `docs/UPGRADING.md`, entry 24, and `SPEC.md` §6, law 282.
 - **`fold::Product::conflict` answers whether one register of an entity is in
   conflict.** It is a provided method, so an implementor changes nothing.
 - **`TodoEvent::asks` returns false for a `Created`.** A `Created` binds

@@ -798,7 +798,7 @@ fn short_texts(events: &[Event]) -> BTreeMap<TodoId, &str> {
         .collect()
 }
 
-/// The content registers that law 279 puts in conflict: no record writes
+/// The content registers that law 282 puts in conflict: no record writes
 /// them, and the two branches state different short texts.
 fn texts_apart(
     shared: &[Event],
@@ -930,7 +930,7 @@ proptest! {
     /// Law 6, §6.6 — CONFLICTS ARE EXACTLY THE REGISTERS BOTH BRANCHES WROTE (the
     /// shared prefix's writes are ancestors of both and never conflict), and,
     /// where no record writes the content of a todo, the content registers
-    /// that the branches give two short texts (law 279); A
+    /// that the branches give two short texts (law 282); A
     /// MERGE SETTLES NOTHING, because it carries no write; and a write that
     /// DESCENDS FROM BOTH settles every register it writes. An entry's
     /// register is one of the registers.

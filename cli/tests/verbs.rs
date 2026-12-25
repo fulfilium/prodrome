@@ -3627,7 +3627,7 @@ mod law_140 {
     }
 }
 
-/// Law 279: two copies each add one id with a short text and no detail, and
+/// Law 282: two copies each add one id with a short text and no detail, and
 /// are joined. `show` reads both texts and `conflict:content`, and `restate`
 /// settles the two.
 #[test]
@@ -3676,7 +3676,7 @@ fn two_short_texts_for_one_id_are_a_content_conflict() {
     }
 }
 
-/// Law 279: an empty short text states no text, so a later write that has one
+/// Law 282: an empty short text states no text, so a later write that has one
 /// replaces no text of the todo.
 #[test]
 fn an_empty_short_text_replaces_no_text() {

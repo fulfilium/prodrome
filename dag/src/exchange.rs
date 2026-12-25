@@ -4,9 +4,13 @@
 //!
 //! A store is a set of objects, and the exchange is the union of two sets.
 //! A letter only ever adds objects, so the letters can be lost, repeated and
-//! reordered.
+//! reordered. Each letter states whether its writer begins with it, or
+//! answers one of the reader. A holder always answers a letter that begins,
+//! whatever it sent before. It does not repeat an answer to answers, so the
+//! letters end.
 
 use std::collections::BTreeSet;
+use std::mem;
 
 use crate::dag::{read_canonical, Dag, Reach};
 use crate::sign::Secret;
@@ -16,22 +20,64 @@ use prodrome_data::literal::{print_literal, ProdromeError, Table};
 use prodrome_data::schema::Schema;
 use prodrome_data::sign::{PublicKey, Said, Signature};
 
-/// What a holder says it holds: each name in `both` or `more`, and
-/// everything that these names rest on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Literal)]
+/// What a holder states that it holds: each name in `both` or `more`, and
+/// everything that these names rest on. The constructor states what caused
+/// the letter.
+///
+/// `both` has the names that the writer knows the reader to hold also, by
+/// what the reader reported. It is empty where the writer has no report.
+/// `more` has the other names.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
 #[literal(crate = prodrome_data)]
-pub struct Report {
-    /// The names that the writer knows the reader to hold also, by the
-    /// reader's last report. It is empty where the writer has no report.
-    pub both: BTreeSet<Hash>,
-    /// The other names.
-    pub more: BTreeSet<Hash>,
+pub enum Report {
+    /// The writer sent the letter for a reason of its own: its transport
+    /// connected, it wrote, or its clock ran. The reader always answers it,
+    /// from this report alone, also with a letter that it sent before.
+    Begin {
+        both: BTreeSet<Hash>,
+        more: BTreeSet<Hash>,
+    },
+    /// The writer sent the letter because one of the reader arrived.
+    Answer {
+        both: BTreeSet<Hash>,
+        more: BTreeSet<Hash>,
+    },
 }
 
 impl Report {
+    fn both(&self) -> &BTreeSet<Hash> {
+        let (Report::Begin { both, .. } | Report::Answer { both, .. }) = self;
+        both
+    }
+
     /// Every name that the report states.
     fn names(&self) -> impl Iterator<Item = &Hash> {
-        self.both.iter().chain(&self.more)
+        let (Report::Begin { both, more } | Report::Answer { both, more }) = self;
+        both.iter().chain(more)
+    }
+
+    /// Adds an answer that the same writer sent in the same exchange. The
+    /// names of the two add up. The common names of two answers add up also,
+    /// because either of the two can arrive first. The common names of a
+    /// report that begins give way to those of the answer: the writer took
+    /// them from an earlier exchange, and this holder can have lost its store
+    /// since then.
+    fn join(&mut self, later_both: BTreeSet<Hash>, later_more: BTreeSet<Hash>) {
+        match self {
+            Report::Begin { both, more } => {
+                let mut names = mem::take(both);
+                names.append(more);
+                names.extend(later_more);
+                *self = Report::Answer {
+                    both: later_both,
+                    more: names,
+                };
+            }
+            Report::Answer { both, more } => {
+                both.extend(later_both);
+                more.extend(later_more);
+            }
+        }
     }
 }
 
@@ -103,7 +149,8 @@ impl Letter {
 /// The constructors of a letter's print.
 const LETTER: Table = Table(&[
     <Letter<Report> as Record>::CONSTRUCTOR,
-    Report::CONSTRUCTOR,
+    Report::CONSTRUCTORS[0],
+    Report::CONSTRUCTORS[1],
     SignedReport::CONSTRUCTOR,
 ]);
 
@@ -133,11 +180,30 @@ pub struct Peer {
     reached: BTreeSet<Hash>,
 }
 
-/// The last report that was heard.
+/// What the other holder reported in the present exchange.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Last {
     Unheard,
-    Said(Report),
+    /// `report` is the last letter that began, or the first answer that this
+    /// holder heard after it started or began, joined with the answers that
+    /// arrived after it ([`Report::join`]).
+    Heard {
+        report: Report,
+        then: Then,
+    },
+}
+
+/// What this holder sent after it heard the report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Then {
+    /// No answer yet to an answer: it sends one where it owes one.
+    Nothing,
+    /// No answer yet to a letter that began: it sends one, owed or not.
+    Asked,
+    /// It began again, so the next answer replaces the report.
+    Began,
+    /// The report of its last answer.
+    Answered(Report),
 }
 
 impl Peer {
@@ -151,38 +217,27 @@ impl Peer {
         }
     }
 
-    /// The letter that this holder, whose objects are `mine`, owes, or none
-    /// where the other knows all that a letter can tell. The answer depends
-    /// only on the arguments: a caller that asks again gets the same letter,
-    /// and the caller decides when to send it again.
-    ///
-    /// A caller keeps two rules (SPEC §3, "An exchange"). When the transport
-    /// connects, it sends [`Peer::letter`], owed or not. When it answers a
-    /// letter that it heard, it does not send a letter equal to the last one
-    /// that it sent. That one waits for the caller's clock. Without this
-    /// rule, two holders that each refuse an object of the other answer each
-    /// other for ever.
+    /// Whether this holder, whose objects are `mine`, owes the other a
+    /// letter: the other has not reported all that a letter can tell. A caller
+    /// whose clock runs asks this, and sends [`Peer::begin`] where it is so.
     ///
     /// A holder of no object that has heard nothing owes a letter also, so
     /// that a program that starts with an empty store asks for the objects.
     ///
     /// # Errors
     ///
-    /// The errors of [`Peer::letter`].
-    pub fn tell<E: Schema>(
-        &self,
-        mine: &Dag<E>,
-        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
-        limit: usize,
-    ) -> Result<Option<Letter>, ProdromeError> {
-        let owed = match &self.last {
-            Last::Unheard => true,
-            Last::Said(report) => !answered(mine, report)?,
-        };
-        owed.then(|| self.letter(mine, print_of, limit)).transpose()
+    /// The errors of [`Dag::linearise`].
+    pub fn owes<E: Schema>(&self, mine: &Dag<E>) -> Result<bool, ProdromeError> {
+        match &self.last {
+            Last::Unheard => Ok(true),
+            Last::Heard { report, .. } => Ok(!answered(mine, report)?),
+        }
     }
 
-    /// The letter for the other holder as it stands, owed or not.
+    /// The letter that begins an exchange, owed or not. A caller sends it
+    /// when its transport connects, when it wrote, and when its clock runs
+    /// and it [owes](Peer::owes) a letter. The other holder answers it once,
+    /// also where it owes nothing or sent the same answer before.
     ///
     /// `print_of` gives the stored print of an object, as a store's `kept`
     /// and [`Dag::print`] do. The letter carries prints of up to `limit`
@@ -195,8 +250,8 @@ impl Peer {
     ///
     /// The errors of [`Dag::linearise`], and an object of the letter for
     /// which `print_of` gives no text.
-    pub fn letter<E: Schema>(
-        &self,
+    pub fn begin<E: Schema>(
+        &mut self,
         mine: &Dag<E>,
         print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
         limit: usize,
@@ -205,22 +260,90 @@ impl Peer {
             // The names of an earlier run say what to send, and are no
             // report to answer.
             Last::Unheard => (mine.reach()?, mine.lack(&self.reached)?),
-            Last::Said(report) => (under(mine, report.names())?, mine.lack(report.names())?),
+            Last::Heard { report, .. } => {
+                (under(mine, report.names())?, mine.lack(report.names())?)
+            }
         };
-        let (sent, prints) = batch(&lack.objects, print_of, limit)?;
-        let both = known.tips();
-        let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
-        Ok(Letter {
-            report: Report { both, more },
-            prints,
-        })
+        let begins = |both, more| Report::Begin { both, more };
+        let letter = write(begins, mine, &known, &lack.objects, print_of, limit)?;
+        if let Last::Heard { then, .. } = &mut self.last {
+            *then = Then::Began;
+        }
+        Ok(letter)
     }
 
-    /// Takes a report of the other holder in place of the last one, and
-    /// adds its names to [`Peer::names`].
+    /// The answer to the letters heard, or none where this holder heard
+    /// nothing since it began. A letter that begins is always answered once:
+    /// its writer then knows what this holder has, and stops owing. After an
+    /// answer there is none where this holder owes nothing, or where its
+    /// answer would be equal to its last one. A caller asks after each letter
+    /// that it hears, and sends what this gives.
+    ///
+    /// Two holders that each refuse an object of the other owe each other a
+    /// letter always. Their answers end, because none is sent twice in one
+    /// exchange (SPEC §3, "An exchange"). `print_of` and `limit` are those of
+    /// [`Peer::begin`].
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Peer::begin`].
+    pub fn answer<E: Schema>(
+        &mut self,
+        mine: &Dag<E>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+        limit: usize,
+    ) -> Result<Option<Letter>, ProdromeError> {
+        let Last::Heard {
+            report: heard,
+            then,
+        } = &mut self.last
+        else {
+            return Ok(None);
+        };
+        let silent = match then {
+            Then::Began => true,
+            Then::Asked => false,
+            Then::Nothing | Then::Answered(_) => answered(mine, heard)?,
+        };
+        if silent {
+            return Ok(None);
+        }
+        let (known, lack) = (under(mine, heard.names())?, mine.lack(heard.names())?);
+        let answers = |both, more| Report::Answer { both, more };
+        let letter = write(answers, mine, &known, &lack.objects, print_of, limit)?;
+        let said = Then::Answered(letter.report.clone());
+        if *then == said {
+            return Ok(None);
+        }
+        *then = said;
+        Ok(Some(letter))
+    }
+
+    /// Takes a report of the other holder, and adds its names to
+    /// [`Peer::names`].
+    ///
+    /// A report that begins replaces what was heard before, so a holder that
+    /// lost its store can report less. The first answer after this holder
+    /// began replaces it also. Each later answer adds its names, because an
+    /// older one can arrive after a newer one.
     pub fn hear(&mut self, report: Report) {
         self.reached.extend(report.names());
-        self.last = Last::Said(report);
+        match (&mut self.last, report) {
+            (
+                Last::Heard {
+                    report: heard,
+                    then: Then::Nothing | Then::Asked | Then::Answered(_),
+                },
+                Report::Answer { both, more },
+            ) => heard.join(both, more),
+            (Last::Unheard | Last::Heard { .. }, report) => {
+                let then = match report {
+                    Report::Begin { .. } => Then::Asked,
+                    Report::Answer { .. } => Then::Nothing,
+                };
+                self.last = Last::Heard { report, then };
+            }
+        }
     }
 
     /// Every name given to [`Peer::new`] or `extend`, or stated by a report
@@ -244,7 +367,7 @@ impl Peer {
 }
 
 /// Adds names that [`Peer::names`] gave in another program of this holder.
-/// The last report stays.
+/// What was heard and answered stays.
 impl Extend<Hash> for Peer {
     fn extend<I: IntoIterator<Item = Hash>>(&mut self, reached: I) {
         self.reached.extend(reached);
@@ -264,19 +387,38 @@ fn under<'d, 'n, E: Schema>(
 /// Whether `report` shows that its writer knows all that a letter can tell:
 /// that this holder has each object that `report` calls common, that both
 /// have each object that `report` states and this holder has, and that both
-/// have the whole of what this holder can send. A report that names objects
-/// and calls none common is the first of its writer, who left out the
-/// objects that an earlier run saw reported. A holder that lost its store
-/// has none of them, and must say so.
+/// have the whole of what this holder can send. The writer of a report
+/// that names objects and calls none common knows of nothing that both have.
+/// It can have left out objects that an earlier run saw reported, and a
+/// holder that lost its store since then must say so.
 fn answered<E: Schema>(mine: &Dag<E>, report: &Report) -> Result<bool, ProdromeError> {
-    let common = under(mine, &report.both)?;
+    let common = under(mine, report.both())?;
     let known = under(mine, report.names())?;
     let sendable = mine.lack(report.names())?.hold;
-    let first = report.both.is_empty() && !report.more.is_empty();
+    let first = report.both().is_empty() && report.names().next().is_some();
     Ok(!first
-        && report.both.iter().all(|name| common.contains(name))
+        && report.both().iter().all(|name| common.contains(name))
         && sendable.iter().all(|name| common.contains(name))
         && known.len() == common.len())
+}
+
+/// A letter whose report is `report` of its two lists, `both` and `more`. The
+/// other holds `known` of `mine`, and lacks `objects`.
+fn write<E: Schema>(
+    report: impl FnOnce(BTreeSet<Hash>, BTreeSet<Hash>) -> Report,
+    mine: &Dag<E>,
+    known: &Reach<'_>,
+    objects: &[&Hash],
+    print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+    limit: usize,
+) -> Result<Letter, ProdromeError> {
+    let (sent, prints) = batch(objects, print_of, limit)?;
+    let both = known.tips();
+    let more = &(&mine.tips() | &under(mine, sent)?.tips()) - &both;
+    Ok(Letter {
+        report: report(both, more),
+        prints,
+    })
 }
 
 /// The first of `objects` whose prints fit in `limit` bytes, and at least

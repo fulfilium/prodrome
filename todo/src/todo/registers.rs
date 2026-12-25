@@ -96,7 +96,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     }
 
     /// The content register is also in conflict where no record writes it and
-    /// the `Created` events state two different texts (SPEC §6, law 279).
+    /// the `Created` events state two different texts (SPEC §6, law 282).
     fn conflict(&self, kind: Kind) -> Option<Vec<Hash>> {
         match kind {
             Kind::Content => self.content_conflict(),

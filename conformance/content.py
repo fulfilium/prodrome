@@ -1,4 +1,4 @@
-# conformance/content.py — two texts for one todo (SPEC §6, law 279), in the
+# conformance/content.py — two texts for one todo (SPEC §6, law 282), in the
 # grammar of §2, read through `tests/common/vectors.rs`'s VECTORS vocabulary by
 # `content.rs::every_content_vector_reads_the_conflict_it_states`, and by the
 # Haskell implementation. The rows are written by hand: nothing under
