@@ -302,8 +302,9 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// What the todo asks for: the winning record's body, and the `Created`
-    /// event's text for a todo with no record.
+    /// What the todo asks for: the body of the winning record, and the text of
+    /// the `Created` event for a todo with no record. Where several texts
+    /// conflict, they stand here with ` | ` between them.
     pub fn body(&self, todo: &TodoId) -> &str {
         self.bodies.get(todo).map_or("", String::as_str)
     }

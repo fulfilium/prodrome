@@ -151,6 +151,11 @@ ok: 6 objects, 2 heads
 The value of the report falls as its deadline comes near, so the report
 moves to the top of the list.
 
+To change the text of a todo, use `restate`, for example
+`prodrome restate write-the-report --body "write the yearly report"`.
+`restate` adds an object and changes none, so the earlier text stays in the
+history.
+
 ### The same example in Rust
 
 This program does the first steps of that example with the library. It

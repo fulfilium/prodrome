@@ -103,8 +103,9 @@ distinct events in a register are its CANDIDATES. If a register has one
 candidate, that candidate is the value. If a register has more than one
 candidate, there is a CONFLICT. Prodrome shows the conflict to the caller.
 The next write that descends from all the candidates settles the conflict.
-The command `revise` settles a conflict of the spec, and the command
-`restate` settles a conflict of the content. Each entry of a todo (a note, a
+The command `revise` settles a conflict of the spec. To change the text
+of a todo, use the command `restate`. It also settles a conflict of the
+content. Each entry of a todo (a note, a
 decision or a rule) has its own register. A program settles a conflict of an
 entry: it writes an `EntryRevised` that descends from all the candidates. The
 command line has no verb that writes an entry.
