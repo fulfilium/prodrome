@@ -856,13 +856,16 @@ $ prodrome restate --store shared --actor ada plan-the-picnic \
 Two programs that each hold a copy of one store can send each other what the
 other lacks. The module `exchange` says what to send. Your application carries
 it, over any transport: the letters can be lost, repeated and reordered, and
-the library uses no clock and keeps no list of what it sent.
+the library uses no clock.
 
 - A `Letter` is a report of what its writer holds, and the prints of objects
-  that its reader lacks.
+  that its reader lacks. The report states whether the letter *begins*, because
+  its writer had a reason of its own to send it, or *answers* a letter of its
+  reader.
 - A `Peer` is what you know of one other holder. `hear` takes a report from
-  it. `tell` gives the letter that you owe it, or none. `names` gives every
-  name that a report of it stated.
+  it. `begin` gives a letter that begins. `answer` gives the answer to what you
+  heard, or none. `owes` answers whether the other can still lack something, or
+  not know something. `names` gives every name that a report of it stated.
 - `Dag::from_texts` reads the prints of a letter. It computes the name of each
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
@@ -870,15 +873,15 @@ the library uses no clock and keeps no list of what it sent.
 
 Your application decides when a letter goes:
 
-- When the transport connects, send `Peer::letter`. It is the letter as it
-  stands, also where you owe none.
-- After you write, send what `tell` gives.
-- After you hear a letter, send what `tell` gives, but not if it is equal to the
-  last letter that you sent. Two programs that each refuse an object of the
-  other would otherwise answer each other for ever.
-- The writer of the last letter cannot know that it arrived. So send what `tell`
-  gives again when your clock says that a letter was lost. It gives the same
-  letter until you hear more.
+- When the transport connects, send what `begin` gives.
+- After you write, send what `begin` gives.
+- After you hear a letter, send what `answer` gives, if it gives one. It gives
+  no answer twice in one exchange, so two programs that each refuse an object of
+  the other do not answer each other for ever.
+- The writer of a letter cannot know that it arrived. When your clock says that
+  a letter was lost, ask `owes`, and send what `begin` gives if it is true. The
+  other program answers a letter that begins, also with an answer that it sent
+  before. So a lost letter needs no new connection.
 
 Rest each change that you write on what `registers::deps_for` gives, as a
 store's `append` does. These are the newest writes to its entity that you hold.
@@ -892,15 +895,17 @@ signature stays a tip, and the report grows by 68 bytes with each one. A
 snapshot rests on every tip of its prodrome, signatures included.
 `prodrome::snapshot::attest` gives one, and you add it to your objects. When the
 other program holds it and has sent a new report, the reports are short again,
-until you sign more changes. The limit that you give to `tell` counts the prints
-and not the report.
+until you sign more changes. The limit that you give to `begin` and `answer`
+counts the prints and not the report.
 
 If another program can write to your transport, sign the report. The objects
 need no trust in the transport, because each name is the hash of its text. A
 false report does harm: you would not send what the other lacks. `open` gives a
 signed report only to the reader that it was written for, and names the key
 that signed it. Compare that key with the one that you hold for the other
-person.
+person. A program that knows no reader yet signs the report for its own key.
+Another program then takes the objects of the letter, and gives the report to
+no `Peer`.
 
 The example below signs its reports and not its objects. A program that also
 signs each change adds a `Signed` object for it, rests the next change on the
@@ -920,15 +925,14 @@ use prodrome::sign::{PublicKey, Secret};
 
 type Event = TodoEvent<Todo>;
 
-/// One program: its objects, its key, what it knows of the other, the names
-/// that its storage holds, and the last text that it sent.
+/// One program: its objects, its key, what it knows of the other, and the
+/// names that its storage holds.
 struct Side {
     held: Dag<Event>,
     secret: Secret,
     other: PublicKey,
     peer: Peer,
     stored: BTreeSet<Hash>,
-    sent: String,
 }
 
 /// A letter carries up to 64 KiB of prints, and always at least one that the
@@ -938,20 +942,14 @@ const LIMIT: usize = 64 << 10;
 impl Side {
     /// The text to send when the transport connects.
     fn connect(&mut self) -> Result<String, ProdromeError> {
-        let letter = self.peer.letter(&self.held, |name| self.held.print(name), LIMIT)?;
-        self.sent = letter.sign(&self.secret, &self.other).print();
-        Ok(self.sent.clone())
+        let letter = self.peer.begin(&self.held, |name| self.held.print(name), LIMIT)?;
+        Ok(letter.sign(&self.secret, &self.other).print())
     }
 
     /// The text to send after one was heard, or none.
     fn answer(&mut self) -> Result<Option<String>, ProdromeError> {
-        let letter = self.peer.tell(&self.held, |name| self.held.print(name), LIMIT)?;
-        let text = letter.map(|letter| letter.sign(&self.secret, &self.other).print());
-        let new = text.filter(|text| *text != self.sent);
-        if let Some(text) = &new {
-            self.sent.clone_from(text);
-        }
-        Ok(new)
+        let letter = self.peer.answer(&self.held, |name| self.held.print(name), LIMIT)?;
+        Ok(letter.map(|letter| letter.sign(&self.secret, &self.other).print()))
     }
 
     /// Takes a text that the transport delivered.
@@ -993,7 +991,6 @@ let mut sides = [
         secret: ada.clone(),
         peer: Peer::new([]),
         stored: BTreeSet::new(),
-        sent: String::new(),
     },
     Side {
         held: copy_with(bread)?,
@@ -1001,7 +998,6 @@ let mut sides = [
         secret: bo,
         peer: Peer::new([]),
         stored: BTreeSet::new(),
-        sent: String::new(),
     },
 ];
 

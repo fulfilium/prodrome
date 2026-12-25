@@ -1074,7 +1074,10 @@ since this grammar has tuples and no mapping.
     first answer after the holder itself began. So a holder that lost its
     store reports less and gets again what it lacks (law 272). Each later
     answer adds its names to what was heard, because an older answer can
-    arrive after a newer one. The reached names only grow (law 271).
+    arrive after a newer one. After a report that begins, the first answer
+    replaces its `both` and adds the other names. The writer took the `both`
+    of a letter that begins from an earlier exchange, and the reader can have
+    lost its store since then. The reached names only grow (law 271).
   - A program begins when its transport connects and when it wrote, owed or
     not. It begins when its own clock says so, if it owes a letter. After it
     hears a letter it sends the answer, if it owes one.
@@ -6879,8 +6882,8 @@ change to the wanted order.
     parts of one history, husks and waiting objects included, and letters of
     any size limit that are lost, repeated and reordered while both write.
     Let each holder refuse some of the objects, or all of them. Once each
-    letter arrives and either holder begins, the answers end (§3, "An
-    exchange"). Each then holds what it held joined with all that it takes
+    letter arrives and either holder begins, or both at one moment, the
+    answers end (§3, "An exchange"). Each then holds what it held joined with all that it takes
     of the sendable part of the other. Where a holder refuses objects, the
     limit must have room for these objects, for all that rests on them, and
     for one print more. Where neither refuses, the set is the one that `sync`

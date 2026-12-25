@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 22 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 23 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -59,6 +59,7 @@ A program that links the library also reads these entries:
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
+| A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
 | Any version before entry 21, and the program prints the prices or the levels of a plan | 21, for the stores that entry 21 names |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
@@ -983,6 +984,55 @@ One answer can also be an earlier instant. Where a binding of an outcome falls
 between two microseconds, an earlier build could answer a later change, or
 never, and this build answers the change at the microsecond before the
 binding.
+
+## 23. A letter states whether it begins or answers
+
+**What changed.** A letter of `prodrome::exchange` states what caused it. Its
+report has the word `Begin` where the writer sent the letter for a reason of its
+own, and the word `Answer` where a letter of the reader caused it. An earlier
+build wrote the word `Report` in both cases. So a message that was lost waited
+until its own writer connected again (`SPEC.md` §3 and law 279). No release holds
+`Peer`.
+
+`exchange::Report` is an enum with the variants `Begin` and `Answer`, and each
+has the fields `both` and `more`. `Peer::tell` and `Peer::letter` are deleted.
+`Peer::begin`, `Peer::answer` and `Peer::owes` replace them.
+
+**What an old store reads as.** No stored byte, reading or verb changes, so no
+store needs a move. The names that a program stored are names that
+`Peer::new` takes.
+
+**What an old letter reads as.** `Letter::parse` refuses a letter of an earlier
+build with this text:
+
+```text
+parse_literal: unknown constructor "Report"
+```
+
+An earlier build refuses a letter of this build also, and names the word `Begin`
+or `Answer`. So two programs that exchange a store take the new build together. A
+program that holds an old letter drops it: the next letter that begins carries
+what the reader lacks.
+
+**What a program changes.** A program that calls `tell` or `letter` does not
+compile. Send `begin` when the transport connects and after a write. Send what
+`answer` gives after a letter arrives. When the clock says that a letter was lost,
+send `begin` if `owes` is true:
+
+```rust
+let letter = peer.begin(&held, |name| held.print(name), limit)?;
+
+peer.hear(report);
+let answer = peer.answer(&held, |name| held.print(name), limit)?;
+
+if peer.owes(&held)? {
+    let again = peer.begin(&held, |name| held.print(name), limit)?;
+}
+```
+
+Delete the comparison with the last letter that the program sent. `answer` does
+not repeat an answer, and a program that compares again can hold back a letter
+that is owed.
 
 ## What did not break
 
