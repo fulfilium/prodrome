@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
+use super::histories::Histories;
 use super::memory::{self, Memory, Printed};
 use super::replica::{Held, Replica};
 use crate::store::Sender;
@@ -19,7 +20,7 @@ use prodrome_data::schema::Schema;
 pub struct MemoryStore<E: Schema> {
     schema: E::Vocabulary,
     objects: Mutex<Objects<E>>,
-    genesis: Option<Hash>,
+    histories: Histories,
 }
 
 #[derive(Debug, Clone)]
@@ -37,7 +38,7 @@ impl<E: Schema> Clone for MemoryStore<E> {
         MemoryStore {
             schema: self.schema.clone(),
             objects: Mutex::new(self.objects().clone()),
-            genesis: self.genesis,
+            histories: self.histories.clone(),
         }
     }
 }
@@ -57,16 +58,20 @@ impl<E: Schema> MemoryStore<E> {
                 memory: Memory::empty(),
                 prints: BTreeMap::new(),
             }),
-            genesis: None,
+            histories: Histories::One,
         }
     }
 
-    /// This store, writing into the prodrome that `genesis` begins; without
-    /// one, it writes into its only genesis.
+    /// This store, writing into the prodrome that `genesis` begins. The handle
+    /// says with it that the store can hold several histories, so a receipt
+    /// can begin another one. A handle that names no genesis says that the
+    /// store holds one history (SPEC §3, "One history or several"): it writes
+    /// into the only genesis, and it refuses a receipt that begins a second
+    /// history.
     #[must_use]
     pub fn in_genesis(self, genesis: Hash) -> MemoryStore<E> {
         MemoryStore {
-            genesis: Some(genesis),
+            histories: Histories::Several { own: genesis },
             ..self
         }
     }
@@ -79,7 +84,7 @@ impl<E: Schema> MemoryStore<E> {
     ///
     /// A genesis that is not held, none held, or several and none chosen.
     pub fn snapshot(&self) -> Result<Hash, ProdromeError> {
-        self.write(|memory, genesis| memory.snapshot(genesis))
+        self.write(|memory, histories| memory.snapshot(histories))
     }
 
     /// One write of this store's own: `decide` names it on what is held,
@@ -88,11 +93,11 @@ impl<E: Schema> MemoryStore<E> {
         &self,
         decide: impl FnOnce(
             &mut Memory<E>,
-            Option<&Hash>,
+            &Histories,
         ) -> Result<(Hash, Option<Printed<E>>), ProdromeError>,
     ) -> Result<Hash, ProdromeError> {
         let mut objects = self.objects();
-        let (name, sealed) = decide(&mut objects.memory, self.genesis.as_ref())?;
+        let (name, sealed) = decide(&mut objects.memory, &self.histories)?;
         if let Some((verified, print)) = sealed {
             objects.prints.insert(name, print);
             objects.memory.admit(&[], vec![(verified, None)]);
@@ -133,7 +138,7 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
     }
 
     fn append(&self, event: E) -> Result<Hash, ProdromeError> {
-        self.write(|memory, genesis| memory.change(genesis, event))
+        self.write(|memory, histories| memory.change(histories, event))
     }
 
     /// Walked without the lock, over what was held when it began, so a
@@ -158,9 +163,11 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
             )?
         };
         let mut objects = self.objects();
+        let taken = objects.memory.unkept(taken);
+        objects.memory.admits(&self.histories, &taken)?;
         let mut names = Vec::new();
         let mut fresh = Vec::new();
-        for (verified, print) in objects.memory.unkept(taken) {
+        for (verified, print) in taken {
             names.push(*verified.name());
             objects.prints.insert(*verified.name(), print);
             fresh.push((verified, None));

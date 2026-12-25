@@ -270,9 +270,13 @@ fn holding(logs: &[Vec<Event>], held: &[Option<usize>]) -> MemoryStore<Event> {
     set_replica(&members)
 }
 
-/// The union of two replicas, neither touched.
+/// The union of two replicas, neither touched. It names a genesis that one
+/// of them holds, because it holds several histories on purpose.
 fn joined(a: &MemoryStore<Event>, b: &MemoryStore<Event>) -> MemoryStore<Event> {
-    let out = MemoryStore::default();
+    let out = match [a, b].into_iter().flat_map(|r| dag(r).geneses()).next() {
+        Some(genesis) => MemoryStore::default().in_genesis(genesis),
+        None => MemoryStore::default(),
+    };
     sync(a, &out, Sender::Stranger).expect("syncs");
     sync(b, &out, Sender::Stranger).expect("syncs");
     out

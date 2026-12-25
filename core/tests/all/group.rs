@@ -30,7 +30,7 @@ fn seeded(root: &Path, schema: &Declaration, objects: &[(Hash, Envelope<Declared
     for (name, object) in objects {
         put(root, "objects", name, canonical_envelope(object).as_bytes());
     }
-    EventStore::at(root, policy(), schema.clone())
+    EventStore::at(root, policy(), schema.clone()).in_genesis(objects[0].0)
 }
 
 /// `bytes` as the file `<name>.py` of the directory `dir` of the store at
@@ -196,6 +196,7 @@ proptest! {
                 let object = match &refused.why {
                     Why::Missing(object) | Why::Unread { object, .. } => Some(*object),
                     Why::Found { finding, .. } => finding.object().cloned(),
+                    Why::SecondHistory { arriving, .. } => Some(*arriving),
                     Why::Unordered(_) => None,
                 };
                 if let Some(object) = object {

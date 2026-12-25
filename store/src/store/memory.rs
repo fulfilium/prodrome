@@ -8,6 +8,7 @@ use std::fs;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use super::histories::{Histories, Second};
 use super::twins::Twins;
 use crate::snapshot::{attest, Attestation};
 use crate::store::{Form, HuskObject, Sender};
@@ -231,29 +232,14 @@ impl<E: Schema> Memory<E> {
         &self.dag
     }
 
-    /// The genesis a writer writes into: `chosen`, which must be held, or
-    /// else the only one.
+    /// Whether the store can take `arriving`, objects that it does not
+    /// keep, as its handle says ([`Histories::admits`]).
     ///
     /// # Errors
     ///
-    /// `chosen` not held; none held; several held and none chosen.
-    pub fn writer(&self, chosen: Option<&Hash>) -> Result<Hash, ProdromeError> {
-        let mut sole = self.geneses.iter();
-        match (chosen, sole.next(), sole.next()) {
-            (Some(mine), ..) if self.geneses.contains(mine) => Ok(*mine),
-            (Some(mine), ..) => Err(ProdromeError::Store(format!(
-                "the store holds no genesis {}",
-                mine.to_hex()
-            ))),
-            (None, Some(one), None) => Ok(*one),
-            (None, None, _) => Err(ProdromeError::Store(
-                "the store has no genesis: `init` it first".to_owned(),
-            )),
-            (None, Some(_), Some(_)) => Err(ProdromeError::Store(format!(
-                "the store holds {} geneses: name the writer's with `in_genesis`",
-                self.geneses.len()
-            ))),
-        }
+    /// They begin a second history in a store of one.
+    pub fn admits(&self, histories: &Histories, arriving: &[Printed<E>]) -> Result<(), Second> {
+        histories.admits(&self.dag, &self.geneses, arriving)
     }
 
     /// WHAT AN APPEND OF `event` WRITES, decided on what is held and the
@@ -263,16 +249,16 @@ impl<E: Schema> Memory<E> {
     ///
     /// # Errors
     ///
-    /// [`Memory::writer`]'s, and the append's refusals: a reference to a
+    /// [`Histories::writer`]'s, and the append's refusals: a reference to a
     /// held object that is not of the constructor that the field requires,
     /// an inflationary register written below its reading, a change no
     /// constructor makes.
     pub fn change(
         &mut self,
-        writer: Option<&Hash>,
+        histories: &Histories,
         event: E,
     ) -> Result<(Hash, Option<Printed<E>>), ProdromeError> {
-        let genesis = self.writer(writer)?;
+        let genesis = histories.writer(&self.geneses)?;
         let prodrome = self.dag.key(&genesis);
         if let Some(twin) = self.twin(&prodrome, &event)? {
             return Ok((twin, None));
@@ -296,12 +282,12 @@ impl<E: Schema> Memory<E> {
     ///
     /// # Errors
     ///
-    /// [`Memory::writer`]'s and [`attest`]'s.
+    /// [`Histories::writer`]'s and [`attest`]'s.
     pub fn snapshot(
         &self,
-        writer: Option<&Hash>,
+        histories: &Histories,
     ) -> Result<(Hash, Option<Printed<E>>), ProdromeError> {
-        match attest(&self.dag, self.writer(writer)?)? {
+        match attest(&self.dag, histories.writer(&self.geneses)?)? {
             Attestation::Standing(previous) => Ok((previous, None)),
             Attestation::Fresh(snapshot) => to_write(Envelope::Snapshot(snapshot)),
         }

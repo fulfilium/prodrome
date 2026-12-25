@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use super::histories::Histories;
 use super::memory::{self, Memory, Verified};
 use super::replica::{accept, Held, Replica};
 use crate::store::Sender;
@@ -18,7 +19,7 @@ use prodrome_data::schema::Schema;
 pub struct Overlay<E: Schema, B> {
     base: B,
     layer: Mutex<Layer<E>>,
-    genesis: Option<Hash>,
+    histories: Histories,
 }
 
 #[derive(Debug)]
@@ -41,15 +42,20 @@ impl<E: Schema, B: Replica<E>> Overlay<E, B> {
                 under: None,
                 own: BTreeMap::new(),
             }),
-            genesis: None,
+            histories: Histories::One,
         }
     }
 
-    /// This overlay, writing into the prodrome that `genesis` begins.
+    /// This overlay, writing into the prodrome that `genesis` begins. The handle
+    /// says with it that the store can hold several histories, so a receipt
+    /// can begin another one. A handle that names no genesis says that the
+    /// store holds one history (SPEC §3, "One history or several"): it writes
+    /// into the only genesis, and it refuses a receipt that begins a second
+    /// history.
     #[must_use]
     pub fn in_genesis(self, genesis: Hash) -> Overlay<E, B> {
         Overlay {
-            genesis: Some(genesis),
+            histories: Histories::Several { own: genesis },
             ..self
         }
     }
@@ -163,7 +169,7 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
 
     fn append(&self, event: E) -> Result<Hash, ProdromeError> {
         let mut layer = self.layer()?;
-        let (name, sealed) = layer.union.change(self.genesis.as_ref(), event)?;
+        let (name, sealed) = layer.union.change(&self.histories, event)?;
         if let Some((verified, print)) = sealed {
             layer.own.insert(name, print);
             layer.union.admit(&[], vec![(verified, None)]);
@@ -192,9 +198,11 @@ impl<E: Schema, B: Replica<E>> Replica<E> for Overlay<E, B> {
             )?
         };
         let mut layer = self.lock();
+        let taken = layer.union.unkept(taken);
+        layer.union.admits(&self.histories, &taken)?;
         let mut names = Vec::new();
         let mut fresh = Vec::new();
-        for (verified, print) in layer.union.unkept(taken) {
+        for (verified, print) in taken {
             names.push(*verified.name());
             layer.own.insert(*verified.name(), print);
             fresh.push((verified, None));

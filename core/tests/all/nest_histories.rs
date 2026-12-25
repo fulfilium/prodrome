@@ -112,9 +112,11 @@ fn reading<E: Schema>(replica: &impl Replica<E>) -> Reading<E> {
     }
 }
 
-/// One replica holding every sub-history of a level.
+/// One replica holding every sub-history of a level. It names the genesis
+/// of the first, because it holds several histories on purpose.
 pub(crate) fn union<E: Schema>(subs: &[&Sub<E>]) -> MemoryStore<E> {
-    let union = MemoryStore::at(subs[0].store.schema().clone());
+    let union =
+        MemoryStore::at(subs[0].store.schema().clone()).in_genesis(genesis_of(&subs[0].store));
     for sub in subs {
         sync(&sub.store, &union, Sender::Stranger).expect("syncs");
     }

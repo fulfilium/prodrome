@@ -1134,13 +1134,19 @@ fn write<E: Schema>(
     genesis: Option<Hash>,
     write: impl FnOnce(&MemoryStore<E>) -> Result<Hash, Refusal>,
 ) -> Result<String, Refusal> {
-    let mut store = match std::mem::replace(&mut replica.writer, Writer::Sent(Arc::default())) {
-        Writer::Store(store) => *store,
+    // The store says which genesis it writes into before it receives, so that
+    // it takes a page of several histories.
+    let named = |store: MemoryStore<E>| match genesis {
+        Some(genesis) => store.in_genesis(genesis),
+        None => store,
+    };
+    let store = match std::mem::replace(&mut replica.writer, Writer::Sent(Arc::default())) {
+        Writer::Store(store) => named(*store),
         Writer::Sent(prints) => {
             // The replica's own history, from the prints as they were sent,
             // read as its keeper's: a husk it holds is taken as it is held
             // (SPEC §3).
-            let store = MemoryStore::at(replica.schema.clone());
+            let store = named(MemoryStore::at(replica.schema.clone()));
             let received = store.receive(
                 replica.history.tips(),
                 &|name| prints.get(name).cloned(),
@@ -1153,9 +1159,6 @@ fn write<E: Schema>(
             store
         }
     };
-    if let Some(genesis) = genesis {
-        store = store.in_genesis(genesis);
-    }
     // The store's objects are shared with this replica's history; let go of
     // them, so the write extends them where they are rather than copying.
     let one = Arc::ptr_eq(&replica.prints, &replica.history);
