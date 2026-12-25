@@ -12,12 +12,12 @@ use std::marker::PhantomData;
 
 use prodrome_data::event::{Actor, TodoId};
 use prodrome_data::fold::{Discrete, RegisterType};
-use prodrome_data::literal::codec::{Constructor, Literal};
+use prodrome_data::literal::codec::{headed_constructors, Constructor, Literal};
 use prodrome_data::literal::{Datetime, ProdromeError, Signature, Table, Value, Vocabulary};
 use prodrome_data::schema::both::Listed;
 use prodrome_data::schema::Schema;
 
-use crate::event::{event_from_value, Bound, Effects, Move, Outcome, TodoEvent};
+use crate::event::{event_from_value, Bound, Effects, EventKind, Move, Outcome, TodoEvent, KINDS};
 use crate::payload::{record_signature, Payload};
 use prodrome_term::term::schema::signatures;
 
@@ -25,24 +25,8 @@ pub use registers::Registers;
 pub use write::{Kind, Write};
 
 /// The eight todo kinds, each with its name and its declared field order.
-pub const TODO_SIGNATURES: &[(&str, &[&str])] = &[
-    ("Created", &["todo", "at", "actor", "text", "note"]),
-    ("Completed", &["todo", "at", "actor", "note"]),
-    ("Cancelled", &["todo", "at", "actor", "note"]),
-    ("Reopened", &["todo", "at", "actor", "note"]),
-    ("Tended", &["todo", "at", "actor", "note"]),
-    ("SpecRevised", &["todo", "at", "actor", "spec", "note"]),
-    (
-        "EffectsRevised",
-        &["todo", "at", "actor", "effects", "note"],
-    ),
-    (
-        "EntryRevised",
-        &[
-            "todo", "at", "actor", "entry", "kind", "words", "state", "note",
-        ],
-    ),
-];
+pub const TODO_SIGNATURES: &[Constructor] =
+    headed_constructors!(head: ["todo", "at", "actor"], sums: [KINDS]);
 
 /// The constructors that the fields of `EffectsRevised` nest: those of
 /// [`Effects`], of a move, of a bound and of an outcome.
@@ -143,15 +127,15 @@ impl<P: Payload> Schema for TodoEvent<P> {
     }
 
     fn key(&self) -> &TodoId {
-        self.todo()
+        &self.header.todo
     }
 
     fn at(&self) -> Datetime {
-        TodoEvent::at(self)
+        self.header.at
     }
 
     fn actor(&self) -> &Actor {
-        TodoEvent::actor(self)
+        &self.header.actor
     }
 
     /// A lifecycle event writes the state, a repricing the spec, a revision of
@@ -167,7 +151,10 @@ impl<P: Payload> Schema for TodoEvent<P> {
     /// §6.3): writing text is what a writer the policy does not stand
     /// behind is for.
     fn asks(&self) -> bool {
-        !matches!(self, TodoEvent::Authored(_) | TodoEvent::Created(_))
+        !matches!(
+            self.kind,
+            EventKind::Authored(_) | EventKind::Created { .. }
+        )
     }
 }
 
@@ -223,7 +210,7 @@ impl<P: Payload> RegisterType<TodoEvent<P>> for EntryOf {
     type Value<'e> = Discrete<&'e TodoEvent<P>>;
 
     fn value(event: &TodoEvent<P>) -> Option<Discrete<&TodoEvent<P>>> {
-        matches!(event, TodoEvent::EntryRevised(_)).then_some(Discrete(event))
+        matches!(event.kind, EventKind::EntryRevised(_)).then_some(Discrete(event))
     }
 }
 

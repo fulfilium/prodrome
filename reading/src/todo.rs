@@ -91,7 +91,7 @@ impl<P: Payload> Bind for TodoEvent<P> {
 
 /// The instants of `writes`.
 fn instants<P: Payload>(writes: Vec<&Stamp<TodoEvent<P>>>) -> Vec<Datetime> {
-    writes.iter().map(|stamp| stamp.event.at()).collect()
+    writes.iter().map(|stamp| stamp.event.header.at).collect()
 }
 
 fn kinds(candidates: &Candidates) -> BTreeSet<&'static str> {
@@ -119,7 +119,7 @@ fn worlds<P: Payload>(
     }
     let mut items: Vec<usize> = or_first(now.records(), first.records())
         .into_iter()
-        .map(|record| record.payload.checklist_len())
+        .map(|(_, payload)| payload.checklist_len())
         .collect();
     if items.is_empty() {
         items.push(0);

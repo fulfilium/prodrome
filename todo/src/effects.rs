@@ -3,21 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use prodrome_data::event::{Actor, TodoId};
+use prodrome_data::event::TodoId;
 use prodrome_data::literal::codec::Literal;
 use prodrome_data::literal::Datetime;
 use prodrome_data::moves::{Move, Outcome};
-
-/// `EffectsRevised(todo, at, actor, effects, note)`: what doing the todo
-/// does, from `at`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct EffectsRevised {
-    pub todo: TodoId,
-    pub at: Datetime,
-    pub actor: Actor,
-    pub effects: Effects,
-    pub note: String,
-}
 
 /// What doing a todo does to the situations that it moves. A situation is a
 /// todo. A map gives each situation at most one move.

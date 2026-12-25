@@ -10,7 +10,7 @@ use prodrome_data::literal::Datetime;
 use prodrome_fpl::fpl::{self, instant_of};
 use prodrome_reading::sides::Sided;
 use prodrome_reading::view::{list_order, Entry};
-use prodrome_todo::event::{Authored, Created, Envelope, TodoEvent, TodoId};
+use prodrome_todo::event::{Envelope, EventKind, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 use prodrome_todo::todo::Kind;
 use serde_json::{json, Map, Value};
@@ -112,29 +112,30 @@ where
         .iter()
         .flat_map(|entry| entry.content())
         .filter_map(|name| {
-            let record = authored(event_of(dag, name)?)?;
-            Some((name.to_hex(), json_record(record)))
+            let event = event_of(dag, name)?;
+            Some((name.to_hex(), json_record(&event.header, authored(event)?)))
         })
         .collect();
     let created: Map<String, Value> = kept
         .iter()
         .filter_map(|entry| {
-            let mut all = events(dag, entry).filter_map(created);
-            let first = all.next()?;
+            let mut all =
+                events(dag, entry).filter_map(|event| Some((event.header.at, created(event)?)));
+            let (at, first) = all.next()?;
             // An empty text states no text, so it replaces none.
             let last = std::iter::once(first)
-                .chain(all)
-                .filter(|created| !created.text.is_empty())
+                .chain(all.map(|(_, text)| text))
+                .filter(|text| !text.is_empty())
                 .last();
             let conflicting = conflicting_texts(dag, entry);
             let text = if conflicting.is_empty() {
-                last.map_or("", |created| created.text.as_str()).to_owned()
+                last.unwrap_or_default().to_owned()
             } else {
                 conflicting.join(" | ")
             };
             Some((
                 entry.key.as_str().to_owned(),
-                json!({ "at": fpl::iso(instant_of(first.at)), "text": text }),
+                json!({ "at": fpl::iso(instant_of(at)), "text": text }),
             ))
         })
         .collect();
@@ -161,7 +162,6 @@ where
         .into_iter()
         .flatten()
         .filter_map(|name| created(event_of(dag, name)?))
-        .map(|created| created.text.as_str())
         .collect()
 }
 
@@ -186,31 +186,31 @@ where
     dag.get(name).and_then(Envelope::event).and_then(E::on_side)
 }
 
-fn authored<P>(event: &TodoEvent<P>) -> Option<&Authored<P>> {
-    match event {
-        TodoEvent::Authored(record) => Some(record),
-        TodoEvent::Created(_)
-        | TodoEvent::Completed(_)
-        | TodoEvent::Cancelled(_)
-        | TodoEvent::Reopened(_)
-        | TodoEvent::Tended(_)
-        | TodoEvent::SpecRevised(_)
-        | TodoEvent::EffectsRevised(_)
-        | TodoEvent::EntryRevised(_) => None,
+fn authored<P>(event: &TodoEvent<P>) -> Option<&P> {
+    match &event.kind {
+        EventKind::Authored(record) => Some(record),
+        EventKind::Created { .. }
+        | EventKind::Completed { .. }
+        | EventKind::Cancelled { .. }
+        | EventKind::Reopened { .. }
+        | EventKind::Tended { .. }
+        | EventKind::SpecRevised { .. }
+        | EventKind::EffectsRevised { .. }
+        | EventKind::EntryRevised(_) => None,
     }
 }
 
-fn created<P>(event: &TodoEvent<P>) -> Option<&Created> {
-    match event {
-        TodoEvent::Created(created) => Some(created),
-        TodoEvent::Completed(_)
-        | TodoEvent::Cancelled(_)
-        | TodoEvent::Reopened(_)
-        | TodoEvent::Tended(_)
-        | TodoEvent::SpecRevised(_)
-        | TodoEvent::EffectsRevised(_)
-        | TodoEvent::EntryRevised(_)
-        | TodoEvent::Authored(_) => None,
+fn created<P>(event: &TodoEvent<P>) -> Option<&str> {
+    match &event.kind {
+        EventKind::Created { text, .. } => Some(text),
+        EventKind::Completed { .. }
+        | EventKind::Cancelled { .. }
+        | EventKind::Reopened { .. }
+        | EventKind::Tended { .. }
+        | EventKind::SpecRevised { .. }
+        | EventKind::EffectsRevised { .. }
+        | EventKind::EntryRevised(_)
+        | EventKind::Authored(_) => None,
     }
 }
 

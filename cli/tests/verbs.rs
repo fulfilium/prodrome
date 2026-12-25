@@ -1328,10 +1328,10 @@ fn show_states_words_that_write_the_same_spec() {
             .expect("the events")
             .into_iter()
             .filter_map(|event| {
-                let prodrome::event::TodoEvent::SpecRevised(e) = event else {
+                let prodrome::event::EventKind::SpecRevised { spec, .. } = event.kind else {
                     return None;
                 };
-                (e.todo.as_str() == "p").then(|| prodrome::fpl::print_term(&e.spec))
+                (event.header.todo.as_str() == "p").then(|| prodrome::fpl::print_term(&spec))
             })
             .collect();
         assert_eq!(specs.len(), 2, "{form:?}");
@@ -1932,10 +1932,10 @@ fn specs_of(root: &Path, todo: &str) -> Vec<String> {
         .expect("the events")
         .into_iter()
         .filter_map(|event| {
-            let prodrome::event::TodoEvent::SpecRevised(e) = event else {
+            let prodrome::event::EventKind::SpecRevised { spec, .. } = event.kind else {
                 return None;
             };
-            (e.todo.as_str() == todo).then(|| prodrome::fpl::print_term(&e.spec))
+            (event.header.todo.as_str() == todo).then(|| prodrome::fpl::print_term(&spec))
         })
         .collect()
 }
@@ -2771,13 +2771,14 @@ fn stored_specs(root: &Path, id: &str) -> Vec<String> {
         .events()
         .expect("the events")
         .into_iter()
-        .filter_map(|event| match event.into_side() {
-            prodrome::schema::side::Side::Left(prodrome::event::TodoEvent::SpecRevised(e))
-                if e.todo.as_str() == id =>
-            {
-                Some(prodrome::fpl::print_term(&e.spec))
-            }
-            _ => None,
+        .filter_map(|event| {
+            let prodrome::schema::side::Side::Left(event) = event.into_side() else {
+                return None;
+            };
+            let prodrome::event::EventKind::SpecRevised { spec, .. } = event.kind else {
+                return None;
+            };
+            (event.header.todo.as_str() == id).then(|| prodrome::fpl::print_term(&spec))
         })
         .collect()
 }

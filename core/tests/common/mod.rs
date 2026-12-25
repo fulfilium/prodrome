@@ -421,7 +421,7 @@ impl Draft {
                 self.effects.clone(),
                 note,
             )),
-            9 => entries::revision(self.todo, at, self.actor, self.text, note),
+            9 => entries::revised(self.todo, at, self.actor, self.text, note),
             _ => ok(mk_tended(self.todo, at, self.actor, note)),
         }
     }

@@ -14,7 +14,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::event::{Hash, TodoEvent};
+use prodrome::event::{EventKind, Hash, TodoEvent};
 use prodrome::fold;
 use prodrome::fpl::{self, instant_of, Instant, Lack, Node, Prodrome, Stores};
 use prodrome::literal::Datetime;
@@ -60,21 +60,21 @@ pub struct Priced {
 impl Priced {
     /// The write of the spec of `event`, where it writes one.
     fn of(event: &TodoEvent<Todo>) -> Option<Priced> {
-        let (spec, note) = match event {
-            TodoEvent::SpecRevised(revised) => (revised.spec.clone(), revised.note.clone()),
-            TodoEvent::Authored(record) => (record.payload.spec.clone()?, String::new()),
-            TodoEvent::Created(_)
-            | TodoEvent::Completed(_)
-            | TodoEvent::Cancelled(_)
-            | TodoEvent::Reopened(_)
-            | TodoEvent::Tended(_)
-            | TodoEvent::EffectsRevised(_)
-            | TodoEvent::EntryRevised(_) => return None,
+        let (spec, note) = match &event.kind {
+            EventKind::SpecRevised { spec, note } => (spec.clone(), note.clone()),
+            EventKind::Authored(record) => (record.spec.clone()?, String::new()),
+            EventKind::Created { .. }
+            | EventKind::Completed { .. }
+            | EventKind::Cancelled { .. }
+            | EventKind::Reopened { .. }
+            | EventKind::Tended { .. }
+            | EventKind::EffectsRevised { .. }
+            | EventKind::EntryRevised(_) => return None,
         };
         Some(Priced {
             spec,
-            actor: event.actor().as_str().to_owned(),
-            at: event.at(),
+            actor: event.header.actor.as_str().to_owned(),
+            at: event.header.at,
             note,
         })
     }

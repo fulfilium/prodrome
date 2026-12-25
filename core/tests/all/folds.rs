@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::vectors::{each, field, integer, moment, strings, text, text_at, vectors};
 use common::{authored_at, env_at, flatten, specs_at};
-use prodrome::event::{canonical, parse_envelope, Actor, TodoEvent};
+use prodrome::event::{canonical, parse_envelope, Actor, EventKind, TodoEvent};
 use prodrome::fpl::{instant_of, iso, print_term, Env, Outcome};
 use prodrome::literal::{print_literal, Value};
 use prodrome::policy::Untrusted;
@@ -190,7 +190,11 @@ fn a_later_event_is_invisible_and_every_event_prints_as_the_reference_wrote_it()
         }
         let t = moment(field(log, "at"));
         let untrusted = policy(log);
-        let only_known: Vec<Event> = events.iter().filter(|e| e.at() <= t).cloned().collect();
+        let only_known: Vec<Event> = events
+            .iter()
+            .filter(|e| e.header.at <= t)
+            .cloned()
+            .collect();
         dropped += events.len() - only_known.len();
         // Folding only what was known by `t` is the same as folding everything
         // and letting the moment do the dropping.
@@ -219,7 +223,7 @@ fn every_record_print_round_trips_byte_for_byte_under_the_reference_payload() {
     for log in &logs() {
         let seed = integer(field(log, "seed"));
         for (event, item) in events_of(log).iter().zip(each(log, "events")) {
-            if !matches!(event, TodoEvent::Authored(_)) {
+            if !matches!(event.kind, EventKind::Authored(_)) {
                 continue;
             }
             assert_eq!(canonical(event), text(item), "seed {seed}: record print");

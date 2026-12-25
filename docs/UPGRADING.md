@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 25 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 26 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -60,6 +60,7 @@ A program that links the library also reads these entries:
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 24, and the program reads content conflicts | 24 |
 | Any version before entry 25, and the program implements `Body` | 25 |
+| Any version before entry 26, and the program matches on `TodoEvent` or reads its `todo()`, `at()` or `actor()` | 26 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1146,6 +1147,55 @@ A program that writes a genesis, a key or a signature with a call of
 `Replica::receive` for one object can call `Replica::put(object)` in its
 place. `receive` does not change. A program that implements `Replica` needs no
 change, because the trait provides `put`.
+
+## 26. A todo event is a header and a kind
+
+**What changed.** `TodoEvent` was a sum of nine kinds, and each kind repeated
+the todo, the instant and the actor. It is now a struct with two fields. The
+field `header` is a `Header`, which holds `todo`, `at` and `actor`. The field
+`kind` is an `EventKind`, the sum of the nine kinds, and each kind holds only
+its own fields. No stored byte changes, and no JSON changes.
+
+**What an old store reads as.** Each store reads as it did. A print that was
+refused is refused with the same words.
+
+**Move the store.** No move is needed.
+
+**What a program changes.** A program that matches on the event matches on its
+kind, and it reads the todo, the instant and the actor from the header:
+
+```diff
+-use prodrome::event::TodoEvent;
++use prodrome::event::{EventKind, TodoEvent};
+
+ fn line(event: &TodoEvent<Todo>) -> String {
+-    let todo = event.todo();
+-    match event {
+-        TodoEvent::Created(e) => format!("{todo}: {} by {}", e.text, e.actor),
+-        TodoEvent::Completed(e) => format!("{todo}: done at {}", iso(instant_of(e.at))),
++    let (todo, at, actor) = (&event.header.todo, event.header.at, &event.header.actor);
++    match &event.kind {
++        EventKind::Created { text, .. } => format!("{todo}: {text} by {actor}"),
++        EventKind::Completed { .. } => format!("{todo}: done at {}", iso(instant_of(at))),
+         // the other kinds
+     }
+ }
+```
+
+The other changes follow from this one:
+
+- The structs `Lifecycle`, `Created`, `SpecRevised` and `EffectsRevised` are
+  deleted. Their own fields are the fields of the variants of `EventKind`.
+- The methods `todo()`, `at()` and `actor()` of `TodoEvent` are deleted. A
+  function that is generic over a schema calls `key()`, `at()` and `actor()`
+  of the trait `Schema`, as before.
+- `EntryRevised` holds only the entry, its state and the note, and
+  `mk_entry_revised` answers the whole event. `EventKind::EntryRevised` holds
+  it in a `Box`.
+- `EventKind::Authored` and `Write::Content` hold the payload. The struct
+  `Authored`, which `fold::content` answers, holds a `header` and the
+  `payload`. `Registers::records` answers pairs of a header and a payload,
+  and `json_record` of `prodrome-wire` takes the two as its arguments.
 
 ## What did not break
 

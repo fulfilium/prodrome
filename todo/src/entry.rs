@@ -1,12 +1,13 @@
 //! What a todo carries for the todos below it (SPEC §4, `EntryRevised`): a
 //! note, a decision or a rule, each with an id of its own.
 
-use prodrome_data::event::{field, Actor, Hash, TodoId};
+use prodrome_data::event::Hash;
 use prodrome_data::literal::codec::Literal;
-use prodrome_data::literal::{Call, Datetime, ProdromeError, Value};
+use prodrome_data::literal::{Datetime, ProdromeError, Value};
 
+use crate::event::{EventKind, TodoEvent};
+use crate::header::Header;
 use crate::markup::MarkupSource;
-use crate::payload::{datetime_field, required, string_field, string_or_empty};
 use crate::word::Word;
 
 /// What an entry is.
@@ -63,14 +64,11 @@ pub struct Entry {
     pub words: MarkupSource,
 }
 
-/// `EntryRevised(todo, at, actor, entry, kind, words, state, note)`: from
-/// `at`, the todo carries the entry `entry` in the state `state`. The fields
-/// `kind` and `words` are the entry's, whatever its state.
+/// What an `EntryRevised` says: from its instant, its todo carries the entry
+/// `entry` in the state `state`. The fields `kind` and `words` are the
+/// entry's, whatever its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryRevised {
-    pub todo: TodoId,
-    pub at: Datetime,
-    pub actor: Actor,
     pub entry: Entry,
     pub state: EntryState,
     pub note: String,
@@ -86,33 +84,15 @@ impl EntryRevised {
         }
     }
 
-    pub(crate) fn to_value(&self) -> Value {
-        Value::call(
-            "EntryRevised",
-            vec![
-                field("todo", Value::str(self.todo.as_str())),
-                field("at", Value::Datetime(self.at)),
-                field("actor", Value::str(self.actor.as_str())),
-                field("entry", self.entry.id.to_value()),
-                field("kind", Value::str(self.entry.kind.as_str())),
-                field("words", self.entry.words.to_value()),
-                field("state", Value::str(self.state.as_str())),
-                field("note", Value::str(self.note.clone())),
-            ],
-        )
-    }
-
-    pub(crate) fn from_call(call: &mut Call) -> Result<EntryRevised, ProdromeError> {
-        mk_entry_revised(
-            &string_field(call, "todo")?,
-            datetime_field(call, "at")?,
-            &string_field(call, "actor")?,
-            Hash::from_field(required(call, "entry")?, &"EntryRevised.entry")?,
-            &string_field(call, "kind")?,
-            &string_field(call, "words")?,
-            &string_field(call, "state")?,
-            &string_or_empty(call, "note")?,
-        )
+    /// The values of the fields `entry, kind, words, state, note`.
+    pub(crate) fn values(&self) -> Vec<Value> {
+        vec![
+            self.entry.id.to_value(),
+            Value::str(self.entry.kind.as_str()),
+            self.entry.words.to_value(),
+            Value::str(self.state.as_str()),
+            Value::str(self.note.clone()),
+        ]
     }
 }
 
@@ -123,7 +103,7 @@ impl EntryRevised {
 /// `todo` or `actor` is not valid, `kind` or `state` is not a word of its
 /// type, or `words` is blank, in that order.
 #[allow(clippy::too_many_arguments)]
-pub fn mk_entry_revised(
+pub fn mk_entry_revised<P>(
     todo: &str,
     at: Datetime,
     actor: &str,
@@ -132,24 +112,23 @@ pub fn mk_entry_revised(
     words: &str,
     state: &str,
     note: &str,
-) -> Result<EntryRevised, ProdromeError> {
-    let todo = TodoId::new(todo)?;
-    let actor = Actor::new(actor)?;
+) -> Result<TodoEvent<P>, ProdromeError> {
+    let header = Header::new(todo, at, actor)?;
     let kind = EntryKind::parse("EntryRevised.kind", kind)?;
     let state = EntryState::parse("EntryRevised.state", state)?;
     if words.trim().is_empty() {
         return Err(ProdromeError::invalid("EntryRevised.words cannot be empty"));
     }
-    Ok(EntryRevised {
-        todo,
-        at,
-        actor,
-        entry: Entry {
-            id,
-            kind,
-            words: MarkupSource::new(words),
-        },
-        state,
-        note: note.to_owned(),
+    Ok(TodoEvent {
+        header,
+        kind: EventKind::EntryRevised(Box::new(EntryRevised {
+            entry: Entry {
+                id,
+                kind,
+                words: MarkupSource::new(words),
+            },
+            state,
+            note: note.to_owned(),
+        })),
     })
 }

@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use prodrome::change::mk_change;
 use prodrome::event::{
     canonical, canonical_envelope, event_id, parents_of, parse_envelope, seal_hash, Actor,
-    Envelope, Hash, TodoEvent, ENVELOPE_SIGNATURES,
+    Envelope, EventKind, Hash, TodoEvent, ENVELOPE_SIGNATURES,
 };
 use prodrome::event::{Bound, Effects, Move, Outcome};
 use prodrome::genesis::mk_genesis;
@@ -104,16 +104,16 @@ fn the_corpus_uses_the_closed_vocabulary_and_every_spec_it_carries_evaluates() {
         if policy.standing(&name, event).claims() {
             provisional += 1;
         }
-        if let TodoEvent::Authored(authored) = event {
+        if let EventKind::Authored(payload) = &event.kind {
             // A content record binds whoever wrote it (§5) — and is still shown
             // as its writer's, which is what `confirms` is for.
             assert!(policy.standing(&name, event).binds());
-            if let Some(spec) = &authored.payload.spec {
-                let now = prodrome::fpl::instant_of(authored.at);
+            if let Some(spec) = &payload.spec {
+                let now = prodrome::fpl::instant_of(event.header.at);
                 let spec = prodrome::fpl::Closed::of(spec).expect("no Ref");
                 let value = prodrome::fpl::fulfillment(&spec, now, &prodrome::fpl::Env::new())
                     .expect("the corpus's specs hold no Absent");
-                assert!((0.0..=1.0).contains(&value), "todo {:?}", authored.todo);
+                assert!((0.0..=1.0).contains(&value), "todo {:?}", event.header.todo);
                 priced += 1;
             }
         }
@@ -170,6 +170,47 @@ fn a_name_outside_spec_4_is_refused_at_the_envelope() {
         assert!(
             parse_envelope::<TodoEvent<Todo>>(&Default::default(), text).is_err(),
             "must refuse {text:?}"
+        );
+    }
+}
+
+/// A read refuses one fault at a time, in one order for every kind: the
+/// fields of the header that are missing, then the kind's own fields, then the
+/// id of the todo, then the name of the actor.
+#[test]
+fn a_read_refuses_the_header_then_the_kind_then_the_names() {
+    const AT: &str = "at=datetime(2026, 1, 1, 0, 0, 0)";
+    for (kind, first, own) in [
+        ("Created", None, ""),
+        ("Completed", None, ""),
+        ("Cancelled", None, ""),
+        ("Reopened", None, ""),
+        ("Tended", None, ""),
+        ("SpecRevised", Some("spec"), ", spec=Flat(value=0.5)"),
+        ("EffectsRevised", Some("effects"), ", effects=Open(moves=())"),
+        ("EntryRevised", Some("entry"), ", entry='E', kind='x', words='', state='x'"),
+        ("Authored", Some("kind"), ", kind='todo', created=datetime(2026, 1, 1, 0, 0, 0), body='w', spec=None, rationale=(), category='', waiting_on='', detail='', source=None, subtodos=(), notes=(), note=''"),
+    ] {
+        let own = own.replace('E', &"a".repeat(64));
+        let refusal = |fields: String| {
+            let text = format!("Sealed(prev='', event={kind}({fields}))");
+            parse_envelope::<TodoEvent<Todo>>(&Default::default(), &text)
+                .expect_err("a fault in the header")
+                .to_string()
+        };
+        let missing = |field: &str| format!("{kind}(...) is missing {field}");
+        let an_id = "todo id must match ^[a-z0-9_-]+$ (nonempty), got \"A\"";
+        assert_eq!(refusal(String::new()), missing("todo"));
+        assert_eq!(refusal("todo='A'".to_owned()), missing("at"));
+        assert_eq!(refusal(format!("todo='A', {AT}")), missing("actor"));
+        assert_eq!(
+            refusal(format!("todo='A', {AT}, actor='B'")),
+            first.map_or(an_id.to_owned(), missing)
+        );
+        assert_eq!(refusal(format!("todo='A', {AT}, actor='B'{own}")), an_id);
+        assert_eq!(
+            refusal(format!("todo='a', {AT}, actor='B'{own}")),
+            "actor must match ^[a-z][a-z0-9_-]*$, got \"B\""
         );
     }
 }
