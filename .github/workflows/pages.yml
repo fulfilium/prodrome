@@ -67,7 +67,7 @@ jobs:
       # on Prosopon in any other place.
       - run: >-
           nix build
-          github:fulfilium/prosopon/06705371e60aed02efc69fc83d29c4f3bd596fa1#prosopon-viewer
+          github:fulfilium/prosopon/7b4ffcaa659c7b714b3ccf0509851b99f1093f84#prosopon-viewer
           -o result-viewer --print-build-logs
       # The data: exactly the commit verify checked when this run came from
       # it, the branch's tip otherwise. The head of a `completes` run is a
