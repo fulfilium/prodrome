@@ -1054,9 +1054,13 @@ since this grammar has tuples and no mapping.
   for its object and all that the object rests on. `both` covers what the
   writer holds under the names of the reader's last report. `more` holds the
   other tips of the writer's history, and the other tips of the objects in
-  the letter. A holder keeps, for each other holder, the last report that it
-  heard and every name that a report stated: the *reached* names.
-  - What a holder OWES is a function of its set and of the last report. It
+  the letter. The report also states what caused the letter. A letter that
+  BEGINS was sent for a reason of its writer's own: its transport connected,
+  it wrote, or its clock ran. A letter that ANSWERS was sent because a letter
+  of the reader arrived. A holder keeps, for each other holder, what the
+  other reported in this exchange, the report of its own last answer, and
+  every name that a report stated: the *reached* names.
+  - What a holder OWES is a function of its set and of what it heard. It
     owes nothing where the report covers, with `both` alone, everything that
     the holder can send and everything that it holds under the report's
     names, and where the holder has each object that `both` names. A report
@@ -1066,30 +1070,34 @@ since this grammar has tuples and no mapping.
     does not cover, parents first, up to a number of bytes that the caller
     gives, and at least one where one is lacking. The number does not count
     the report. Before a report is heard, the reached names stand in for it.
-  - A report replaces the last one. The reached names only grow (law 271).
-    So a holder that lost its store reports less and gets again what it
-    lacks (law 272).
-  - A program sends its letter when its transport connects, owed or not.
-    After it hears or writes, it sends the letter that it owes. A letter from
-    before a loss of a store can arrive after the loss and look like an
-    answer. Both holders then owe nothing until the next connection.
-  - An answer that is equal to the last letter that its writer sent is not
-    sent as an answer. The program sends it when its own clock says so. With
-    this rule the answers end also where each holder refuses objects of the
-    other (law 269). Without it, each would answer the other for ever,
-    because each keeps owing what the other does not take.
+  - A report that begins replaces what was heard before, and so does the
+    first answer after the holder itself began. So a holder that lost its
+    store reports less and gets again what it lacks (law 272). Each later
+    answer adds its names to what was heard, because an older answer can
+    arrive after a newer one. The reached names only grow (law 271).
+  - A program begins when its transport connects and when it wrote, owed or
+    not. It begins when its own clock says so, if it owes a letter. After it
+    hears a letter it sends the answer, if it owes one.
+  - A holder does not send an answer whose report is equal to that of its
+    last answer, unless a letter that begins arrived after it, or the holder
+    began. So one that begins always gets what is owed (law 279), and the
+    answers end also where each holder refuses objects of the other (law 280).
+    Two holders that refuse keep owing each other what the other does not take.
+  - A letter from before a loss of a store can arrive after the loss and look
+    like an answer. Both holders then owe nothing until one of them begins.
   - A report can be SIGNED by its writer for one reader. It then states its
     key, and only the reader that it was signed for can open it (law 273).
     The binding to a reader is needed because `both` is a statement about one
     reader: where several programs read one line, a report for another one
     would be answered, and the programs would answer each other for ever.
   - The canonical print of a letter is `Letter(report=…, prints=(…))`, where
-    the report is `Report(both=(…), more=(…))` or
-    `SignedReport(report=…, key=…, signature=…)`. A text that is not the
-    canonical print is no letter. No letter is stored.
+    the report is `Begin(both=(…), more=(…))`, `Answer(both=(…), more=(…))`,
+    or `SignedReport(report=…, key=…, signature=…)` over one of these. The
+    signature covers the word. A text that is not the canonical print is no
+    letter (law 281). No letter is stored.
   - The exchange has no clock, counter or list of what was sent. The writer
     of the last letter owes it still, until it hears again. The caller
-    decides when to send it again.
+    decides when to begin again.
   - A holder can refuse an object that arrives. No report states a refusal,
     so the other offers the object again, with all that rests on it. Where
     those prints fill a letter, the objects after them do not go.
@@ -6870,9 +6878,9 @@ change to the wanted order.
 269. **Letters that arrive again join the two sets.** Take two holders of
     parts of one history, husks and waiting objects included, and letters of
     any size limit that are lost, repeated and reordered while both write.
-    Let each holder refuse some of the objects, or all of them. Once the
-    transport of each connects and each letter arrives, the answers end (§3,
-    "An exchange"). Each then holds what it held joined with all that it takes
+    Let each holder refuse some of the objects, or all of them. Once each
+    letter arrives and either holder begins, the answers end (§3, "An
+    exchange"). Each then holds what it held joined with all that it takes
     of the sendable part of the other. Where a holder refuses objects, the
     limit must have room for these objects, for all that rests on them, and
     for one print more. Where neither refuses, the set is the one that `sync`
@@ -6895,14 +6903,15 @@ change to the wanted order.
 272. **A lost store is sent again.** When a holder loses its store and
     starts empty, its next report says less. Once the letters arrive, it holds
     again each object that the other can send. An old letter that arrives
-    after the loss can leave both owing nothing. The next connection of
-    either one starts the exchange again.
+    after the loss can leave both owing nothing. The next letter of either
+    one that begins starts the exchange again.
     `exchange.rs::law_272_a_lost_store_is_sent_again`,
     `exchange.rs::law_272_an_old_letter_can_hide_a_loss`.
 
 273. **A signed report opens for its reader and names its writer.** It opens
     with the key of the reader that it was signed for, and with no other. A
-    change of the report, the key or the signature closes it. It gives the key
+    change of the report, of its word, of the key or of the signature closes
+    it. It gives the key
     that signed, so a report by a third writer is not one of the other
     holder's. A letter parses from its print and from no other text.
     `exchange.rs::law_273_a_report_opens_for_its_reader_and_names_its_writer`.
@@ -6946,6 +6955,31 @@ change to the wanted order.
     it reads `∅` exactly where it read `∅`. The tree holds no situation under
     the gate of a `Gate`.
     `plan_laws.rs::law_278_no_miss_raises_the_reading_of_a_goal`.
+
+279. **One that begins gets what is owed.** Take two holders as in law 269
+    that keep their stores. Let letters be lost, repeated and late, and let
+    either holder begin, or both at one moment, one time or more. Once no more
+    letters are lost, and those still on their way have arrived in any order,
+    each holds what law 269 says. In particular, a letter that was lost is
+    sent again when the other holder begins, and its writer need not begin.
+    `exchange.rs::law_279_one_that_begins_gets_what_is_owed`,
+    `exchange.rs::law_279_a_lost_letter_goes_again_when_the_other_begins`.
+
+280. **The answers end.** Take two holders of parts of a history of `n`
+    objects, any number of letters on their way, any refusals, a fixed limit
+    for each holder, and stores that were lost before. After the last letter
+    that begins has arrived, the two send at most `4n + 2` answers. After the
+    last new object has arrived too, they send at most `2n + 2`. The bound
+    counts each answer once, also where it arrives twice. Where one holder
+    begins and no other letter is on its way, at most `3n + 4` letters go.
+    `exchange.rs::law_280_the_answers_end`,
+    `exchange.rs::law_269_letters_that_arrive_again_join_the_two_sets`.
+
+281. **The word of a letter costs no byte.** A letter that begins is one byte
+    shorter than the same letter with the word `Report`, which an earlier
+    build wrote, and an answer has the same length. A letter with the word
+    `Report` is refused, and the refusal names the word.
+    `exchange.rs::law_281_the_word_of_a_letter_costs_no_byte`.
 
 ## 10. Non-goals
 
