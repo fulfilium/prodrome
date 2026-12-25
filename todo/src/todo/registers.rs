@@ -27,10 +27,9 @@ pub struct Registers<'a, P: Payload> {
     /// supersedes another entry.
     pub entries: BTreeMap<Hash, Frontier<'a, TodoEvent<P>>>,
     pub tended: GrowSet<Instant>,
-    /// The writes that state a text of the todo ([`TodoEvent::text`]), none
-    /// of which descends from another. A `Created` writes no register, so
-    /// its text is compared here with the records'.
-    stated: Frontier<'a, TodoEvent<P>>,
+    /// The `Created` events with a text, none of which descends from
+    /// another. Their texts are the content of a todo that no record writes.
+    created: Frontier<'a, TodoEvent<P>>,
 }
 
 impl<P: Payload> Default for Registers<'_, P> {
@@ -42,7 +41,7 @@ impl<P: Payload> Default for Registers<'_, P> {
             effects: Frontier::default(),
             entries: BTreeMap::new(),
             tended: GrowSet::new(),
-            stated: Frontier::default(),
+            created: Frontier::default(),
         }
     }
 }
@@ -58,9 +57,8 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     }
 
     fn join(&mut self, stamp: &'a Stamp<TodoEvent<P>>) {
-        // A record joins `stated` in `join_to`, with the content register.
-        if matches!(*stamp.event, TodoEvent::Created(_)) {
-            self.state_text(stamp);
+        if matches!(&*stamp.event, TodoEvent::Created(e) if !e.text.is_empty()) {
+            self.created.join(stamp);
         }
         for write in Write::of(&stamp.event) {
             match write {
@@ -91,17 +89,14 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
         match kind {
             Kind::State => self.state.join(stamp),
             Kind::Spec => self.spec.join(stamp),
-            Kind::Content => {
-                self.content.join(stamp);
-                self.state_text(stamp);
-            }
+            Kind::Content => self.content.join(stamp),
             Kind::Effects => self.effects.join(stamp),
             Kind::Entry(id) => self.entries.entry(id).or_default().join(stamp),
         }
     }
 
-    /// The content register is also in conflict where the writes that state
-    /// a text state two different ones (SPEC §6, law 279).
+    /// The content register is also in conflict where no record writes it and
+    /// the `Created` events state two different texts (SPEC §6, law 279).
     fn conflict(&self, kind: Kind) -> Option<Vec<Hash>> {
         match kind {
             Kind::Content => self.content_conflict(),
@@ -139,32 +134,33 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
 }
 
 impl<'a, P: Payload> Registers<'a, P> {
-    fn state_text(&mut self, stamp: &'a Stamp<TodoEvent<P>>) {
-        if stamp.event.text().is_some() {
-            self.stated.join(stamp);
-        }
-    }
-
     /// The candidates of the content conflict, where there is one: each
-    /// write of the content register, and for each text that none of them
-    /// states, the first write by name that states it.
+    /// record of the content register or, where no record writes it, for each
+    /// text of the `Created` events the first of them by name.
     fn content_conflict(&self) -> Option<Vec<Hash>> {
-        let text = |stamp: &&'a Stamp<TodoEvent<P>>| stamp.event.text();
-        let stated: BTreeSet<&str> = self.stated.writes().iter().filter_map(text).collect();
-        if !self.content.is_conflict() && stated.len() < 2 {
-            return None;
+        if !self.content.writes().is_empty() {
+            return self.content.is_conflict().then(|| self.content.names());
         }
-        let mut named: BTreeSet<&str> = self.content.writes().iter().filter_map(text).collect();
-        let mut names = self.content.names();
-        names.extend(
-            self.stated
-                .writes()
-                .iter()
-                .filter(|stamp| text(stamp).is_some_and(|text| named.insert(text)))
-                .map(|stamp| stamp.name),
-        );
-        names.sort_unstable();
-        Some(names)
+        let mut texts = BTreeSet::new();
+        // The writes of a frontier are in the order of their names.
+        let names: Vec<Hash> = self
+            .created
+            .writes()
+            .iter()
+            .filter(|stamp| match &*stamp.event {
+                TodoEvent::Created(e) => texts.insert(e.text.as_str()),
+                TodoEvent::Authored(_)
+                | TodoEvent::Completed(_)
+                | TodoEvent::Cancelled(_)
+                | TodoEvent::Reopened(_)
+                | TodoEvent::Tended(_)
+                | TodoEvent::SpecRevised(_)
+                | TodoEvent::EffectsRevised(_)
+                | TodoEvent::EntryRevised(_) => false,
+            })
+            .map(|stamp| stamp.name)
+            .collect();
+        (names.len() > 1).then_some(names)
     }
 
     /// The candidate bindings, `{None}` for an open todo.

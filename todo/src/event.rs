@@ -83,23 +83,6 @@ pub enum TodoEvent<P> {
 }
 
 impl<P: Payload> TodoEvent<P> {
-    /// The text of its todo that the event states: the text of a `Created`,
-    /// or the body of a record. An empty text states nothing.
-    pub fn text(&self) -> Option<&str> {
-        let text = match self {
-            TodoEvent::Created(e) => &e.text,
-            TodoEvent::Authored(record) => record.payload.body(),
-            TodoEvent::Completed(_)
-            | TodoEvent::Cancelled(_)
-            | TodoEvent::Reopened(_)
-            | TodoEvent::Tended(_)
-            | TodoEvent::SpecRevised(_)
-            | TodoEvent::EffectsRevised(_)
-            | TodoEvent::EntryRevised(_) => return None,
-        };
-        Some(text).filter(|text| !text.is_empty())
-    }
-
     pub fn todo(&self) -> &TodoId {
         match self {
             TodoEvent::Created(e) => &e.todo,

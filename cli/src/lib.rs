@@ -406,10 +406,14 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
         }
     }
     let mut details = BTreeMap::new();
-    let mut recorded = BTreeMap::new();
-    let named: BTreeMap<Hash, TodoEvent<Todo>> = nodes
+    let created: BTreeMap<Hash, String> = nodes
         .iter()
-        .filter_map(|node| Some((node.name().clone(), node.event()?.clone())))
+        .filter_map(|node| {
+            let TodoEvent::Created(e) = node.event()? else {
+                return None;
+            };
+            Some((node.name().clone(), e.text.clone()))
+        })
         .collect();
     let state = registers::fold(nodes);
     for prodrome in state.prodromes().values() {
@@ -420,29 +424,21 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
             };
             let body = joined(|todo| todo.body.as_str());
             if !body.is_empty() {
-                recorded.insert(todo.clone(), body);
+                bodies.insert(todo.clone(), body);
             }
             details.insert(todo, joined(|todo| todo.detail.as_str()));
         }
     }
-    bodies.extend(recorded.clone());
-    // A content conflict also names each `Created` event whose text no record
-    // states. The body shows those texts beside the bodies of the records.
+    // A content conflict of a todo that has no record names `Created` events.
+    // The body shows the text of each one.
     for entry in rows.entries() {
         let Some(conflicting) = entry.conflicts.get(&Kind::Content) else {
             continue;
         };
-        let unrecorded: Vec<&str> = conflicting
-            .iter()
-            .filter(|name| !entry.content().contains(name))
-            .filter_map(|name| named.get(name)?.text())
-            .collect();
-        if !unrecorded.is_empty() {
-            let texts: Vec<&str> = recorded
-                .get(&entry.key)
-                .map(String::as_str)
-                .into_iter()
-                .chain(unrecorded)
+        if entry.content().is_empty() {
+            let texts: Vec<&str> = conflicting
+                .iter()
+                .filter_map(|name| created.get(name).map(String::as_str))
                 .collect();
             bodies.insert(entry.key.clone(), texts.join(" | "));
         }

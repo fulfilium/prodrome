@@ -29,14 +29,6 @@ enum Wrote {
 }
 
 impl Wrote {
-    fn text(&self) -> Option<&'static str> {
-        match self {
-            Wrote::Created(text) => Some(*text).filter(|text| !text.is_empty()),
-            Wrote::Record(body) => Some(*body),
-            Wrote::Completed => None,
-        }
-    }
-
     fn event(&self, day: u32) -> TodoEvent<Todo> {
         let made = match self {
             Wrote::Created(text) => mk_created("alpha", at(day), "ada", text, ""),
@@ -122,24 +114,21 @@ fn stated_conflict(
             .collect()
     };
     let records = latest(&|wrote| matches!(wrote, Wrote::Record(_)));
-    let stating = latest(&|wrote| wrote.text().is_some());
-    let mut first: BTreeMap<&str, Hash> = BTreeMap::new();
-    for &i in &stating {
-        let text = script[i].0.text().expect("a stating write");
-        let name = first.entry(text).or_insert(names[i]);
-        *name = (*name).min(names[i]);
-    }
-    if records.len() < 2 && first.len() < 2 {
+    let mut conflict: Vec<Hash> = if records.is_empty() {
+        let mut first: BTreeMap<&str, Hash> = BTreeMap::new();
+        for i in latest(&|wrote| matches!(wrote, Wrote::Created(text) if !text.is_empty())) {
+            if let Wrote::Created(text) = script[i].0 {
+                let name = first.entry(text).or_insert(names[i]);
+                *name = (*name).min(names[i]);
+            }
+        }
+        first.into_values().collect()
+    } else {
+        records.iter().map(|&i| names[i]).collect()
+    };
+    if conflict.len() < 2 {
         return Vec::new();
     }
-    for &i in &records {
-        first.remove(script[i].0.text().expect("a record states its body"));
-    }
-    let mut conflict: Vec<Hash> = records
-        .iter()
-        .map(|&i| names[i])
-        .chain(first.into_values())
-        .collect();
     conflict.sort_unstable();
     conflict
 }
@@ -148,8 +137,8 @@ proptest! {
     #![proptest_config(cases(256))]
 
     /// Law 279: the content conflict is the one that SPEC §6 defines, over
-    /// writes that state a text and records, joined and apart. A record
-    /// written over every write settles it.
+    /// `Created` events and records, joined and apart. A record written over
+    /// every write settles it.
     #[test]
     fn law_279_two_texts_for_one_todo_are_a_conflict(script in script()) {
         let (mut prodrome, names, ancestors) = build(&script);

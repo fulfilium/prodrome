@@ -1237,9 +1237,8 @@ deployment's — so a host **payload** supplies
   whitelist's other half;
 - the parse and the print of those fields, the parse refusing what a smart
   constructor refuses;
-- and the three readings §6 takes from a record and the only three: the spec
-  it carries (§6.2, §6.4), its checklist length (§6.4), and its body, the text
-  of the todo that it states, `''` for none (§6).
+- and the two readings §6 takes from a record and the only two: the spec it
+  carries (§6.2, §6.4) and its checklist length (§6.4).
 
 Nothing else about a record is read anywhere in this document. The REFERENCE
 PAYLOAD — the one `conformance/*.py` was taken with, and the one every
@@ -1707,19 +1706,20 @@ inclusion. None is inflationary: a `Reopened` after a `Completed` goes
 back, which is why a todo's conflicts are shown and priced. Its valuation is
 FPL, below. A content record and a `Created` join whoever wrote them.
 
-**The text of a todo.** A write STATES a text where it is a `Created` whose
-`text` is not `''`, or a content record whose body (§4) is not `''`. The
-content register is in conflict where its frontier holds two or more records
-(law 37), and also where the writes that state a text, none of which
-descends from another, state two different texts. The second case is two
-copies of a store that each add one id with another short text: a `Created`
-adds no record to the frontier and removes none, so no record shows the
-difference. A register in conflict names each record of its frontier, and for
-each text that none of those records states, the first write by name that
-states it. A reader that shows the body of a todo in this conflict shows each
-text of the writes named. Two copies that add one id with one text read no
-conflict. A write that states a text and descends from each write that
-states a text and from each record settles it (law 279).
+**The text of a todo.** The short text of a todo is the `text` of a
+`Created`, and a content record replaces it: where one or more records write
+the content register, the records hold the content, and the register is in
+conflict exactly where its frontier holds two or more of them (law 37). Where
+no record writes it, the `Created` events are the content. Take the
+`Created` events whose `text` is not `''` and of which no other such event
+descends. The register is in conflict where they state two or more different
+texts, and it then names, for each text, the first of them by name that states
+it. A reader that shows the body of a todo in this conflict shows each of
+those texts. So two copies of a store that each add one id with another short
+text read a conflict, and two that add it with one text read none. A later
+`Created` that descends from each of them settles the conflict, and so does a
+record that a writer adds, because the record replaces the short texts. A
+record also replaces a short text that was written apart from it (law 279).
 
 **The entry registers.** A todo has one register for each entry that an
 `EntryRevised` wrote to it, and the id of the entry names the register. An
@@ -1792,8 +1792,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    checklist length or the bound state changed there is a `Piece(at, term)`:
    a flat 1.0 while resolved, else `checklist(spec in force, items in
    force)`, or `Absent` where that is no term; assembled by `mk_piecewise`. "Spec" and "items" are the
-   payload's two readings of a demand (§4) and the whole of what a record
-   contributes to it. A
+   payload's two readings (§4) and the whole of what a record contributes. A
    `Tended` puts no piece: it is care and not a transition, and the terms
    that read tendings read them from the environment (§7.3), so no stored
    function changes meaning. The head extends to −∞: a todo's function is
@@ -1844,8 +1843,9 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    Ancestry is indexed within each `(genesis, todo)` for changes, whose deps
    never leave a todo, and over every legacy object for legacy objects, so
    only a mixed store pays for both. `conflicts_of` names each register whose
-   frontier holds more than one write, and the content register also
-   where two texts stand against each other ("The text of a todo", above).
+   frontier holds more than one write, and the content register of a todo that
+   no record writes where two short texts stand against each other ("The text
+   of a todo", above).
 7. **The entry**, under a schema with a valuation; here the todo's.
    `entries(nodes, t, policy) : [Entry]`, one row per todo
    any event mentions, per genesis and by id. It is the composition of the
@@ -6964,16 +6964,15 @@ change to the wanted order.
     the gate of a `Gate`.
     `plan_laws.rs::law_278_no_miss_raises_the_reading_of_a_goal`.
 
-279. **Two texts for one todo are a conflict.** The content register of a
-    todo is in conflict exactly where its frontier holds two or more records
-    (law 37), or the writes that state a text, none of which descends from
-    another, state two texts (§6, "The text of a todo"). The register then
-    names each record of its frontier, and for each text that none of those
-    records states, the first write by name that states it. The reading does
-    not depend on the order in which the writes arrive. A write that states a
-    text and descends from each write before it leaves no conflict.
-    `content.rs::law_279_two_texts_for_one_todo_are_a_conflict`, and the rows
-    of `conformance/content.py`
+279. **Two short texts for one todo are a conflict.** Where no record writes
+    the content register of a todo, the register is in conflict exactly where
+    the `Created` events with a text, none of which descends from another,
+    state two or more texts, and it names for each text the first of those by
+    name. Where a record writes it, law 37 alone decides the conflict (§6,
+    "The text of a todo"). The reading does not depend on the order in which
+    the writes arrive, and a record that descends from every write leaves no
+    conflict. `content.rs::law_279_two_texts_for_one_todo_are_a_conflict`,
+    and the rows of `conformance/content.py`
     (`content.rs::every_content_vector_reads_the_conflict_it_states`).
 
 ## 10. Non-goals

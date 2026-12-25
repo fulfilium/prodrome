@@ -300,8 +300,8 @@ pub fn registers(objects: &str, at: Option<String>, untrusted: &str) -> Result<S
 /// a todo exists at `at` is each row's `begun`, and not `created`: an item
 /// that content records alone make has no `Created` (law 87). Where a row's
 /// `conflicts.content` names `Created` events, `created` holds the texts of
-/// those events, joined by `" | "`, and a page shows them beside the bodies
-/// of the records.
+/// those events, joined by `" | "`. Such a todo has no record, and a page
+/// shows these texts as its body.
 #[wasm_bindgen]
 pub fn entries(objects: &str, at: Option<String>, untrusted: &str) -> Result<String, JsError> {
     let replica = composed(objects)?;

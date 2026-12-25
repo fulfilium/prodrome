@@ -39,6 +39,7 @@ definitions = Schema
   , order = const discrete
   , called = const "definition"
   , cites = const []
+  , saying = const Nothing
   }
 
 -- | The bodies that a word reads: two or more are a conflict. A word is read at

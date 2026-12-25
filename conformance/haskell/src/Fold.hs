@@ -8,6 +8,7 @@ module Fold
   , Moment (..), joined, reading, candidates, conflicts, registersIn, firstRead, overTime, orElse, below
   ) where
 
+import Data.Bifunctor (first)
 import Data.List (nub, sort)
 import Data.Map (Map)
 import qualified Data.Map as M
@@ -32,6 +33,9 @@ data Schema e r = Schema
   , order :: r -> Order e
   , called :: r -> Text           -- ^ the name of a register, in a refusal
   , cites :: e -> [Citation]
+    -- | The text that the event states for a register that no write of it
+    -- states yet (SPEC §6, "The text of a todo").
+  , saying :: e -> Maybe (r, Text)
   }
 
 -- | The writes among which a register takes the greatest, and how two writes
@@ -82,6 +86,7 @@ beside a b = Schema
   , order = either (a.order &. along (either Just (const Nothing))) (b.order &. along (either (const Nothing) Just))
   , called = either a.called b.called
   , cites = either a.cites b.cites
+  , saying = either (a.saying &.> first Left) (b.saying &.> first Right)
   }
   where
     along part = \case
@@ -130,9 +135,19 @@ candidates l m x r = reading l m x r & map snd & nub
 registersIn :: Ord r => Log e r -> Moment -> Entity -> [r]
 registersIn l m x = joined l m x & concatMap (snd &. l.schema.writing) & distinct
 
--- | Each register whose reading holds two or more writes, with their names.
+-- | Each register with two or more writes to name, with their names: the writes
+-- that it reads or, where it reads none, for each text of the latest writes that
+-- state one for it, the first of them by name.
 conflicts :: Ord r => Log e r -> Moment -> Entity -> [(r, [Name])]
-conflicts l m x = [(r, names) | r <- registersIn l m x, names@(_ : _ : _) <- [sort (map fst (reading l m x r))]]
+conflicts l m x = [(r, names) | r <- distinct (registersIn l m x <> map (fst . snd) said), names@(_ : _ : _) <- [against r]]
+  where
+    said = [(name, s) | (name, e) <- joined l m x, Just s <- [l.schema.saying e]]
+    against r = sort if null held then M.elems texts else held
+      where
+        held = map fst (reading l m x r)
+        stating = [(name, t) | (name, (r', t)) <- said, r' == r]
+        latest = S.fromList (frontier l.ancestry (map fst stating))
+        texts = M.fromListWith min [(t, name) | (name, t) <- stating, S.member name latest]
 
 -- | The first writes to a register: those that rest on no other write to it.
 -- Before its first write, a register reads as these.

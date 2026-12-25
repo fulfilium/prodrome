@@ -187,6 +187,7 @@ declared d = Fold.Schema
       _ | r.inflationary -> Inflationary atMost
         | otherwise -> Latest atMost
   , called = (.name)
+  , saying = const Nothing
   , cites = \e -> [ (f.name, n, Hex cited) | k <- d.events, k.name == constructorOf e, f <- k.fields
                   , Reference (LeftOut (Just n)) <- [innermost f.type'], Str cited <- leaves (valueAt f.name e) ]
   }

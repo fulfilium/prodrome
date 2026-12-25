@@ -286,10 +286,6 @@ impl Payload for Todo {
         self.spec.as_ref()
     }
 
-    fn body(&self) -> &str {
-        self.body.as_str()
-    }
-
     fn checklist_len(&self) -> usize {
         self.subtodos.len()
     }

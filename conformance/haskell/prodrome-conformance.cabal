@@ -31,7 +31,7 @@ executable prodrome-conformance
   import:         shared
   hs-source-dirs: src, check
   main-is:        Main.hs
-  other-modules:  Bodies, Body, Book, Chain, Changes, Context, Dag, Dags,
+  other-modules:  Bodies, Body, Book, Chain, Changes, Contents, Context, Dag, Dags,
                   Deadlines, Declared, Declareds, Definition, Ed25519, Env,
                   Event, Explain, Findings, Flow, Fold, Folds, Form, Goals, Hashes, Hex, Husk,
                   Husks, Json, Link, Links, Literal, Meaning, Object, Plan,
