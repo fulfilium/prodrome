@@ -780,7 +780,9 @@ these places:
   checks first that the schema reads every object, and that the parents of
   each object are in the store or arrive with it. From a `Sender::Stranger`,
   it checks also that each print hashes to its name. If one object fails, the
-  store takes none. `sync` sends only what the other store can read (see
+  store takes none. A store takes one history: it refuses the objects of a
+  second genesis, unless you opened it with `in_genesis` (SPEC §3, "One history
+  or several"). `sync` sends only what the other store can read (see
   [An event of your own, signed](guide.md#an-event-of-your-own-signed)).
   These calls do not check all that `verify` checks, such as the writes that a
   change rests on. `EventStore::admit` checks these also, so use it for the
@@ -874,8 +876,9 @@ the library uses no clock.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
 - A program that has nothing yet opens its store on an empty directory. The
-  genesis arrives with the first letter that carries prints. Do not call `init`
-  or `append` before it arrives, also if an error tells you to call `init`.
+  genesis arrives with the first letter that carries prints. Before that, an
+  append is refused. Do not call `init` there: it begins another history, and the
+  store then refuses the letter.
 - For a store on disk, give `&*store.dag()?` and `|name| store.kept(name)` to
   `begin` and `answer`. (`kept` is a method of the trait `Replica`.)
 - To take the prints of a letter into a store on disk, compute the name of each

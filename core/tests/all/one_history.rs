@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::dag::Group;
+use prodrome::dag::{Finding, Group};
 use prodrome::event::{
     canonical_envelope, mk_created, mk_sealed, seal_hash, Envelope, Hash, TodoEvent,
 };
@@ -169,7 +169,7 @@ fn received<T: std::fmt::Debug>(
 }
 
 proptest! {
-    #![proptest_config(crate::common::cases::cases(48))]
+    #![proptest_config(crate::common::cases::cases(256))]
 
     /// Law 284: for any script over a store on disk, a store in memory and an
     /// overlay, none of which names a genesis, each holds at most one
@@ -269,8 +269,21 @@ proptest! {
                         prop_assert_ne!(begun_by(&held), begun_by(&arriving));
                         prop_assert_eq!(&objects(&disk), &before);
                     } else {
-                        prop_assert!(matches!(answer, Admission::Taken(_)), "{answer:?}");
-                        prop_assert_eq!(&objects(&disk), &union);
+                        // A stranger's event dated before one that it rests
+                        // on is refused for its date, and for nothing else.
+                        let after = match &answer {
+                            Admission::Taken(_) => &union,
+                            Admission::Refused(refused) => {
+                                let dated = matches!(
+                                    &refused.why,
+                                    Why::Found { finding, .. }
+                                        if matches!(**finding, Finding::Dated { .. })
+                                );
+                                prop_assert!(dated, "{:?}", refused.why);
+                                &before
+                            }
+                        };
+                        prop_assert_eq!(&objects(&disk), after);
                     }
                 }
                 Step::Flush => {
