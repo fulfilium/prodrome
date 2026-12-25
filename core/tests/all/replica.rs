@@ -12,17 +12,21 @@
 //! writes nothing to the store until it is flushed, and its flush leaves the
 //! store reading that union. Accepting chosen objects of an overlay is the
 //! same join restricted to them: the store reads as it did plus exactly
-//! those, and a sync is that join with everything chosen.
+//! those, and a sync is that join with everything chosen. An object that a
+//! caller puts into any of them is an object that the replica received.
 
 use crate::common;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use prodrome::event::{Hash, TodoEvent};
+use prodrome::event::{
+    canonical_envelope, parents_of, seal_hash, Actor, Envelope, Hash, TodoEvent,
+};
 use prodrome::laws;
 use prodrome::reference::Todo;
 use prodrome::registers::Folded;
+use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::Sender;
 use prodrome::store::{accept, sync, Held, MemoryStore, Overlay, Replica};
 use proptest::prelude::*;
@@ -332,5 +336,100 @@ proptest! {
         let whole = in_memory(&disk);
         accept(&overlay, &whole, overlay.tips().expect("derives"), Sender::Stranger).expect("accepts");
         prop_assert_eq!(reading(&base), reading(&whole));
+    }
+}
+
+/// Which object of the pool a caller puts next.
+#[derive(Debug, Clone)]
+enum Pick {
+    /// One whose parents the replica holds and that it lacks, where one is
+    /// left.
+    Ready(prop::sample::Index),
+    /// Any one: the replica may hold it, or lack a parent of it.
+    Any(prop::sample::Index),
+}
+
+fn a_pick() -> impl Strategy<Value = Pick> {
+    prop_oneof![
+        2 => any::<prop::sample::Index>().prop_map(Pick::Ready),
+        1 => any::<prop::sample::Index>().prop_map(Pick::Any),
+    ]
+}
+
+/// What `there` holds, with a key for `ada`, a signature of that key and a
+/// signature of each object: every kind of object that a caller puts.
+fn the_pool(there: &impl Replica<Event>) -> BTreeMap<Hash, Envelope<Event>> {
+    let dag = there.held().expect("reads").dag;
+    let genesis = *dag.geneses().first().expect("the replica began");
+    let secret = Secret::new(&"1".repeat(64)).expect("a seed");
+    let key: Envelope<Event> = Envelope::KeyAdded(KeyAdded {
+        genesis,
+        actor: Actor::new("ada").expect("an actor"),
+        key: secret.public(),
+    });
+    let whole = dag.objects().values().cloned().chain([key]);
+    whole
+        .flat_map(|object| {
+            let signed = Envelope::Signed(secret.sign(&seal_hash(&object)));
+            [object, signed]
+        })
+        .map(|object| (seal_hash(&object), object))
+        .collect()
+}
+
+proptest! {
+    #![proptest_config(crate::common::cases::cases(24))]
+
+    /// Law 283: an object put is an object received. A caller puts objects of
+    /// a pool, in any order and with repeats, into an empty store on disk, an
+    /// empty store in memory and an overlay over a third. A fourth replica
+    /// receives, from a map of the pool's prints, each object whose parents
+    /// it holds. After every step each of the three answers the object's name
+    /// where it held the parents and refuses where it lacked one, and reads
+    /// as the fourth does: so an object put twice, and an object refused,
+    /// change nothing.
+    #[test]
+    fn law_283_an_object_put_is_an_object_received(
+        logs in two_writers(),
+        picks in prop::collection::vec(a_pick(), 1..40),
+    ) {
+        let scratch = Scratch::new("put");
+        let (_, there) = replicas(&scratch, &logs);
+        let pool = the_pool(&there);
+        let print_of = |name: &Hash| pool.get(name).map(|object| canonical_envelope(object).into_bytes());
+        let disk = scratch.store("put");
+        let memory = Memory::default();
+        let beneath = Memory::default();
+        let overlay = Overlay::new(&beneath);
+        let received = Memory::default();
+        for pick in &picks {
+            let held = reading(&received).objects;
+            let rests = |object: &Envelope<Event>| parents_of(object).iter().all(|parent| held.contains(parent));
+            let ready: Vec<&Hash> = pool
+                .iter()
+                .filter(|(name, object)| !held.contains(*name) && rests(object))
+                .map(|(name, _)| name)
+                .collect();
+            let all: Vec<&Hash> = pool.keys().collect();
+            let name = match pick {
+                Pick::Ready(_) if ready.is_empty() => continue,
+                Pick::Ready(index) => *index.get(&ready),
+                Pick::Any(index) => *index.get(&all),
+            };
+            let object = &pool[name];
+            let expected = rests(object).then_some(*name);
+            if expected.is_some() {
+                received.receive([*name].into(), &print_of, Sender::Stranger).expect("receives");
+            }
+            prop_assert_eq!(disk.put(object.clone()).ok(), expected, "on disk");
+            prop_assert_eq!(memory.put(object.clone()).ok(), expected, "in memory");
+            prop_assert_eq!(overlay.put(object.clone()).ok(), expected, "in an overlay");
+            let reads = reading(&received);
+            prop_assert_eq!(&reading(&disk), &reads, "on disk, after {}", name);
+            prop_assert_eq!(&reading(&memory), &reads, "in memory, after {}", name);
+            prop_assert_eq!(&reading(&overlay), &reads, "in an overlay, after {}", name);
+            prop_assert_eq!(memory.print(name), received.print(name));
+        }
+        prop_assert_eq!(reading(&beneath).objects, BTreeSet::new(), "the store under the overlay");
     }
 }

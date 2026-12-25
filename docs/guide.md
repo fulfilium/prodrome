@@ -196,14 +196,14 @@ where two copies send each other letters. It declares the event as text
 ```rust
 use std::error::Error;
 
-use prodrome::event::{canonical_envelope, seal_hash, Actor, Envelope, Hash};
+use prodrome::event::{Actor, Envelope};
 use prodrome::fold::sole::{One, Only, Whole};
 use prodrome::fold::{self, Product};
 use prodrome::genesis::mk_genesis;
-use prodrome::literal::codec::{Constructor, Fields, Literal};
-use prodrome::literal::{Datetime, ProdromeError, Value};
+use prodrome::literal::codec::Literal;
+use prodrome::literal::Datetime;
 use prodrome::policy::{Everything, Proven};
-use prodrome::schema::headed::{Body, Event, Stored};
+use prodrome::schema::headed::{Body, Event};
 use prodrome::schema::Schema;
 use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
@@ -226,31 +226,9 @@ impl Body for Words {
     type Registers<'a> = One<'a, Whole<Said>>;
     type Refusal = std::convert::Infallible;
 
-    const NAME: &'static str = "Words";
-    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
-
-    // These three connect the event to its register and to its stored form.
     fn writes(&self) -> impl Iterator<Item = Only> {
         Some(Only).into_iter()
     }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        self.headed_arm()
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Said, ProdromeError> {
-        <Self as Stored>::parse_event(fields)
-    }
-}
-
-// A `MemoryStore` takes a key or a signature only as it takes an object from
-// another copy: by its name and its bytes.
-fn put(store: &MemoryStore<Said>, object: Envelope<Said>) -> Result<Hash, ProdromeError> {
-    let name = seal_hash(&object);
-    let bytes = canonical_envelope(&object).into_bytes();
-    let print_of = |asked: &Hash| (*asked == name).then(|| bytes.clone());
-    store.receive([name].into(), &print_of, Sender::Stranger)?;
-    Ok(name)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -263,7 +241,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // 4. A genesis makes this store different from every other store.
     // (Its second argument is 32 random hex digits.)
     let first = MemoryStore::<Said>::default();
-    let genesis = put(&first, Envelope::Genesis(mk_genesis("board", &"0".repeat(32))?))?;
+    let genesis = first.put(Envelope::Genesis(mk_genesis("board", &"0".repeat(32))?))?;
 
     // 5. The root signs each key, so that a reader can trust it.
     for (name, secret) in [("ada", &ada), ("bo", &bo)] {
@@ -272,8 +250,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             actor: Actor::new(name)?,
             key: secret.public(),
         };
-        let added = put(&first, Envelope::KeyAdded(key))?;
-        put(&first, Envelope::Signed(root.sign(&added)))?;
+        let added = first.put(Envelope::KeyAdded(key))?;
+        first.put(Envelope::Signed(root.sign(&added)))?;
     }
 
     // 6. A second copy, so that each can write without the other.
@@ -291,7 +269,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             },
         );
         let written = store.append(event)?;
-        put(store, Envelope::Signed(secret.sign(&written)))
+        store.put(Envelope::Signed(secret.sign(&written)))
     };
     write(&first, "ada", &ada, "lunch at noon?")?;
     write(&second, "bo", &bo, "bring the chairs")?;

@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 23 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 25 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -59,6 +59,7 @@ A program that links the library also reads these entries:
 | Any version before entry 16, and the program prints the prices of a plan | 16, for the stores that entry 16 names |
 | Any version that calls `History::moment` | 17 |
 | Any version before entry 24, and the program reads content conflicts | 24 |
+| Any version before entry 25, and the program implements `Body` | 25 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1085,6 +1086,66 @@ $ prodrome list --at 2026-09-05
 `conflicts`, and `created.text` of the JSON reading holds both texts with
 ` | ` between them. A program that reads the texts of the candidates reads
 the text of each named `Created` event.
+
+## 25. The stored form of a body is the trait `Stored`
+
+**What changed.** `schema::headed::Body` held `NAME`, `EVENTS`, `fields` and
+`parse`, which say how the events of a body print. They are now the four items
+of `schema::headed::Stored`, and `Body` requires `Stored`. The derive of
+`Literal` on an enum with `#[literal(key = "name")]` writes all four. The items
+`KEY`, `HEADED`, `headed_arm` and `parse_event` of `Stored` are deleted. No
+stored byte changes.
+
+**What an old store reads as.** Each store reads as it did. Where a print of
+an event has two or more bad fields, the refusal can name another one of them:
+the core reads the key and the body first, and then `at` and `actor`.
+
+**Move the store.** No move is needed.
+
+**What a program changes.** A body whose stored form the derive writes deletes
+the four items from its `impl Body`:
+
+```diff
+ impl Body for Words {
+     type Key = String;
+     type Register = Only;
+     type Registers<'a> = One<'a, Whole<Event<Words>>>;
+     type Refusal = Infallible;
+-    const NAME: &'static str = "Words";
+-    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
+     fn writes(&self) -> impl Iterator<Item = Only> { std::iter::once(Only) }
+-    fn fields(&self) -> (Constructor, Vec<Value>) { self.headed_arm() }
+-    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
+-        <Self as Stored>::parse_event(fields)
+-    }
+ }
+```
+
+`NAME` is then the name of the enum. Only the refusal of an unknown event
+constructor prints it.
+
+A body whose stored form is written by hand moves the four items into an
+`impl Stored`. `NAME`, `EVENTS` and `fields` do not change. `parse` answers the
+key and the body, and the core reads `at` and `actor`:
+
+```diff
++impl Stored for Numbered {
+     // NAME, EVENTS and fields, as they were
+-    fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
+-        let key = fields.get("key")?;
+-        let at = fields.get("at")?;
+-        let actor = fields.get("actor")?;
+-        Event::new(key, at, actor, Numbered { number: fields.get("number")? })
++    fn parse(fields: &mut Fields) -> Result<(String, Self), ProdromeError> {
++        Ok((fields.get("key")?, Numbered { number: fields.get("number")? }))
+     }
++}
+```
+
+A program that writes a genesis, a key or a signature with a call of
+`Replica::receive` for one object can call `Replica::put(object)` in its
+place. `receive` does not change. A program that implements `Replica` needs no
+change, because the trait provides `put`.
 
 ## What did not break
 

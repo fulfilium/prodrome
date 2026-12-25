@@ -629,6 +629,8 @@ holds detached signatures and the objects that register keys (SPEC §3, §5):
 - `KeyAdded(genesis, actor, key)` registers a key for an actor in one
   store. `KeyRevoked` revokes a key, except for the signatures that the
   revocation rests on.
+- `Replica::put` writes a key object or a signature into a store, and
+  answers its name. `append` writes events only.
 - `Proof` reads which objects a history proves. `Proven` is the policy
   that requires signatures: an object binds only where a key registered to
   its actor signed it. The reader chooses the ROOT keys, and a `KeyAdded`
@@ -655,13 +657,12 @@ of them. This example shows the finding, and how a signature removes it:
 
 ```rust
 use prodrome::dag::Finding;
-use prodrome::event::{canonical_envelope, mk_completed, mk_created, seal_hash};
-use prodrome::event::{Actor, Envelope, Hash, TodoEvent};
-use prodrome::literal::{Datetime, ProdromeError};
+use prodrome::event::{mk_completed, mk_created, Actor, Envelope, TodoEvent};
+use prodrome::literal::Datetime;
 use prodrome::policy::{Proven, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::sign::{KeyAdded, Secret};
-use prodrome::store::{EventStore, Replica, Sender};
+use prodrome::store::{EventStore, Replica};
 use prodrome::fpl::Library;
 use prodrome::view::entries;
 
@@ -675,37 +676,24 @@ let genesis = store.init("shared")?;
 let at = Datetime::new(2026, 9, 8, 9, 0, 0, 0)?;
 let created = store.append(mk_created("plan-the-picnic", at, "ada", "plan the picnic", "")?)?;
 
-// A key object or a signature goes into the store as any received object:
-// its print, under its name.
-let put = |object: Envelope<Event>| -> Result<Hash, ProdromeError> {
-    let name = seal_hash(&object);
-    let print = canonical_envelope(&object).into_bytes();
-    store.receive(
-        [name.clone()].into(),
-        &|wanted| (*wanted == name).then(|| print.clone()),
-        Sender::Stranger,
-    )?;
-    Ok(name)
-};
-
 // A real program draws each seed from the system's source of random bits.
 // The seeds of this example are fixed. `root` is the key that a reader
 // trusts to register keys for `ada`; `laptop` is the key of one device.
 let root = Secret::new(&"1".repeat(64))?;
 let laptop = Secret::new(&"2".repeat(64))?;
-let added = put(Envelope::KeyAdded(KeyAdded {
+let added = store.put(Envelope::KeyAdded(KeyAdded {
     genesis: genesis.clone(),
     actor: Actor::new("ada")?,
     key: laptop.public(),
 }))?;
-put(Envelope::Signed(root.sign_whole(&*store.dag()?, &added)?))?;
+store.put(Envelope::Signed(root.sign_whole(&*store.dag()?, &added)?))?;
 
 // `ada` now has a key, and her earlier write has no signature.
 let unsigned = |findings: Vec<Finding>| {
     findings.iter().filter(|finding| matches!(finding, Finding::Unsigned { .. })).count()
 };
 assert_eq!(unsigned(store.verify()), 1);
-put(Envelope::Signed(laptop.sign_whole(&*store.dag()?, &created)?))?;
+store.put(Envelope::Signed(laptop.sign_whole(&*store.dag()?, &created)?))?;
 assert_eq!(unsigned(store.verify()), 0);
 
 // `lin` has no key and completes the todo. A reader that requires
