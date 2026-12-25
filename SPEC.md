@@ -1840,7 +1840,10 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    register supersedes nothing there, and a conflict is two or more writes
    to one register none of which descends from another (law 37). A write
    that descends from a conflict settles it, and nothing else does: a merge
-   settles nothing.
+   settles nothing. The content register of a todo that no record
+   writes is the one register that conflicts on its values and not on its
+   writes: it is in conflict where its `Created` events state two or more
+   texts (law 279).
    Ancestry is indexed within each `(genesis, todo)` for changes, whose deps
    never leave a todo, and over every legacy object for legacy objects, so
    only a mixed store pays for both. `conflicts_of` names each register whose

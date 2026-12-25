@@ -778,6 +778,47 @@ fn written(events: &[Event], policy: &Untrusted) -> BTreeSet<(Kind, TodoId)> {
         .collect()
 }
 
+/// The last short text that `events` state for each todo, where the writer
+/// of one branch seals each over the one before it.
+fn short_texts(events: &[Event]) -> BTreeMap<TodoId, &str> {
+    events
+        .iter()
+        .filter_map(|event| match event {
+            TodoEvent::Created(e) if !e.text.is_empty() => Some((e.todo.clone(), e.text.as_str())),
+            TodoEvent::Created(_)
+            | TodoEvent::Authored(_)
+            | TodoEvent::Completed(_)
+            | TodoEvent::Cancelled(_)
+            | TodoEvent::Reopened(_)
+            | TodoEvent::Tended(_)
+            | TodoEvent::SpecRevised(_)
+            | TodoEvent::EffectsRevised(_)
+            | TodoEvent::EntryRevised(_) => None,
+        })
+        .collect()
+}
+
+/// The content registers that law 279 puts in conflict: no record writes
+/// them, and the two branches state different short texts.
+fn texts_apart(
+    shared: &[Event],
+    mine: &[Event],
+    theirs: &[Event],
+    policy: &Untrusted,
+) -> BTreeSet<(Kind, TodoId)> {
+    let records: BTreeSet<(Kind, TodoId)> = [shared, mine, theirs]
+        .into_iter()
+        .flat_map(|events| written(events, policy))
+        .collect();
+    let their_texts = short_texts(theirs);
+    short_texts(mine)
+        .into_iter()
+        .filter(|(todo, text)| their_texts.get(todo).is_some_and(|other| other != text))
+        .map(|(todo, _)| (Kind::Content, todo))
+        .filter(|register| !records.contains(register))
+        .collect()
+}
+
 /// The registers of `nodes` with more than one live write.
 fn conflicted(nodes: &[Chain], policy: &Untrusted) -> BTreeSet<(Kind, TodoId)> {
     fold(nodes)
@@ -887,7 +928,9 @@ proptest! {
     #![proptest_config(crate::common::cases::cases(24))]
 
     /// Law 6, §6.6 — CONFLICTS ARE EXACTLY THE REGISTERS BOTH BRANCHES WROTE (the
-    /// shared prefix's writes are ancestors of both and never conflict); A
+    /// shared prefix's writes are ancestors of both and never conflict), and,
+    /// where no record writes the content of a todo, the content registers
+    /// that the branches give two short texts (law 279); A
     /// MERGE SETTLES NOTHING, because it carries no write; and a write that
     /// DESCENDS FROM BOTH settles every register it writes. An entry's
     /// register is one of the registers.
@@ -902,12 +945,14 @@ proptest! {
         let policy = roster();
         let mine = branch_with_entries(&mine, &mine_entries, "mine");
         let theirs = branch_with_entries(&theirs, &their_entries, "theirs");
-        let (_guard, store) = diverged(&realise(&shared, 0), &mine, &theirs);
+        let shared = realise(&shared, 0);
+        let (_guard, store) = diverged(&shared, &mine, &theirs);
 
-        let expected: BTreeSet<(Kind, TodoId)> = written(&mine, &policy)
+        let mut expected: BTreeSet<(Kind, TodoId)> = written(&mine, &policy)
             .intersection(&written(&theirs, &policy))
             .cloned()
             .collect();
+        expected.extend(texts_apart(&shared, &mine, &theirs, &policy));
         prop_assert_eq!(conflicted(&nodes_from(&store), &policy), expected.clone());
 
         if store.tips().expect("the tips derive").len() > 1 {
