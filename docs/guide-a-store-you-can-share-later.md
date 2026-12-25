@@ -271,8 +271,9 @@ let waits = mk_ref_in(shared_genesis.to_hex(), "plan-the-picnic".to_owned())?;
 private.append(mk_spec_revised("buy-the-bread", at, "ada", waits, "")?)?;
 
 // The owner reads the two stores together in a replica in memory. The
-// files of the two stores do not change.
-let both = MemoryStore::<Event>::default();
+// files of the two stores do not change. A replica takes one history. To
+// hold several, it names the genesis of one of them.
+let both = MemoryStore::<Event>::default().in_genesis(shared_genesis);
 sync(&shared, &both, Sender::Stranger)?;
 sync(&private, &both, Sender::Stranger)?;
 

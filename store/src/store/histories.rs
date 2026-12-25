@@ -91,8 +91,11 @@ impl Histories {
                     .collect();
                 for (verified, _) in arriving {
                     let (name, object) = (*verified.name(), verified.object());
+                    if !parents_of(object).is_empty() {
+                        continue;
+                    }
                     let key = dag.prodrome(&name, object);
-                    if !parents_of(object).is_empty() || held.iter().any(|(one, _)| *one == key) {
+                    if held.iter().any(|(one, _)| *one == key) {
                         continue;
                     }
                     if let Some((_, first)) = held.first() {

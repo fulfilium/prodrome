@@ -2254,7 +2254,7 @@ mod tests {
     }
 
     /// THERE ARE NO ORPHANS. An object nothing names is not unreachable, it is
-    /// a TIP: here a second genesis, what adopting an unrelated replica makes.
+    /// a TIP: here a second legacy root, which is of the same prodrome.
     /// It is folded like any other, and the next append joins it.
     #[test]
     fn an_object_nothing_names_is_a_tip() {
