@@ -1147,6 +1147,55 @@ A program that writes a genesis, a key or a signature with a call of
 place. `receive` does not change. A program that implements `Replica` needs no
 change, because the trait provides `put`.
 
+## 26. A todo event is a header and a kind
+
+**What changed.** `TodoEvent` was a sum of nine kinds, and each kind repeated
+the todo, the instant and the actor. It is now a struct with two fields. The
+field `header` is a `Header`, which holds `todo`, `at` and `actor`. The field
+`kind` is an `EventKind`, the sum of the nine kinds, and each kind holds only
+its own fields. No stored byte changes, and no JSON changes.
+
+**What an old store reads as.** Each store reads as it did. A print that was
+refused is refused with the same words.
+
+**Move the store.** No move is needed.
+
+**What a program changes.** A program that matches on the event matches on its
+kind, and it reads the todo, the instant and the actor from the header:
+
+```diff
+-use prodrome::event::TodoEvent;
++use prodrome::event::{EventKind, TodoEvent};
+
+ fn line(event: &TodoEvent<Todo>) -> String {
+-    let todo = event.todo();
+-    match event {
+-        TodoEvent::Created(e) => format!("{todo}: {} by {}", e.text, e.actor),
+-        TodoEvent::Completed(e) => format!("{todo}: done at {}", iso(e.at)),
++    let (todo, at, actor) = (&event.header.todo, event.header.at, &event.header.actor);
++    match &event.kind {
++        EventKind::Created { text, .. } => format!("{todo}: {text} by {actor}"),
++        EventKind::Completed { .. } => format!("{todo}: done at {}", iso(at)),
+         // the other kinds
+     }
+ }
+```
+
+The other changes follow from this one:
+
+- The structs `Lifecycle`, `Created`, `SpecRevised` and `EffectsRevised` are
+  deleted. Their own fields are the fields of the variants of `EventKind`.
+- The methods `todo()`, `at()` and `actor()` of `TodoEvent` are deleted. A
+  function that is generic over a schema calls `key()`, `at()` and `actor()`
+  of the trait `Schema`, as before.
+- `kind_name()` is a method of `EventKind`.
+- `EntryRevised` holds only the entry, its state and the note, and
+  `mk_entry_revised` answers the whole event.
+- `EventKind::Authored` and `Write::Content` hold the payload. The struct
+  `Authored`, which `fold::content` answers, holds a `header` and the
+  `payload`. `Registers::records` answers pairs of a header and a payload,
+  and `json_record` of `prodrome-wire` takes the two as its arguments.
+
 ## What did not break
 
 - Each verb of v0.12.0 and of v0.13.0 takes the same arguments. For a store

@@ -15,7 +15,10 @@ the crates `prodrome-term`, `prodrome-fpl` and `prodrome-todo`. Section 13
 records the stage after that, which made the crate `prodrome-reading` and
 left `prodrome-core` as a facade, and says what remains of the issue.
 Section 14 reviews every public item of the crates and completes the
-issue. For what is implemented, see `SPEC.md` and `CHANGELOG.md`.
+issue. Sections 9 and 11 name the records `Lifecycle`, `Created` and
+`SpecRevised` of the todo schema. A later pull request deleted these
+records and wrote their fields in
+`prodrome_todo::event::{Header, EventKind}`. For what is implemented, see `SPEC.md` and `CHANGELOG.md`.
 
 Terms used below:
 
@@ -2160,7 +2163,6 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | `event` | `hashes_value` | cross-crate only | prodrome-nest | Another crate of the library calls it; no outside program should. |
 | `event` | `hashes` | cross-crate only | prodrome-nest | Another crate of the library calls it; no outside program should. |
 | `event` | `event_id` | keep | core tests | A stored format or a name (SPEC §3, §4). |
-| `event/lifecycle` | `Lifecycle` | keep | prodrome-todo | A record of the todo's lifecycle events (SPEC §4). |
 | `fold/climb` | `Climb` (+8: 4 L, 4 T) | keep | core tests, prodrome-declared, wasm tests | The register algebra (SPEC §6): the author of a schema of one's own calls it. Its members complete the type. |
 | `fold/frontier` | `Frontier` (+6) | keep | examples | Named by a program of this repository. |
 | `fold/order` | `Discrete` (+1) | keep | examples | Named by a program of this repository. |
@@ -2449,8 +2451,7 @@ macro `newtype_str!` crosses to `prodrome-todo`.
 | Module | Items | Decision | Who names them outside the crate | Reason |
 |---|---|---|---|---|
 | `event` | `Authored` (+5), `TodoEvent` (+12), `mk_created`, `mk_completed`, `mk_cancelled`, `mk_reopened`, `mk_tended`, `mk_spec_revised` | keep | cli, examples, github program, wasm, wasm exports | Named by a program of this repository. |
-| `event` | `Created` | keep | none | The record of a `Created` event, a variant of `TodoEvent` (SPEC §4). |
-| `event` | `SpecRevised` | keep | none | The record of a `SpecRevised` event, a variant of `TodoEvent` (SPEC §4). |
+| `event` | `Header`, `EventKind` | keep | cli, github program, prodrome-wire | The two fields of `TodoEvent`: what every event has, and the sum of the kinds (SPEC §4). |
 | `event` | `mk_record` | keep | none; kept for the second todo program: builds a record event | The constructor of an `Authored` event, beside the other `mk_*` of the todo schema. |
 | `payload` | `Payload` | keep | wasm exports | Named by a program of this repository. |
 | `payload` | `RECORD_PREFIX` | keep | none; kept for the author of another payload: pins the record's first fields | The fields that every record kind starts with; the author of a payload checks a signature against it. |

@@ -472,7 +472,7 @@ gets the benefit only for new objects.
 | Row | Effect |
 |---|---|
 | `lazy-content-by-hash` | Stage 1 answers its need for the last page. The row stays open for stage 2, with the condition of section 6. |
-| `event-header-body-split` | No design closes it or needs it. The row is a change of the code of `TodoEvent`, and the stored bytes stay the same. B does not build on it, because B is a value in an event. |
+| `event-header-body-split` | No design closes it or needs it. The row is a change of the code of `TodoEvent`, which is made, and the stored bytes stay the same. B does not build on it, because B is a value in an event. |
 | `quiet-pull-from-heads-record` | No effect. The row is about a pull that has nothing to send, and this note is about a first pull. |
 | `ancestry-beyond-bitsets` | No effect. Ancestry is part of the shape, so its memory is the same with every shape held. While only some entities are held, C holds fewer of the sets. |
 
