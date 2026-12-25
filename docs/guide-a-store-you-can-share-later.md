@@ -778,7 +778,9 @@ these places:
   `adopt_objects`, `sync` and `Replica::receive` take objects in. Each
   checks first that every object has a print that the schema reads, that the
   print hashes to its name, and that its parents are in the store or arrive
-  with it. If one object fails, the store takes none. These calls do not check
+  with it. If one object fails, the store takes none. But `sync` starts from what
+  the other store can read, so it leaves out an object that the schema refuses,
+  and what rests on it, without an error. These calls do not check
   the deps and the dates of a change, as `verify` does. `EventStore::admit`
   checks these also.
   Use it for the objects of a program that you do not control, because a store
@@ -870,6 +872,8 @@ the library uses no clock.
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
+- A program that has nothing yet opens its store on an empty directory, without
+  `init`. The genesis arrives in the first letter.
 - For a store on disk, give `&*store.dag()?` and `|name| store.kept(name)` to
   `begin` and `answer`. Take the prints of a letter with `EventStore::admit`,
   one at a time and in their order, as `Unit::One(name)`. The name of a print is
@@ -884,8 +888,9 @@ Your application decides when a letter goes:
   answers a letter that begins, one time. It gives no answer twice in one
   exchange, so two programs that each refuse an object of the other do not answer
   each other for ever.
-- The writer of a letter cannot know that it arrived. When your clock says that
-  a letter was lost, ask `owes`, and send what `begin` gives if it is true. The
+- The writer of a letter cannot know that it arrived. So `owes` can be true for
+  the writer of the last letter, although both hold the same. When your clock
+  says that a letter was lost, ask `owes`, and send what `begin` gives if it is true. The
   other program answers a letter that begins, also with an answer that it sent
   before. So a lost letter needs no new connection.
 

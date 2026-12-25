@@ -147,8 +147,10 @@ The crate has two ready-made policies:
 - `Proven` lets an event bind only when a signature proves who wrote it.
 
 If you need a different rule about who may write what, implement the `Policy`
-trait. A policy never refuses an event. To refuse one, write a rule in your
-schema, as [An event of your own](#an-event-of-your-own-signed) describes.
+trait. A policy never refuses an event: it can only turn it into a claim. To
+refuse an event for what it says, write a rule in your schema, as [An event of
+your own](#an-event-of-your-own-signed) describes. That rule does not see who
+wrote the event.
 
 ### 5. Records, payloads and schemas
 
@@ -224,9 +226,10 @@ enum Words {
 type Said = Event<Words>; // a `Words`, with its board, time and actor
 
 // 2. The register: one that keeps each whole event, so that two lines written
-// apart both stay.
+// apart both stay. Every kind of event writes this one register, and a later
+// event of any kind replaces an earlier one.
 impl Body for Words {
-    type Key = String;
+    type Key = String; // or a `u32`, a `u64` or a `usize`
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Said>>;
     // Why the schema refuses an event. This one refuses none.
@@ -284,6 +287,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     write(&second, "ada", &bo, "lunch is off")?;
 
     // 8. Join: each copy takes what it lacks, so that both hold the same set.
+    // (`Stranger`: take only bytes that hash to their name.)
     sync(&second, &first, Sender::Stranger)?;
     sync(&first, &second, Sender::Stranger)?;
 
@@ -291,7 +295,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for copy in [&first, &second] {
         let held = copy.held()?;
         let policy = Proven::new(Everything, [root.public()], &held.dag);
-        // One board's writes. (`held.folded.entities()` lists every board.)
+        // One board's history: every write, claims included, each one after the
+        // writes that it rests on. (`held.folded.entities()` lists every board.)
         let stream = held.folded.stream(&Some(genesis), &"lobby".to_owned());
         // `None` reads every write; a time reads the board as it was then.
         let board = fold::read(stream, None, &policy);
@@ -314,9 +319,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 A line that a person writes after they saw another one replaces it. Lines
 that are written apart stay side by side, as the lines of `ada` and `bo` do
 here. Two or more lines are a conflict, and a later line by a person who saw
-them all replaces them. The forged line is still in the store, because a store never drops an
-object. The policy makes it a claim: a reading does not count it. Put
-`Everything` in place of `Proven::new(...)`, and the forged line counts: it
+them all replaces them. The forged line is still in the store, because a store
+never drops an object. The policy makes it a claim: a reading does not count it.
+Put `Everything` in place of `Proven::new(...)`, and the forged line counts: it
 replaces the line that `bo` wrote before it.
 
 `append` and the signature are two writes. Until a copy holds the signature,
@@ -326,10 +331,20 @@ a line as text.
 To refuse an event, write the function `admits(key, body)` in your `Body`, and
 name the type of its error as `Refusal`. Build each event with `Event::new`,
 which answers that error; `Event::of` is only for a schema that refuses
-nothing. `admits` does not see the actor or the time. A store calls it again
-for each event that it takes from another copy. If `admits` refuses one of
-them, `sync` answers an error and takes nothing. The documentation of the
-module `schema::headed` has a schema with two kinds of event and an `admits`.
+nothing. `admits` does not see the actor or the time. The documentation of the
+module `schema::headed` has a schema with an `admits`.
+
+A store asks `admits` again about each event that it receives, because another
+program can write without your rule. `sync` leaves out an event that `admits`
+refuses, and every write that rests on it. It takes the others and answers no
+error. `verify` of the store that holds the refused event lists it. A store
+with nothing wrong gives an empty list. To learn the reason on receipt, take
+the object with `EventStore::admit`. It answers `Admission::Refused`, and
+`Why::Unread` in it holds the text of your `Refusal`.
+
+To give each kind of event a register of its own, make `Register` an enum, and
+make `Registers` a struct with one `Frontier` for each register. The
+documentation of the trait `fold::Product` shows such a struct.
 
 To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
 
@@ -337,11 +352,13 @@ To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
   directory.
 - `init("board")` writes the genesis. Call it one time, for the first copy.
 - To make a second copy, open a store on an empty directory, and `sync` the
-  first into it. Do not call `init` there. The `clone` of an `EventStore` is
-  not a second copy: it writes into the same directory.
+  first into it. Do not call `init` there, because the genesis arrives with the
+  other objects. The `clone` of an `EventStore` is not a second copy: it writes
+  into the same directory.
 
-Section 12 describes the files. For two programs that send each other letters,
-read [Exchange a store with another program](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
+Section 12 describes the files. `sync` needs both stores in one program. Two
+programs send each other letters, with `exchange::Peer`: read
+[Exchange a store with another program](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
 
 ### 10. Your program: a payload and a policy
 
