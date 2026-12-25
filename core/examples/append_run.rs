@@ -29,7 +29,7 @@ mod review;
 use std::fs;
 use std::time::{Duration, Instant};
 
-use prodrome::event::{canonical_envelope, seal_hash, Actor, Envelope};
+use prodrome::event::{Actor, Envelope};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
@@ -90,12 +90,8 @@ impl Measured for Review {
 fn begun<E: Measured>() -> MemoryStore<E> {
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis("append-run", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::<E>::default();
-    store
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 

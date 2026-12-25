@@ -18,7 +18,7 @@ use crate::common;
 
 use std::collections::BTreeSet;
 
-use prodrome::event::{canonical_envelope, mk_completed, seal_hash, Envelope, Hash, TodoEvent};
+use prodrome::event::{mk_completed, Envelope, Hash, TodoEvent};
 use prodrome::fold::{self as folds, Kind, Product};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
@@ -39,17 +39,9 @@ type Event = TodoEvent<Todo>;
 fn two_replicas<E: Schema<Vocabulary: Default>>() -> [MemoryStore<E>; 2] {
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis("causal", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let begun = || {
         let memory = MemoryStore::default();
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [begun(), begun()]

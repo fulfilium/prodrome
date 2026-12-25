@@ -129,9 +129,7 @@ use prodrome::dag::{Absent, Dag, Excluded, Finding, Unread};
 pub use prodrome::declared::Declared;
 use prodrome::declared::{Datum, Declaration, Slot};
 use prodrome::definitions::{Definitions, DefinitionsVocabulary};
-use prodrome::event::{
-    canonical_envelope, parents_of, parse_event, seal_hash, Envelope, Hash, TodoEvent,
-};
+use prodrome::event::{canonical_envelope, parents_of, parse_event, Envelope, Hash, TodoEvent};
 use prodrome::fold::sole::Only;
 use prodrome::fold::{prodrome_of, Kind, Product};
 use prodrome::fpl::{datetime_of, instant_of, iso, print_body, print_term, Instant};
@@ -1087,16 +1085,8 @@ pub fn sign<E: Schema>(
             .sign_whole(read.dag, &object)
             .map_err(|e| format!("object: {e}"))?,
     );
-    let (name, print) = (seal_hash(&signed), canonical_envelope(&signed).into_bytes());
     write(replica, None, |store| {
-        store
-            .receive(
-                [name].into(),
-                &|wanted| (*wanted == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .map_err(|e| e.to_string())?;
-        Ok(name)
+        store.put(signed).map_err(|e| e.to_string())
     })
 }
 

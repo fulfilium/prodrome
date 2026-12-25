@@ -28,15 +28,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use prodrome::event::{
-    canonical_envelope, mk_created, seal_hash, Actor, Envelope, Hash, TodoEvent,
-};
+use prodrome::event::{mk_created, Actor, Envelope, Hash, TodoEvent};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::policy::{Policy, Untrusted};
 use prodrome::reference::Todo;
 use prodrome::schema::Schema;
-use prodrome::store::Sender;
 use prodrome::store::{EventStore, MemoryStore, Replica};
 
 use letter::{Id, Letter, Part, Says};
@@ -80,11 +77,7 @@ fn write<E: Schema<Vocabulary: Default>>(root: &Path, events: Vec<E>) {
     let memory = MemoryStore::<E>::default();
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis("cost", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
-    memory
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
+    memory.put(genesis).expect("begins");
     for event in events {
         memory.append(event).expect("appends");
     }

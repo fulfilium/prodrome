@@ -6,7 +6,7 @@
 //! other vector.
 
 use prodrome::composed::{self, Composed};
-use prodrome::event::{canonical, mk_spec_revised, parse_event, seal_hash, Envelope, Hash};
+use prodrome::event::{canonical, mk_spec_revised, parse_event, Envelope, Hash};
 use prodrome::fold;
 use prodrome::fpl::{self, instant_of, Closed, Env, Links, Node, Prodrome};
 use prodrome::genesis::mk_genesis;
@@ -16,7 +16,7 @@ use prodrome::registers;
 use prodrome::schema::both::Both;
 use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
-use prodrome::store::{MemoryStore, Replica, Sender};
+use prodrome::store::{MemoryStore, Replica};
 use prodrome::view;
 
 use crate::common;
@@ -29,16 +29,8 @@ type Kept = Composed<Todo>;
 fn store(label: &str) -> (Hash, MemoryStore<Kept>) {
     let genesis: Envelope<Kept> =
         Envelope::Genesis(mk_genesis(label, &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = prodrome::event::canonical_envelope(&genesis).into_bytes();
     let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"));
-    memory
-        .receive(
-            [name].into(),
-            &|held| (*held == name).then(|| print.clone()),
-            Sender::Stranger,
-        )
-        .expect("receives its genesis");
+    let name = memory.put(genesis).expect("receives its genesis");
     (name, memory)
 }
 

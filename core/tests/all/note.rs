@@ -9,9 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use prodrome::event::{
-    canonical, canonical_envelope, parse_event, seal_hash, Actor, Envelope, Hash,
-};
+use prodrome::event::{canonical, parse_event, Actor, Envelope, Hash};
 use prodrome::fold::sole::Only;
 use prodrome::fold::{read, Product};
 use prodrome::genesis::mk_genesis;
@@ -85,17 +83,9 @@ fn the_parse_refuses_what_the_schema_does_not_name() {
 fn two_replicas() -> [MemoryStore<Note>; 2] {
     let genesis: Envelope<Note> =
         Envelope::Genesis(mk_genesis("notes", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let begun = || {
         let memory = MemoryStore::default();
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [begun(), begun()]
@@ -157,7 +147,7 @@ fn a_view_supersedes_no_title() {
 /// a field, or a changed order of the fields, fails this test.
 #[test]
 fn the_note_schema_pins_its_stored_names() {
-    use prodrome::schema::headed::Body;
+    use prodrome::schema::headed::Stored;
     prodrome::literal::codec::assert_pinned(
         Entry::EVENTS,
         "

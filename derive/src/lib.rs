@@ -45,8 +45,8 @@ use syn::{parse_macro_input, DeriveInput};
 ///   sum, and the body of events of `schema::headed` whose key is stored as
 ///   `name`. Each constructor's fields are `name`, `at` and `actor`, then the
 ///   variant's fields. The derive also writes
-///   `prodrome::schema::headed::Stored`, which gives the host's `Body` impl
-///   its `EVENTS`, `fields` and `parse`. See "A body of an event".
+///   `prodrome::schema::headed::Stored`, the stored form that the host's
+///   `Body` impl requires. See "A body of an event".
 /// - **A newtype**, a struct with one unnamed field, prints and reads as
 ///   its field.
 /// - **A record with a sum**, a struct with named fields of which one is
@@ -400,18 +400,18 @@ use syn::{parse_macro_input, DeriveInput};
 ///
 /// An enum with `#[literal(key = "name")]` is the body of an event of
 /// `schema::headed`: an `Event<Said>` prints as `Constructor(name, at, actor,
-/// <variant's fields>)`. The derive writes `Sum` and `Stored`. The host
-/// writes `Body`, which also holds the key's type, the registers, `writes`,
-/// `asks` and `admits`, and gives `EVENTS`, `fields` and `parse` to
-/// `Stored`. The key is one field whose type is a `Literal`.
+/// <variant's fields>)`. The derive writes `Sum` and `Stored`, which hold how
+/// the event prints and reads. The host writes `Body`: the key's type, the
+/// registers, `writes`, `asks` and `admits`. The key is one field whose type
+/// is a `Literal`.
 ///
 /// ```
 /// use std::convert::Infallible;
 ///
 /// use prodrome::event::Actor;
 /// use prodrome::fold::sole::{One, Only, Whole};
-/// use prodrome::literal::codec::{Constructor, Fields, Literal};
-/// use prodrome::literal::{print_literal, Datetime, ProdromeError, Value};
+/// use prodrome::literal::codec::Literal;
+/// use prodrome::literal::{print_literal, Datetime};
 /// use prodrome::schema::headed::{Body, Event, Stored};
 /// use prodrome::schema::Schema;
 ///
@@ -429,19 +429,8 @@ use syn::{parse_macro_input, DeriveInput};
 ///     type Registers<'a> = One<'a, Whole<Event<Said>>>;
 ///     type Refusal = Infallible;
 ///
-///     const NAME: &'static str = "Said";
-///     const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
-///
 ///     fn writes(&self) -> impl Iterator<Item = Only> {
 ///         Some(Only).into_iter()
-///     }
-///
-///     fn fields(&self) -> (Constructor, Vec<Value>) {
-///         self.headed_arm()
-///     }
-///
-///     fn parse(fields: &mut Fields) -> Result<Event<Self>, ProdromeError> {
-///         <Self as Stored>::parse_event(fields)
 ///     }
 /// }
 ///
@@ -453,7 +442,7 @@ use syn::{parse_macro_input, DeriveInput};
 ///     "Titled(note='n1', at=datetime(2026, 10, 1, 12, 0, 0), actor='ada', title='tea')"
 /// );
 /// assert_eq!(
-///     Said::HEADED,
+///     Said::EVENTS,
 ///     &[
 ///         ("Titled", &["note", "at", "actor", "title"][..]),
 ///         ("Viewed", &["note", "at", "actor"][..]),

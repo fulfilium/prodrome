@@ -5,15 +5,13 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use prodrome::event::{
-    canonical_envelope, mk_spec_revised, parse_envelope, seal_hash, Envelope, TodoEvent,
-};
+use prodrome::event::{mk_spec_revised, parse_envelope, Envelope, TodoEvent};
 use prodrome::fpl::{self, mk_flat, mk_offset};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::{Datetime, MAX_DEPTH};
 use prodrome::policy::Everything;
 use prodrome::reference::Todo;
-use prodrome::store::{EventStore, MemoryStore, Replica, Sender};
+use prodrome::store::{EventStore, MemoryStore, Replica};
 use prodrome::term::Term;
 use prodrome::todo::TodoVocabulary;
 
@@ -72,15 +70,8 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 fn a_store_writes_only_an_object_that_a_reader_parses() {
     let genesis: Envelope<Event> =
         Envelope::Genesis(mk_genesis("deep", &"0".repeat(32)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
     let memory = MemoryStore::<Event>::default();
-    memory
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("receives its genesis");
+    memory.put(genesis).expect("receives its genesis");
     writes_only_what_it_reads(&memory);
     let root = std::env::temp_dir().join(format!(
         "prodrome-readable-{}-{}",

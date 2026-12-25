@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::dag::{Finding, Unmet};
 use prodrome::declared::{Declaration, Declared, Law};
-use prodrome::event::{canonical_envelope, parse_event, seal_hash, Envelope, Hash};
+use prodrome::event::{parse_event, seal_hash, Envelope, Hash};
 use prodrome::fpl::print_term;
 use prodrome::genesis::mk_genesis;
 use prodrome::policy::Everything;
@@ -81,19 +81,12 @@ fn genesis() -> Envelope<Declared> {
 /// Two replicas in memory that hold one genesis.
 fn begun(schema: &Declaration) -> [MemoryStore<Declared>; 2] {
     let genesis = genesis();
-    let print = canonical_envelope(&genesis).into_bytes();
     let replicas = [
         MemoryStore::at(schema.clone()),
         MemoryStore::at(schema.clone()),
     ];
     for replica in &replicas {
-        replica
-            .receive(
-                [seal_hash(&genesis)].into(),
-                &|_| Some(print.clone()),
-                Sender::Stranger,
-            )
-            .expect("begins");
+        replica.put(genesis.clone()).expect("begins");
     }
     replicas
 }

@@ -6,8 +6,7 @@
 //! and `Absent`, so the writes link.
 
 use prodrome::event::{
-    canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_reopened, mk_tended, seal_hash,
-    Envelope, TodoEvent, TodoId,
+    mk_cancelled, mk_completed, mk_created, mk_reopened, mk_tended, Envelope, TodoEvent, TodoId,
 };
 use prodrome::fold::read;
 use prodrome::fpl::{instant_of, Candidates, Outcome};
@@ -152,15 +151,8 @@ fn begun(of: &MemoryStore<Event>) -> MemoryStore<Event> {
 fn first() -> MemoryStore<Event> {
     let genesis: Envelope<Event> =
         Envelope::Genesis(mk_genesis("case", &"cd".repeat(16)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::default();
-    store
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 

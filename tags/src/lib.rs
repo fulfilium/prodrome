@@ -27,7 +27,7 @@
 //!     const TAG: &'static str = "label";
 //! }
 //!
-//! let _ = <membership::Membership<Labels> as prodrome_data::schema::headed::Body>::EVENTS;
+//! let _ = <membership::Membership<Labels> as prodrome_data::schema::headed::Stored>::EVENTS;
 //! ```
 
 #![warn(clippy::pedantic)]

@@ -924,20 +924,8 @@ impl Body for Memory {
     type Registers<'a> = One<'a, Whole<Notebook>>;
     type Refusal = Infallible;
 
-    const NAME: &'static str = "Memory";
-
-    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
-
     fn writes(&self) -> impl Iterator<Item = Only> {
         Some(Only).into_iter()
-    }
-
-    fn fields(&self) -> (Constructor, Vec<Value>) {
-        self.headed_arm()
-    }
-
-    fn parse(fields: &mut Fields) -> Result<Notebook, ProdromeError> {
-        <Self as Stored>::parse_event(fields)
     }
 }
 
@@ -1065,7 +1053,7 @@ fn every_derived_constructor_prints_and_reads_back() {
         Literal::to_value,
         Memory::from_value,
     );
-    every_constructor_reads_back(Memory::HEADED, &each_event(), Schema::to_value, |value| {
+    every_constructor_reads_back(Memory::EVENTS, &each_event(), Schema::to_value, |value| {
         Notebook::from_value(&Constructors::default(), value)
     });
     every_constructor_reads_back(
@@ -1120,14 +1108,13 @@ fn a_held_sum_gives_its_constructors_to_the_sum() {
         ",
     );
     assert_pinned(
-        Memory::HEADED,
+        Memory::EVENTS,
         "
         Remembered(note, at, actor, text, because)
         Gone(note, at, actor, why)
         Consolidated(note, at, actor, into)
         ",
     );
-    assert_eq!(Memory::KEY, "note");
 }
 
 /// Lines written by hand. The derive's print is checked against bytes that
@@ -1174,7 +1161,7 @@ fn a_body_prints_as_the_record_with_a_sum_of_its_head() {
         #[literal(sum)]
         memory: Memory,
     }
-    assert_eq!(Head::CONSTRUCTORS, Memory::HEADED);
+    assert_eq!(Head::CONSTRUCTORS, Memory::EVENTS);
     for memory in each_memory() {
         let head = Head {
             note: "n1".to_owned(),

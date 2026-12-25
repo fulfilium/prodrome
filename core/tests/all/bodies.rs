@@ -11,7 +11,7 @@ use prodrome::literal::codec::{Constructor, Fields};
 use prodrome::literal::{Datetime, ProdromeError, Value};
 use prodrome::policy::Everything;
 use prodrome::registers::{fold, Stamp};
-use prodrome::schema::headed::{Body, Event};
+use prodrome::schema::headed::{Body, Event, Stored};
 use prodrome::schema::Schema;
 use proptest::prelude::*;
 
@@ -42,23 +42,10 @@ impl Order for Flag {
 
 type FlagEvent = Event<Flag>;
 
-impl Body for Flag {
-    type Key = String;
-    type Register = Only;
-    type Registers<'a> = One<'a, Bodies<Flag>>;
-    type Refusal = std::convert::Infallible;
-
+impl Stored for Flag {
     const NAME: &'static str = "Flag";
 
     const EVENTS: &'static [Constructor] = &[SET_OFF, SET_ON, VIEWED];
-
-    fn writes(&self) -> impl Iterator<Item = Only> {
-        match self {
-            Flag::Off | Flag::On => Some(Only),
-            Flag::Viewed => None,
-        }
-        .into_iter()
-    }
 
     fn fields(&self) -> (Constructor, Vec<Value>) {
         let constructor = match self {
@@ -69,19 +56,29 @@ impl Body for Flag {
         (constructor, Vec::new())
     }
 
-    fn parse(fields: &mut Fields) -> Result<FlagEvent, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
         let flag = match fields.name() {
             "SetOff" => Flag::Off,
             "SetOn" => Flag::On,
             "Viewed" => Flag::Viewed,
             other => return Err(prodrome::literal::codec::no_arm(Self::NAME, other)),
         };
-        Ok(Event::of(
-            fields.get("flag")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            flag,
-        ))
+        Ok((fields.get("flag")?, flag))
+    }
+}
+
+impl Body for Flag {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = One<'a, Bodies<Flag>>;
+    type Refusal = std::convert::Infallible;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        match self {
+            Flag::Off | Flag::On => Some(Only),
+            Flag::Viewed => None,
+        }
+        .into_iter()
     }
 }
 

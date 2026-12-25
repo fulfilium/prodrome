@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use prodrome::dag::{Dag, Finding};
-use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
+use prodrome::event::{Envelope, Hash};
 use prodrome::fold::sole::{One, Only, Sole};
 use prodrome::fold::{maximal, read, Climb, Inflationary, Order, Product, RegisterType};
 use prodrome::genesis::mk_genesis;
@@ -24,7 +24,7 @@ use prodrome::literal::codec::Fields;
 use prodrome::literal::{Datetime, ProdromeError, Value};
 use prodrome::policy::{Everything, Policy, Standing, Untrusted};
 use prodrome::registers::{fold, Folded, Stamp};
-use prodrome::schema::headed::{Body, Event as HeadedEvent};
+use prodrome::schema::headed::{Body, Event as HeadedEvent, Stored};
 use prodrome::store::Sender;
 use prodrome::store::{sync, Held, MemoryStore, Replica};
 use proptest::prelude::*;
@@ -255,15 +255,8 @@ fn moved(by: Who, day_of: u32, state: State) -> Proposal {
 fn begun() -> MemoryStore<Proposal> {
     let genesis: Envelope<Proposal> =
         Envelope::Genesis(mk_genesis("proposals", &"ef".repeat(16)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::default();
-    store
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 
@@ -400,14 +393,7 @@ fn a_write_below_its_reading_is_taken_and_does_not_lower_it() {
     let change = Envelope::Change(
         prodrome::change::mk_change(genesis, vec![over], failed).expect("a change"),
     );
-    let print = canonical_envelope(&change).into_bytes();
-    let name = seal_hash(&change);
-    assert_eq!(
-        store
-            .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-            .expect("the receipt takes a valid object"),
-        vec![name]
-    );
+    let name = store.put(change).expect("the receipt takes a valid object");
     let held = store.held().expect("reads");
     let objects: Objects = held
         .dag
@@ -460,19 +446,10 @@ impl Sole for Rises {
     type Held<'a> = Climb<'a, Level>;
 }
 
-impl Body for Height {
-    type Key = String;
-    type Register = Only;
-    type Registers<'a> = One<'a, Rises>;
-    type Refusal = std::convert::Infallible;
-
+impl Stored for Height {
     const NAME: &'static str = "Height";
 
     const EVENTS: &'static [prodrome::literal::codec::Constructor] = &[RAISED];
-
-    fn writes(&self) -> impl Iterator<Item = Only> {
-        std::iter::once(Only)
-    }
 
     fn fields(&self) -> (prodrome::literal::codec::Constructor, Vec<Value>) {
         (
@@ -481,13 +458,19 @@ impl Body for Height {
         )
     }
 
-    fn parse(fields: &mut Fields) -> Result<Level, ProdromeError> {
-        Ok(HeadedEvent::of(
-            fields.get("level")?,
-            fields.get("at")?,
-            fields.get("actor")?,
-            Height(fields.get("height")?),
-        ))
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
+        Ok((fields.get("level")?, Height(fields.get("height")?)))
+    }
+}
+
+impl Body for Height {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = One<'a, Rises>;
+    type Refusal = std::convert::Infallible;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        std::iter::once(Only)
     }
 }
 

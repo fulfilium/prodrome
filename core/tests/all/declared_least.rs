@@ -3,7 +3,7 @@
 //! by two replicas.
 
 use prodrome::declared::{Datum, Declaration, Declared, Law};
-use prodrome::event::{canonical_envelope, parse_event, seal_hash, Envelope};
+use prodrome::event::{parse_event, Envelope};
 use prodrome::fold::{read, Product};
 use prodrome::fpl::print_term;
 use prodrome::genesis::mk_genesis;
@@ -115,15 +115,8 @@ fn reading(schema: &Declaration, store: &MemoryStore<Declared>) -> Vec<f64> {
 fn begun(schema: &Declaration) -> MemoryStore<Declared> {
     let genesis: Envelope<Declared> =
         Envelope::Genesis(mk_genesis("tallies", &"ab".repeat(16)).expect("a genesis"));
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::at(schema.clone());
-    store
-        .receive(
-            [seal_hash(&genesis)].into(),
-            &|_| Some(print.clone()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 

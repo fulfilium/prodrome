@@ -385,8 +385,13 @@ fn expand_headed(core: &Core, target: &Target, headed: &Headed) -> TokenStream {
 /// An enum that is the body of an event: the impls of a sum, and `Stored`,
 /// whose head is the key's field, `at` and `actor`.
 fn expand_body(core: &Core, target: &Target, body: &Body) -> TokenStream {
-    let Core { codec, headed, .. } = core;
+    let Core {
+        literal,
+        codec,
+        headed,
+    } = core;
     let ident = target.ident;
+    let name = ident.to_string();
     let key = &body.key;
     let (at, actor) = ("at".to_owned(), "actor".to_owned());
     let names = [key, &at, &actor];
@@ -399,8 +404,23 @@ fn expand_body(core: &Core, target: &Target, body: &Body) -> TokenStream {
         #checks
 
         impl #headed::Stored for #ident {
-            const KEY: &'static str = #key;
-            const HEADED: &'static [#codec::Constructor] = #table;
+            const NAME: &'static str = #name;
+            const EVENTS: &'static [#codec::Constructor] = #table;
+
+            fn fields(&self) -> (#codec::Constructor, ::std::vec::Vec<#literal::Value>) {
+                let (_, values) = #codec::Sum::arm(self);
+                (Self::EVENTS[#codec::Sum::position(self)], values)
+            }
+
+            fn parse(
+                fields: &mut #codec::Fields,
+            ) -> ::std::result::Result<
+                (<Self as #headed::Body>::Key, Self),
+                #literal::ProdromeError,
+            > {
+                let body = <Self as #codec::Sum>::from_arm(fields.call())?;
+                ::std::result::Result::Ok((fields.get(#key)?, body))
+            }
         }
     }
 }

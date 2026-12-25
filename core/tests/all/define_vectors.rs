@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use prodrome::composed::{self, Composed};
 use prodrome::definitions::Definitions;
-use prodrome::event::{canonical, canonical_envelope, parse_event, seal_hash, Actor, Envelope};
+use prodrome::event::{canonical, parse_event, Actor, Envelope};
 use prodrome::fold::sole::Only;
 use prodrome::fold::{read, Product};
 use prodrome::genesis::mk_genesis;
@@ -30,17 +30,9 @@ type Kept = Composed<Todo>;
 fn replicas() -> [MemoryStore<Kept>; 2] {
     let genesis: Envelope<Kept> =
         Envelope::Genesis(mk_genesis("define", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let one = || {
         let memory = MemoryStore::at(composed::vocabulary().expect("the schemas compose"));
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [one(), one()]

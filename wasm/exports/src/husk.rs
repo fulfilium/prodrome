@@ -9,10 +9,10 @@
 #[allow(dead_code)]
 pub(crate) mod letter;
 
-use prodrome::event::{canonical, canonical_envelope, seal_hash, Actor, Envelope};
+use prodrome::event::{canonical, canonical_envelope, Actor, Envelope};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
-use prodrome::store::{HuskObject, MemoryStore, Replica as _, Sender};
+use prodrome::store::{HuskObject, MemoryStore, Replica as _};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 
@@ -58,16 +58,9 @@ pub(crate) fn wrote(minute: u32, part: Part) -> Letter {
 fn a_replica_reads_a_keepers_husk_and_never_signs_it() {
     let genesis: Envelope<Letter> =
         Envelope::Genesis(mk_genesis("letters", &"0".repeat(32)).expect("a genesis"));
-    let genesis_name = seal_hash(&genesis);
     let genesis_print = canonical_envelope(&genesis);
     let store = MemoryStore::<Letter>::default();
-    store
-        .receive(
-            [genesis_name].into(),
-            &|_| Some(genesis_print.clone().into_bytes()),
-            Sender::Stranger,
-        )
-        .expect("begins");
+    let genesis_name = store.put(genesis).expect("begins");
     let sealed = Part::Boxed {
         key: "k0".to_owned(),
         sealed: "00ff".to_owned(),

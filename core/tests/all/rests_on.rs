@@ -42,23 +42,10 @@ fn begun() -> (MemoryStore<Event>, Hash) {
         let genesis: Envelope<Event> =
             Envelope::Genesis(mk_genesis("rests-on", &format!("{nonce:032x}")).expect("a genesis"));
         let name = seal_hash(&genesis);
-        let print = canonical_envelope(&genesis).into_bytes();
         let store = MemoryStore::default().in_genesis(name);
-        store
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        store.put(genesis.clone()).expect("receives its genesis");
         let probe = MemoryStore::default().in_genesis(name);
-        probe
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        probe.put(genesis).expect("receives its genesis");
         if probe.append(created("first")).expect("appends") < name {
             return (store, name);
         }

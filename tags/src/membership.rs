@@ -12,7 +12,7 @@ use prodrome_data::fold::{Order, Product as _};
 use prodrome_data::literal::codec::{no_arm, Constructor, Fields, Literal as _};
 use prodrome_data::literal::{Datetime, ProdromeError, Value};
 use prodrome_data::policy::Everything;
-use prodrome_data::schema::headed::{Body, Constructors, Event, KeyFields};
+use prodrome_data::schema::headed::{Body, Constructors, Event, KeyFields, Stored};
 use prodrome_data::schema::Schema as _;
 
 /// Whether a tag is on a target. `On` is above `Off`, so concurrent writes
@@ -144,19 +144,10 @@ impl<S> Order for Membership<S> {
     }
 }
 
-impl<S: Tagging> Body for Membership<S> {
-    type Key = Pair<S>;
-    type Register = Only;
-    type Registers<'a> = One<'a, Bodies<Self>>;
-    type Refusal = std::convert::Infallible;
-
+impl<S: Tagging> Stored for Membership<S> {
     const NAME: &'static str = "Membership";
 
     const EVENTS: &'static [Constructor] = &[Self::ADDED, Self::REMOVED];
-
-    fn writes(&self) -> impl Iterator<Item = Only> {
-        std::iter::once(Only)
-    }
 
     fn fields(&self) -> (Constructor, Vec<Value>) {
         match self.presence {
@@ -165,20 +156,29 @@ impl<S: Tagging> Body for Membership<S> {
         }
     }
 
-    fn parse(fields: &mut Fields) -> Result<MembershipEvent<S>, ProdromeError> {
+    fn parse(fields: &mut Fields) -> Result<(<Self as Body>::Key, Self), ProdromeError> {
         let presence = match fields.name() {
             "Added" => Presence::On,
             "Removed" => Presence::Off,
             other => return Err(no_arm(Self::NAME, other)),
         };
-        Ok(Event::of(
+        Ok((
             Pair {
                 target: fields.get(S::TARGET)?,
                 tag: fields.get(S::TAG)?,
             },
-            fields.get("at")?,
-            fields.get("actor")?,
             Membership::writing(presence),
         ))
+    }
+}
+
+impl<S: Tagging> Body for Membership<S> {
+    type Key = Pair<S>;
+    type Register = Only;
+    type Registers<'a> = One<'a, Bodies<Self>>;
+    type Refusal = std::convert::Infallible;
+
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        std::iter::once(Only)
     }
 }

@@ -12,7 +12,7 @@
 /// Builds the table of the constructors of `sums`, each with the fields of
 /// `head` in front of its own fields and the fields of `tail` behind them,
 /// when the program compiles. The value
-/// is a `&'static [Constructor]`, such as `Body::EVENTS`. `#[derive(Literal)]`
+/// is a `&'static [Constructor]`, such as `Stored::EVENTS`. `#[derive(Literal)]`
 /// uses this macro for the table of a record with a sum and of a body.
 ///
 /// Each of `sums` is a `&[Constructor]`, such as `Literal::CONSTRUCTORS` of a

@@ -19,11 +19,11 @@ mod inbox;
 use std::fs;
 use std::time::Instant;
 
-use prodrome::event::{canonical_envelope, seal_hash, Actor, Envelope};
+use prodrome::event::{Actor, Envelope};
 use prodrome::genesis::mk_genesis;
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
-use prodrome::store::{EventStore, MemoryStore, Replica, Sender};
+use prodrome::store::{EventStore, MemoryStore, Replica};
 
 use inbox::{prints_made, Id, Inbox, Says};
 
@@ -56,12 +56,8 @@ enum Kind {
 fn begun() -> MemoryStore<Inbox> {
     let genesis: Envelope<Inbox> =
         Envelope::Genesis(mk_genesis("twin-run", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let store = MemoryStore::<Inbox>::default();
-    store
-        .receive([name].into(), &|_| Some(print.clone()), Sender::Stranger)
-        .expect("begins");
+    store.put(genesis).expect("begins");
     store
 }
 

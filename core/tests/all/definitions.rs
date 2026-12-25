@@ -287,17 +287,9 @@ fn definitions(replica: &MemoryStore<Kept>) -> Folded {
 fn two_replicas() -> [MemoryStore<Kept>; 2] {
     let genesis: Envelope<Kept> =
         Envelope::Genesis(mk_genesis("definitions", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let begun = || {
         let memory = MemoryStore::at(kept());
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [begun(), begun()]
@@ -825,17 +817,9 @@ fn a_write() -> impl Strategy<Value = Write> {
 fn begun<E: Schema>(vocabulary: &E::Vocabulary) -> [MemoryStore<E>; 2] {
     let genesis: Envelope<E> =
         Envelope::Genesis(mk_genesis("definitions", &"0".repeat(32)).expect("a genesis"));
-    let name = seal_hash(&genesis);
-    let print = canonical_envelope(&genesis).into_bytes();
     let one = || {
         let memory = MemoryStore::at(vocabulary.clone());
-        memory
-            .receive(
-                [name].into(),
-                &|held| (*held == name).then(|| print.clone()),
-                Sender::Stranger,
-            )
-            .expect("receives its genesis");
+        memory.put(genesis.clone()).expect("receives its genesis");
         memory
     };
     [one(), one()]
