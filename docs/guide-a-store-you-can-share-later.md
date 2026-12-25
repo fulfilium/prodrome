@@ -776,25 +776,26 @@ these places:
   page refuse an address that does not hold that store
   ([`design-viewer-stores.md`](design-viewer-stores.md), section 1).
 - **Prints that arrive by another way.** In Rust, `EventStore::adopt`,
-  `adopt_objects`, `sync` and `Replica::receive` take objects in. Each
-  checks first that the schema reads every object, and that the parents of
-  each object are in the store or arrive with it. From a `Sender::Stranger`,
-  it checks also that each print hashes to its name. If one object fails, the
-  store takes none. A store refuses a second genesis, unless you opened it with
-  `in_genesis` (SPEC §3, "One history or several"). `sync` sends only what the other store can read (see
-  [An event of your own, signed](guide.md#an-event-of-your-own-signed)).
-  These calls do not check all that `verify` checks, such as the writes that a
-  change rests on. `EventStore::admit` checks these also, so use it for the
-  objects of a program that you do not control.
+  `adopt_objects`, `sync` and `Replica::receive` take objects in. Each checks
+  first that the schema reads every object, and that the parents of each object
+  are in the store or arrive with it. From a `Sender::Stranger`, it checks also
+  that each print hashes to its name. If one object fails, the store takes
+  none. A store refuses a second genesis, unless you opened it with
+  `in_genesis` (SPEC §3, "One history or several"). `sync` sends only what the
+  other store can read (see [An event of your own,
+  signed](guide.md#an-event-of-your-own-signed)). These calls do not check all
+  that `verify` checks, such as the writes that a change rests on.
+  `EventStore::admit` checks these also, so use it for the objects of a program
+  that you do not control.
 
-**Merging two replicas of one store.** A merge is the union of the two sets
-of objects (law 35, "Sync is the join"). A union of two directories, or a
-`git merge` of two clones, is this union, and it cannot conflict (SPEC §3,
-"Tips are derived"). It does not refuse a second genesis, so merge only the
-files of stores that began as one: otherwise the next write is refused. Two writes to one register that do not see each other
-are a CONFLICT. A reader shows both writes and prices the todo as its most
-urgent candidate (law 24). The next write that has seen both settles the
-conflict (SPEC §6, item 6; law 37).
+**Merging two replicas of one store.** A merge is the union of the two sets of
+objects (law 35, "Sync is the join"). A union of two directories, or a
+`git merge` of two clones, is this union, and it cannot conflict (SPEC §3, "Tips are
+derived"). It does not refuse a second genesis, so merge only the files of
+stores that began as one: otherwise the next write is refused. Two writes to
+one register that do not see each other are a CONFLICT. A reader shows both
+writes and prices the todo as its most urgent candidate (law 24). The next
+write that has seen both settles the conflict (SPEC §6, item 6; law 37).
 
 In this example, a copy of the shared store and the store itself each
 reprice the same todo. Then the copy's objects are united with the store's:

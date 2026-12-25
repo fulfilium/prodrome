@@ -1201,14 +1201,15 @@ The other changes follow from this one:
 ## 27. A store takes one history, unless its handle names a genesis
 
 **What changed.** A *history* is the objects that one genesis begins. All the
-objects of a store from before geneses are one history too. A store took the objects of any genesis, and only a later append said "the store holds 2
+objects of a store from before geneses are one history too. A store took the
+objects of any genesis, and only a later append said "the store holds 2
 geneses". Now a store whose handle names no genesis takes one history. `sync`,
 `accept`, `adopt`, `adopt_objects`, `receive`, `put` and an overlay's flush
-refuse a second one with the text "the genesis … arrives, and it begins a second
-history beside the one of the genesis …", and they take nothing. `admit` answers
-the new reason `Why::SecondHistory`. A handle that `in_genesis` gives takes every
-history, as before. On such a handle, `init` is refused, because a new genesis
-is never the named one.
+refuse a second one with the text "the genesis … arrives, and it begins a
+second history beside the one of the genesis …", and they take nothing. `admit`
+answers the new reason `Why::SecondHistory`. A handle that `in_genesis` gives
+takes every history, as before. On such a handle, `init` is refused, because a
+new genesis is never the named one.
 
 The refusal of an append into an empty store has new words. It tells a copy to
 receive the objects of the other store first.
@@ -1219,8 +1220,7 @@ holds several histories. No stored byte changes.
 **Move the store.** No move is needed, and no verb of the command line changes.
 A store that already holds several histories takes more objects of each of them
 (the test `a_store_that_holds_two_histories_receives_what_begins_none` reads
-such a store). To let it take one more history,
-open it with `in_genesis`.
+such a store). To let it take one more history, open it with `in_genesis`.
 
 **What a program changes.** A program that keeps several histories in one store
 names the genesis that it writes into:

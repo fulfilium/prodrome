@@ -1048,10 +1048,10 @@ since this grammar has tuples and no mapping.
   default: a legacy store's join, which a store of changes never needs.
 - **A replica** is any set of objects closed under parents that reads (its
   objects, their fold, its tips), appends and receives: a store on disk, a
-  store in memory, or an overlay. `receive(seeds)` takes in what `seeds`
-  rest on that it lacks, verifying every object as `adopt` does before it
-  takes any, parents first. A replica whose handle names no genesis takes
-  one history ("One history or several"). `put(object)` receives one object that the caller
+  store in memory, or an overlay. `receive(seeds)` takes in what `seeds` rest
+  on that it lacks, verifying every object as `adopt` does before it takes any,
+  parents first. A replica whose handle names no genesis takes one history
+  ("One history or several"). `put(object)` receives one object that the caller
   holds, such as a genesis, a key or a signature (law 283). An append decides
   on what the replica holds by the rules above, so two replicas holding the
   same objects write the same bytes, wherever each is held.
@@ -1150,12 +1150,12 @@ since this grammar has tuples and no mapping.
   - A holder can refuse an object that arrives. No report states a refusal,
     so the other offers the object again, with all that rests on it. Where
     those prints fill a letter, the objects after them do not go.
-- **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s
-  prints: the join restricted to what `chosen` rest on. Where `chosen` is
-  closed under parents over `to`, `to` reads as it did plus exactly
-  `chosen` (law 39). A `to` that holds one history refuses a second one, and
-  then nothing is taken (law 284). `sync`, an overlay's flush and `adopt` are it, with
-  everything, all of the overlay's own objects and one tip chosen.
+- **`accept(from, to, chosen)`** is `to.receive(chosen)` with `from`'s prints:
+  the join restricted to what `chosen` rest on. Where `chosen` is closed under
+  parents over `to`, `to` reads as it did plus exactly `chosen` (law 39). A
+  `to` that holds one history refuses a second one, and then nothing is taken
+  (law 284). `sync`, an overlay's flush and `adopt` are it, with everything,
+  all of the overlay's own objects and one tip chosen.
 - **`sync(from, to)`** is `to.receive(from.tips())`: `to ∪ from`, the join.
   It reads no register. It is idempotent and order-free, and a sync cut
   short leaves `to` closed under parents and is completed by the next
@@ -7078,15 +7078,15 @@ change to the wanted order.
 
 284. **A store of one history takes no second one.** Take a store on disk, a
     store in memory and an overlay, each empty and each with a handle that
-    names no genesis, and any script that begins histories by `init` and
-    `put`, appends, and moves objects between them by `put`, `accept`,
-    `sync`, `admit` and a flush. After each step, each of them holds the objects of at most one
+    names no genesis, and any script that begins histories by `init` and `put`,
+    appends, and moves objects between them by `put`, `accept`, `sync`, `admit`
+    and a flush. After each step, each of them holds the objects of at most one
     history (§3, "One history or several"). A receipt whose objects are of the
     history held, or that arrives in an empty replica, takes the union, as law
     35 states. A receipt that begins a second history is refused, and the
-    replica does not change. `init` begins a history in an empty store on
-    disk, and any other store refuses it. An append into an empty replica is
-    refused, and the replica does not change. A store whose handle names a genesis takes
+    replica does not change. `init` begins a history in an empty store on disk,
+    and a store that holds an object refuses it. An append into an empty replica is refused,
+    and the replica does not change. A store whose handle names a genesis takes
     the union of them all, so laws 35, 61 and 62 hold for it as they are.
     `one_history.rs::law_284_a_store_of_one_history_takes_no_second_one`.
 
