@@ -22,7 +22,7 @@ by taking the union of their objects.
 
 To READ a store, you give three inputs, and Prodrome gives one output:
 
-```
+```text
 read : History × Time × Policy → State
 ```
 
@@ -39,7 +39,7 @@ read : History × Time × Policy → State
 A SPEC is a formula in FPL, a small fuzzy temporal logic. A spec describes a
 function from time to a number:
 
-```
+```text
 value of a spec : Time → a number from 0 to 1, or ∅
 ```
 
@@ -174,14 +174,175 @@ The same rule applies to the database's own event kinds.
 
 ## Part II. Using the library
 
-The sections of this part begin with number 10, because other documents name
-them by their numbers. The book [How much does it matter?](book/README.md)
+The numbered sections of this part begin with number 10, because other
+documents name them by their numbers. The book [How much does it matter?](book/README.md)
 describes the subject of the numbers 6 to 9: how to give a todo a price, and
 how the list computes its order.
 
+### An event of your own, signed
+
+Start here if your program stores something that is not a todo. The program
+below declares a kind of event, writes it, signs it, joins two copies of a
+store, and reads who said each thing. It keeps everything in memory, and it
+needs only `prodrome-core`. It is a documentation test, so `cargo test` runs
+it.
+
+The event is a line that a person writes on a board: the event `Written` of
+[`prosopon-board`](https://github.com/fulfilium/prosopon/blob/master/crates/prosopon-board/src/lib.rs),
+with the same fields. Read that page next: it shows the event in a browser,
+where two copies send each other letters. It declares the event as text
+(SPEC section 6) and not as a Rust type, and both print the same form.
+
+```rust
+use std::error::Error;
+
+use prodrome::event::{canonical_envelope, seal_hash, Actor, Envelope, Hash};
+use prodrome::fold::sole::{One, Only, Whole};
+use prodrome::fold::{self, Product};
+use prodrome::genesis::mk_genesis;
+use prodrome::literal::codec::{Constructor, Fields, Literal};
+use prodrome::literal::{Datetime, ProdromeError, Value};
+use prodrome::policy::{Everything, Proven};
+use prodrome::schema::headed::{Body, Event, Stored};
+use prodrome::schema::Schema;
+use prodrome::sign::{KeyAdded, Secret};
+use prodrome::store::{sync, MemoryStore, Replica, Sender};
+
+// 1. The event. The derive gives it a stored form, so that every program that
+// reads the bytes reads the same event.
+#[derive(Debug, Clone, PartialEq, Eq, Literal)]
+#[literal(key = "board")] // the stored name of the field that says which board
+enum Words {
+    Written { words: String },
+}
+
+type Said = Event<Words>; // a `Words`, with its board, time and actor
+
+// 2. The register: one that keeps each whole event, so that two lines written
+// apart both stay.
+impl Body for Words {
+    type Key = String;
+    type Register = Only;
+    type Registers<'a> = One<'a, Whole<Said>>;
+    type Refusal = std::convert::Infallible;
+
+    const NAME: &'static str = "Words";
+    const EVENTS: &'static [Constructor] = <Self as Stored>::HEADED;
+
+    // These three connect the event to its register and to its stored form.
+    fn writes(&self) -> impl Iterator<Item = Only> {
+        Some(Only).into_iter()
+    }
+
+    fn fields(&self) -> (Constructor, Vec<Value>) {
+        self.headed_arm()
+    }
+
+    fn parse(fields: &mut Fields) -> Result<Said, ProdromeError> {
+        <Self as Stored>::parse_event(fields)
+    }
+}
+
+// A `MemoryStore` takes a key or a signature only as it takes an object from
+// another copy: by its name and its bytes.
+fn put(store: &MemoryStore<Said>, object: Envelope<Said>) -> Result<Hash, ProdromeError> {
+    let name = seal_hash(&object);
+    let bytes = canonical_envelope(&object).into_bytes();
+    let print_of = |asked: &Hash| (*asked == name).then(|| bytes.clone());
+    store.receive([name].into(), &print_of, Sender::Stranger)?;
+    Ok(name)
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    // 3. The keys: the root's key says which key is whose.
+    // (A real seed is 32 random bytes, not these.)
+    let root = Secret::new(&"9".repeat(64))?;
+    let ada = Secret::new(&"1".repeat(64))?;
+    let bo = Secret::new(&"2".repeat(64))?;
+
+    // 4. A genesis makes this store different from every other store.
+    // (Its second argument is 32 random hex digits.)
+    let first = MemoryStore::<Said>::default();
+    let genesis = put(&first, Envelope::Genesis(mk_genesis("board", &"0".repeat(32))?))?;
+
+    // 5. The root signs each key, so that a reader can trust it.
+    for (name, secret) in [("ada", &ada), ("bo", &bo)] {
+        let key = KeyAdded {
+            genesis,
+            actor: Actor::new(name)?,
+            key: secret.public(),
+        };
+        let added = put(&first, Envelope::KeyAdded(key))?;
+        put(&first, Envelope::Signed(root.sign(&added)))?;
+    }
+
+    // 6. A second copy, so that each can write without the other.
+    let second = first.clone();
+
+    // 7. Sign the name of each write: the name is the hash of the bytes, so the
+    // signature covers every field.
+    let write = |store: &MemoryStore<Said>, actor: &str, secret: &Secret, words: &str| {
+        let event = Event::of(
+            "lobby".to_owned(),
+            Datetime::new(2026, 12, 1, 9, 0, 0, 0)?,
+            Actor::new(actor)?,
+            Words::Written {
+                words: words.to_owned(),
+            },
+        );
+        let written = store.append(event)?;
+        put(store, Envelope::Signed(secret.sign(&written)))
+    };
+    write(&first, "ada", &ada, "lunch at noon?")?;
+    write(&second, "bo", &bo, "bring the chairs")?;
+    // bo also writes a line in ada's name, and can only sign it with bo's key.
+    write(&second, "ada", &bo, "lunch is off")?;
+
+    // 8. Join: each copy takes what it lacks, so that both hold the same set.
+    sync(&second, &first, Sender::Stranger)?;
+    sync(&first, &second, Sender::Stranger)?;
+
+    // 9. Read under one root, so that a line counts only if its actor signed it.
+    for copy in [&first, &second] {
+        let held = copy.held()?;
+        let policy = Proven::new(Everything, [root.public()], &held.dag);
+        // One board's writes. (`held.folded.entities()` lists every board.)
+        let stream = held.folded.stream(&Some(genesis), &"lobby".to_owned());
+        // `None` reads every write; a time reads the board as it was then.
+        let board = fold::read(stream, None, &policy);
+
+        let mut said: Vec<String> = board
+            .reading(Only)
+            .into_iter()
+            .map(|line| {
+                let Words::Written { words } = line.event.body();
+                format!("{}: {words}", line.event.actor().as_str())
+            })
+            .collect();
+        said.sort();
+        assert_eq!(said, ["ada: lunch at noon?", "bo: bring the chairs"]);
+    }
+    Ok(())
+}
+```
+
+A line that a person writes after they saw another one replaces it. Lines
+that are written apart stay side by side, as the lines of `ada` and `bo` do
+here. Two or more lines are a conflict, and a later line by a person who saw
+them all replaces them. The forged line is still in the store, because a store never drops an
+object. The policy makes it a claim: a reading does not count it. Put
+`Everything` in place of `Proven::new(...)`, and the forged line counts: it
+replaces the line that `bo` wrote before it.
+
+`append` and the signature are two writes. Until a copy holds the signature,
+it reads the line as a claim. A store on disk is an `EventStore`; section 12
+describes its files.
+
 ### 10. Your program: a payload and a policy
 
-A program that uses the library supplies two things. The library has several
+A program whose items are todos supplies two things. For items of another
+kind, read [An event of your own, signed](#an-event-of-your-own-signed)
+first. The library has several
 crates, and a program depends on the ones that hold what it uses (the table in
 `README.md` lists them). The module paths below are the paths of the facade
 `prodrome-core`; each crate has the same paths under its own name.
@@ -254,7 +415,7 @@ module.
 
 *SPEC section 3 gives the full rules for this section.*
 
-```
+```text
 <root>/
   objects/<sha256>.py     one object, as its canonical text
   groups/<sha256>.py      the record of a group: objects that are read whole
@@ -377,7 +538,7 @@ the loop where the 0.12.0 row is on a loop. Replace the reference payload
 `Todo` and the policy `Untrusted::none()` with your program's payload and
 policy.
 
-```rust
+```rust,ignore
 //! Lists each row whose reading differs between release 0.11.0 and
 //! release 0.12.0: a value that differs by more than 1e-9, or a row that
 //! links in one release and does not link in the other.
@@ -551,9 +712,10 @@ its `unlinked`.
   [draws the curves](book/04-shapes-over-time.md) of a deadline, a decay, a
   chore that repeats on the calendar, a wait, and a thing that is good for a
   while.
-- Sync between replicas as a program does it, the overlay, and a `Decision` (design note section
-  6.1).
-- Signatures and keys (SPEC sections 3 and 5).
+- Sync between programs that run apart, the overlay, and a `Decision` (design
+  note section 6.1).
+- Revoking a key, and `Vouched` records (SPEC sections 3 and 5). The first
+  section of Part II shows how to sign.
 - A schema that is written as text (SPEC section 6).
 - Nested histories and sets of prodromes (design note section 6.3).
 - The digest, a summary tree over a log (design note section 6.5).
