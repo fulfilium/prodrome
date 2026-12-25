@@ -71,9 +71,7 @@ pub trait Body: Stored + Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The registers that the event writes, each once.
     fn writes(&self) -> impl Iterator<Item = Self::Register>;
 
-    /// Whether the event is about standing (SPEC §5): whether a policy such
-    /// as `Untrusted` can make it a claim. The default is `true` for every
-    /// event.
+    /// The answer of [`Schema::asks`] for the event. The default is `true`.
     #[must_use]
     fn asks(&self) -> bool {
         true

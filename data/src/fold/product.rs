@@ -12,15 +12,16 @@ use crate::stamp::Stamp;
 /// §6.6).
 ///
 /// [`crate::fold::sole::One`] is the product of a schema with one register.
-/// A schema with more registers has a struct with a [`Frontier`] for each.
-/// In this example a garden bed has two registers, so a watering does not
-/// replace a sowing:
+/// A schema with more registers has a struct with one field for each: a
+/// [`Frontier`], or a [`Climb`](crate::fold::Climb) for a value that may only
+/// grow. In this example a garden bed has two registers, so a watering does
+/// not replace a sowing:
 ///
 /// ```
 /// use prodrome_data::fold::{Frontier, Product, Register as _}; // for `Frontier::join`
 /// use prodrome_data::literal::{codec::Literal, ProdromeError};
 /// use prodrome_data::schema::headed::{Body, Event};
-/// use prodrome_data::stamp::Stamp;
+/// use prodrome_data::stamp::Stamp; // `prodrome::registers::Stamp` in `prodrome-core`
 ///
 /// #[derive(Debug, Clone, PartialEq, Eq, Literal)]
 /// #[literal(crate = prodrome_data, key = "bed")] // no `crate` with `prodrome-core`
@@ -77,7 +78,7 @@ use crate::stamp::Stamp;
 ///     fn reading(&self, part: Part) -> Vec<&'a Stamp<Event<Work>>> {
 ///         self.frontier(part).candidates()
 ///     }
-///     // The last three are for a register whose value may only grow.
+///     // The last three are for a `Climb`, and this struct has none.
 ///     fn grows(&self, _: &Event<Work>) -> Result<(), ProdromeError> {
 ///         Ok(())
 ///     }
@@ -89,8 +90,8 @@ use crate::stamp::Stamp;
 ///     }
 /// }
 ///
-/// let written = Work::Sown { crop: "peas".to_owned() }.writes().collect::<Vec<_>>();
-/// assert_eq!(written, [Part::Crop]);
+/// let sown = Work::Sown { crop: "peas".to_owned() };
+/// assert!(sown.writes().ne(Work::Watered.writes()));
 /// ```
 pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     type Schema: Schema;

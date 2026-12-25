@@ -141,16 +141,17 @@ The crate has two ready-made policies:
 
 - `Untrusted` takes a list of actors, as in
   `Untrusted::of([Actor::new("cy")?])`. The events of these actors only
-  claim, except the events for which the schema's method `asks` answers
-  `false`. The todo schema answers `false` for a record and for a `Created`.
-  A schema of your own answers `true` for every event unless you write `asks`.
+  claim, except the events for which the schema's method `asks` returns
+  `false`. In the todo schema, it returns `false` for a record and for a
+  `Created`. In a schema of your own, it returns `true` for every event unless
+  you write `asks`.
 - `Proven` lets an event bind only when a signature proves who wrote it.
 
 If you need a different rule about who may write what, implement the `Policy`
-trait. A policy never refuses an event: it can only turn it into a claim. To
-refuse an event for what it says, write a rule in your schema, as [An event of
-your own](#an-event-of-your-own-signed) describes. That rule does not see who
-wrote the event.
+trait. A policy only decides whether an event binds, so `append` stores an
+event also when the policy makes it a claim. To refuse an event for what it
+says, write a rule in your schema, as [An event of your
+own](#an-event-of-your-own-signed) describes.
 
 ### 5. Records, payloads and schemas
 
@@ -226,13 +227,14 @@ enum Words {
 type Said = Event<Words>; // a `Words`, with its board, time and actor
 
 // 2. The register: one that keeps each whole event, so that two lines written
-// apart both stay. Every kind of event writes this one register, and a later
-// event of any kind replaces an earlier one.
+// apart both stay. Every kind of event writes this one register, so an event
+// of any kind replaces the events that its writer held.
 impl Body for Words {
-    type Key = String; // or a `u32`, a `u64` or a `usize`
+    type Key = String; // any type that is `Literal` and `Ord`, such as a `u32`
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Said>>;
-    // Why the schema refuses an event. This one refuses none.
+    // Why the schema refuses an event: a type with `Display`. This one refuses
+    // none.
     type Refusal = std::convert::Infallible;
 
     fn writes(&self) -> impl Iterator<Item = Only> {
@@ -320,7 +322,8 @@ A line that a person writes after they saw another one replaces it. Lines
 that are written apart stay side by side, as the lines of `ada` and `bo` do
 here. Two or more lines are a conflict, and a later line by a person who saw
 them all replaces them. The forged line is still in the store, because a store
-never drops an object. The policy makes it a claim: a reading does not count it.
+does not remove an object. The policy makes it a claim: a reading does not
+count it.
 Put `Everything` in place of `Proven::new(...)`, and the forged line counts: it
 replaces the line that `bo` wrote before it.
 
@@ -329,32 +332,37 @@ it reads the line as a claim. `line.event.at().isoformat()` gives the time of
 a line as text.
 
 To refuse an event, write the function `admits(key, body)` in your `Body`, and
-name the type of its error as `Refusal`. Build each event with `Event::new`,
-which answers that error; `Event::of` is only for a schema that refuses
-nothing. `admits` does not see the actor or the time. The documentation of the
-module `schema::headed` has a schema with an `admits`.
+name the type of its error as `Refusal`. The function gets the key and the
+body. It does not get the actor, the time or the other events. Build each event
+with `Event::new`, which returns that error. You can call `Event::of` only if
+`Refusal` is `Infallible`. The documentation of the module `schema::headed` has
+a schema with an `admits`.
 
-A store asks `admits` again about each event that it receives, because another
-program can write without your rule. `sync` leaves out an event that `admits`
-refuses, and every write that rests on it. It takes the others and answers no
-error. `verify` of the store that holds the refused event lists it. A store
-with nothing wrong gives an empty list. To learn the reason on receipt, take
-the object with `EventStore::admit`. It answers `Admission::Refused`, and
-`Why::Unread` in it holds the text of your `Refusal`.
+A store calls `admits` again for each event that it reads, because another
+program can write without your rule. `sync(from, to, sender)` sends only what
+`from` can read. It leaves out an event that `admits` refuses, and every write
+that rests on it, and it returns no error. To learn the reason, call
+`EventStore::verify` on a store on disk that holds the refused event, or take
+the object with [`EventStore::admit`](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
+
+Do not make `admits` stricter after a store holds events. A store on disk that
+holds one event that `admits` refuses fails every write.
 
 To give each kind of event a register of its own, make `Register` an enum, and
-make `Registers` a struct with one `Frontier` for each register. The
-documentation of the trait `fold::Product` shows such a struct.
+make `Registers` a struct with one field for each register. The documentation
+of the trait `fold::Product` shows such a struct. Its method `conflicts` lists
+each register that has a conflict, with the events in it.
 
 To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
 
 - `EventStore::<Said, _>::new(directory, Everything)` opens the store in a
   directory.
-- `init("board")` writes the genesis. Call it one time, for the first copy.
+- `init("board")` writes the genesis. Call it one time in the life of the
+  board, for the first copy. A second call on one store is an error.
 - To make a second copy, open a store on an empty directory, and `sync` the
   first into it. Do not call `init` there, because the genesis arrives with the
-  other objects. The `clone` of an `EventStore` is not a second copy: it writes
-  into the same directory.
+  other objects. `clone` makes a second copy only of a store in memory. The
+  clone of an `EventStore` writes into the same directory.
 
 Section 12 describes the files. `sync` needs both stores in one program. Two
 programs send each other letters, with `exchange::Peer`: read
@@ -475,9 +483,10 @@ If the program crashes during a write, the store contains at most one
 temporary file. `prodrome verify` reports it. If a file does not hash to its
 name, or does not parse, every read leaves it out, together with every
 object that depends on it. The read reports what it left out. While such a
-file exists, every write fails. `prodrome fsck` moves each such file to
-`quarantine/`, and then the store accepts writes again. `prodrome verify`
-does the same checks and changes nothing.
+file exists, every write fails. `prodrome fsck` moves each file that does not
+hash to its name to `quarantine/`, and it leaves a file that hashes to its name
+but does not parse. When no such file is left, the store accepts writes again.
+`prodrome verify` does the same checks and changes nothing.
 
 **If you keep a store in git, its `.gitattributes` must contain
 `objects/** -text -diff`.** The first write to a store creates this file if
