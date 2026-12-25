@@ -29,7 +29,7 @@ use std::path::Path;
 use prodrome::composed::Composed;
 use prodrome::dag::Dag;
 use prodrome::event::{
-    mk_completed, mk_created, mk_reopened, mk_spec_revised, Envelope, TodoEvent, TodoId,
+    mk_completed, mk_created, mk_reopened, mk_spec_revised, Envelope, EventKind, TodoEvent, TodoId,
 };
 use prodrome::fpl::{self, datetime_of};
 use prodrome::literal::{Datetime, ProdromeError};
@@ -411,19 +411,22 @@ impl<'a> Known<'a> {
     /// names it. A todo exists from its first event (SPEC law 87).
     pub(crate) fn has_item(&self, todo: &str) -> bool {
         self.events.iter().any(|event| {
-            matches!(event, TodoEvent::Created(_) | TodoEvent::Authored(_))
-                && event.todo().as_str() == todo
+            matches!(
+                event.kind,
+                EventKind::Created { .. } | EventKind::Authored(_)
+            ) && event.header.todo.as_str() == todo
         })
     }
 
     /// The acceptance `actor` already wrote for `todo` at `at`, if any.
     fn accepted(&self, todo: &str, actor: &str, at: Datetime) -> Option<&TodoEvent<Todo>> {
         self.events.iter().find(|event| {
-            matches!(event, TodoEvent::SpecRevised(e)
-                if e.todo.as_str() == todo
-                    && e.actor.as_str() == actor
-                    && e.at == at
-                    && e.note == ACCEPTED)
+            let by = &event.header;
+            matches!(&event.kind, EventKind::SpecRevised { note, .. }
+                if by.todo.as_str() == todo
+                    && by.actor.as_str() == actor
+                    && by.at == at
+                    && note == ACCEPTED)
         })
     }
 
@@ -431,13 +434,12 @@ impl<'a> Known<'a> {
     /// in the store's causal order — so accepting is a function of the
     /// comment's instant, and a replay accepts the same proposal again.
     fn proposal(&self, todo: &str, at: Datetime) -> Option<&Term> {
-        self.events.iter().rev().find_map(|event| match event {
-            TodoEvent::SpecRevised(e)
-                if e.todo.as_str() == todo && e.actor.as_str() == BOT && e.at <= at =>
-            {
-                Some(&e.spec)
-            }
-            _ => None,
+        self.events.iter().rev().find_map(|event| {
+            let EventKind::SpecRevised { spec, .. } = &event.kind else {
+                return None;
+            };
+            let by = &event.header;
+            (by.todo.as_str() == todo && by.actor.as_str() == BOT && by.at <= at).then_some(spec)
         })
     }
 }
@@ -663,12 +665,12 @@ fn proposed(
     let note = rationale_of(reply);
 
     let applied = known.events.iter().any(|event| {
-        matches!(event, TodoEvent::SpecRevised(e)
-            if e.todo.as_str() == todo
-                && e.actor.as_str() == BOT
-                && e.at >= issue.updated_at
-                && e.spec == spec
-                && e.note == note)
+        let by = &event.header;
+        by.todo.as_str() == todo
+            && by.actor.as_str() == BOT
+            && by.at >= issue.updated_at
+            && matches!(&event.kind, EventKind::SpecRevised { spec: was, note: said }
+                if *was == spec && *said == note)
     });
     if applied {
         return Ok(Vec::new());
@@ -687,7 +689,7 @@ fn proposed(
                 .and_then(Composed::on_side)
         })
         .chain(before)
-        .map(TodoEvent::at)
+        .map(|event| event.header.at)
         .fold(issue.updated_at, std::cmp::max);
     Ok(vec![mk_spec_revised(&todo, at, BOT, spec, &note)?])
 }

@@ -24,6 +24,7 @@ mod effects;
 mod entry;
 pub mod event;
 pub mod group;
+mod header;
 pub mod markup;
 pub mod payload;
 /// The reference payload, with which `conformance/*.py` was taken. A host

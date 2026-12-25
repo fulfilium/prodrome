@@ -154,7 +154,7 @@ fn append(root: &Path) {
         .filter(|(_, object)| {
             object
                 .event()
-                .is_some_and(|event| event.todo().as_str() == "entity-0")
+                .is_some_and(|event| event.header.todo.as_str() == "entity-0")
         })
         .map(|(name, _)| name)
         .find(|name| {

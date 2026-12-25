@@ -392,7 +392,7 @@ proptest! {
         let (keys, dag) = (keys(), history.dag());
         for (name, object) in dag.objects() {
             if let Some(event) = object.event() {
-                let actor = ACTORS.iter().position(|a| *a == event.actor().as_str());
+                let actor = ACTORS.iter().position(|a| *a == event.header.actor.as_str());
                 let key = &keys[actor.expect("one of the two")];
                 put(&mut prints, &Envelope::Signed(key.sign(name)));
             }

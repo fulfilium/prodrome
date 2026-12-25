@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use prodrome::dag::Dag;
 use prodrome::event::{
     event_id, mk_completed, mk_entry_revised, mk_spec_revised, mk_tended, parents_of, seal_hash,
-    Actor, EntryKind, EntryState, Envelope, Hash, TodoEvent, TodoId, Word,
+    Actor, EntryKind, EntryState, Envelope, EventKind, Hash, TodoEvent, TodoId, Word,
 };
 use prodrome::fold::{Kind, Product, Write};
 use prodrome::fpl::{self, print_term, Env};
@@ -49,7 +49,7 @@ use prodrome::term::Term;
 use prodrome::view;
 use proptest::prelude::*;
 
-use common::entries::revision;
+use common::entries::revised;
 use common::{
     a_draft, a_log, a_log_with_absence, a_log_with_loops, a_repair, a_schedule, authored_at,
     chain_of, effects_at, entries_at, env_at, far, flatten, moment, realise, seal, specs_at,
@@ -241,7 +241,7 @@ proptest! {
 
         let mut queues: BTreeMap<&TodoId, Vec<&Event>> = BTreeMap::new();
         for event in &log {
-            queues.entry(event.todo()).or_default().push(event);
+            queues.entry(&event.header.todo).or_default().push(event);
         }
         for queue in queues.values_mut() {
             queue.reverse(); // pop from the back keeps each todo's own order
@@ -250,7 +250,7 @@ proptest! {
             .iter()
             .map(|i| {
                 queues
-                    .get_mut(log[*i].todo())
+                    .get_mut(&log[*i].header.todo)
                     .and_then(Vec::pop)
                     .expect("one event per position")
                     .clone()
@@ -325,7 +325,7 @@ proptest! {
                 let readings = prodrome::fold::readings(stream, None, &policy);
                 prop_assert_eq!(&prodrome::fold::read(stream, None, &policy), readings.last());
                 for stamp in stream {
-                    let t = fpl::instant_of(stamp.event.at());
+                    let t = fpl::instant_of(stamp.event.header.at);
                     for t in [t - chrono::Duration::hours(1), t, t + chrono::Duration::hours(1)] {
                         prop_assert_eq!(&prodrome::fold::read(stream, Some(t), &policy), readings.at(t));
                         let until = prodrome::fold::readings(stream, Some(t), &policy);
@@ -427,8 +427,8 @@ proptest! {
             // is why this comparison is about the other four folds and this
             // assertion is what says so.
             prop_assert_eq!(
-                kept.iter().filter(|e| matches!(e, TodoEvent::Authored(_))).count(),
-                log.iter().filter(|e| matches!(e, TodoEvent::Authored(_))).count()
+                kept.iter().filter(|e| matches!(e.kind, EventKind::Authored(_))).count(),
+                log.iter().filter(|e| matches!(e.kind, EventKind::Authored(_))).count()
             );
             prop_assert_eq!(folds(&kept, t, &Everything), folds(log, t, &policy));
         }
@@ -453,14 +453,14 @@ proptest! {
         let nodes = chain_of(&log);
         let t = moment(when);
         let named: BTreeSet<&TodoId> =
-            log.iter().filter(|event| event.at() <= t).map(Event::todo).collect();
+            log.iter().filter(|event| event.header.at <= t).map(|event| &event.header.todo).collect();
         for policy in [roster(), Untrusted::none()] {
             let rows = view::entries(&nodes, &prodrome::fpl::Library::new(), t, &policy).expect("the log folds");
             for row in &rows {
                 let first = log
                     .iter()
-                    .filter(|event| event.todo() == &row.key)
-                    .map(Event::at)
+                    .filter(|event| event.header.todo == row.key)
+                    .map(|event| event.header.at)
                     .min();
                 prop_assert_eq!(Some(row.begun), first, "begun");
                 prop_assert!(row.is_open() || row.exists_at(t), "a closed row exists");
@@ -772,7 +772,7 @@ fn written(events: &[Event], policy: &Untrusted) -> BTreeSet<(Kind, TodoId)> {
         .flat_map(|event| {
             Write::of(event)
                 .filter_map(|write| write.kind())
-                .map(|kind| (kind, event.todo().clone()))
+                .map(|kind| (kind, event.header.todo.clone()))
                 .collect::<Vec<_>>()
         })
         .collect()
@@ -783,17 +783,19 @@ fn written(events: &[Event], policy: &Untrusted) -> BTreeSet<(Kind, TodoId)> {
 fn short_texts(events: &[Event]) -> BTreeMap<TodoId, &str> {
     events
         .iter()
-        .filter_map(|event| match event {
-            TodoEvent::Created(e) if !e.text.is_empty() => Some((e.todo.clone(), e.text.as_str())),
-            TodoEvent::Created(_)
-            | TodoEvent::Authored(_)
-            | TodoEvent::Completed(_)
-            | TodoEvent::Cancelled(_)
-            | TodoEvent::Reopened(_)
-            | TodoEvent::Tended(_)
-            | TodoEvent::SpecRevised(_)
-            | TodoEvent::EffectsRevised(_)
-            | TodoEvent::EntryRevised(_) => None,
+        .filter_map(|event| match &event.kind {
+            EventKind::Created { text, note: _ } if !text.is_empty() => {
+                Some((event.header.todo.clone(), text.as_str()))
+            }
+            EventKind::Created { .. }
+            | EventKind::Authored(_)
+            | EventKind::Completed { .. }
+            | EventKind::Cancelled { .. }
+            | EventKind::Reopened { .. }
+            | EventKind::Tended { .. }
+            | EventKind::SpecRevised { .. }
+            | EventKind::EffectsRevised { .. }
+            | EventKind::EntryRevised(_) => None,
         })
         .collect()
 }
@@ -894,7 +896,7 @@ fn branch_with_entries(
 ) -> Vec<Event> {
     let revisions = entries
         .iter()
-        .map(|(todo, text, at)| revision(todo, moment(*at), "bob", *text, note));
+        .map(|(todo, text, at)| revised(todo, moment(*at), "bob", *text, note));
     branch(drafts, note).into_iter().chain(revisions).collect()
 }
 
@@ -979,7 +981,7 @@ proptest! {
                         EntryState::InForce.as_str(),
                         "",
                     );
-                    seal(&store, TodoEvent::EntryRevised(settle.expect("valid")));
+                    seal(&store, settle.expect("valid"));
                     left.remove(&(kind, todo));
                 }
             }
@@ -1203,7 +1205,7 @@ proptest! {
         };
         let before = nodes_from(&store);
         let claim = claim.at(moment(when));
-        let todo = claim.todo().clone();
+        let todo = claim.header.todo.clone();
         seal(&store, claim);
         let after = nodes_from(&store);
         let (mut was, is) = (frontiers(&before), frontiers(&after));
@@ -1369,7 +1371,7 @@ proptest! {
     ) {
         let (t, policy) = (moment(asked), roster());
         let functions = flatten(&log, t, &policy).expect("the log folds");
-        let known: BTreeSet<&TodoId> = log.iter().map(TodoEvent::todo).collect();
+        let known: BTreeSet<&TodoId> = log.iter().map(|event| &event.header.todo).collect();
         let specs = prodrome::fold::link_specs(&functions, known.iter().copied());
         let stores = common::standing::legacy_store(specs, fpl::Env::new());
         for todo in TODOS.iter().chain(&["delta"]) {
@@ -1563,7 +1565,7 @@ proptest! {
         after in 0i64..WINDOW,
     ) {
         let policy = roster();
-        let key = repair.todo().clone();
+        let key = repair.header.todo.clone();
         let looped = mk_spec_revised(key.as_str(), moment(loop_at), "ada", fpl::mk_ref(key.as_str().to_owned()).expect("a key"), "loop")
             .expect("valid");
         let t = moment(3 * WINDOW + 86_400 + after);
@@ -1623,10 +1625,10 @@ proptest! {
         later in 0i64..WINDOW,
     ) {
         let policy = roster();
-        let r = fpl::instant_of(repair.at());
-        let node = legacy(repair.todo());
+        let r = fpl::instant_of(repair.header.at);
+        let node = legacy(&repair.header.todo);
         let check = |nodes: &[Chain]| -> Result<(), TestCaseError> {
-            for t in [repair.at(), moment(3 * WINDOW + 86_400 + later), far()] {
+            for t in [repair.header.at, moment(3 * WINDOW + 86_400 + later), far()] {
                 let stores = stores_at(nodes, t, &policy);
                 let linked = fpl::link(&node, &stores);
                 for s in [r, fpl::instant_of(t)] {

@@ -128,7 +128,7 @@ proptest! {
         let scratch = Scratch::new();
         let elsewhere = |log: &[Event]| -> Vec<Event> {
             log.iter()
-                .filter(|other| other.todo() != event.todo())
+                .filter(|other| other.header.todo != event.header.todo)
                 .cloned()
                 .collect()
         };
@@ -195,7 +195,7 @@ proptest! {
         let state = fold(&dag(&store).nodes().expect("reads"));
         let (_, stream) = state
             .entities()
-            .find(|(todo, _)| *todo == change.event.todo())
+            .find(|(todo, _)| *todo == &change.event.header.todo)
             .expect("the todo");
         let claimed = prodrome::fold::read(stream, None, &Everything);
         prop_assert!(
@@ -217,13 +217,13 @@ proptest! {
             let Envelope::Change(change) = object else { continue };
             for dep in &change.deps {
                 let event = read.get(dep).and_then(Envelope::event).expect("a dep carries an event");
-                prop_assert_eq!(event.todo(), change.event.todo());
+                prop_assert_eq!(&event.header.todo, &change.event.header.todo);
             }
         }
         prop_assert_eq!(findings(&store), Vec::<String>::new());
 
         let mut by_todo = log.clone();
-        by_todo.sort_by(|a, b| a.todo().cmp(b.todo()));
+        by_todo.sort_by(|a, b| a.header.todo.cmp(&b.header.todo));
         let grouped = scratch.store("grouped", "one");
         append(&grouped, &by_todo);
         prop_assert_eq!(names(&grouped), names(&store));
@@ -311,7 +311,7 @@ proptest! {
                 text: 0,
                 effects: prodrome::event::Effects::default(),
             }
-            .at_with_note(moved[at].at(), "moved");
+            .at_with_note(moved[at].header.at, "moved");
         }
         append(&other, &moved);
         let same = names(&other) == held;

@@ -22,7 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::dag::Dag;
-use prodrome::event::{mk_completed, seal_hash, Envelope, Hash, TodoEvent, TodoId};
+use prodrome::event::{mk_completed, seal_hash, Envelope, EventKind, Hash, TodoEvent, TodoId};
 use prodrome::fold::sole::{One, Only, Whole};
 use prodrome::fold::{grows, maximal, read, Discrete, Frontier, Order, Product, Total};
 use prodrome::literal::Datetime;
@@ -151,8 +151,8 @@ fn nodes(dag: &[Step]) -> Vec<Node<TodoEvent<Todo>>> {
 }
 
 fn value(stamp: &Stamp<TodoEvent<Todo>>) -> u8 {
-    match &*stamp.event {
-        TodoEvent::Completed(e) => e.note.parse().expect("a value"),
+    match &stamp.event.kind {
+        EventKind::Completed { note } => note.parse().expect("a value"),
         _ => unreachable!("every write is a completion"),
     }
 }

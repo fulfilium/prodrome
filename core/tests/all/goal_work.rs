@@ -632,7 +632,7 @@ proptest! {
     ) {
         let mut log = opening(first, &TODOS[..works.len()]);
         log.extend(later(&judgments, &works).into_iter().flatten());
-        let log: Vec<Event> = log.into_iter().filter(|event| event.at() <= common::at(day, 12, 0)).collect();
+        let log: Vec<Event> = log.into_iter().filter(|event| event.header.at <= common::at(day, 12, 0)).collect();
         reading_on(day, &chain_of(&log), |rows, stores| {
             let now = fpl::instant_of(common::at(day, 12, 0));
             let mut rows = rows.to_vec();
@@ -950,7 +950,7 @@ proptest! {
         let judgments: Vec<_> = judgments.into_iter().filter(|(day, _)| *day < today).collect();
         let mut log = opening(first, &TODOS[..works.len()]);
         log.extend(later(&judgments, &works).into_iter().flatten());
-        log.retain(|event| event.at() <= common::at(today, 12, 0));
+        log.retain(|event| event.header.at <= common::at(today, 12, 0));
         let now = level_on(today, &chain_of(&log));
         let mut log = opening(first, &TODOS[..works.len()]);
         log.extend(later(&judgments, &works).into_iter().flatten());

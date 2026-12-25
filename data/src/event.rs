@@ -23,10 +23,6 @@ use crate::schema::Schema;
 use crate::sign::{KeyAdded, KeyRevoked, Signed};
 use crate::snapshot::Snapshot;
 
-mod lifecycle;
-
-pub use lifecycle::Lifecycle;
-
 // --- the names, as types ----------------------------------------------------
 
 /// For this library's own code; no promise. Declares a string newtype with a private field.

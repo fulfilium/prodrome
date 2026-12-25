@@ -9,7 +9,7 @@ use prodrome_data::literal::ProdromeError;
 use prodrome_data::stamp::Stamp;
 
 use super::{Content, EffectsOf, EntryOf, Kind, Spec, State, Write};
-use crate::event::{Authored, Effects, Entry, TodoEvent};
+use crate::event::{Effects, Entry, EventKind, Header, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::{Candidates, Env};
 use prodrome_term::term::Term;
@@ -57,7 +57,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     }
 
     fn join(&mut self, stamp: &'a Stamp<TodoEvent<P>>) {
-        if matches!(&*stamp.event, TodoEvent::Created(e) if !e.text.is_empty()) {
+        if matches!(&stamp.event.kind, EventKind::Created { text, .. } if !text.is_empty()) {
             self.created.join(stamp);
         }
         for write in Write::of(&stamp.event) {
@@ -147,16 +147,16 @@ impl<'a, P: Payload> Registers<'a, P> {
             .created
             .writes()
             .iter()
-            .filter(|stamp| match &*stamp.event {
-                TodoEvent::Created(e) => texts.insert(e.text.as_str()),
-                TodoEvent::Authored(_)
-                | TodoEvent::Completed(_)
-                | TodoEvent::Cancelled(_)
-                | TodoEvent::Reopened(_)
-                | TodoEvent::Tended(_)
-                | TodoEvent::SpecRevised(_)
-                | TodoEvent::EffectsRevised(_)
-                | TodoEvent::EntryRevised(_) => false,
+            .filter(|stamp| match &stamp.event.kind {
+                EventKind::Created { text, .. } => texts.insert(text.as_str()),
+                EventKind::Authored(_)
+                | EventKind::Completed { .. }
+                | EventKind::Cancelled { .. }
+                | EventKind::Reopened { .. }
+                | EventKind::Tended { .. }
+                | EventKind::SpecRevised { .. }
+                | EventKind::EffectsRevised { .. }
+                | EventKind::EntryRevised(_) => false,
             })
             .map(|stamp| stamp.name)
             .collect();
@@ -241,14 +241,20 @@ impl<'a, P: Payload> Registers<'a, P> {
             .collect()
     }
 
-    pub fn records(&self) -> Vec<&'a Authored<P>> {
+    /// The records that the reading of the content register names, each with
+    /// the header of its event.
+    pub fn records(&self) -> Vec<(&'a Header, &'a P)> {
         self.content
             .reading::<Content>()
             .into_iter()
-            .flat_map(|stamp| Write::of(&stamp.event))
-            .filter_map(|write| match write {
-                Write::Content(record) => Some(record),
-                _ => None,
+            .flat_map(|stamp| Write::of(&stamp.event).map(|write| (&stamp.event.header, write)))
+            .filter_map(|(header, write)| match write {
+                Write::Content(payload) => Some((header, payload)),
+                Write::State(_)
+                | Write::Tend(_)
+                | Write::Spec(_)
+                | Write::Effects(_)
+                | Write::Entry(_) => None,
             })
             .collect()
     }
