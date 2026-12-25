@@ -298,8 +298,8 @@ pub struct Entry<E: Row> {
     pub confidence: Confidence,
     /// The entity's function and its value at the moment of the entry.
     pub price: Price,
-    /// The registers of this entity with more than one write in the frontier,
-    /// with the names of those writes.
+    /// The registers of this entity that are in conflict, with the names of
+    /// the writes that stand against each other.
     pub conflicts: BTreeMap<E::Register, Vec<Hash>>,
     /// Every object whose event names this entity, in causal order.
     pub stream: Vec<Hash>,

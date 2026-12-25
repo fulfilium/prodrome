@@ -121,10 +121,14 @@ where
         .filter_map(|entry| {
             let mut all = events(dag, entry).filter_map(created);
             let first = all.next()?;
-            let last = all.last().unwrap_or(first);
+            // An empty text states no text, so it replaces none.
+            let last = std::iter::once(first)
+                .chain(all)
+                .filter(|created| !created.text.is_empty())
+                .last();
             let conflicting = conflicting_texts(dag, entry);
             let text = if conflicting.is_empty() {
-                last.text.clone()
+                last.map_or("", |created| created.text.as_str()).to_owned()
             } else {
                 conflicting.join(" | ")
             };
@@ -146,7 +150,7 @@ where
 }
 
 /// The text of each `Created` event that the row's content conflict names.
-fn conflicting_texts<'a, E, P>(dag: &'a Dag<E>, entry: &Entry<TodoEvent<P>>) -> Vec<&'a str>
+pub fn conflicting_texts<'a, E, P>(dag: &'a Dag<E>, entry: &Entry<TodoEvent<P>>) -> Vec<&'a str>
 where
     E: Sided<Side = TodoEvent<P>>,
     P: Payload,

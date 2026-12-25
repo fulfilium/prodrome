@@ -9,5 +9,10 @@
   `docs/UPGRADING.md`, entry 23, and `SPEC.md` §6, law 279.
 - **`fold::Product::conflict` answers whether one register of an entity is in
   conflict.** It is a provided method, so an implementor changes nothing.
+- **`TodoEvent::asks` returns false for a `Created`.** A `Created` binds
+  whoever wrote it, as a content record does, so the short text of an
+  untrusted actor takes part in the conflict.
+- **A `Created` with an empty text replaces no text.** `show` and `--json`
+  keep the last text that is not empty.
 - **The help of `restate`, the guide and the README say that `restate` changes
   the text of a todo.**

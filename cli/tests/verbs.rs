@@ -3676,6 +3676,21 @@ fn two_short_texts_for_one_id_are_a_content_conflict() {
     }
 }
 
+/// Law 279: an empty short text states no text, so a later write that has one
+/// replaces no text of the todo.
+#[test]
+fn an_empty_short_text_replaces_no_text() {
+    let root = store_of(&["t"]);
+    Store::new(&root, Untrusted::none())
+        .append(mk_created("t", noon(2), "ada", "", "").expect("an event"))
+        .expect("writes");
+    assert_eq!(content_of(&root, "t", 3).body, "write t");
+    let json = said(&root, &["show", "t", "--json", "--at", &day(3)]);
+    let json: serde_json::Value = serde_json::from_str(&json).expect("JSON");
+    assert_eq!(json["created"]["t"]["text"], "write t");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Law 140: on a todo with no conflict, `restate` changes the text like an
 /// edit: the body and the detail read as given, and the todo reads no
 /// conflict. Its record is dated and attributed as any write is.

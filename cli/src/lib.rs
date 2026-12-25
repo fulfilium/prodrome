@@ -58,11 +58,11 @@ use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::term::DEPTH;
-use prodrome::todo::{Kind, TodoVocabulary};
+use prodrome::todo::TodoVocabulary;
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
 use prodrome::words::Words;
-use prodrome_wire::{Ambiguous, Rows};
+use prodrome_wire::{conflicting_texts, Ambiguous, Rows};
 
 use command::{Cli, Command, Price, Stamp};
 use findings::Findings;
@@ -403,19 +403,13 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
     let mut bodies = BTreeMap::new();
     for event in &events {
         if let TodoEvent::Created(e) = event {
-            bodies.insert(e.todo.clone(), e.text.clone());
+            // An empty text states no text, so it replaces none.
+            if !e.text.is_empty() {
+                bodies.insert(e.todo.clone(), e.text.clone());
+            }
         }
     }
     let mut details = BTreeMap::new();
-    let created: BTreeMap<Hash, String> = nodes
-        .iter()
-        .filter_map(|node| {
-            let TodoEvent::Created(e) = node.event()? else {
-                return None;
-            };
-            Some((node.name().clone(), e.text.clone()))
-        })
-        .collect();
     let state = registers::fold(nodes);
     for prodrome in state.prodromes().values() {
         for (todo, records) in prodrome::fold::content(prodrome, prodrome::fpl::instant_of(at)) {
@@ -431,16 +425,10 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
         }
     }
     // A content conflict of a todo that has no record names `Created` events.
-    // The body shows the text of each one.
+    // The body shows the text of each one. A conflict of records names none.
     for entry in rows.entries() {
-        let Some(conflicting) = entry.conflicts.get(&Kind::Content) else {
-            continue;
-        };
-        if entry.content().is_empty() {
-            let texts: Vec<&str> = conflicting
-                .iter()
-                .filter_map(|name| created.get(name).map(String::as_str))
-                .collect();
+        let texts = conflicting_texts(rows.dag(), entry);
+        if !texts.is_empty() {
             bodies.insert(entry.key.clone(), texts.join(" | "));
         }
     }

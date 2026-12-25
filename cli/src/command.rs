@@ -108,7 +108,8 @@ pub enum Command {
     /// no conflict is reported. The record of `restate` has seen every content
     /// record that the store holds for the todo, so `show` prints its body and
     /// no `conflict:content`. A reader that has seen only one of the two
-    /// bodies should first read both with `show`.
+    /// bodies should first read both with `show`. Two copies that each ran
+    /// `restate` on one todo also read a conflict after they are joined.
     ///
     /// The record replaces the whole content of the todo: a detail that is
     /// not given is empty after `restate`. `restate` writes no price and does

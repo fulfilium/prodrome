@@ -992,7 +992,8 @@ binding.
 with different texts and no `--detail`. After the copies are joined, an
 earlier build showed one of the two texts and reported nothing. The new build
 reports a content conflict. It holds while no content record writes the todo.
-No stored byte changes.
+No stored byte changes. In the library, `TodoEvent::asks` returns false for a
+`Created`: a policy of untrusted actors binds it, as it binds a content record.
 
 **What an old store reads as.** Take a store in which `ada` added the todo
 `soap` with the body `buy soap`, and `lin` added it with the body `buy two

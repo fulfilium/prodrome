@@ -1406,7 +1406,7 @@ takes one; nothing in the database reads an actor name to decide anything.
 A policy is asked of every object carrying an event. The SCHEMA says which
 of its events are about standing (§4): the reference policy binds any other
 whoever wrote it, and a policy that requires signatures asks of every one.
-The todo schema asks about every kind but the record.
+The todo schema asks about every kind but the record and the `Created`.
 
 A policy answers one further question, whose default is the reading above:
 `confirms(event)`, "is this the host's own word", which is `standing(event) ==
@@ -1418,9 +1418,10 @@ separately. `Claims` implies not `confirms`.
 **The reference policy** — the one `conformance/*.py`'s `untrusted` fields
 name, and the one this repository's vectors were taken under — is a set of
 actor names, over any schema. An event `Claims` when its actor is on the set
-and the schema asks about it — under the todo schema, a lifecycle, `Tended`
-or `SpecRevised` event; everything else `Binds`, a
-content record included, because writing content is what such a writer is for
+and the schema asks about it — under the todo schema, a `Completed`,
+`Cancelled`, `Reopened`, `Tended` or `SpecRevised` event; everything else
+`Binds`, a content record and a `Created` included, because writing content is
+what such a writer is for
 and a fold that hid its writes would be an outage that reports success. It
 `confirms` an event exactly when the actor is not on the set — so a content
 record from a named actor binds and is still shown as that actor's. The empty

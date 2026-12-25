@@ -231,9 +231,9 @@ pub fn fold(objects: &str, at: Option<String>, untrusted: &str) -> Result<String
     ]))
 }
 
-/// §6.6 — the registers whose frontier holds more than one write: a DAG's
-/// concurrent writes that no later write has settled, by todo and by register
-/// name, each write named by the object that made it.
+/// §6.6 — the registers that are in conflict: a DAG's concurrent writes that
+/// no later write has settled, by todo and by register name, each write named
+/// by the object that made it.
 ///
 /// `{}` on a chain, which is why this is a separate call and not a sixth key
 /// on [`fold()`]: the answer is empty on today's store, and an ancestry bitset
