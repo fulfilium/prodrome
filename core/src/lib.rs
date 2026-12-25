@@ -185,6 +185,11 @@ pub mod laws;
 #[doc = include_str!("../../docs/guide-a-store-you-can-share-later.md")]
 pub struct GuideAStoreYouCanShareLater;
 
+/// The Rust samples of `docs/guide.md`, which `cargo test` compiles and runs.
+#[cfg(doctest)]
+#[doc = include_str!("../../docs/guide.md")]
+pub struct Guide;
+
 /// The Rust example of `README.md`, which `cargo test` runs as a
 /// documentation test, so that the README cannot drift from the API. The
 /// item exists only when rustdoc collects the tests.
