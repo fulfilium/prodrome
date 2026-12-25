@@ -121,7 +121,7 @@ pub fn mk_entry_revised<P>(
     }
     Ok(TodoEvent {
         header,
-        kind: EventKind::EntryRevised(EntryRevised {
+        kind: EventKind::EntryRevised(Box::new(EntryRevised {
             entry: Entry {
                 id,
                 kind,
@@ -129,6 +129,6 @@ pub fn mk_entry_revised<P>(
             },
             state,
             note: note.to_owned(),
-        }),
+        })),
     })
 }

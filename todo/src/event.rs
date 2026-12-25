@@ -71,7 +71,8 @@ pub enum EventKind<P> {
         effects: Effects,
         note: String,
     },
-    EntryRevised(EntryRevised),
+    /// Boxed, because it is the widest of the other kinds.
+    EntryRevised(Box<EntryRevised>),
     /// The todo's whole content, as the payload of [`mk_record`].
     ///
     /// Boxed, because a content record is an order of magnitude wider than a

@@ -1190,7 +1190,8 @@ The other changes follow from this one:
   function that is generic over a schema calls `key()`, `at()` and `actor()`
   of the trait `Schema`, as before.
 - `EntryRevised` holds only the entry, its state and the note, and
-  `mk_entry_revised` answers the whole event.
+  `mk_entry_revised` answers the whole event. `EventKind::EntryRevised` holds
+  it in a `Box`.
 - `EventKind::Authored` and `Write::Content` hold the payload. The struct
   `Authored`, which `fold::content` answers, holds a `header` and the
   `payload`. `Registers::records` answers pairs of a header and a payload,
