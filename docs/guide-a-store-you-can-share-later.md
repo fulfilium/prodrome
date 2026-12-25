@@ -776,8 +776,13 @@ these places:
   ([`design-viewer-stores.md`](design-viewer-stores.md), section 1).
 - **Prints that arrive by another way.** In Rust, `EventStore::adopt`,
   `adopt_objects`, `sync` and `Replica::receive` take objects in. Each
-  checks every object before it takes any, and takes nothing from a
-  `Sender::Stranger` that does not hash to its name.
+  checks first that every object has a print that the schema reads, that the
+  print hashes to its name, and that its parents are in the store or arrive
+  with it. If one object fails, the store takes none. These calls do not check
+  the deps and the dates of a change, as `verify` does. `EventStore::admit`
+  checks these also.
+  Use it for the objects of a program that you do not control, because a store
+  never drops an object that it took.
 
 **Merging two replicas of one store.** A merge is the union of the two sets
 of objects (law 35, "Sync is the join"). A union of two directories, or a
@@ -855,7 +860,9 @@ the library uses no clock.
   that its reader lacks. The report states whether the letter *begins*, because
   its writer had a reason of its own to send it, or *answers* a letter of its
   reader.
-- A `Peer` is what you know of one other holder. `hear` takes a report from
+- A `Peer` is what you know of one other holder. `Peer::new([])` starts with
+  nothing known. If you stored the `names` of an earlier run, give it those, and
+  the first letter leaves out what the other holds. `hear` takes a report from
   it. `begin` gives a letter that begins. `answer` gives the answer to what you
   heard, or none. `owes` answers whether the other can still lack something, or
   not know something. `names` gives every name that a report of it stated.
@@ -863,6 +870,11 @@ the library uses no clock.
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
   and `Proof::grow` takes them, so you do not make the proof again.
+- For a store on disk, give `&*store.dag()?` and `|name| store.kept(name)` to
+  `begin` and `answer`. Take the prints of a letter with `EventStore::admit`,
+  one at a time and in their order, as `Unit::One(name)`. The name of a print is
+  `Hash::of_bytes(print.as_bytes())`. The answer is `Admission::Taken`, or
+  `Admission::Refused` with the reason.
 
 Your application decides when a letter goes:
 

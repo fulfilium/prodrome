@@ -139,11 +139,16 @@ confirmed state.
 
 The crate has two ready-made policies:
 
-- `Untrusted` takes a list of actor names. The lifecycle events of these
-  actors only claim.
+- `Untrusted` takes a list of actors, as in
+  `Untrusted::of([Actor::new("cy")?])`. The events of these actors only
+  claim, except the events for which the schema's method `asks` answers
+  `false`. The todo schema answers `false` for a record and for a `Created`.
+  A schema of your own answers `true` for every event unless you write `asks`.
 - `Proven` lets an event bind only when a signature proves who wrote it.
 
-If you need a different rule, implement the `Policy` trait.
+If you need a different rule about who may write what, implement the `Policy`
+trait. A policy never refuses an event. To refuse one, write a rule in your
+schema, as [An event of your own](#an-event-of-your-own-signed) describes.
 
 ### 5. Records, payloads and schemas
 
@@ -204,7 +209,7 @@ use prodrome::literal::codec::Literal;
 use prodrome::literal::Datetime;
 use prodrome::policy::{Everything, Proven};
 use prodrome::schema::headed::{Body, Event};
-use prodrome::schema::Schema;
+use prodrome::schema::Schema; // gives an event `actor()`, `at()` and `key()`
 use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
 
@@ -224,6 +229,7 @@ impl Body for Words {
     type Key = String;
     type Register = Only;
     type Registers<'a> = One<'a, Whole<Said>>;
+    // Why the schema refuses an event. This one refuses none.
     type Refusal = std::convert::Infallible;
 
     fn writes(&self) -> impl Iterator<Item = Only> {
@@ -254,7 +260,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         first.put(Envelope::Signed(root.sign(&added)))?;
     }
 
-    // 6. A second copy, so that each can write without the other.
+    // 6. A second copy, so that each can write without the other. (Only a
+    // store in memory is copied by `clone`.)
     let second = first.clone();
 
     // 7. Sign the name of each write: the name is the hash of the bytes, so the
@@ -313,8 +320,28 @@ object. The policy makes it a claim: a reading does not count it. Put
 replaces the line that `bo` wrote before it.
 
 `append` and the signature are two writes. Until a copy holds the signature,
-it reads the line as a claim. A store on disk is an `EventStore`; section 12
-describes its files.
+it reads the line as a claim. `line.event.at().isoformat()` gives the time of
+a line as text.
+
+To refuse an event, write the function `admits(key, body)` in your `Body`, and
+name the type of its error as `Refusal`. Build each event with `Event::new`,
+which answers that error; `Event::of` is only for a schema that refuses
+nothing. `admits` does not see the actor or the time. A store calls it again
+for each event that it takes from another copy. If `admits` refuses one of
+them, `sync` answers an error and takes nothing. The documentation of the
+module `schema::headed` has a schema with two kinds of event and an `admits`.
+
+To keep the events on disk, use an `EventStore` in place of the `MemoryStore`:
+
+- `EventStore::<Said, _>::new(directory, Everything)` opens the store in a
+  directory.
+- `init("board")` writes the genesis. Call it one time, for the first copy.
+- To make a second copy, open a store on an empty directory, and `sync` the
+  first into it. Do not call `init` there. The `clone` of an `EventStore` is
+  not a second copy: it writes into the same directory.
+
+Section 12 describes the files. For two programs that send each other letters,
+read [Exchange a store with another program](guide-a-store-you-can-share-later.md#exchange-a-store-with-another-program).
 
 ### 10. Your program: a payload and a policy
 
@@ -690,8 +717,7 @@ its `unlinked`.
   [draws the curves](book/04-shapes-over-time.md) of a deadline, a decay, a
   chore that repeats on the calendar, a wait, and a thing that is good for a
   while.
-- Sync between programs that run apart, the overlay, and a `Decision` (design
-  note section 6.1).
+- The overlay, and a `Decision` (design note section 6.1).
 - Revoking a key, and `Vouched` records (SPEC sections 3 and 5). The first
   section of Part II shows how to sign.
 - A schema that is written as text (SPEC section 6).
