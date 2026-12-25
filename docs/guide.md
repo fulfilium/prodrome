@@ -207,7 +207,8 @@ use prodrome::sign::{KeyAdded, Secret};
 use prodrome::store::{sync, MemoryStore, Replica, Sender};
 
 // 1. The event. The derive names the stored form, so that every program that
-// reads these bytes reads the same event.
+// reads these bytes reads the same event. `key` is the stored name of the
+// field that says which board: change it, and the bytes change.
 #[derive(Debug, Clone, PartialEq, Eq, Literal)]
 #[literal(key = "board")]
 enum Words {
@@ -303,7 +304,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     for copy in [&first, &second] {
         let held = copy.held()?;
         let policy = Proven::new(Everything, [root.public()], &held.dag);
+        // The writes of one board. `held.folded.entities()` gives each board
+        // with its writes, for a program that does not know their names.
         let stream = held.folded.stream(&Some(genesis), &"lobby".to_owned());
+        // `None` reads every write; a time reads the board as it was then.
         let board = fold::read(stream, None, &policy);
 
         let mut said: Vec<String> = board
@@ -323,7 +327,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 A line that a person writes after they saw another one replaces it. Lines
 that are written apart stay side by side, as the lines of `ada` and `bo` do
-here. The forged line is still in the store, because a store never drops an
+here. Two or more lines are a conflict, and a later line by a person who saw
+them all replaces them. The forged line is still in the store, because a store never drops an
 object. The policy makes it a claim: a reading does not count it. Put
 `Everything` in place of `Proven::new(...)`, and the forged line counts: it
 replaces the line that `bo` wrote before it. To keep the store on disk, use
