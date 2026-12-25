@@ -185,7 +185,7 @@ pub mod laws;
 #[doc = include_str!("../../docs/guide-a-store-you-can-share-later.md")]
 pub struct GuideAStoreYouCanShareLater;
 
-/// The Rust samples of `docs/guide.md`, which `cargo test` compiles and runs.
+/// The Rust program of `docs/guide.md`, which `cargo test` compiles and runs.
 #[cfg(doctest)]
 #[doc = include_str!("../../docs/guide.md")]
 pub struct Guide;
