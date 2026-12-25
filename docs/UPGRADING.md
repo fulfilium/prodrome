@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 28 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 29 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -61,7 +61,8 @@ A program that links the library also reads these entries:
 | Any version before entry 24, and the program reads content conflicts | 24 |
 | Any version before entry 25, and the program implements `Body` | 25 |
 | Any version before entry 26, and the program matches on `TodoEvent` or reads its `todo()`, `at()` or `actor()` | 26 |
-| Any version before entry 28, and the program implements `fold::sole::Hold` | 28 |
+| Any version before entry 28, and the program receives several histories into one store, or matches on `Why` | 28 |
+| Any version before entry 29, and the program implements `fold::sole::Hold` | 29 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1227,7 +1228,46 @@ the number of new objects can call `Proof::through` for the first proof and
 needs a new proof: a history lost an object, or holds as a husk one that was
 whole.
 
-## 28. The holder of one register is `fold::Hold`
+## 28. A store takes one history, unless its handle names a genesis
+
+**What changed.** A *history* is the objects that one genesis begins. All the
+objects of a store from before geneses are one history too. A store took the
+objects of any genesis, and only a later append said "the store holds 2
+geneses". Now a store whose handle names no genesis takes one history. `sync`,
+`accept`, `adopt`, `adopt_objects`, `receive`, `put` and an overlay's flush
+refuse a second one with the text "the genesis … arrives, and it begins a
+second history beside the one of the genesis …", and they take nothing. `admit`
+answers the new reason `Why::SecondHistory`. A handle that `in_genesis` gives
+takes every history, as before. On such a handle, `init` is refused, because a
+new genesis is never the named one.
+
+The refusal of an append into an empty store has new words. It tells a copy to
+receive the objects of the other store first.
+
+**What an old store reads as.** Each store reads as it did, also a store that
+holds several histories. No stored byte changes.
+
+**Move the store.** No move is needed, and no verb of the command line changes.
+A store that already holds several histories takes more objects of each of them
+(the test `a_store_that_holds_two_histories_receives_what_begins_none` reads
+such a store). To let it take one more history, open it with `in_genesis`.
+
+**What a program changes.** A program that keeps several histories in one store
+names the genesis that it writes into:
+
+```diff
+-let both = MemoryStore::<Event>::default();
++let both = MemoryStore::<Event>::default().in_genesis(genesis);
+ sync(&shared, &both, Sender::Stranger)?;
+ sync(&private, &both, Sender::Stranger)?;
+```
+
+A program that matches on `Why` adds an arm for
+`Why::SecondHistory { held, arriving }`, which names the genesis that arrives
+and the genesis of the other history. A program that calls `init` and then writes
+through `in_genesis` calls `init` on the handle that names no genesis.
+
+## 29. The holder of one register is `fold::Hold`
 
 This entry is for a program with a register holder of its own, which
 implements the trait `Hold`. No stored form and no reading changes, so no

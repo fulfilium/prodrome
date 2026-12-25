@@ -109,3 +109,22 @@ proptest! {
         }
     }
 }
+
+/// A page of two histories signs an object of either, and names no genesis
+/// with it. A later write that names none is refused, because the page holds
+/// two geneses, and a write that names one is taken.
+#[test]
+fn a_page_of_two_histories_signs_and_then_names_the_genesis_it_writes_into() {
+    let mut replica = alone(&[]);
+    let secret = "1".repeat(64);
+    for genesis in geneses() {
+        let name = seal_hash(&genesis).to_hex();
+        crate::sign(&mut replica, &secret, &name).expect("signs");
+    }
+    let refused = write(&mut replica, (None, Wrote::Event(1))).expect_err("two geneses");
+    assert!(
+        format!("{refused:?}").contains("holds 2 geneses"),
+        "{refused:?}"
+    );
+    write(&mut replica, (Some(1), Wrote::Event(1))).expect("the named genesis takes it");
+}

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard};
 
+use super::histories::Histories;
 use super::memory::{self, Memory, Printed};
 use super::replica::{Held, Replica};
 use crate::store::Sender;
@@ -19,13 +20,28 @@ use prodrome_data::schema::Schema;
 pub struct MemoryStore<E: Schema> {
     schema: E::Vocabulary,
     objects: Mutex<Objects<E>>,
-    genesis: Option<Hash>,
+    histories: Histories,
 }
 
 #[derive(Debug, Clone)]
 struct Objects<E: Schema> {
     memory: Memory<E>,
     prints: BTreeMap<Hash, Vec<u8>>,
+}
+
+impl<E: Schema> Objects<E> {
+    /// Hold `taken`, and answer their names.
+    fn take(&mut self, taken: Vec<Printed<E>>) -> Vec<Hash> {
+        let mut names = Vec::new();
+        let mut fresh = Vec::new();
+        for (verified, print) in taken {
+            names.push(*verified.name());
+            self.prints.insert(*verified.name(), print);
+            fresh.push((verified, None));
+        }
+        self.memory.admit(&[], fresh);
+        names
+    }
 }
 
 /// A store is a value: a clone holds the same objects, under the same prints,
@@ -37,7 +53,7 @@ impl<E: Schema> Clone for MemoryStore<E> {
         MemoryStore {
             schema: self.schema.clone(),
             objects: Mutex::new(self.objects().clone()),
-            genesis: self.genesis,
+            histories: self.histories.clone(),
         }
     }
 }
@@ -57,16 +73,37 @@ impl<E: Schema> MemoryStore<E> {
                 memory: Memory::empty(),
                 prints: BTreeMap::new(),
             }),
-            genesis: None,
+            histories: Histories::One,
         }
     }
 
-    /// This store, writing into the prodrome that `genesis` begins; without
-    /// one, it writes into its only genesis.
+    /// For this library's own code; no promise.
+    /// A store over the objects that a caller holds already: `tips` and
+    /// everything that they rest on, read from `print_of` as their keeper's.
+    /// As where [`super::EventStore::at`] opens a directory, nothing is
+    /// received, so the objects can be of several histories.
+    ///
+    /// # Errors
+    ///
+    /// A name with no print, or a print that is no object at `schema`.
+    #[doc(hidden)]
+    pub fn over(
+        schema: E::Vocabulary,
+        tips: BTreeSet<Hash>,
+        print_of: impl Fn(&Hash) -> Option<Vec<u8>>,
+    ) -> Result<Self, ProdromeError> {
+        let store = MemoryStore::at(schema);
+        let held = memory::receive(&store.schema, |_| false, tips, print_of, Sender::Keeper)?;
+        store.objects().take(held);
+        Ok(store)
+    }
+
+    /// This store, writing into the prodrome that `genesis` begins, and able to
+    /// hold several histories, as [`super::EventStore::in_genesis`] says.
     #[must_use]
     pub fn in_genesis(self, genesis: Hash) -> MemoryStore<E> {
         MemoryStore {
-            genesis: Some(genesis),
+            histories: Histories::Several { own: genesis },
             ..self
         }
     }
@@ -79,7 +116,7 @@ impl<E: Schema> MemoryStore<E> {
     ///
     /// A genesis that is not held, none held, or several and none chosen.
     pub fn snapshot(&self) -> Result<Hash, ProdromeError> {
-        self.write(|memory, genesis| memory.snapshot(genesis))
+        self.write(|memory, histories| memory.snapshot(histories))
     }
 
     /// One write of this store's own: `decide` names it on what is held,
@@ -88,11 +125,11 @@ impl<E: Schema> MemoryStore<E> {
         &self,
         decide: impl FnOnce(
             &mut Memory<E>,
-            Option<&Hash>,
+            &Histories,
         ) -> Result<(Hash, Option<Printed<E>>), ProdromeError>,
     ) -> Result<Hash, ProdromeError> {
         let mut objects = self.objects();
-        let (name, sealed) = decide(&mut objects.memory, self.genesis.as_ref())?;
+        let (name, sealed) = decide(&mut objects.memory, &self.histories)?;
         if let Some((verified, print)) = sealed {
             objects.prints.insert(name, print);
             objects.memory.admit(&[], vec![(verified, None)]);
@@ -133,7 +170,7 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
     }
 
     fn append(&self, event: E) -> Result<Hash, ProdromeError> {
-        self.write(|memory, genesis| memory.change(genesis, event))
+        self.write(|memory, histories| memory.change(histories, event))
     }
 
     /// Walked without the lock, over what was held when it began, so a
@@ -158,14 +195,8 @@ impl<E: Schema> Replica<E> for MemoryStore<E> {
             )?
         };
         let mut objects = self.objects();
-        let mut names = Vec::new();
-        let mut fresh = Vec::new();
-        for (verified, print) in objects.memory.unkept(taken) {
-            names.push(*verified.name());
-            objects.prints.insert(*verified.name(), print);
-            fresh.push((verified, None));
-        }
-        objects.memory.admit(&[], fresh);
-        Ok(names)
+        let taken = objects.memory.unkept(taken);
+        self.histories.admits(objects.memory.dag(), &taken)?;
+        Ok(objects.take(taken))
     }
 }
