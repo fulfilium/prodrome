@@ -61,7 +61,7 @@ A program that links the library also reads these entries:
 | Any version before entry 24, and the program reads content conflicts | 24 |
 | Any version before entry 25, and the program implements `Body` | 25 |
 | Any version before entry 26, and the program matches on `TodoEvent` or reads its `todo()`, `at()` or `actor()` | 26 |
-| Any version before entry 27, and the program receives several histories into one store, or matches on `Why` | 27 |
+| Any version before entry 28, and the program receives several histories into one store, or matches on `Why` | 28 |
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
@@ -1198,7 +1198,36 @@ The other changes follow from this one:
   `payload`. `Registers::records` answers pairs of a header and a payload,
   and `json_record` of `prodrome-wire` takes the two as its arguments.
 
-## 27. A store takes one history, unless its handle names a genesis
+## 27. `Proof::grow` takes a table of checks
+
+**What changed.** `Proof::grow(dag, taken)` is now
+`Proof::grow(dag, taken, checks)`, and it checks each signature through
+`checks`, a `sign::Checks`, as `Proof::through` does. No stored byte changes,
+no command changes, and no proof answers differently. `Proof::grow` is not in
+a release, so this entry is for a program that pins a commit of `main`.
+
+**What an old store reads as.** Each store reads as it did.
+
+**Move the store.** No move is needed.
+
+**What a program changes.** Keep one table for the proofs over the same
+objects, and pass it to each call:
+
+```diff
++let checks = Checks::new(1 << 16);
+ let taken = dag.grow(arrived);
+-proof.grow(&dag, &taken);
++proof.grow(&dag, &taken, &checks);
+```
+
+A program that wants no table passes `&Checks::new(0)`, which remembers
+nothing. A program that chose between `Proof::grow` and `Proof::through` by
+the number of new objects can call `Proof::through` for the first proof and
+`Proof::grow` after that. It calls `Proof::through` again only where `grow`
+needs a new proof: a history lost an object, or holds as a husk one that was
+whole.
+
+## 28. A store takes one history, unless its handle names a genesis
 
 **What changed.** A *history* is the objects that one genesis begins. All the
 objects of a store from before geneses are one history too. A store took the

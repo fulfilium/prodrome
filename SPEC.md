@@ -7006,7 +7006,10 @@ change to the wanted order.
     grows in any order and in parts of any size, key objects, revocations and
     signatures among them. `Proof::grow` with the names that `Dag::grow`
     answers gives, after each part, the proof that `Proof::of` gives of the
-    whole set.
+    whole set. `Proof::grow` checks signatures through a table of checks
+    (law 49), and the proof does not depend on the table: proofs under
+    different registrars can share one, which can already hold some of the
+    answers and can keep any number of them, none included.
     `signatures.rs::law_276_a_proof_that_grows_is_the_proof_of_the_whole`.
 
 277. **A plan reads the deadline of the spec in force.** Take a store, and a

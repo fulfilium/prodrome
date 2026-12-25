@@ -286,7 +286,9 @@ proptest! {
     /// order, is the proof of the whole at every piece, under both
     /// registrars. A piece can bring a signature before the object that it
     /// signs, and a key after what the key signed. An object of the first
-    /// piece can be held as a husk.
+    /// piece can be held as a husk. The two proofs that grow share one
+    /// table of checks, which holds some answers already, keeps few or all,
+    /// and never changes what a proof says.
     #[test]
     fn law_276_a_proof_that_grows_is_the_proof_of_the_whole(
         history in a_signed_history(),
@@ -294,8 +296,28 @@ proptest! {
         cuts in prop::collection::vec(1..6_usize, 1..24),
         husks in prop::collection::vec(any::<prop::sample::Index>(), 0..4),
         first in 0..12_usize,
+        capacity in 0..48_usize,
+        known in prop::collection::vec(any::<prop::sample::Index>(), 0..12),
     ) {
         let whole = history.dag();
+        let checks = Checks::new(capacity);
+        let signed: Vec<&Signed> = whole
+            .objects()
+            .values()
+            .filter_map(|object| {
+                if let Envelope::Signed(signed) = object {
+                    Some(signed)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !signed.is_empty() {
+            for index in &known {
+                let one = index.get(&signed);
+                prop_assert_eq!(checks.verifies(one), one.verifies());
+            }
+        }
         let mut names: Vec<Hash> = whole.objects().keys().copied().collect();
         names = shuffled(&names, &draws);
         let start = names.drain(..first.min(names.len()));
@@ -319,8 +341,8 @@ proptest! {
                 .map(|name| (*name, whole.get(name).expect("held").clone()))
                 .collect();
             let taken = grown.grow(arrived);
-            proof.0.grow(&grown, &taken);
-            proof.1.grow(&grown, &taken);
+            proof.0.grow(&grown, &taken, &checks);
+            proof.1.grow(&grown, &taken, &checks);
             prop_assert_eq!(&proof, &proofs(&grown));
         }
         prop_assert_eq!(&proof, &proofs(&union.interior()));

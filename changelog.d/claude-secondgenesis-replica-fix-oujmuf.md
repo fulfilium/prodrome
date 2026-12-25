@@ -13,5 +13,5 @@
 - **The refusal of a write into an empty store tells a copy to receive first.**
   An earlier build told it to call `init`, which began a second history.
 - **Breaking: a program that receives several histories into one store opens it
-  with `in_genesis`,** and a match on `Why` takes a new arm. Follow entry 27 of
+  with `in_genesis`,** and a match on `Why` takes a new arm. Follow entry 28 of
   `docs/UPGRADING.md`.
