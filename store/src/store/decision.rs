@@ -178,7 +178,7 @@ impl<E: Schema, Pol: Policy<E>> Decision<'_, E, Pol> {
     /// the change, [`Decision::take`]n into `run`, or the twin that stands
     /// for it.
     fn decide(&mut self, run: &mut Run, event: E) -> Result<Hash, ProdromeError> {
-        let (name, sealed) = self.memory.change(self.store.genesis.as_ref(), event)?;
+        let (name, sealed) = self.memory.change(&self.store.histories, event)?;
         if let Some(printed) = sealed {
             self.take(run, printed)?;
         }

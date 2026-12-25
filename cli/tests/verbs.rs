@@ -1079,10 +1079,10 @@ fn json_refuses_a_todo_that_two_prodromes_hold() {
             "2026-09-01T09:00:00",
         ],
     );
-    let store = Store::new(&root, Untrusted::none());
     let genesis: Envelope<prodrome::event::TodoEvent<Todo>> =
         Envelope::Genesis(mk_genesis("other", &"0".repeat(32)).expect("a genesis"));
     let name = seal_hash(&genesis);
+    let store = Store::new(&root, Untrusted::none()).in_genesis(name);
     let created = mk_created(
         "ship",
         Datetime::new(2026, 9, 2, 9, 0, 0, 0).expect("an instant"),

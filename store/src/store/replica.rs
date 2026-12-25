@@ -82,7 +82,10 @@ pub trait Replica<E: Schema> {
     ///
     /// # Errors
     ///
-    /// A print missing, or one that is not the object its name says.
+    /// A print missing, or one that is not the object its name says. Or an
+    /// object that begins a second history, where the replica names no
+    /// genesis that it writes into, such as with
+    /// [`super::EventStore::in_genesis`] (SPEC law 284).
     fn receive(
         &self,
         seeds: BTreeSet<Hash>,
@@ -103,8 +106,9 @@ pub trait Replica<E: Schema> {
     ///
     /// [`Replica::receive`] refuses the print: the object names a parent that
     /// the replica lacks, does not read at the replica's schema or nests
-    /// deeper than a reader parses (SPEC law 126), or the store cannot be read
-    /// or written. The replica then takes nothing.
+    /// deeper than a reader parses (SPEC law 126), it is a genesis that begins
+    /// a second history (SPEC law 284), or the store cannot be read or
+    /// written. The replica then takes nothing.
     fn put(&self, object: Envelope<E>) -> Result<Hash, ProdromeError> {
         let (sealed, print) = Verified::sealed(object)?;
         let name = *sealed.name();
@@ -177,6 +181,9 @@ pub fn accept<E: Schema>(
 
 /// The join `to ∪ from` (SPEC §3, "`sync(from, to)`"; law 35): [`accept`]
 /// with everything chosen.
+///
+/// Where the two began apart, `to` must name the genesis that it writes
+/// into; without one it holds one history, and takes nothing (SPEC law 284).
 ///
 /// A sync from a stranger that keeps a husk takes nothing, also of the
 /// objects that do not rest on the husk, and its refusal names the husk.

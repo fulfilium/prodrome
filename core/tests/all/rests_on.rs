@@ -297,7 +297,8 @@ proptest! {
             prop_assert_eq!(dag.tips_in(&Some(*genesis)), mine);
         }
 
-        let store: MemoryStore<Event> = MemoryStore::default();
+        // The history can hold several geneses, so the store names one.
+        let store: MemoryStore<Event> = MemoryStore::default().in_genesis(geneses[0]);
         let prints: BTreeMap<Hash, Vec<u8>> = objects
             .iter()
             .map(|(name, object)| (*name, canonical_envelope(object).into_bytes()))
@@ -318,11 +319,12 @@ proptest! {
     /// replica takes objects in (`store::accept`'s walk, parents first).
     #[test]
     fn every_order_puts_what_an_object_rests_on_first((geneses, drawn) in a_history()) {
-        let (_, objects) = realise(geneses, &drawn);
+        let (geneses, objects) = realise(geneses, &drawn);
         let dag: Dag<Event> = objects.clone().into_iter().collect();
         extends(dag.linearise().expect("orders"), &objects)?;
 
-        let store: MemoryStore<Event> = MemoryStore::default();
+        // The history can hold several geneses, so the store names one.
+        let store: MemoryStore<Event> = MemoryStore::default().in_genesis(geneses[0]);
         let prints: BTreeMap<Hash, Vec<u8>> = objects
             .iter()
             .map(|(name, object)| (*name, canonical_envelope(object).into_bytes()))

@@ -13,6 +13,7 @@ mod admit;
 mod decision;
 mod doors;
 mod fault;
+mod histories;
 mod levelled;
 mod manifest;
 mod memory;
@@ -52,6 +53,7 @@ use prodrome_data::schema::Schema;
 pub use admit::{Admission, Refused, Unit, Why};
 pub use decision::{Decision, Stopped};
 pub use doors::Doors;
+use histories::Histories;
 use levelled::{Level, Levelled};
 use manifest::Manifest;
 use memory::{Memory, Seen};
@@ -93,8 +95,8 @@ pub struct EventStore<E: Schema, Pol = Untrusted> {
     /// The memory keeps the mark of the last hold that it is level with
     /// (`root/.writes`), behind the same mutex.
     memory: Arc<Mutex<Levelled<E>>>,
-    /// The prodrome this handle writes into, for a store that holds several.
-    genesis: Option<Hash>,
+    /// How many histories this handle says the store holds.
+    histories: Histories,
     /// Who may change `objects/`, as the program that opened the store
     /// says: what a decision reads.
     doors: Doors,
@@ -201,7 +203,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
             policy,
             schema,
             memory: Arc::new(Mutex::new(Levelled::empty())),
-            genesis: None,
+            histories: Histories::One,
             doors: Doors::Shared,
         }
     }
@@ -590,25 +592,30 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         Ok(None)
     }
 
-    /// This handle, writing into the prodrome that `genesis` begins; without
-    /// one, a handle writes into the store's only genesis.
+    /// This handle, writing into the prodrome that `genesis` begins. The handle
+    /// says with it that the store can hold several histories, so a receipt
+    /// can begin another one. A handle that names no genesis says that the
+    /// store holds one history (SPEC §3, "One history or several"): it writes
+    /// into the only genesis, and it refuses a receipt that begins a second
+    /// history.
     pub fn in_genesis(self, genesis: Hash) -> EventStore<E, Pol> {
         EventStore {
-            genesis: Some(genesis),
+            histories: Histories::Several { own: genesis },
             ..self
         }
     }
 
-    /// Write a `Genesis(label, nonce)` into a store that has none, and answer
-    /// its name.
+    /// Begin a new history: write a `Genesis(label, nonce)` into a store that
+    /// has none, and answer its name. A copy of another store receives that
+    /// store's genesis, and does not call this.
+    ///
+    /// # Errors
+    ///
+    /// The store keeps an object of a history, or this handle names one
+    /// ([`EventStore::in_genesis`]), which a new genesis cannot be.
     pub fn init(&self, label: &str) -> Result<Hash, ProdromeError> {
         let mut decision = self.decision()?;
-        if let Some(genesis) = decision.memory.geneses().first() {
-            return Err(ProdromeError::Store(format!(
-                "the store already has a genesis, {}",
-                genesis.to_hex()
-            )));
-        }
+        self.histories.begin(decision.memory.dag())?;
         let nonce = format!("{:016x}{:016x}", random(), random());
         let genesis = Envelope::Genesis(mk_genesis(label, &nonce)?);
         decision.write(Verified::sealed(genesis)?)
@@ -664,7 +671,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// where nothing is new since it (SPEC §3, "`snapshot()`").
     pub fn snapshot(&self) -> Result<Hash, ProdromeError> {
         let mut decision = self.decision()?;
-        match decision.memory.snapshot(self.genesis.as_ref())? {
+        match decision.memory.snapshot(&self.histories)? {
             (_, Some(sealed)) => decision.write(sealed),
             (standing, None) => Ok(standing),
         }
@@ -698,6 +705,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     ///
     /// From [`Sender::Keeper`] it takes the husks that `source` keeps; from a
     /// stranger it refuses them.
+    ///
+    /// # Errors
+    ///
+    /// [`accept`]'s, a second history among them.
     pub fn adopt(
         &self,
         source: &EventStore<E, Pol>,
@@ -710,6 +721,10 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
 
     /// [`EventStore::adopt`] from prints that arrived over a wire: `objects`
     /// maps a name to the canonical print that the name is the hash of.
+    ///
+    /// # Errors
+    ///
+    /// As [`EventStore::adopt`].
     pub fn adopt_objects(
         &self,
         objects: &BTreeMap<Hash, String>,
@@ -757,7 +772,9 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
     /// naming an object it does not hold. Written in this order, every prefix
     /// of the adoption is a store closed under parents, and an adoption cut
     /// short is completed by the next. What is written was verified on the
-    /// way in, so it enters the memory without a second read.
+    /// way in, so it enters the memory without a second read. Objects that
+    /// begin a history which the handle does not take are refused before
+    /// anything is written ([`Histories::admits`]).
     fn copy_in_from(
         &self,
         seeds: impl IntoIterator<Item = Hash>,
@@ -778,6 +795,7 @@ impl<E: Schema, Pol: Policy<E>> EventStore<E, Pol> {
         // file, already here, is kept as it is, whole or husk, and the
         // object it holds joins the history when what it waits for does.
         let taken = memory.unkept(taken);
+        self.histories.admits(memory.dag(), &taken)?;
         decision.place(taken)?;
         Ok(names)
     }
@@ -2240,7 +2258,7 @@ mod tests {
     }
 
     /// THERE ARE NO ORPHANS. An object nothing names is not unreachable, it is
-    /// a TIP: here a second genesis, what adopting an unrelated replica makes.
+    /// a TIP: here a second legacy root, which is of the same prodrome.
     /// It is folded like any other, and the next append joins it.
     #[test]
     fn an_object_nothing_names_is_a_tip() {
