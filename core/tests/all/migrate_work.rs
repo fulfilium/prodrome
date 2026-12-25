@@ -38,6 +38,10 @@ impl Payload for Errand {
         self.reads.as_ref()
     }
 
+    fn body(&self) -> &str {
+        &self.title
+    }
+
     fn checklist_len(&self) -> usize {
         0
     }

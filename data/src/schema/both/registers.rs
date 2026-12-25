@@ -170,6 +170,17 @@ where
         }
     }
 
+    /// The conflict of the side's product. A lent write keeps the name of
+    /// its composed write.
+    fn conflict(&self, register: Named<A, B>) -> Option<Vec<Hash>> {
+        match (&self.side, register) {
+            (Sided::Left(left), Side::Left(register)) => left.conflict(register),
+            (Sided::Right(right), Side::Right(register)) => right.conflict(register),
+            (Sided::Unkeyed | Sided::Right(_), Side::Left(_))
+            | (Sided::Unkeyed | Sided::Left(_), Side::Right(_)) => None,
+        }
+    }
+
     fn reading(&self, register: Named<A, B>) -> Vec<&'a Stamp<Both<A, B>>> {
         let lent: Vec<(&Hash, usize)> = match (&self.side, register) {
             (Sided::Left(left), Side::Left(register)) => left

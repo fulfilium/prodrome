@@ -41,6 +41,10 @@ pub trait Payload: Record + Clone + PartialEq + Debug + Send + Sync + 'static {
     /// The spec that prices the todo (SPEC §6.2, §6.4).
     fn spec(&self) -> Option<&Term>;
 
+    /// The short text of the record: the text of the todo that it states
+    /// (SPEC §6.3). A record that states no text returns `""`.
+    fn body(&self) -> &str;
+
     /// The number of checklist items in the record (SPEC §6.4). A payload without a checklist returns zero and prices by its
     /// spec alone.
     fn checklist_len(&self) -> usize;

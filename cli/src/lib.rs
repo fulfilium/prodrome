@@ -58,7 +58,7 @@ use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::term::DEPTH;
-use prodrome::todo::TodoVocabulary;
+use prodrome::todo::{Kind, TodoVocabulary};
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
 use prodrome::words::Words;
@@ -406,6 +406,11 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
         }
     }
     let mut details = BTreeMap::new();
+    let mut recorded = BTreeMap::new();
+    let named: BTreeMap<Hash, TodoEvent<Todo>> = nodes
+        .iter()
+        .filter_map(|node| Some((node.name().clone(), node.event()?.clone())))
+        .collect();
     let state = registers::fold(nodes);
     for prodrome in state.prodromes().values() {
         for (todo, records) in prodrome::fold::content(prodrome, prodrome::fpl::instant_of(at)) {
@@ -415,9 +420,31 @@ pub fn read(store: &Store, at: Datetime, others: Others) -> Result<Reading, Erro
             };
             let body = joined(|todo| todo.body.as_str());
             if !body.is_empty() {
-                bodies.insert(todo.clone(), body);
+                recorded.insert(todo.clone(), body);
             }
             details.insert(todo, joined(|todo| todo.detail.as_str()));
+        }
+    }
+    bodies.extend(recorded.clone());
+    // A content conflict also names each `Created` event whose text no record
+    // states. The body shows those texts beside the bodies of the records.
+    for entry in rows.entries() {
+        let Some(conflicting) = entry.conflicts.get(&Kind::Content) else {
+            continue;
+        };
+        let unrecorded: Vec<&str> = conflicting
+            .iter()
+            .filter(|name| !entry.content().contains(name))
+            .filter_map(|name| named.get(name)?.text())
+            .collect();
+        if !unrecorded.is_empty() {
+            let texts: Vec<&str> = recorded
+                .get(&entry.key)
+                .map(String::as_str)
+                .into_iter()
+                .chain(unrecorded)
+                .collect();
+            bodies.insert(entry.key.clone(), texts.join(" | "));
         }
     }
 
