@@ -49,14 +49,13 @@ NOT_LIBRARIES = frozenset({"cli", "github", "wasm", "exports"})
 HEADER = """\
 # Catalogue of the public items of the Prodrome library
 
-This text is generated from the sources. To print it, run
-`python3 scripts/catalogue.py`, or build it with `nix build .#catalogue`.
+This text is generated from the sources by `python3 scripts/catalogue.py`.
 
 A line is `signature // first line of the documentation`. A line under an
-`impl` line is an associated item of that type. The facade crate `prodrome`
-re-exports the modules of the other crates under the same names, for example
-`prodrome::store` is the module `store` of `prodrome-store`. Before you write
-a type or a function, look here for one that does the job.
+`impl` line is an item of that type. The crate `prodrome` re-exports the
+modules of the other crates under the same names: `prodrome::store` is
+`prodrome-store`'s `store`. Before you write a type or a function, look here
+for one that does the job.
 """
 
 
