@@ -1090,14 +1090,30 @@ since this grammar has tuples and no mapping.
   Each sends the other LETTERS. A letter is a report and prints. A *report*
   states what its writer holds, as two lists of names, and each name speaks
   for its object and all that the object rests on. `both` covers what the
-  writer holds under the names that the reader reported in this exchange.
+  writer holds under the names that the reader reported.
   `more` holds the other tips of the writer's history, and the other tips of
   the objects in the letter. The report also states what caused the letter. A
   letter that BEGINS was sent for a reason of its writer's own: its transport
   connected, it wrote, or its clock ran. A letter that ANSWERS was sent
   because a letter of the reader arrived. A holder keeps, for each other
-  holder, what the other reported in this exchange, the report of its own last
-  answer, and every name that a report stated: the *reached* names.
+  holder, what each run of the other reported, its own last answer to that
+  run, and every name that a report stated: the *reached* names.
+  - A RUN is one life of a program, from its start until it ends or loses its
+    store. A run only gains objects, so what one of its reports states stays
+    true of it. A program that drops an object is a new run from then on. A
+    run has a name that no earlier run of its holder had. The
+    caller gives the name, because a program that lost all that it had cannot
+    know that it ran before. A *place* is the name of a run and the number of
+    one of its letters: `Place(run=…, at=…)`, where the first letter has the
+    number 1. A report states its own place, and in `heard` the newest letter
+    of the reader that its writer has heard: one that begins has a number for
+    each run that it is for, and an answer has the place that it answers. No
+    two different reports to a reader that keeps what it heard have one place.
+  - A reader takes the order of two reports from the reports and not from
+    their arrival. Two reports of one run are ordered by their numbers. A
+    report of run `v` is known to be later than one of run `w` where `v` has
+    heard a letter that the reader sent after the one of `w` arrived. Where
+    no such letter was heard, the reader knows no order.
   - What a holder OWES is a function of its set and of what it heard. It owes
     nothing where the report covers, with `both` alone, everything that the
     holder can send and everything that it holds under the report's names, and
@@ -1109,14 +1125,19 @@ since this grammar has tuples and no mapping.
     cover, parents first, up to a number of bytes that the caller gives, and
     at least one where one is lacking. The number does not count the report.
     Before a report is heard, the reached names stand in for it.
-  - A report that begins replaces what was heard before, and so does the
-    first answer after the holder itself began. So a holder that lost its
-    store reports less and gets again what it lacks (law 272). Each later
-    answer adds its names to what was heard, because an older answer can
-    arrive after a newer one. After a report that begins, the first answer
-    replaces its `both` and adds the other names. The writer took the `both`
-    of a letter that begins from an earlier exchange, and the reader can have
-    lost its store since then. The reached names only grow (law 271).
+  - The reports of one run add up: the union of their names, and the newest
+    place of each. So they can arrive late, again and in any order (law 285).
+    The `both` of a report counts only where the report had heard the
+    reader's present run, because the reader can have lost its store since an
+    earlier one. The reports of two runs do not add up. So a holder that lost
+    its store reports less, as a new run, and gets again what it lacks
+    (law 272). The reached names only grow (law 271).
+  - A run is LEFT OUT once another run is known to be later than all that it
+    said. A run that was left out and still lives is in again with its next
+    letter. A letter that begins goes to every run that is not left out, and
+    what the other holds is then what all of them hold. An answer goes to the
+    one run whose letter arrived. A holder owes a letter where it owes one to
+    a run that is not left out.
   - A program begins when its transport connects and when it wrote, owed or
     not. It begins when its own clock says so, if it owes a letter. After it
     hears a letter it sends the answer, if there is one.
@@ -1128,10 +1149,10 @@ since this grammar has tuples and no mapping.
     exchange. So the answers end, also where each holder refuses objects of
     the other (law 280). Two holders that refuse keep owing each other what
     the other does not take.
-  - A letter from before a loss of a store can arrive after the loss. It then
-    adds names that its writer does not hold any more, or it hides the loss.
-    The holders can then stop before each has what it lacks. The next letter
-    of either one that begins ends this.
+  - A letter from before a loss of a store can arrive after the loss. It
+    speaks for the run that wrote it. The reader cannot know yet which of the
+    two runs lives, so it still owes the new one what that one lacks, and the
+    next letter of the new run leaves the old one out.
   - A report can be SIGNED by its writer for one reader. It then states its
     key, and only the reader that it was signed for can open it (law 273). The
     binding to a reader is needed because `both` is a statement about one
@@ -1139,11 +1160,12 @@ since this grammar has tuples and no mapping.
     for another reader would believe something false about what the writer
     knows of it.
   - The canonical print of a letter is `Letter(report=…, prints=(…))`, where
-    the report is `Begin(both=(…), more=(…))`, `Answer(both=(…), more=(…))`,
-    or `SignedReport(report=…, key=…, signature=…)` over one of these. The
-    signature covers the word. A text that is not the canonical print is no
-    letter (law 281). No letter is stored.
-  - The exchange has no clock, counter or list of what was sent. The writer
+    the report is `Begin(place=…, heard=((…, …),), both=(…), more=(…))`,
+    `Answer(place=…, heard=Place(…), both=(…), more=(…))`, or
+    `SignedReport(report=…, key=…, signature=…)` over one of these. The
+    signature covers the word and the places. A text that is not the canonical
+    print is no letter (law 281). No letter is stored.
+  - The exchange has no clock and no list of what was sent. The writer
     of the last letter can owe it still, until it hears again. The caller
     decides when to begin again. Where neither holder refuses an object, one
     letter that begins and arrives ends what is owed.
@@ -6974,10 +6996,9 @@ change to the wanted order.
 272. **A lost store is sent again.** When a holder loses its store and
     starts empty, its next report says less. Once the letters arrive, it holds
     again each object that the other can send. An old letter that arrives
-    after the loss can leave both owing nothing. The next letter of either
-    one that begins starts the exchange again.
+    after the loss changes neither.
     `exchange.rs::law_272_a_lost_store_is_sent_again`,
-    `exchange.rs::law_272_an_old_letter_can_hide_a_loss`.
+    `exchange.rs::law_272_an_old_letter_hides_no_loss`.
 
 273. **A signed report opens for its reader and names its writer.** It opens
     with the key of the reader that it was signed for, and with no other. A
@@ -7031,7 +7052,7 @@ change to the wanted order.
     `plan_laws.rs::law_278_no_miss_raises_the_reading_of_a_goal`.
 
 279. **One that begins gets what is owed.** Take two holders as in law 269
-    that keep their stores. Let letters be lost, repeated and late, and let
+    that can lose their stores. Let letters be lost, repeated and late, and let
     either holder begin, or both at one moment, one time or more. Once no more
     letters are lost, and those still on their way have arrived in any order,
     each holds what law 269 says. In particular, a letter that was lost is
@@ -7092,6 +7113,12 @@ change to the wanted order.
     and the replica does not change. A store whose handle names a genesis takes
     the union of them all, so laws 35, 61 and 62 hold for it as they are.
     `one_history.rs::law_284_a_store_of_one_history_takes_no_second_one`.
+
+285. **The order of arrival says nothing.** Take the letters that are on their
+    way to a holder, from any number of runs of the other. The holder hears
+    them one after another and sends nothing between. What it then knows does
+    not depend on their order.
+    `exchange.rs::law_285_the_order_of_arrival_says_nothing`.
 
 ## 10. Non-goals
 

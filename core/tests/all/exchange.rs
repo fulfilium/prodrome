@@ -1,5 +1,5 @@
 //! Two holders of one store that exchange letters (SPEC §3, "An
-//! exchange"; laws 269 to 275 and 279 to 281).
+//! exchange"; laws 269 to 275, 279 to 281 and 285).
 //!
 //! Each holder has objects of one drawn history: most of what a drawn
 //! object rests on, sometimes with a hole, and a husk in place of some of
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use prodrome::dag::{read_text, Dag};
 use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
-use prodrome::exchange::{Letter, Peer, Report, SignedReport};
+use prodrome::exchange::{Letter, Peer, Place, Report, SignedReport};
 use prodrome::sign::{PublicKey, Secret, Signature, Signed};
 use prodrome::store::{sync, HuskObject, MemoryStore, Replica, Sender};
 use proptest::prelude::*;
@@ -172,10 +172,17 @@ fn print_in(held: &Held) -> impl Fn(&Hash) -> Option<Vec<u8>> + '_ {
     |name| Some(held.get(name)?.clone().into_bytes())
 }
 
+fn run_name(life: u8) -> Hash {
+    Hash::of_bytes(&[life])
+}
+
 /// One holder: its prints, what it knows of the other, and the names that it
 /// refuses. Its device keeps the names of `peer`.
 #[derive(Debug, Clone)]
 struct Holder {
+    /// The number of its present run, which names the run. The two holders can
+    /// have equal names, because each reader keeps the runs of one writer.
+    life: u8,
     held: Held,
     peer: Peer,
     refused: BTreeSet<Hash>,
@@ -184,10 +191,27 @@ struct Holder {
 impl Holder {
     fn new(held: Held) -> Holder {
         Holder {
+            life: 0,
             held,
-            peer: Peer::new([]),
+            peer: Peer::new(run_name(0), []),
             refused: BTreeSet::new(),
         }
+    }
+
+    /// The next run of this holder, whose device kept `held` and `names`.
+    fn again(&self, held: Held, names: BTreeSet<Hash>) -> Holder {
+        let life = self.life + 1;
+        Holder {
+            life,
+            held,
+            peer: Peer::new(run_name(life), names),
+            refused: self.refused.clone(),
+        }
+    }
+
+    /// The next run of this holder, whose device kept nothing.
+    fn wiped(&self) -> Holder {
+        self.again(Held::new(), BTreeSet::new())
     }
 
     /// This holder, which refuses the objects that `mask` names.
@@ -205,10 +229,10 @@ impl Holder {
         letter.expect("a set of objects has a causal order")
     }
 
-    /// The letter that goes after one was heard.
-    fn answer(&mut self, limit: usize) -> Option<Letter> {
+    /// The letter that goes after one of the run `to` was heard.
+    fn answer(&mut self, to: Hash, limit: usize) -> Option<Letter> {
         let print_of = print_in(&self.held);
-        let letter = self.peer.answer(&open(&self.held), print_of, limit);
+        let letter = self.peer.answer(to, &open(&self.held), print_of, limit);
         letter.expect("a set of objects has a causal order")
     }
 
@@ -304,7 +328,8 @@ fn run(
                 sides[*who].hear(letter.clone());
                 each(&before, &letter, &sides[*who])?;
                 // One print in each answer makes the exchange long.
-                mail[1 - who].extend(sides[*who].answer(0));
+                let from = letter.report.place().run;
+                mail[1 - who].extend(sides[*who].answer(from, 0));
             }
             Step::Lose { who, which } if !mail[*who].is_empty() => {
                 let which = which.index(mail[*who].len());
@@ -319,15 +344,10 @@ fn run(
                 }
             }
             Step::Restart { who } => {
-                sides[*who].peer = Peer::new(sides[*who].peer.names().clone());
+                let side = &sides[*who];
+                sides[*who] = side.again(side.held.clone(), side.peer.names().clone());
             }
-            Step::Wipe { who } => {
-                let refused = sides[*who].refused.clone();
-                sides[*who] = Holder {
-                    refused,
-                    ..Holder::new(Held::new())
-                };
-            }
+            Step::Wipe { who } => sides[*who] = sides[*who].wiped(),
         }
     }
     let [to_ada, to_bo] = mail;
@@ -366,11 +386,12 @@ fn deliver(
         if let Report::Begin { .. } = letter.report {
             (since_begin, since_text) = (0, 0);
         }
+        let from = letter.report.place().run;
         sides[to].hear(letter);
         if sides[to].held.len() > had {
             since_text = 0;
         }
-        if let Some(letter) = sides[to].answer(limits[to]) {
+        if let Some(letter) = sides[to].answer(from, limits[to]) {
             all += 1;
             since_begin += 1;
             since_text += 1;
@@ -461,18 +482,32 @@ fn learn(
     script: &[Learned],
 ) -> (Peer, BTreeSet<Hash>) {
     let mut given = named(objects, first);
-    let mut peer = Peer::new(given.clone());
-    for &step in script {
+    let mut peer = Peer::new(run_name(0), given.clone());
+    for (at, &step) in (1..).zip(script) {
+        let place = Place {
+            run: run_name(0),
+            at,
+        };
         match step {
             Learned::Began { both, more } => {
                 let [both, more] = [both, more].map(|mask| named(objects, mask));
                 given.extend(both.iter().chain(&more));
-                peer.hear(Report::Begin { both, more });
+                peer.hear(Report::Begin {
+                    place,
+                    heard: BTreeMap::new(),
+                    both,
+                    more,
+                });
             }
             Learned::Answered { both, more } => {
                 let [both, more] = [both, more].map(|mask| named(objects, mask));
                 given.extend(both.iter().chain(&more));
-                peer.hear(Report::Answer { both, more });
+                peer.hear(Report::Answer {
+                    place,
+                    heard: Place { at: 0, ..place },
+                    both,
+                    more,
+                });
             }
             Learned::Extended(mask) => {
                 let added = named(objects, mask);
@@ -525,10 +560,10 @@ proptest! {
         let mut sides = [held.clone(), held].map(Holder::new);
         let first = sides[0].begin(usize::MAX);
         sides[1].hear(first);
-        let second = sides[1].answer(usize::MAX).expect("one that begins gets an answer");
+        let second = sides[1].answer(run_name(0), usize::MAX).expect("one that begins gets an answer");
         prop_assert!(second.prints.is_empty());
         sides[0].hear(second);
-        prop_assert_eq!(sides[0].answer(usize::MAX), None);
+        prop_assert_eq!(sides[0].answer(run_name(0), usize::MAX), None);
         prop_assert!(!sides[0].owes());
     }
 
@@ -563,7 +598,7 @@ proptest! {
             prop_assert_eq!(beside.reached(), after.reached());
 
             // The device's names give the same marks after a restart.
-            let again = Holder { peer: Peer::new(after.peer.names().clone()), ..after.clone() };
+            let again = after.again(after.held.clone(), after.peer.names().clone());
             prop_assert_eq!(again.reached(), after.reached());
             Ok(())
         })?;
@@ -582,18 +617,16 @@ proptest! {
     }
 
     /// Law 271: a peer made with the names of another reaches what that one
-    /// reaches. The same report that begins makes the two equal, and they are equal
-    /// without one where the first heard none.
+    /// reaches. The two are equal where the first heard no report.
     #[test]
     fn law_271_the_names_make_the_peer_again(
         objects in a_history(),
         mine in a_masks(),
         first in any::<u16>(),
         script in a_learned(),
-        (both, more) in any::<(u16, u16)>(),
     ) {
-        let (mut peer, _) = learn(&objects, first, &script);
-        let mut again = Peer::new(peer.names().clone());
+        let (peer, _) = learn(&objects, first, &script);
+        let again = Peer::new(run_name(0), peer.names().clone());
         prop_assert_eq!(again.names(), peer.names());
 
         let dag = open(&share(&objects, mine));
@@ -604,12 +637,31 @@ proptest! {
         if script.iter().all(|step| matches!(step, Learned::Extended(_))) {
             prop_assert_eq!(&again, &peer);
         }
+    }
 
-        let [both, more] = [both, more].map(|mask| named(&objects, mask));
-        let report = Report::Begin { both, more };
-        again.hear(report.clone());
-        peer.hear(report);
-        prop_assert_eq!(again, peer);
+    /// Law 285: reports that a holder hears one after another, with no letter
+    /// of its own between, give one state in any order. They are letters of
+    /// several runs that were on their way.
+    #[test]
+    fn law_285_the_order_of_arrival_says_nothing(
+        objects in a_history(),
+        a in a_masks(),
+        b in a_masks(),
+        script in a_script(),
+        keys in prop::collection::vec(any::<u8>(), 24),
+    ) {
+        let mut sides = [a, b].map(|masks| Holder::new(share(&objects, masks)));
+        let mail = run(&objects, &mut sides, &script, |_, _, _| Ok(()))?;
+        for (who, side) in sides.iter().enumerate() {
+            let to_it = mail.iter().filter(|(to, _)| *to == who);
+            let reports: Vec<&Report> = to_it.map(|(_, letter)| &letter.report).collect();
+            let mut other: Vec<_> = keys.iter().cycle().zip(reports.clone()).collect();
+            other.sort_by_key(|(key, _)| **key);
+            let mut peers = [side.peer.clone(), side.peer.clone()];
+            reports.into_iter().for_each(|report| peers[0].hear(report.clone()));
+            other.into_iter().for_each(|(_, report)| peers[1].hear(report.clone()));
+            prop_assert_eq!(&peers[0], &peers[1]);
+        }
     }
 
     /// Law 272: a holder that lost its store gets again what the other can
@@ -625,34 +677,22 @@ proptest! {
         let mut sides = [a, b].map(|masks| Holder::new(share(&objects, masks)));
         connect(objects.len(), &mut sides, 0, limit)?;
         let reached = sides[0].reached();
-        sides[1] = Holder::new(Held::new());
+        sides[1] = sides[1].wiped();
         connect(objects.len(), &mut sides, who, limit)?;
         prop_assert_eq!(names(&sides[1].held), names(&sendable(&sides[0].held)));
         prop_assert!(reached.is_subset(&sides[0].reached()));
     }
 
-    /// Law 272: a letter that was sent before a holder lost its store, and
-    /// arrives after it, can look like an answer, so that both owe nothing.
-    /// The next letter of either one that begins ends the silence.
+    /// Law 272: a letter from before the loss of a store does not hide the
+    /// loss, although it arrives after the first letter of the next run.
     #[test]
-    fn law_272_an_old_letter_can_hide_a_loss(objects in a_history(), who in 0..2_usize) {
+    fn law_272_an_old_letter_hides_no_loss(objects in a_history(), limit in a_limit()) {
         let whole = share(&objects, Masks { seeds: u16::MAX, holes: 0, husks: 0 });
-        let mut sides = [Holder::new(Held::new()), Holder::new(Held::new())];
-        let old = sides[1].begin(usize::MAX);
-        sides[1].held = whole.clone();
-        connect(objects.len(), &mut sides, 0, usize::MAX)?;
-        prop_assert_eq!(&sides[0].held, &whole);
-
-        sides[0] = Holder::new(Held::new());
-        sides[0].hear(old);
-        // The answer names nothing, and joins what the other one heard before.
-        let empty = sides[0].answer(usize::MAX).expect("one that begins gets an answer");
-        sides[1].hear(empty);
-        prop_assert_eq!(sides[1].answer(usize::MAX), None);
-        prop_assert!(!sides[0].owes());
-        prop_assert!(!sides[1].owes());
-
-        prop_assert!(connect(objects.len(), &mut sides, who, usize::MAX)? <= 4);
+        let mut sides = [whole.clone(), whole.clone()].map(Holder::new);
+        let old = sides[0].begin(limit);
+        sides[0] = sides[0].wiped();
+        let new = sides[0].begin(limit);
+        deliver(objects.len(), &mut sides, vec![(1, new), (1, old)], &[(0, false)], [limit; 2])?;
         prop_assert_eq!(&sides[0].held, &whole);
     }
 
@@ -674,7 +714,7 @@ proptest! {
         let letter = if swap {
             let letter = sides[1].begin(usize::MAX);
             sides[0].hear(letter);
-            sides[0].answer(usize::MAX)
+            sides[0].answer(run_name(0), usize::MAX)
         } else {
             Some(sides[0].begin(usize::MAX))
         };
@@ -702,15 +742,16 @@ proptest! {
         prop_assert_eq!(opens(&forged, &bo_key), None);
 
         // The signature of this report under another report: the lists
-        // change places, or the word changes.
+        // change places, or the word changes, with what each word states as
+        // heard.
         let (swapped, reworded) = match report.clone() {
-            Report::Begin { both, more } => (
-                Report::Begin { both: more.clone(), more: both.clone() },
-                Report::Answer { both, more },
+            Report::Begin { place, heard, both, more } => (
+                Report::Begin { place, heard, both: more.clone(), more: both.clone() },
+                Report::Answer { place, heard: place, both, more },
             ),
-            Report::Answer { both, more } => (
-                Report::Answer { both: more.clone(), more: both.clone() },
-                Report::Begin { both, more },
+            Report::Answer { place, heard, both, more } => (
+                Report::Answer { place, heard, both: more.clone(), more: both.clone() },
+                Report::Begin { place, heard: [(heard.run, heard.at)].into(), both, more },
             ),
         };
         let inner = |report: &Report| {
@@ -864,11 +905,11 @@ proptest! {
         }
     }
 
-    /// Law 279: letters can be lost, repeated and late while both write and
-    /// start again. Once no more letters are lost and one holder begins, or
-    /// both at one moment, each has what it had and all that it takes of what
-    /// the other can send. The older letters arrive in any order among the
-    /// new ones, some of them twice.
+    /// Law 279: letters can be lost, repeated and late while both write, start
+    /// again and lose their stores. Once no more letters are lost and one
+    /// holder begins, or both at one moment, each has what it had and all that
+    /// it takes of what the other can send. The older letters arrive in any
+    /// order among the new ones, some of them twice.
     #[test]
     fn law_279_one_that_begins_gets_what_is_owed(
         objects in a_history(),
@@ -882,11 +923,11 @@ proptest! {
     ) {
         let mut sides = holders(&objects, [a, b], refused);
         let limits = limits.map(|limit| limit.saturating_add(room(&objects, &sides)));
-        // A letter from before the loss of a store can hide it (law 272).
-        let keeps = |step: &Step| !matches!(step, Step::Wipe { .. });
-        let script: Vec<Step> = script.into_iter().filter(keeps).collect();
         let mut mail = run(&objects, &mut sides, &script, |_, _, _| Ok(()))?;
-        let want = settled(&sides);
+        // A letter on its way can carry an object that its writer lost since.
+        let mut given = sides.clone();
+        mail.iter().for_each(|(to, letter)| given[*to].take(&letter.prints));
+        let want = settled(&given);
         mail.extend(who.into_iter().map(|who| (1 - who, sides[who].begin(limits[who]))));
         deliver(objects.len(), &mut sides, mail, &order, limits)?;
         prop_assert_eq!(&sides[0].held, &want[0]);
@@ -908,7 +949,7 @@ proptest! {
         for _ in 0..3 {
             let begun = sides[0].begin(limit);
             sides[1].hear(begun);
-            let lost = sides[1].answer(limit);
+            let lost = sides[1].answer(run_name(0), limit);
             prop_assert!(lost.is_some());
         }
         connect(objects.len(), &mut sides, 0, limit)?;
@@ -917,19 +958,24 @@ proptest! {
     }
 
     /// Law 279: where neither holder refuses an object, one that still owes
-    /// after the exchange begins once, and then neither owes. So a program
-    /// that begins when its clock runs and it owes a letter stops.
+    /// after the exchange begins once, and then neither owes, whatever they
+    /// sent and lost before. So a program that begins when its clock runs and
+    /// it owes a letter stops.
     #[test]
     fn law_279_one_more_letter_that_begins_ends_what_is_owed(
         objects in a_history(),
         a in a_masks(),
         b in a_masks(),
+        script in a_script(),
         limit in a_limit(),
+        order in an_order(),
         who in 0..2_usize,
     ) {
         let mut sides = holders(&objects, [a, b], [0, 0]);
+        let mail = run(&objects, &mut sides, &script, |_, _, _| Ok(()))?;
+        deliver(objects.len(), &mut sides, mail, &order, [limit; 2])?;
         connect(objects.len(), &mut sides, who, limit)?;
-        for who in 0..2 {
+        for who in [0, 1] {
             if sides[who].owes() {
                 connect(objects.len(), &mut sides, who, limit)?;
             }
@@ -968,7 +1014,7 @@ proptest! {
         let mut sides = holders(&objects, [a, b], [0, 0]);
         let begin = sides[0].begin(usize::MAX);
         sides[1].hear(begin.clone());
-        for letter in [Some(begin), sides[1].answer(usize::MAX)].into_iter().flatten() {
+        for letter in [Some(begin), sides[1].answer(run_name(0), usize::MAX)].into_iter().flatten() {
             let text = letter.print();
             prop_assert_eq!(Letter::<Report>::parse(&text).expect("a letter"), letter);
             let old = ["Begin(", "Answer("]

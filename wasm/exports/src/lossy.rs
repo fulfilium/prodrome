@@ -185,7 +185,7 @@ fn an_exchange_sends_the_text_that_a_lossy_reader_took() {
     let dag = Dag::<Lossy>::from_texts(&Default::default(), texts);
     assert!(dag.holds(&glad));
     assert_eq!(dag.print(&glad), None);
-    let letter = Peer::new([])
+    let letter = Peer::new(glad, [])
         .begin(&dag, |name| store.kept(name), usize::MAX)
         .expect("each object has its print");
     let sent = Dag::<Kept>::from_texts(&Default::default(), letter.prints);

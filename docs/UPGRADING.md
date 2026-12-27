@@ -66,6 +66,7 @@ A program that links the library also reads these entries:
 | Any version before entry 19, and the program writes `Sum` or `Record` for a record that derives `Literal` with a field marked `sum` | 19 |
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
+| A commit of `main` with `exchange::Peer`, before entry 30 | 30 |
 | Any version before entry 21, and the program prints the prices or the levels of a plan | 21, for the stores that entry 21 names |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
@@ -1300,6 +1301,45 @@ A schema with several registers can now derive its product. Put
 `#[derive(Product)]` on the struct and `#[register(NAME = TYPE)]` on each
 field, and delete the impl of `Product`. The documentation of the trait
 `fold::Product` has an example.
+
+## 30. A report states its place
+
+**What changed.** A report of `prodrome::exchange` states its `Place`: the name
+of the run that wrote it, and the number of the letter. It also states `heard`,
+the newest letter of the reader that its writer had heard: a number for each run
+in one that begins, and one place in an answer. An earlier build took
+the order in which reports arrived for the order in which they were written. So
+a letter from before the loss of a store could hide the loss (`SPEC.md` §3, laws
+272 and 285). No release holds `Peer`.
+
+**What an old store reads as.** No stored byte, reading or verb changes, so no
+store needs a move. The names that a program stored are names that `Peer::new`
+takes.
+
+**What an old letter reads as.** `Letter::parse` refuses a letter of an earlier
+build, and an earlier build refuses a letter of this one. So two programs that
+exchange a store take the new build together. A program that holds an old letter
+drops it: the next letter that begins carries what the reader lacks.
+
+**What a program changes.** `Peer::new` takes a name for the run first. Give it
+32 random bytes at each start, and do not store them. `Peer::answer` takes the
+run that it answers, which is the one whose letter arrived:
+
+```diff
+-let mut peer = Peer::new(stored);
++let mut peer = Peer::new(Hash::of_digest(random), stored);
+
++let run = report.place().run;
+ peer.hear(report);
+-let answer = peer.answer(&held, |name| held.print(name), limit)?;
++let answer = peer.answer(run, &held, |name| held.print(name), limit)?;
+```
+
+A program that computes its letters on a copy of the `Peer` calls `Peer::pass` on
+the `Peer` itself at each change of its state. A program that builds a `Report`
+by hand states `place` and `heard`, and gives no two different reports to one
+reader one place. A program that drops objects from its store makes a new `Peer`
+with a new name.
 
 ## What did not break
 
