@@ -167,7 +167,8 @@ impl Letter {
 
     /// The print of this letter signed by `key` for the holder of `reader`,
     /// without the signature, for a key that another program holds. With the
-    /// signature, it is the print of what [`Letter::sign`] gives (law 286).
+    /// signature that RFC 8032 gives, it is the print of what [`Letter::sign`]
+    /// gives (law 286).
     #[must_use]
     pub fn unsigned(self, key: PublicKey, reader: &PublicKey) -> Unsigned {
         let report = print_literal(&self.report.to_value());

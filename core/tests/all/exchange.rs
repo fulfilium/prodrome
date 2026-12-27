@@ -831,7 +831,8 @@ proptest! {
     #[test]
     fn law_286_an_unsigned_print_that_a_key_completes_is_the_signed_print(
         objects in a_history(),
-        masks in a_masks(),
+        a in a_masks(),
+        b in a_masks(),
         limit in a_limit(),
         other in ".{0,40}",
     ) {
@@ -841,11 +842,17 @@ proptest! {
             Unsigned::new(unsigned.says(), unsigned.before(), unsigned.after()).ok()
         };
 
-        let letter = Holder::new(share(&objects, masks)).begin(limit);
-        let sent = letter.clone().sign(&ada, &reader).print();
-        let unsigned = letter.unsigned(key.clone(), &reader);
-        prop_assert_eq!(ada.complete(&unsigned), sent);
-        prop_assert_eq!(reads_back(&unsigned), Some(unsigned));
+        // A letter that begins an exchange, and a letter that answers it.
+        let mut sides = [a, b].map(|masks| Holder::new(share(&objects, masks)));
+        let begin = sides[1].begin(limit);
+        sides[0].hear(begin.clone());
+        let answer = sides[0].answer(run_name(0), limit);
+        for letter in [Some(begin), answer].into_iter().flatten() {
+            let sent = letter.clone().sign(&ada, &reader).print();
+            let unsigned = letter.unsigned(key.clone(), &reader);
+            prop_assert_eq!(ada.complete(&unsigned), sent);
+            prop_assert_eq!(reads_back(&unsigned), Some(unsigned));
+        }
 
         for (name, _) in &objects {
             let signed = ada.sign(name);

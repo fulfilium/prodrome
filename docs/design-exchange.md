@@ -308,7 +308,8 @@ gives the texts to its set and gives nothing to a `Peer`.
 
 A key that the program does not hold, such as a key in a browser or on a card,
 can sign too. `Letter::unsigned` gives the text that the key signs, and the
-text of the signed letter before and after the signature (law 286).
+text of the signed letter before and after the signature (law 286). The
+reader checks the signature, as for any letter.
 
 The signature covers the key of the reader, because `both` is a statement about
 one reader. Let three programs read one line. If bo hears ada's answer to a

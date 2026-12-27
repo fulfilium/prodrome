@@ -164,8 +164,10 @@ since this grammar has tuples and no mapping.
     before and after the signature. A reader of these three texts refuses a
     first text that begins with neither the word of an object nor the word of
     a report (law 286).
-    Signing is deterministic, so one key signing one object writes one
-    `Signed`, byte for byte, however often it signs. Its prodrome is its
+    Signing is deterministic, as RFC 8032 says, so one key signing one object
+    writes one `Signed`, byte for byte, however often it signs. A holder that
+    signs with a random value gives another signature that verifies, and so
+    another `Signed` with another name. Its prodrome is its
     object's, which is why it names no genesis.
   - `KeyAdded(genesis, actor, key)` registers `key` for `actor` in the
     prodrome `genesis`. It rests on its genesis alone, so registering a key
@@ -7135,8 +7137,9 @@ change to the wanted order.
     `exchange.rs::law_285_the_order_of_arrival_says_nothing`.
 
 286. **A signature from outside completes the same print.** Take a letter or
-    the name of an object, and a key. The unsigned print that the key
-    completes is, byte for byte, the print that signing with the key gives.
+    the name of an object, and a key. Complete its unsigned print with the
+    signature that RFC 8032 gives for the text. The result is, byte for byte,
+    the print that signing with the key gives.
     The unsigned print reads back from its three texts, and those of a print
     that says no object and no report are refused.
     `exchange.rs::law_286_an_unsigned_print_that_a_key_completes_is_the_signed_print`.

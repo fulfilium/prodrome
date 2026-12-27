@@ -191,8 +191,8 @@ impl Signed {
 
     /// The print of the signature by `key` of the object named `object`,
     /// without the signature, for a key that another program holds. With the
-    /// signature, it is the print of what `Secret::sign` of the `dag` crate
-    /// gives (law 286). The caller must have hashed the object's bytes to
+    /// signature that RFC 8032 gives, it is the print of what `Secret::sign`
+    /// of the `dag` crate gives (law 286). The caller must have hashed the object's bytes to
     /// `object`, as for `Secret::sign`.
     #[must_use]
     pub fn unsigned(object: Hash, key: PublicKey) -> Unsigned {
@@ -319,5 +319,9 @@ pub fn public_of(secret: &SigningKey) -> PublicKey {
 /// For this library's own code; no promise. The signature by `secret` of `said`.
 #[doc(hidden)]
 pub fn signature_of(secret: &SigningKey, said: &Said<'_>) -> Signature {
-    Signature(hex(&secret.sign(&said.message()).to_bytes()))
+    signature_over(secret, &said.message())
+}
+
+fn signature_over(secret: &SigningKey, message: &[u8]) -> Signature {
+    Signature(hex(&secret.sign(message).to_bytes()))
 }

@@ -1,9 +1,9 @@
 //! A signed print that lacks its one signature, for a key that another
 //! program holds (SPEC §3).
 
-use ed25519_dalek::{Signer, SigningKey};
+use ed25519_dalek::SigningKey;
 
-use super::{hex, report_says, PublicKey, Signature, OBJECT, REPORT};
+use super::{report_says, signature_over, PublicKey, Signature, OBJECT, REPORT};
 use crate::literal::ProdromeError;
 
 /// A signed print that lacks its one signature.
@@ -22,8 +22,11 @@ pub struct Unsigned {
 }
 
 impl Unsigned {
-    /// Reads back the three texts of an unsigned print. It does not check
-    /// `before` and `after`, which no signature covers.
+    /// Reads back the three texts of an unsigned print. It checks only the
+    /// first word of `says`. Nothing checks that `before` and `after` agree
+    /// with `says`, so a key that completes these texts signs the object or
+    /// the report that `says` names, whatever the other two texts show. Read
+    /// the texts only from a source that may use the key.
     ///
     /// # Errors
     ///
@@ -37,7 +40,7 @@ impl Unsigned {
         let says = says.into();
         if !(says.starts_with(OBJECT) || says.starts_with(REPORT)) {
             return Err(ProdromeError::invalid(format!(
-                "an unsigned print says {OBJECT:?} or {REPORT:?} and more, not {says:?}"
+                "an unsigned print says {OBJECT:?} or {REPORT:?} first, not {says:?}"
             )));
         }
         Ok(Unsigned {
@@ -61,21 +64,18 @@ impl Unsigned {
 
     /// The print that `signed` gives, without its signature. Two prints with
     /// two signatures differ in the signature alone, and these two
-    /// signatures differ in their first character, so the first difference is
-    /// where the signature starts.
+    /// signatures differ in every character. So the signature starts at the
+    /// first difference of the two prints, and ends at their last one.
     pub(super) fn around(says: String, signed: impl FnMut(Signature) -> String) -> Unsigned {
         let [zeros, ones] = ["0", "1"]
             .map(|digit| Signature(digit.repeat(128)))
             .map(signed);
-        let start = zeros
-            .bytes()
-            .zip(ones.bytes())
-            .take_while(|(zero, one)| zero == one)
-            .count();
+        let before = common(zeros.chars(), ones.chars());
+        let after = common(zeros.chars().rev(), ones.chars().rev());
         Unsigned {
             says,
-            before: zeros[..start].to_owned(),
-            after: zeros[start + 128..].to_owned(),
+            before: zeros.chars().take(before).collect(),
+            after: zeros.chars().skip(zeros.chars().count() - after).collect(),
         }
     }
 
@@ -98,7 +98,8 @@ impl Unsigned {
     }
 
     /// The signed print, with `signature` in its place. It does not check
-    /// the signature: whoever reads the print checks it.
+    /// the signature: whoever reads the print checks it
+    /// ([`Signed::verifies`](super::Signed::verifies)).
     #[must_use]
     pub fn with(&self, signature: &Signature) -> String {
         format!("{}{signature}{}", self.before, self.after)
@@ -109,8 +110,14 @@ impl Unsigned {
     #[doc(hidden)]
     #[must_use]
     pub fn by(&self, secret: &SigningKey) -> String {
-        self.with(&Signature(hex(&secret
-            .sign(self.says.as_bytes())
-            .to_bytes())))
+        self.with(&signature_over(secret, self.says.as_bytes()))
     }
+}
+
+/// The number of characters that two texts have in common before their first
+/// difference.
+fn common(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> usize {
+    one.zip(other)
+        .take_while(|(one, other)| one == other)
+        .count()
 }
