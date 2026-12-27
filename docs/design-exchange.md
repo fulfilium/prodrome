@@ -215,28 +215,26 @@ one, and that run could be alive.
 
 ### Why the answers end
 
-Let a history have `n` objects, and let the letters on their way be of one run
-of each holder. With a fixed limit, the report of an answer is a function of two
-sets: what I hold, and the part of it that I know the other to hold. After the
-last letter that begins has arrived, both sets only grow, because answers add
-up. An answer that has the lists of the last one does not go, so each answer
-after the first one needs that one of the two sets grew.
+Let a history have `n` objects. A program keeps one last answer for each run that
+it hears. With a fixed limit, the report of an answer to the run `w` is a
+function of two sets: what I hold, and the part of it that I know `w` to hold.
+After the last letter that begins has arrived, both sets only grow, because
+answers add up. An answer that has the lists of the last one does not go, so
+each answer to `w` after the first one needs that one of the two sets grew.
 
-- Each of my two sets grows at most `n` times, so I send at most `2n + 1`
-  answers, and the two holders send at most `4n + 2`.
+- Each of the two sets grows at most `n` times, so I send at most `2n + 1`
+  answers to one run.
 - After the last new object has arrived, what each one holds is fixed. Only the
-  known part grows, so each sends at most `n + 1` answers, and the two send at
-  most `2n + 2`.
+  part that `w` is known to hold grows, so I send at most `n + 1` answers to
+  one run.
+- With one run of each holder, the two holders send at most `4n + 2` answers,
+  and at most `2n + 2` after the last new object. The answers end with any
+  number of runs, because the runs are finitely many.
 - Where one side begins and nothing else is on its way, an object can arrive at
   one side only, because the other side sent it. So the two sets that the sides
   hold grow at most `n` times together, and the two known parts at most `2n`
   times. The letter that begins and the first answer of each side add three:
   `3n + 3` letters.
-
-A holder keeps its last answer for each run, and it answers each run that it
-hears. So letters of earlier runs that are still on their way can add answers
-beyond the first two bounds. The answers still end, because the runs are finitely
-many and the letters of each run get finitely many answers.
 
 ## The types
 
@@ -498,11 +496,11 @@ SPEC section 9 states them, with the test of each:
 - **276.** The proof of a set grown is the proof of the whole set.
 - **279.** One that begins gets what is owed. A letter that was lost goes again
   when the other side begins, and its writer need not begin.
-- **280.** The answers end. In a history of `n` objects the two send at most
-  `4n + 2` answers after the last letter that begins has arrived, and at most
-  `2n + 2` after the last new object has arrived also. Where one side begins and
-  nothing else is on its way, at most `3n + 3` letters go.
-  The first two numbers are for letters of one run of each holder.
+- **280.** The answers end. In a history of `n` objects each side sends at most
+  `2n + 1` answers to each run after the last letter that begins has arrived,
+  and at most `n + 1` to each run after the last new object has arrived also.
+  Where one side begins and nothing else is on its way, at most `3n + 3` letters
+  go.
 - **281.** The word of a letter costs no byte, and a letter with the word
   `Report` is refused.
 - **285.** Reports that a holder hears one after another, with no letter of its

@@ -361,9 +361,10 @@ fn run(
 /// many answers went. `order` draws, for each arrival, which letter arrives
 /// and whether it arrives again later. At most 12 letters do.
 ///
-/// Law 280 is checked here, for a history of `size` objects: after the last
-/// letter that begins has arrived, at most `4 * size + 2` answers go, and at
-/// most `2 * size + 2` of these go after the last new text has arrived.
+/// Law 280 is checked here, for a history of `size` objects and for each pair
+/// of a holder and a run that it answers: after the last letter that begins
+/// has arrived, the holder sends at most `2 * size + 1` answers to the run,
+/// and at most `size + 1` of these after the last new text has arrived.
 fn deliver(
     size: usize,
     sides: &mut [Holder; 2],
@@ -371,7 +372,10 @@ fn deliver(
     order: &[(u8, bool)],
     limits: [usize; 2],
 ) -> Result<usize, TestCaseError> {
-    let (mut all, mut since_begin, mut since_text, mut again) = (0, 0, 0, 12);
+    let (mut all, mut again) = (0, 12);
+    // The answers by the holder that sends them and the run that it answers.
+    let mut since_begin = BTreeMap::<(usize, Hash), usize>::new();
+    let mut since_text = BTreeMap::<(usize, Hash), usize>::new();
     let mut order = order.iter().cycle();
     while !mail.is_empty() {
         let (pick, repeats) = *order.next().expect("an order is not empty");
@@ -384,19 +388,22 @@ fn deliver(
         };
         let had = sides[to].held.len();
         if let Report::Begin { .. } = letter.report {
-            (since_begin, since_text) = (0, 0);
+            since_begin.clear();
+            since_text.clear();
         }
         let from = letter.report.place().run;
         sides[to].hear(letter);
         if sides[to].held.len() > had {
-            since_text = 0;
+            since_text.clear();
         }
         if let Some(letter) = sides[to].answer(from, limits[to]) {
             all += 1;
-            since_begin += 1;
-            since_text += 1;
-            prop_assert!(since_begin <= 4 * size + 2, "{} answers", since_begin);
-            prop_assert!(since_text <= 2 * size + 2, "{} without a text", since_text);
+            let answers = since_begin.entry((to, from)).or_default();
+            *answers += 1;
+            prop_assert!(*answers <= 2 * size + 1, "{} answers to a run", answers);
+            let without = since_text.entry((to, from)).or_default();
+            *without += 1;
+            prop_assert!(*without <= size + 1, "{} without a text", without);
             mail.push((1 - to, letter));
         }
     }

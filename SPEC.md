@@ -7074,13 +7074,12 @@ change to the wanted order.
 280. **The answers end.** Take two holders of parts of a history of `n`
     objects, any number of letters on their way, any refusals, a fixed limit
     for each holder, and stores that were lost before. After the last letter
-    that begins has arrived, the two send at most `4n + 2` answers. After the
-    last new object has arrived too, they send at most `2n + 2`. The two
-    bounds hold where the letters on their way are of one run of each holder.
-    A holder answers each run that it hears, so each earlier run whose letter
-    is still on its way can add answers. The bound counts each answer once,
-    also where it arrives twice. Where one holder begins and no other letter
-    is on its way, at most `3n + 3` letters go.
+    that begins has arrived, each holder sends at most `2n + 1` answers to
+    each run that it hears. After the last new object has arrived too, it
+    sends at most `n + 1` to each run. So with one run of each holder, the two
+    send at most `4n + 2` and `2n + 2` answers. The bound counts each answer
+    once, also where it arrives twice. Where one holder begins and no other
+    letter is on its way, at most `3n + 3` letters go.
     `exchange.rs::law_280_the_answers_end`,
     `exchange.rs::law_269_letters_that_arrive_again_join_the_two_sets`.
 
