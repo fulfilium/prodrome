@@ -159,6 +159,11 @@ since this grammar has tuples and no mapping.
     application's own bytes are `prodrome bytes ` and the bytes. No two of the
     three words begin alike, so a signature of one kind verifies as no other
     (law 275).
+    A program that does not hold a key can have its holder sign. An UNSIGNED
+    print is the text that the key signs, and the text of the signed print
+    before and after the signature. A reader of these three texts refuses a
+    first text that begins with neither the word of an object nor the word of
+    a report (law 286).
     Signing is deterministic, so one key signing one object writes one
     `Signed`, byte for byte, however often it signs. Its prodrome is its
     object's, which is why it names no genesis.
@@ -7128,6 +7133,13 @@ change to the wanted order.
     them one after another and sends nothing between. What it then knows does
     not depend on their order.
     `exchange.rs::law_285_the_order_of_arrival_says_nothing`.
+
+286. **A signature from outside completes the same print.** Take a letter or
+    the name of an object, and a key. The unsigned print that the key
+    completes is, byte for byte, the print that signing with the key gives.
+    The unsigned print reads back from its three texts, and those of a print
+    that says no object and no report are refused.
+    `exchange.rs::law_286_an_unsigned_print_that_a_key_completes_is_the_signed_print`.
 
 ## 10. Non-goals
 

@@ -70,6 +70,13 @@ impl Secret {
         signature_of(&self.0, &Said::Bytes(bytes))
     }
 
+    /// The signed print of `unsigned`, with the signature of this key. It is
+    /// the print that signing with this key gives (law 286).
+    #[must_use]
+    pub fn complete(&self, unsigned: &Unsigned) -> String {
+        unsigned.by(&self.0)
+    }
+
     /// The seed as [`Secret::new`] reads it. Whoever has this text can sign
     /// as this key, so a program writes it only where it keeps the key.
     #[must_use]

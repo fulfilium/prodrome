@@ -26,7 +26,7 @@ use prodrome_data::event::Hash;
 use prodrome_data::literal::codec::{Literal, Record};
 use prodrome_data::literal::{print_literal, ProdromeError, Table};
 use prodrome_data::schema::Schema;
-use prodrome_data::sign::{PublicKey, Said, Signature};
+use prodrome_data::sign::{PublicKey, Said, Signature, Unsigned};
 
 /// One letter of a run.
 ///
@@ -162,10 +162,25 @@ impl Letter {
     #[must_use]
     pub fn sign(self, secret: &Secret, reader: &PublicKey) -> Letter<SignedReport> {
         let signature = secret.sign_report(reader, &print_literal(&self.report.to_value()));
+        self.signed(secret.public(), signature)
+    }
+
+    /// The print of this letter signed by `key` for the holder of `reader`,
+    /// without the signature, for a key that another program holds. With the
+    /// signature, it is the print of what [`Letter::sign`] gives (law 286).
+    #[must_use]
+    pub fn unsigned(self, key: PublicKey, reader: &PublicKey) -> Unsigned {
+        let report = print_literal(&self.report.to_value());
+        Unsigned::report(reader, &report, |signature| {
+            self.clone().signed(key.clone(), signature).print()
+        })
+    }
+
+    fn signed(self, key: PublicKey, signature: Signature) -> Letter<SignedReport> {
         Letter {
             report: SignedReport {
                 report: self.report,
-                key: secret.public(),
+                key,
                 signature,
             },
             prints: self.prints,

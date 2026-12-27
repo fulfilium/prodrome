@@ -1,11 +1,15 @@
 //! Detached signatures and the objects that register and revoke keys (SPEC
 //! §3).
 
+mod unsigned;
+
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+
+pub use unsigned::Unsigned;
 
 use crate::event::{field, hashes, hashes_value, lower_hex, sorted_distinct, Actor, Hash};
 use crate::literal::codec::Literal;
-use crate::literal::{Call, ProdromeError, Value};
+use crate::literal::{print_literal, Call, ProdromeError, Value};
 use crate::payload::string_field;
 
 crate::newtype_str! {
@@ -145,17 +149,25 @@ pub enum Said<'s> {
     Bytes(&'s [u8]),
 }
 
+/// The word that begins the signed bytes of an object.
+const OBJECT: &str = "prodrome object ";
+
+/// The word that begins the signed bytes of a report.
+const REPORT: &str = "prodrome report ";
+
+fn object_says(name: &Hash) -> String {
+    format!("{OBJECT}{}", name.to_hex())
+}
+
+fn report_says(reader: &PublicKey, print: &str) -> String {
+    format!("{REPORT}{} {print}", reader.as_str())
+}
+
 impl Said<'_> {
     fn message(&self) -> Vec<u8> {
         match self {
-            Said::Object(name) => [b"prodrome object ", name.to_hex().as_bytes()].concat(),
-            Said::Report { reader, print } => [
-                b"prodrome report ",
-                reader.as_str().as_bytes(),
-                b" ",
-                print.as_bytes(),
-            ]
-            .concat(),
+            Said::Object(name) => object_says(name).into_bytes(),
+            Said::Report { reader, print } => report_says(reader, print).into_bytes(),
             Said::Bytes(bytes) => [b"prodrome bytes ", *bytes].concat(),
         }
     }
@@ -175,6 +187,23 @@ impl Signed {
     pub fn verifies(&self) -> bool {
         self.key
             .verifies_said(&Said::Object(&self.object), &self.signature)
+    }
+
+    /// The print of the signature by `key` of the object named `object`,
+    /// without the signature, for a key that another program holds. With the
+    /// signature, it is the print of what `Secret::sign` of the `dag` crate
+    /// gives (law 286). The caller must have hashed the object's bytes to
+    /// `object`, as for `Secret::sign`.
+    #[must_use]
+    pub fn unsigned(object: Hash, key: PublicKey) -> Unsigned {
+        Unsigned::around(object_says(&object), |signature| {
+            let signed = Signed {
+                object,
+                key: key.clone(),
+                signature,
+            };
+            print_literal(&signed.to_value())
+        })
     }
 
     #[must_use]

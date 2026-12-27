@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use prodrome::dag::{read_text, Dag};
 use prodrome::event::{canonical_envelope, seal_hash, Envelope, Hash};
 use prodrome::exchange::{Letter, Peer, Place, Report, SignedReport};
-use prodrome::sign::{PublicKey, Secret, Signature, Signed};
+use prodrome::sign::{PublicKey, Secret, Signature, Signed, Unsigned};
 use prodrome::store::{sync, HuskObject, MemoryStore, Replica, Sender};
 use proptest::prelude::*;
 
@@ -821,6 +821,45 @@ proptest! {
             prop_assert!(!signs_object(&of_bytes));
             prop_assert!(!key.verifies(&bytes, &of_report));
             prop_assert!(!key.verifies(&bytes, &of_object.signature));
+        }
+    }
+
+    /// Law 286: an unsigned print that a key completes is the print that
+    /// signing with that key gives, for a letter and for an object. It reads
+    /// back from its three texts, and only where it says an object or a
+    /// report.
+    #[test]
+    fn law_286_an_unsigned_print_that_a_key_completes_is_the_signed_print(
+        objects in a_history(),
+        masks in a_masks(),
+        limit in a_limit(),
+        other in ".{0,40}",
+    ) {
+        let [ada, bo] = ["1", "2"].map(|seed| Secret::new(&seed.repeat(64)).expect("a seed"));
+        let (key, reader) = (ada.public(), bo.public());
+        let reads_back = |unsigned: &Unsigned| {
+            Unsigned::new(unsigned.says(), unsigned.before(), unsigned.after()).ok()
+        };
+
+        let letter = Holder::new(share(&objects, masks)).begin(limit);
+        let sent = letter.clone().sign(&ada, &reader).print();
+        let unsigned = letter.unsigned(key.clone(), &reader);
+        prop_assert_eq!(ada.complete(&unsigned), sent);
+        prop_assert_eq!(reads_back(&unsigned), Some(unsigned));
+
+        for (name, _) in &objects {
+            let signed = ada.sign(name);
+            let unsigned = Signed::unsigned(*name, key.clone());
+            let print = canonical_envelope::<Said>(&Envelope::Signed(signed.clone()));
+            prop_assert_eq!(ada.complete(&unsigned), print.clone());
+            prop_assert_eq!(unsigned.with(&signed.signature), print);
+            prop_assert_eq!(reads_back(&unsigned), Some(unsigned));
+        }
+
+        for says in [other.clone(), format!("prodrome bytes {other}")] {
+            let refused = !(says.starts_with("prodrome object ")
+                || says.starts_with("prodrome report "));
+            prop_assert_eq!(Unsigned::new(says, "", "").is_err(), refused);
         }
     }
 

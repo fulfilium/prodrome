@@ -327,6 +327,11 @@ count it.
 Put `Everything` in place of `Proven::new(...)`, and the forged line counts: it
 replaces the line that `bo` wrote before it.
 
+A program that does not hold the key, because a browser or a card holds it, asks
+`Signed::unsigned(name, key)` what to sign. The answer has the text to sign, and
+the text of the `Signed` object before and after the signature. `Letter::unsigned`
+does the same for a letter.
+
 `append` and the signature are two writes. Until a copy holds the signature,
 it reads the line as a claim. `line.event.at().isoformat()` gives the time of
 a line as text.
