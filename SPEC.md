@@ -1108,7 +1108,9 @@ since this grammar has tuples and no mapping.
     number 1. A report states its own place, and in `heard` the newest letter
     of the reader that its writer has heard: one that begins has a number for
     each run that it is for, and an answer has the place that it answers. No
-    two different reports to a reader that keeps what it heard have one place.
+    two different reports to a reader that keeps what it heard have one place,
+    where their writer passes to a later place at each change of its state and
+    makes at most one letter from each state.
   - A reader takes the order of two reports from the reports and not from
     their arrival. Two reports of one run are ordered by their numbers. A
     report of run `v` is known to be later than one of run `w` where `v` has
@@ -1143,12 +1145,12 @@ since this grammar has tuples and no mapping.
     hears a letter it sends the answer, if there is one.
   - A letter that begins gets one answer, also where its reader owes nothing
     or sent the same answer before. So one that begins always gets what is
-    owed (law 279), and learns what the other has. A letter that answers gets
-    an answer only where its reader owes one, and only where the report of
-    that answer is not equal to that of the reader's last answer in this
-    exchange. So the answers end, also where each holder refuses objects of
-    the other (law 280). Two holders that refuse keep owing each other what
-    the other does not take.
+    owed (law 279), and learns what the other has. A letter that answers
+    gets an answer only where its reader owes one, and only where the two
+    lists of that answer, `both` and `more`, are not those of the reader's
+    last answer to that run in this exchange. So the answers end, also where
+    each holder refuses objects of the other (law 280). Two holders that
+    refuse keep owing each other what the other does not take.
   - A letter from before a loss of a store can arrive after the loss. It
     speaks for the run that wrote it. The reader cannot know yet which of the
     two runs lives, so it still owes the new one what that one lacks, and the
@@ -7073,9 +7075,12 @@ change to the wanted order.
     objects, any number of letters on their way, any refusals, a fixed limit
     for each holder, and stores that were lost before. After the last letter
     that begins has arrived, the two send at most `4n + 2` answers. After the
-    last new object has arrived too, they send at most `2n + 2`. The bound
-    counts each answer once, also where it arrives twice. Where one holder
-    begins and no other letter is on its way, at most `3n + 3` letters go.
+    last new object has arrived too, they send at most `2n + 2`. The two
+    bounds hold where the letters on their way are of one run of each holder.
+    A holder answers each run that it hears, so each earlier run whose letter
+    is still on its way can add answers. The bound counts each answer once,
+    also where it arrives twice. Where one holder begins and no other letter
+    is on its way, at most `3n + 3` letters go.
     `exchange.rs::law_280_the_answers_end`,
     `exchange.rs::law_269_letters_that_arrive_again_join_the_two_sets`.
 

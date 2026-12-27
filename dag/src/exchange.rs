@@ -358,9 +358,10 @@ impl Peer {
     /// report's [`Place`], and sends what this gives.
     ///
     /// Two holders that each refuse an object of the other owe each other a
-    /// letter always. Their answers end, because none is sent twice in one
-    /// exchange (SPEC §3, "An exchange"). `print_of` and `limit` are those of
-    /// [`Peer::begin`].
+    /// letter always. Their answers end, because in one exchange a holder sends
+    /// no answer to a run whose two lists, `both` and `more`, are those of its
+    /// last answer to that run (SPEC §3, "An exchange"). `print_of` and `limit`
+    /// are those of [`Peer::begin`].
     ///
     /// # Errors
     ///
@@ -413,8 +414,8 @@ impl Peer {
     /// Passes one place, and gives it: each letter that this holder sends from
     /// now on has a later one. [`Peer::begin`] and [`Peer::answer`] do this
     /// themselves. A caller that computes its letters on a copy of the peer
-    /// does it at each change of its state, so that no two different letters
-    /// have one place.
+    /// does it at each change of its state, and makes at most one letter from
+    /// each state, so that no two different letters have one place.
     pub fn pass(&mut self) -> Place {
         self.place.at += 1;
         self.place

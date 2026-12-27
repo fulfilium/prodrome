@@ -128,11 +128,11 @@ begins, and the answer of ada tells bo what ada has. Two empty stores also send
 two letters, and not one.
 
 After a letter that answers, `answer` gives nothing where the program owes
-nothing, and nothing where the answer has the same report as its last answer in
-this exchange. This makes the answers end where a reader refuses objects. Let
-each of two programs refuse an object of the other. Each then owes the other the
-same letter for ever, and each letter that arrives would cause the next. An
-equal answer to an answer tells the other nothing new.
+nothing, and nothing where the answer has the `both` and `more` of its last
+answer to that run in this exchange. This makes the answers end where a reader
+refuses objects. Let each of two programs refuse an object of the other. Each
+then owes the other the same letter for ever, and each letter that arrives would
+cause the next. An equal answer to an answer tells the other nothing new.
 
 A letter that begins opens a new exchange. The `Peer` forgets its last answer
 to that run when it hears one, so the reader answers what it owes, whatever it
@@ -208,18 +208,19 @@ the living one gains objects. The answer was then equal to the last one, so it
 did not go, and the dead run was never left out. The runs of law 279 found it.
 
 A run that was left out keeps its entry for the life of the program: its names,
-three numbers and my last answer to it. A holder that runs for months and hears
-a page that starts each day keeps some hundred entries. Without the entry, a
-late letter of a dead run would count as the first letter of a new one, and that
-run could be alive.
+its `both` names, three numbers and my last answer to it. A holder that runs for
+months and hears a page that starts each day keeps some hundred entries. Without
+the entry, a late letter of a dead run would count as the first letter of a new
+one, and that run could be alive.
 
 ### Why the answers end
 
-Let a history have `n` objects. With a fixed limit, the report of an answer is a
-function of two sets: what I hold, and the part of it that I know the other to
-hold. After the last letter that begins has arrived, both sets only grow, because
-answers add up. An answer that has the report of the last one does not go, so
-each answer after the first one needs that one of the two sets grew.
+Let a history have `n` objects, and let the letters on their way be of one run
+of each holder. With a fixed limit, the report of an answer is a function of two
+sets: what I hold, and the part of it that I know the other to hold. After the
+last letter that begins has arrived, both sets only grow, because answers add
+up. An answer that has the lists of the last one does not go, so each answer
+after the first one needs that one of the two sets grew.
 
 - Each of my two sets grows at most `n` times, so I send at most `2n + 1`
   answers, and the two holders send at most `4n + 2`.
@@ -231,6 +232,11 @@ each answer after the first one needs that one of the two sets grew.
   hold grow at most `n` times together, and the two known parts at most `2n`
   times. The letter that begins and the first answer of each side add three:
   `3n + 3` letters.
+
+A holder keeps its last answer for each run, and it answers each run that it
+hears. So letters of earlier runs that are still on their way can add answers
+beyond the first two bounds. The answers still end, because the runs are finitely
+many and the letters of each run get finitely many answers.
 
 ## The types
 
@@ -309,10 +315,10 @@ that ada did not ask for, or holds back what ada lacks. With the binding, bo
 ignores that report, and the objects of the letter still join.
 
 A program can compute its letters as a function of its state, on a copy of the
-`Peer`, and send one of them later or never. It calls `Peer::pass` at each change
-of that state, before the change. So two different letters never have one place,
-and a letter that it made before a report arrived has a lower number than one
-that it makes after.
+`Peer`, and send one of them later or never. It calls `Peer::pass` at each
+change of that state, before the change, and makes at most one letter from each
+state. So two different letters never have one place, and a letter that it made
+before a report arrived has a lower number than one that it makes after.
 
 A program can answer a writer that it does not know. It hears the report with a
 new `Peer`, sends one `answer`, and drops the `Peer`. It believes nothing about
@@ -392,25 +398,25 @@ follows from the proof of a part and the objects that joined:
 
 The objects to decide again are few: each new object, the object of each new
 signature, and, when a key object starts to count, each object that the key
-signed. The proof keeps these facts, and so it can grow in any order. `Proof::of` is the empty proof grown by the whole set, so there is one
-function that decides, and the proof holds no cache. Whether a signature
-verifies is a function of the `Signed` object, so `grow` takes a table of
-checks (`sign::Checks`, law 49) that remembers the results of that function.
-Proofs under different registrars can share the table, and then check a
-signature once while the table holds it. There is one `grow` and no second
-method without a table: a program that wants no table passes
-`&Checks::new(0)`, and pays only for a hash of each new signature. The names
-in `T` come from
-`Dag::grow`, which answers the objects that joined. A set that loses objects, or
-in which an object becomes a husk, needs a new proof.
+signed. The proof keeps these facts, and so it can grow in any order.
+`Proof::of` is the empty proof grown by the whole set, so there is one function
+that decides, and the proof holds no cache. Whether a signature verifies is a
+function of the `Signed` object, so `grow` takes a table of checks
+(`sign::Checks`, law 49) that remembers the results of that function. Proofs
+under different registrars can share the table, and then check a signature once
+while the table holds it. There is one `grow` and no second method without a
+table: a program that wants no table passes `&Checks::new(0)`, and pays only for
+a hash of each new signature. The names in `T` come from `Dag::grow`, which
+answers the objects that joined. A set that loses objects, or in which an object
+becomes a husk, needs a new proof.
 
 ## Five questions for each concept
 
 **`Peer`.** (1) What one other holder said. (2) The set does not hold it: it is
 about another set. (3) `hear` is a join on `reached`, and on what each run of
-the other reported (law 285). (4) A program cannot repeat an
-answer or keep a wrong "sent" list, because the `Peer` holds the last answer. (5) The hand-written exchange of an application, and its
-rule for when to answer.
+the other reported (law 285). (4) A program cannot repeat an answer or keep a
+wrong "sent" list, because the `Peer` holds the last answer. (5) The
+hand-written exchange of an application, and its rule for when to answer.
 
 **`Begin` and `Answer`.** (1) What caused a letter: its writer, or a letter of
 the reader. (2) No other part of a letter holds this fact: see "A report". (3)
@@ -496,6 +502,7 @@ SPEC section 9 states them, with the test of each:
   `4n + 2` answers after the last letter that begins has arrived, and at most
   `2n + 2` after the last new object has arrived also. Where one side begins and
   nothing else is on its way, at most `3n + 3` letters go.
+  The first two numbers are for letters of one run of each holder.
 - **281.** The word of a letter costs no byte, and a letter with the word
   `Report` is refused.
 - **285.** Reports that a holder hears one after another, with no letter of its
