@@ -109,6 +109,20 @@ impl<'d> Reach<'d> {
         added
     }
 
+    /// The objects that this set and `other`, a set of the same DAG, both
+    /// hold. Two down-sets have a down-set in common.
+    pub(crate) fn meet(mut self, other: &Reach<'_>) -> Reach<'d> {
+        for (mine, theirs) in self.bits.iter_mut().zip(&other.bits) {
+            *mine &= theirs;
+        }
+        self.len = self
+            .bits
+            .iter()
+            .map(|bits| bits.count_ones() as usize)
+            .sum();
+        self
+    }
+
     /// For this library's own code; no promise.
     /// The members that no member names as a parent.
     #[doc(hidden)]

@@ -4,8 +4,8 @@
   `Answer`.** A holder answers each letter that begins, with what it owes up to
   the limit, also where it sent the same answer before or owes nothing. So a
   message that was lost goes again when either holder begins, and its writer
-  needs no new connection (SPEC §3, "An exchange", laws 279 to 281). A letter
-  costs no more bytes. Two holders of equal stores exchange two letters when one
+  needs no new connection (SPEC §3, "An exchange", laws 279 to 281). The word
+  costs no byte. Two holders of equal stores exchange two letters when one
   connects. The word `Report` of an earlier letter is refused. No stored object
   changes. See `docs/UPGRADING.md`, entry 23.
 - **Breaking: `Peer::begin`, `Peer::answer` and `Peer::owes` replace

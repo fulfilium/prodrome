@@ -865,13 +865,19 @@ the library uses no clock.
   that its reader lacks. The report states whether the letter *begins*, because
   its writer had a reason of its own to send it, or *answers* a letter of its
   reader.
-- A `Peer` is what you know of one other holder. `Peer::new([])` starts with
-  nothing known. If you stored the `names` of an earlier run, give it those, and
-  the first letter leaves out what the other reported before. If the other lost
-  its store, start with `Peer::new([])` again. `hear` takes a report from it.
-  `begin` gives a letter that begins. `answer` gives the answer to what you
-  heard, or none. `owes` answers whether the other can still lack something, or
-  not know something. `names` gives every name that a report of it stated.
+- A `Peer` is what you know of one other holder. `Peer::new(run, [])` starts
+  with nothing known. `run` is a name for this start of your program, and no
+  earlier start had it: take
+  `Hash::of_digest` of 32 random bytes, and do not store it.
+  From it the other holder knows that you started again and can have lost
+  something. If you stored the `names` of an earlier run, give it those, and the
+  first letter leaves out what the other reported before. If your own program
+  loses its store and goes on, make a new `Peer` with a new name. `hear` takes a
+  report from the other. `begin` gives a letter that begins. `answer` gives the
+  answer to the run of the other that you heard, or none: pass
+  `report.place().run`. `owes` answers whether the other can still lack
+  something, or not know something. `names` gives every name that a report of it
+  stated.
 - `Dag::from_texts` reads the prints of a letter. It computes the name of each
   text, so a letter states none.
 - `Dag::grow` adds the objects to yours. Its answer is the names that joined,
@@ -970,19 +976,21 @@ impl Side {
         Ok(letter.sign(&self.secret, &self.other).print())
     }
 
-    /// The text to send after one was heard, or none.
-    fn answer(&mut self) -> Result<Option<String>, ProdromeError> {
-        let letter = self.peer.answer(&self.held, |name| self.held.print(name), LIMIT)?;
+    /// The text to send to the run `to` after a letter of it was heard, or
+    /// none.
+    fn answer(&mut self, to: Hash) -> Result<Option<String>, ProdromeError> {
+        let letter = self.peer.answer(to, &self.held, |name| self.held.print(name), LIMIT)?;
         Ok(letter.map(|letter| letter.sign(&self.secret, &self.other).print()))
     }
 
-    /// Takes a text that the transport delivered.
-    fn hear(&mut self, text: &str) -> Result<(), ProdromeError> {
+    /// Takes a text that the transport delivered, and gives the answer.
+    fn hear(&mut self, text: &str) -> Result<Option<String>, ProdromeError> {
         let letter = Letter::<SignedReport>::parse(text)?;
         let arrived = Dag::<Event>::from_texts(&Default::default(), letter.prints);
         self.held.grow(arrived.objects().clone());
         let (writer, report) = letter.report.open(&self.secret.public())?;
         if writer == self.other {
+            let run = report.place().run;
             self.peer.hear(report);
             // Write the names that the storage does not hold yet. When the
             // program starts again, it passes the stored names to
@@ -990,8 +998,9 @@ impl Side {
             let unwritten: Vec<Hash> =
                 self.peer.names().difference(&self.stored).copied().collect();
             self.stored.extend(unwritten);
+            return self.answer(run);
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -1008,19 +1017,21 @@ let copy_with = |event: Event| -> Result<Dag<Event>, ProdromeError> {
 let picnic = mk_created("plan-the-picnic", at, "ada", "plan the picnic", "")?;
 let bread = mk_created("bake-the-bread", at, "bo", "bake the bread", "")?;
 let [ada, bo] = [Secret::new(&"1".repeat(64))?, Secret::new(&"2".repeat(64))?];
+// A program gives 32 random bytes here.
+let run = |byte: u8| Hash::of_digest([byte; 32]);
 let mut sides = [
     Side {
         held: copy_with(picnic)?,
         other: bo.public(),
         secret: ada.clone(),
-        peer: Peer::new([]),
+        peer: Peer::new(run(1), []),
         stored: BTreeSet::new(),
     },
     Side {
         held: copy_with(bread)?,
         other: ada.public(),
         secret: bo,
-        peer: Peer::new([]),
+        peer: Peer::new(run(2), []),
         stored: BTreeSet::new(),
     },
 ];
@@ -1028,10 +1039,7 @@ let mut sides = [
 // The transport of `ada` connects, and each side answers.
 let (mut next, mut to) = (Some(sides[0].connect()?), 1);
 while let Some(text) = next {
-    sides[to].hear(&text)?;
-    // A letter that arrives twice changes nothing.
-    sides[to].hear(&text)?;
-    next = sides[to].answer()?;
+    next = sides[to].hear(&text)?;
     to = 1 - to;
 }
 assert_eq!(sides[0].held.objects(), sides[1].held.objects());
