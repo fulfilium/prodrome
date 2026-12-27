@@ -910,6 +910,10 @@ proptest! {
     /// holder begins, or both at one moment, each has what it had and all that
     /// it takes of what the other can send. The older letters arrive in any
     /// order among the new ones, some of them twice.
+    ///
+    /// An older letter can carry an object that its writer lost since. Its
+    /// arrival is like a write by its reader, which can be after the last
+    /// letter that begins. Each holder that then owes begins once more.
     #[test]
     fn law_279_one_that_begins_gets_what_is_owed(
         objects in a_history(),
@@ -924,12 +928,20 @@ proptest! {
         let mut sides = holders(&objects, [a, b], refused);
         let limits = limits.map(|limit| limit.saturating_add(room(&objects, &sides)));
         let mut mail = run(&objects, &mut sides, &script, |_, _, _| Ok(()))?;
-        // A letter on its way can carry an object that its writer lost since.
+        // What each gets without the letters on their way, and with them.
+        let held = settled(&sides);
         let mut given = sides.clone();
         mail.iter().for_each(|(to, letter)| given[*to].take(&letter.prints));
         let want = settled(&given);
         mail.extend(who.into_iter().map(|who| (1 - who, sides[who].begin(limits[who]))));
         deliver(objects.len(), &mut sides, mail, &order, limits)?;
+        if want != held {
+            for who in [0, 1] {
+                if sides[who].owes() {
+                    connect(objects.len(), &mut sides, who, limits[who])?;
+                }
+            }
+        }
         prop_assert_eq!(&sides[0].held, &want[0]);
         prop_assert_eq!(&sides[1].held, &want[1]);
     }

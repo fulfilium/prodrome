@@ -6996,7 +6996,8 @@ change to the wanted order.
 272. **A lost store is sent again.** When a holder loses its store and
     starts empty, its next report says less. Once the letters arrive, it holds
     again each object that the other can send. An old letter that arrives
-    after the loss changes neither.
+    after the loss changes neither, unless it carries an object that its
+    reader does not have (law 279).
     `exchange.rs::law_272_a_lost_store_is_sent_again`,
     `exchange.rs::law_272_an_old_letter_hides_no_loss`.
 
@@ -7057,6 +7058,10 @@ change to the wanted order.
     letters are lost, and those still on their way have arrived in any order,
     each holds what law 269 says. In particular, a letter that was lost is
     sent again when the other holder begins, and its writer need not begin.
+    A letter on its way can carry an object that its writer lost since. The
+    arrival of that letter is like a write by its reader. Each holder that
+    then owes begins once more, and each holds what law 269 says of the two
+    sets with that object.
     Where neither refuses an object, one that still owes begins once more, and
     then neither owes.
     `exchange.rs::law_279_one_that_begins_gets_what_is_owed`,

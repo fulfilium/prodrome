@@ -1317,7 +1317,8 @@ store needs a move. The names that a program stored are names that `Peer::new`
 takes.
 
 **What an old letter reads as.** `Letter::parse` refuses a letter of an earlier
-build, and an earlier build refuses a letter of this one. So two programs that
+build with `Letter.report: Begin(...) is missing place`, or the same with
+`Answer`. An earlier build refuses a letter of this one. So two programs that
 exchange a store take the new build together. A program that holds an old letter
 drops it: the next letter that begins carries what the reader lacks.
 

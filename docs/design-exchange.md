@@ -516,6 +516,12 @@ heard before, and that run has reported no object. So ada owes it the object. A
 late answer from before the loss adds to the run that wrote it, and to no other
 (laws 272 and 285).
 
+An old letter can also carry an object that its writer lost since. Its reader
+takes the object, and answers the run that wrote the letter, because an answer
+goes to one run. The new run says nothing new, so it stays silent. The reader
+then owes the new run the object until its next letter that begins. The arrival
+is like a write. The runs of law 279 found this at 20,000 cases.
+
 ### Two runs that both live
 
 One holder can have two programs open at once, each with a run of its own, such
