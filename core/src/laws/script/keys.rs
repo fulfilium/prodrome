@@ -8,12 +8,14 @@ use super::step::{Root, Who};
 use crate::dag::Finding;
 use crate::event::{Envelope, Hash};
 use crate::schema::Schema;
-use crate::sign::{PublicKey, Secret};
+use crate::sign::{hex, PublicKey, Secret};
 
 /// The key of `who` at generation `generation`, from a seed that names
 /// both.
 pub(super) fn secret(who: Who, generation: u8) -> Secret {
-    Secret::new(&format!("{:02x}{:02x}", who.index() + 1, generation).repeat(16))
+    // The low byte of the actor's position, counted from 1.
+    let [.., position] = (who.index() + 1).to_be_bytes();
+    Secret::new(&hex(&[position, generation]).repeat(16))
         .expect("four hex digits repeated sixteen times are a seed")
 }
 
