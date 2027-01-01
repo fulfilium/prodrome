@@ -103,11 +103,15 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 #[doc(hidden)]
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
+    // A table and not the formatter: a program can spell thousands of names
+    // in one step, and the formatter costs about ten times as much.
+    let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
+    let mut out = String::with_capacity(2 * bytes.len());
+    for &byte in bytes {
+        out.push(digit(byte >> 4));
+        out.push(digit(byte & 15));
+    }
+    out
 }
 
 /// The literal of a public key is its text.

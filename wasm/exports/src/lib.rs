@@ -149,7 +149,6 @@ use prodrome::view::{list_order, Entry};
 use prodrome::word::Word;
 use prodrome::words::Words;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use opening::Offered;
 use wire::{
@@ -642,10 +641,7 @@ macro_rules! schema {
 /// `seal_hash` takes and what `events/objects/<name>.py` holds — UTF-8, no
 /// trailing newline.
 pub fn name_of(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    Hash::of_bytes(text.as_bytes()).to_hex()
 }
 
 /// The printable set of SPEC §2, which decides how a string prints, and so

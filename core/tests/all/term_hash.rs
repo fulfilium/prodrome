@@ -11,6 +11,7 @@ use prodrome::event::Hash;
 use prodrome::fpl::{mk_conj, mk_least, parse_term, print_term};
 use prodrome::memo::{self, fold, Algebra, File, Holder, Memory, Outcome, Tree};
 use prodrome::schedule::Schedule;
+use prodrome::sign::hex;
 use prodrome::term::hash::{own, stored};
 use prodrome::term::{Argument, Closed, CurvePoint, Hashed, KernelF, Member, Term, TermF};
 use proptest::prelude::*;
@@ -19,10 +20,6 @@ use proptest::sample::Index;
 use crate::common::terms::a_term;
 use crate::common::vectors::{call, each, field, text, text_at, vectors};
 use crate::memory::Scratch;
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
 
 /// Each layer of `term` as `own` in hex and its hash, children before their
 /// parent, in declaration order.

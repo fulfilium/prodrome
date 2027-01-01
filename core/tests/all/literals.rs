@@ -23,6 +23,7 @@ use crate::common;
 
 use prodrome::event::{canonical_envelope, seal_hash};
 use prodrome::literal::{parse_literal, print_literal, Open};
+use prodrome::sign::hex;
 use sha2::{Digest, Sha256};
 
 /// Canonical prints: text that parses and prints back byte for byte.
@@ -214,8 +215,4 @@ fn every_stored_object_round_trips_and_hashes_to_its_name() {
         );
         assert_eq!(seal_hash(envelope).to_hex(), name.to_hex());
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
