@@ -104,7 +104,7 @@ pub fn unhex(text: &str) -> Option<Vec<u8>> {
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
     // A table and not the formatter: a program can spell thousands of names
-    // in one step, and the formatter costs about ten times as much.
+    // in one step, and the formatter costs about nine times as much.
     let digit = |half: u8| char::from(b"0123456789abcdef"[usize::from(half)]);
     let mut out = String::with_capacity(2 * bytes.len());
     for &byte in bytes {
