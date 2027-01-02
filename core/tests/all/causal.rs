@@ -213,8 +213,8 @@ where
         let registers = folds::read(stream, None, &Everything);
         for register in &E::registers(&Default::default()) {
             prop_assert_eq!(
-                registers.frontier(*register).names(),
-                superseded_per_register(stream, *register),
+                registers.frontier(register.clone()).names(),
+                superseded_per_register(stream, register.clone()),
                 "{:?}",
                 register
             );

@@ -50,8 +50,8 @@ share = coerce <$> frequency @Double
   , (6, (/ 100) . fromInteger <$> choose (1, 99))
   , (1, choose (0, 1)) ]
 
-positive :: Gen Portion
-positive = share `suchThat` (> 0)
+leavesIn :: Gen Leaves
+leavesIn = share `suchThat` (> 0)
 
 exponentIn :: Coercible Double a => Gen a
 exponentIn = coerce <$> elements @Double [-4, -4, 0, -1, -0.5, -2.5, -12, -32]
@@ -231,7 +231,8 @@ eventIn home known = do
     , (2, pure (to Tended))
     , (9, to . SpecRevised <$> aTerm)
     , (3, (\ms -> to (SpecRevised (Term (Mean ms (-4))))) <$> some' (Member <$> elements [1, 2] <*> grouped))
-    , (5, to . EffectsRevised <$> effectsIn (universe home))
+    , (5, to <$> (CostRevised . TodoId <$> elements [y | y <- universe home, y /= x] <*> leavesIn))
+    , (4, to <$> (GoalRead <$> aTerm <*> overIn (universe home)))
     , (1, (\kind words' standing -> to (EntryRevised entry kind words' standing))
         <$> elements [Note', Decision, Rule] <*> elements ["so", "é\"'\n"] <*> elements [InForce, Retired])
     , (2, (\t subs -> to (authored at' t subs)) <$> perhaps aTerm <*> (choose (0, 2) >>= (`vectorOf` subTodo)))
@@ -245,17 +246,6 @@ eventIn home known = do
     authored at t subs =
       Authored "Note" at "text" (OrNone t) mempty (OrBlank Nothing) mempty mempty Nothing (OrEmpty subs) mempty
 
-effectsIn :: [Text] -> Gen Effects
-effectsIn todos = do
-  xs <- chosen <$> vectorOf (length todos) arbitrary
-  oneof
-    [ Open . M.fromList <$> traverse (\x -> (,) x <$> moveIn) xs
-    , Due <$> instantIn <*> (M.fromList <$> traverse (\x -> (,) x <$> outcomeIn) xs) ]
-  where
-    chosen keeps = [x | (x, True) <- zip todos keeps]
-    moveIn = Move <$> oneof [Closes <$> positive, AtLeast <$> share, AtMost <$> share]
-      <*> frequency [(3, pure 1), (1, positive)]
-    outcomeIn = moveIn >>= \m -> Outcome m <$> (share `suchThat` below m)
-    below m miss = case m of
-      Move (AtLeast least) _ -> miss <= least
-      _ -> True
+overIn :: [Text] -> Gen Over
+overIn todos = Over . M.fromList <$> (choose (1, 3) >>= (`vectorOf` ((,) <$> elements todos <*> leavesIn)))
+

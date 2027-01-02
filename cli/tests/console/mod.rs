@@ -7,12 +7,14 @@
 //! `Cli::try_parse_from` and `run`, as in `verbs.rs`. `cd DIR` and `export
 //! NAME=VALUE` change the working directory and the environment of the
 //! process, as they change those of a reader's shell. Any other command runs
-//! under `sh`. [`check`] runs each step in order.
+//! under `sh`, and so does a filter that a `prodrome` command gives its output
+//! to with ` | `. [`check`] runs each step in order.
 //! Where the document shows an output, the command must print exactly that.
 //! Where it shows none, the command must succeed, and its output is not
 //! compared, because a write prints the names of new objects.
 
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use clap::Parser;
 use prodrome_cli::command::Cli;
@@ -66,7 +68,7 @@ pub fn steps(text: &str) -> Vec<Step> {
 }
 
 /// The words of a command, with double quotes grouping words. A document
-/// writes no other shell syntax in a `prodrome` command.
+/// writes no other shell syntax in a `prodrome` command, except a filter.
 fn words(command: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -114,6 +116,14 @@ pub fn perform(command: &str) -> (String, bool) {
         std::env::set_var(name, value);
         return (String::new(), true);
     }
+    if let Some((first, filter)) = command
+        .split_once(" | ")
+        .filter(|_| command.starts_with("prodrome "))
+    {
+        let (text, ok) = perform(first);
+        assert!(ok, "{first}: {text}");
+        return filtered(filter, &text);
+    }
     let argv = words(command);
     if argv.first().map(String::as_str) == Some("prodrome") {
         let cli = Cli::try_parse_from(&argv).unwrap_or_else(|e| panic!("{command}: {e}"));
@@ -131,6 +141,22 @@ pub fn perform(command: &str) -> (String, bool) {
         text.push_str(&String::from_utf8_lossy(&out.stderr));
         (text, out.status.success())
     }
+}
+
+/// What the shell command `filter` prints of `text`, and whether it succeeded.
+fn filtered(filter: &str, text: &str) -> (String, bool) {
+    let mut child = Command::new("sh")
+        .args(["-c", filter])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{filter}: sh does not run: {e}"));
+    let mut input = child.stdin.take().expect("the input is a pipe");
+    writeln!(input, "{text}").expect("the filter reads");
+    drop(input);
+    let out = child.wait_with_output().expect("the filter ends");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    (text, out.status.success())
 }
 
 /// Run each step of `steps` in the working directory of the process, and

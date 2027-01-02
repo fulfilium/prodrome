@@ -8,8 +8,8 @@ use prodrome_data::instant::Instant;
 use prodrome_data::literal::ProdromeError;
 use prodrome_data::stamp::Stamp;
 
-use super::{Content, EffectsOf, EntryOf, Kind, Spec, State, Write};
-use crate::event::{Effects, Entry, EventKind, Header, TodoEvent};
+use super::{Content, CostOf, EntryOf, Kind, Spec, State, Write};
+use crate::event::{Entry, EventKind, Header, Left, Over, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::{Candidates, Env};
 use prodrome_term::term::Term;
@@ -21,7 +21,10 @@ pub struct Registers<'a, P: Payload> {
     pub state: Frontier<'a, TodoEvent<P>>,
     pub spec: Frontier<'a, TodoEvent<P>>,
     pub content: Frontier<'a, TodoEvent<P>>,
-    pub effects: Frontier<'a, TodoEvent<P>>,
+    /// The frontier of what the todo costs each goal, by the goal's id.
+    /// Each goal has its own register, so a cost of one goal never supersedes
+    /// a cost of another.
+    pub costs: BTreeMap<TodoId, Frontier<'a, TodoEvent<P>>>,
     /// The frontier of each entry that a revision wrote, by the entry's id.
     /// Each entry has its own register, so a revision of one entry never
     /// supersedes another entry.
@@ -38,7 +41,7 @@ impl<P: Payload> Default for Registers<'_, P> {
             state: Frontier::default(),
             spec: Frontier::default(),
             content: Frontier::default(),
-            effects: Frontier::default(),
+            costs: BTreeMap::new(),
             entries: BTreeMap::new(),
             tended: GrowSet::new(),
             created: Frontier::default(),
@@ -52,6 +55,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     fn registers(&self) -> Vec<Kind> {
         Kind::FIXED
             .into_iter()
+            .chain(self.costs.keys().cloned().map(Kind::Cost))
             .chain(self.entries.keys().copied().map(Kind::Entry))
             .collect()
     }
@@ -63,9 +67,11 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
         for write in Write::of(&stamp.event) {
             match write {
                 Write::State(_) => self.join_to(Kind::State, stamp),
-                Write::Spec(_) => self.join_to(Kind::Spec, stamp),
+                Write::Spec(_) | Write::Read(..) => self.join_to(Kind::Spec, stamp),
                 Write::Content(_) => self.join_to(Kind::Content, stamp),
-                Write::Effects(_) => self.join_to(Kind::Effects, stamp),
+                Write::Cost(revised) => {
+                    self.join_to(Kind::Cost(revised.goal.clone()), stamp);
+                }
                 Write::Entry(revised) => self.join_to(Kind::Entry(revised.entry.id), stamp),
                 Write::Tend(at) => self.tended.join(at),
             }
@@ -77,7 +83,10 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => &self.state,
             Kind::Spec => &self.spec,
             Kind::Content => &self.content,
-            Kind::Effects => &self.effects,
+            Kind::Cost(goal) => self
+                .costs
+                .get(&goal)
+                .unwrap_or(const { &Frontier::UNWRITTEN }),
             Kind::Entry(id) => self
                 .entries
                 .get(&id)
@@ -90,7 +99,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => self.state.join(stamp),
             Kind::Spec => self.spec.join(stamp),
             Kind::Content => self.content.join(stamp),
-            Kind::Effects => self.effects.join(stamp),
+            Kind::Cost(goal) => self.costs.entry(goal).or_default().join(stamp),
             Kind::Entry(id) => self.entries.entry(id).or_default().join(stamp),
         }
     }
@@ -100,7 +109,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
     fn conflict(&self, kind: Kind) -> Option<Vec<Hash>> {
         match kind {
             Kind::Content => self.content_conflict(),
-            Kind::State | Kind::Spec | Kind::Effects | Kind::Entry(_) => {
+            Kind::State | Kind::Spec | Kind::Cost(_) | Kind::Entry(_) => {
                 let frontier = self.frontier(kind);
                 frontier.is_conflict().then(|| frontier.names())
             }
@@ -112,7 +121,7 @@ impl<'a, P: Payload> Product<'a> for Registers<'a, P> {
             Kind::State => self.state.reading::<State>(),
             Kind::Spec => self.spec.reading::<Spec>(),
             Kind::Content => self.content.reading::<Content>(),
-            Kind::Effects => self.effects.reading::<EffectsOf>(),
+            Kind::Cost(_) => self.frontier(kind).reading::<CostOf>(),
             Kind::Entry(_) => self.frontier(kind).reading::<EntryOf>(),
         }
     }
@@ -155,7 +164,8 @@ impl<'a, P: Payload> Registers<'a, P> {
                 | EventKind::Reopened { .. }
                 | EventKind::Tended { .. }
                 | EventKind::SpecRevised { .. }
-                | EventKind::EffectsRevised { .. }
+                | EventKind::CostRevised(_)
+                | EventKind::GoalRead(_)
                 | EventKind::EntryRevised(_) => false,
             })
             .map(|stamp| stamp.name)
@@ -189,36 +199,46 @@ impl<'a, P: Payload> Registers<'a, P> {
     }
 
     pub fn specs(&self) -> Vec<&'a Term> {
+        self.readings().into_iter().map(|(spec, _)| spec).collect()
+    }
+
+    /// Each term of [`Registers::specs`], with what each todo left of the
+    /// goal where the write is a reading over todos.
+    pub fn readings(&self) -> Vec<(&'a Term, Option<&'a Over>)> {
         self.spec
             .reading::<Spec>()
             .into_iter()
             .flat_map(|stamp| Write::of(&stamp.event))
             .filter_map(|write| match write {
-                Write::Spec(spec) => Some(spec),
-                _ => None,
+                Write::Spec(spec) => Some((spec, None)),
+                Write::Read(spec, over) => Some((spec, Some(over))),
+                Write::State(_)
+                | Write::Tend(_)
+                | Write::Cost(_)
+                | Write::Entry(_)
+                | Write::Content(_) => None,
             })
             .collect()
     }
 
-    /// The effects that the reading of the effects register names: one, or
-    /// each candidate of a conflict. A todo that no `EffectsRevised` wrote
-    /// has the one candidate [`Effects::default`], as an open todo has the
-    /// one outcome `None`.
-    pub fn effects_in_force(&self) -> Vec<Effects> {
-        let mut candidates: Vec<Effects> = self
-            .effects
-            .reading::<EffectsOf>()
-            .into_iter()
-            .flat_map(|stamp| Write::of(&stamp.event))
-            .filter_map(|write| match write {
-                Write::Effects(effects) => Some(effects.clone()),
-                _ => None,
-            })
-            .collect();
-        if candidates.is_empty() {
-            candidates.push(Effects::default());
+    /// What the todo leaves of each goal whose cost somebody wrote. Where
+    /// writes conflict, the least cost is in force, which is the greatest
+    /// number (SPEC §7.6).
+    pub fn costs_in_force(&self) -> BTreeMap<TodoId, Left> {
+        let mut costs: BTreeMap<TodoId, Left> = BTreeMap::new();
+        for stamp in self.costs.values().flat_map(Frontier::reading::<CostOf>) {
+            if let EventKind::CostRevised(revised) = &stamp.event.kind {
+                costs
+                    .entry(revised.goal.clone())
+                    .and_modify(|left| {
+                        if revised.left > *left {
+                            *left = revised.left;
+                        }
+                    })
+                    .or_insert(revised.left);
+            }
         }
-        candidates
+        costs
     }
 
     /// The entries in force: for each entry that a revision wrote, in the
@@ -235,7 +255,8 @@ impl<'a, P: Payload> Registers<'a, P> {
                 Write::State(_)
                 | Write::Tend(_)
                 | Write::Spec(_)
-                | Write::Effects(_)
+                | Write::Read(..)
+                | Write::Cost(_)
                 | Write::Content(_) => None,
             })
             .collect()
@@ -253,7 +274,8 @@ impl<'a, P: Payload> Registers<'a, P> {
                 Write::State(_)
                 | Write::Tend(_)
                 | Write::Spec(_)
-                | Write::Effects(_)
+                | Write::Read(..)
+                | Write::Cost(_)
                 | Write::Entry(_) => None,
             })
             .collect()

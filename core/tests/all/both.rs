@@ -1123,7 +1123,9 @@ fn opened_at_a_composed_schema(layout: Layout) {
             spec: None,
             items: 0,
             text: 0,
-            effects: prodrome::event::Effects::default(),
+            goal: "beta",
+            left: prodrome::event::Left::ALL,
+            over: crate::common::costs::over_beta(),
         },
         Draft {
             todo: "alpha",
@@ -1132,7 +1134,9 @@ fn opened_at_a_composed_schema(layout: Layout) {
             spec: None,
             items: 0,
             text: 0,
-            effects: prodrome::event::Effects::default(),
+            goal: "beta",
+            left: prodrome::event::Left::ALL,
+            over: crate::common::costs::over_beta(),
         },
     ];
     let events = drafts

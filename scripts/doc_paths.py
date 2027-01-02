@@ -79,6 +79,12 @@ HISTORICAL = {
     "viewer/": None,
     "typst/lib.typ": None,
     "/data.json": None,
+    # Deleted with the form of a plan in which an effect moves a goal.
+    "conformance/effects.py": None,
+    "core/examples/plan_forms.rs": None,
+    "core/tests/common/todos.rs": None,
+    "fpl/src/share.rs": None,
+    "fpl/src/timeline.rs": None,
 }
 
 

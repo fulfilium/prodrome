@@ -20,7 +20,7 @@
 //! `prodrome::fold`.
 
 pub mod composed;
-mod effects;
+mod cost;
 mod entry;
 pub mod event;
 pub mod group;

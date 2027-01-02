@@ -199,7 +199,7 @@ proptest! {
             .expect("the todo");
         let claimed = prodrome::fold::read(stream, None, &Everything);
         prop_assert!(
-            [Kind::State, Kind::Spec].iter().all(|kind| !claimed.frontier(*kind).names().contains(&p)),
+            [Kind::State, Kind::Spec].iter().all(|kind| !claimed.frontier(kind.clone()).names().contains(&p)),
             "the rejected proposal is not back in the claimed reading"
         );
     }
@@ -309,7 +309,9 @@ proptest! {
                 spec: None,
                 items: 0,
                 text: 0,
-                effects: prodrome::event::Effects::default(),
+                goal: "beta",
+                left: prodrome::event::Left::ALL,
+                over: crate::common::costs::over_beta(),
             }
             .at_with_note(moved[at].header.at, "moved");
         }

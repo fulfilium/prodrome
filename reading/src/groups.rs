@@ -12,38 +12,38 @@
 //!
 //! Each todo that is not a group is a situation. A todo that is not open
 //! reads 1, as the price of a resolved todo is a flat 1.0 in the fold. An
-//! open todo has its function over the whole time axis as its course, which
-//! reads `∅` where the todo is on a loop. An open todo whose function does not
-//! link at the instant of the reading is not counted in the tree. The effects
-//! of the todos then move the levels (SPEC §7.6). An open todo that moves a
-//! todo has a price. The reader chooses which todos other todos move, and each
-//! open todo outside that set also raises itself.
+//! open todo that a cost names is a goal, and its level is what no todo
+//! explains, times what each open todo leaves of it. Any other open todo
+//! reads its own function over the whole time axis, which reads `∅` where the
+//! todo is on a loop. An open todo whose function does not link at the instant
+//! of the reading is not counted in the tree.
 //!
 //! The functions take rows and a set of stores to read them against, and no
 //! handle that can append: a reading of other stores writes nothing.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome_data::instant::{instant_of, FplError};
+use prodrome_data::instant::FplError;
 use prodrome_fpl::breaks::Series;
 use prodrome_fpl::fpl::{Env, Instant, Lack, Prodrome, Stores};
-use prodrome_fpl::plan::{self as kernel, Action, Anchors, Fulfillment, Objective, PLAN_EXPONENT};
-pub use prodrome_fpl::plan::{Account, Cause, Gap, Happened, Step, Unshared};
-use prodrome_term::fpl::{advance, mk_absent, Delta};
+use prodrome_fpl::plan::{self as kernel, Fulfillment, Objective, Situation, PLAN_EXPONENT};
+pub use prodrome_fpl::plan::{Account, Gap, Step};
+use prodrome_term::fpl::{mk_absent, Delta};
 use prodrome_term::term::{expand, Bodies, Expanded, KernelF, Term, TermF, LIMIT};
-use prodrome_todo::event::{Effects, Level, Share, TodoEvent, TodoId};
+use prodrome_todo::event::{TodoEvent, TodoId};
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
 use crate::fold;
 use crate::view::Entry;
+use crate::work::Cost;
 
-mod moves;
 mod set;
+pub(crate) mod state;
 
-pub use moves::Moves;
 pub use set::{group_in, Groups};
+
+use state::State;
 
 /// A todo of a set of stores: the prodrome that holds it, a genesis or the
 /// legacy chain, and its id.
@@ -71,8 +71,8 @@ pub enum Root {
 /// How the plan came to the level of one todo.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Accounted<K> {
-    /// The todo is not a group: the reading of its function, and then each
-    /// todo that changed the level.
+    /// The todo is not a group: its level with every open todo done, and what
+    /// each open todo leaves of it.
     Todo(Account<K>),
     /// The todo is a group: its level, and the account of each member that
     /// counts, in the order of the edges.
@@ -87,17 +87,19 @@ impl<K> Accounted<K> {
     #[must_use]
     pub fn level(&self) -> Option<f64> {
         match self {
-            Accounted::Todo(account) => account.level(),
+            Accounted::Todo(account) => Some(account.level()),
             Accounted::Group { level, .. } => *level,
         }
     }
 
-    /// Whether a todo changed the level of this todo, or of a member.
+    /// Whether an open todo holds down this todo, or a member.
     #[must_use]
-    pub fn moved(&self) -> bool {
+    pub fn held_down(&self) -> bool {
         match self {
-            Accounted::Todo(account) => !account.steps.is_empty(),
-            Accounted::Group { members, .. } => members.iter().any(|(_, member)| member.moved()),
+            Accounted::Todo(account) => !account.factors.is_empty(),
+            Accounted::Group { members, .. } => {
+                members.iter().any(|(_, member)| member.held_down())
+            }
         }
     }
 }
@@ -191,21 +193,12 @@ pub struct Moved {
     /// The level of the goal at the instant of the reading, `None` where the
     /// goal does not count.
     pub now: Option<f64>,
-    /// The level of the goal at that instant with the todo done at the last
-    /// instant that still counts: the earlier of the instant of the reading
-    /// and the deadline of the todo. A judgment of the goal that was made
-    /// after the deadline ends the effect of that work, so for a todo that is
-    /// done once this level is then the level `now`.
+    /// The level of the goal at that instant with the todo done.
     pub done: Option<f64>,
-    /// The level that the goal does not exceed once the deadline of the todo
-    /// passed with the todo not done, where the todo has a deadline. It is a
-    /// ceiling and not the level that the goal reaches, which
-    /// [`Moved::left`] gives just after the deadline.
-    pub missed: Option<Level>,
-    /// The level that the goal reads just after that deadline where nothing
-    /// more is done, `None` where no deadline is ahead. It is the reading of
-    /// the goal, and [`Moved::missed`] is the level that the link states.
-    pub left: Option<f64>,
+    /// The level of the goal at that instant with nothing of the todo
+    /// fulfilled, where the todo has a deadline or recurs. It is the level
+    /// once the deadline has passed, or where nobody cares for the todo.
+    pub missed: Option<f64>,
 }
 
 /// The term in force at `now` of the function `spec` of a todo.
@@ -220,10 +213,8 @@ pub fn in_force(spec: &Term, now: Instant) -> &Term {
 impl Plan {
     /// The plan of `set`, the rows of the stores of a universe, each a fold
     /// at `now` read against `against`, the set of those stores
-    /// ([`crate::view::stores_with`]). The todos that `moves` holds do not
-    /// raise themselves ([`Moves::of`] gives the todos that the effects of
-    /// each store move). The prices are under `objective`, a group of any
-    /// store of the set.
+    /// ([`crate::view::stores_with`]). The prices are under `objective`, a
+    /// group of any store of the set.
     ///
     /// A todo of the set is a node: the genesis of its store and its key.
     /// A member of a group that is a `Ref` names a todo of the group's own
@@ -232,14 +223,11 @@ impl Plan {
     /// [`Plan::lacks`] names it. A loop of groups across stores reads `∅` as
     /// a loop in one store does.
     ///
-    /// The price of an open todo that is an action is the price of the action
-    /// under the empty plan ([`Objective::price_of`]), whichever store holds
-    /// the todo. A group has no price. An action whose
-    /// effects register holds several candidates, because two writers
-    /// revised it, has the least price over its candidates, and the other
-    /// actions read their first candidate meanwhile. The reading of a group
-    /// is the value of the tree below it ([`Objective::value`]), `None`
-    /// where no member counts.
+    /// The price of an open todo is its price under the empty plan
+    /// ([`Objective::price_of`]), whichever store holds the todo. A group has
+    /// no price, and an open todo that costs nothing has none where an open
+    /// todo holds it down. The reading of a group is the value of the tree
+    /// below it ([`Objective::value`]), `None` where no member counts.
     ///
     /// # Errors
     ///
@@ -249,16 +237,15 @@ impl Plan {
         set: &[Entry<TodoEvent<P>>],
         objective: &Located,
         now: Instant,
-        moves: &Moves,
         against: &Stores,
     ) -> Result<Plan, FplError> {
-        let world = World::of(set, now, moves, against)?;
+        let world = World::of(set, now, against)?;
         let prices = world.prices(objective)?;
         world.into_plan(prices)
     }
 
     /// The gaps of `objective` over `set`, read as [`Plan::read_with`] reads
-    /// it: the same rows, instant, `moves` and `against`, and the empty plan.
+    /// it: the same rows, instant and `against`, and the empty plan.
     /// The result holds the pull and the cover ([`Objective::gaps`], with the
     /// rise `step`) of each situation that counts, by the todo of the
     /// situation. The `situation` of each [`Gap`] is the key that the kernel
@@ -275,11 +262,10 @@ impl Plan {
         set: &[Entry<TodoEvent<P>>],
         objective: &Located,
         now: Instant,
-        moves: &Moves,
         against: &Stores,
         step: Step,
     ) -> Result<BTreeMap<Located, Gap>, FplError> {
-        World::of(set, now, moves, against)?.gaps(objective, step)
+        World::of(set, now, against)?.gaps(objective, step)
     }
 
     /// The level of the todo `at` over `[from, to]`, as the knots of a line:
@@ -287,8 +273,7 @@ impl Plan {
     /// there where the todos `done` are done at `now` and nothing more is
     /// done. The level of a group is the reading of the tree below it. With no
     /// todo in `done` it is [`Plan::level`] at `now`, and with one it is the
-    /// level `done` of [`Plan::moved_with`]. Each uncertain move holds in
-    /// this line, as in [`Plan::level`].
+    /// level `done` of [`Plan::moved_with`].
     ///
     /// `env_at` gives the history of a prodrome as it was believed at an
     /// instant ([`Objective::reading_series`]).
@@ -301,13 +286,12 @@ impl Plan {
         (at, done): (&Located, &BTreeSet<Located>),
         (from, to): (Instant, Instant),
         now: Instant,
-        moves: &Moves,
         against: &Stores,
         env_at: impl Fn(&Prodrome, Instant) -> Env,
     ) -> Result<Series, FplError> {
-        let world = World::of(set, now, moves, against)?;
+        let world = World::of(set, now, against)?;
         let tree = world.tree_of(at)?;
-        Ok(world.objective(&tree, &world.state.actions).reading_series(
+        Ok(world.objective(&tree).reading_series(
             &done.iter().map(|todo| (key_of(todo), 0)).collect(),
             from,
             to,
@@ -316,13 +300,9 @@ impl Plan {
     }
 
     /// What each todo of `todos` does for its goals, from one reading of
-    /// `set`: for each candidate of its effects, in the order of the register,
-    /// each goal that the candidate moves, with its levels. It is the inverse
-    /// of the writer of links, which turns a level into a share
-    /// ([`Plan::share_with`]). A writer shows these levels to a person, and an
-    /// editor of links starts from them. It names no goal that is a group, and
-    /// none that is not open. Each of `todos` is a row of `set`, and the effects
-    /// that the answer reads are those of that row.
+    /// `set`: each open goal that the todo costs something, with its levels.
+    /// It is the inverse of the writer of costs ([`crate::work::link`]), so
+    /// an editor of costs starts from it. It names no goal that is a group.
     ///
     /// # Errors
     ///
@@ -331,51 +311,13 @@ impl Plan {
         set: &[Entry<TodoEvent<P>>],
         todos: impl IntoIterator<Item = &'e Entry<TodoEvent<P>>>,
         now: Instant,
-        moves: &Moves,
         against: &Stores,
-    ) -> Result<BTreeMap<Located, Vec<BTreeMap<TodoId, Moved>>>, FplError> {
-        let world = World::of(set, now, moves, against)?;
+    ) -> Result<BTreeMap<Located, BTreeMap<TodoId, Moved>>, FplError> {
+        let world = World::of(set, now, against)?;
         Ok(todos
             .into_iter()
-            .map(|todo| {
-                let at = located(todo);
-                let key = key_of(&at);
-                let moved = match world.state.candidates.get(&key) {
-                    // No candidate of the todo moves a todo.
-                    None => vec![BTreeMap::new(); todo.reading.effects.len()],
-                    Some(candidates) => candidates
-                        .iter()
-                        .enumerate()
-                        .map(|(place, (effects, action))| {
-                            let actions = world.holding(&key, place, action);
-                            world.moved(&actions, &at, effects)
-                        })
-                        .collect(),
-                };
-                (at, moved)
-            })
+            .map(|todo| (located(todo), world.moved(todo)))
             .collect())
-    }
-
-    /// The share of the link that takes the todo `goal` to the level `done`
-    /// when `todo` is done now, whatever the effects of `todo` in `set` do to
-    /// `goal` ([`Objective::share`]).
-    ///
-    /// # Errors
-    ///
-    /// The refusals of [`Plan::read_with`], and [`Unshared`].
-    pub fn share_with<P: Payload>(
-        set: &[Entry<TodoEvent<P>>],
-        (todo, goal): (&Located, &Located),
-        done: Level,
-        now: Instant,
-        against: &Stores,
-    ) -> Result<Share, Unshared> {
-        let world = World::of(set, now, &Moves::of(set), against).map_err(Unshared::Refused)?;
-        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
-        world
-            .objective(&tree, &world.state.actions)
-            .share(&key_of(todo), &key_of(goal), done)
     }
 
     /// The plan of `set` as [`Plan::read_with`] gives it, with no objective:
@@ -388,17 +330,15 @@ impl Plan {
     pub fn read_unpriced<P: Payload>(
         set: &[Entry<TodoEvent<P>>],
         now: Instant,
-        moves: &Moves,
         against: &Stores,
     ) -> Result<Plan, FplError> {
-        World::of(set, now, moves, against)?.into_plan(BTreeMap::new())
+        World::of(set, now, against)?.into_plan(BTreeMap::new())
     }
 
     /// The account of the level of the todo `at` of `set`: its level is
     /// [`Plan::level`]. The level of a group is the mean over [`Plan::shape`]
     /// of the levels of its members, so its account holds theirs. `None`
-    /// where `at` is no group and no situation of `moves`, which has no
-    /// level.
+    /// where `at` is no group and no situation, which has no level.
     ///
     /// # Errors
     ///
@@ -407,10 +347,9 @@ impl Plan {
         set: &[Entry<TodoEvent<P>>],
         at: &Located,
         now: Instant,
-        moves: &Moves,
         against: &Stores,
     ) -> Result<Option<Accounted<Located>>, FplError> {
-        let world = World::of(set, now, moves, against)?;
+        let world = World::of(set, now, against)?;
         world.account(&shape(&world.groups, at, &mut Vec::new()))
     }
 
@@ -451,10 +390,10 @@ impl Plan {
         self.prices.get(at).copied()
     }
 
-    /// The level of the todo `at` at the instant of the plan: its own
-    /// reading with the effect of the work that was finished or missed since
-    /// its latest judgment, or, for a group, the mean of the levels of its
-    /// members. `None` where the todo does not count.
+    /// The level of the todo `at` at the instant of the plan: for a goal, its
+    /// level with its open work done times what each open todo leaves of it, for a group,
+    /// the mean of the levels of its members, and for any other todo, its own
+    /// reading. `None` where the todo does not count.
     #[must_use]
     pub fn level(&self, at: &Located) -> Option<f64> {
         self.levels.get(at).copied()
@@ -476,28 +415,34 @@ impl Plan {
     }
 }
 
+/// A time after which each course has ended: what a todo reads where nobody
+/// does it.
+const CENTURY: Delta = Delta::days(36_525);
+
 /// What a plan reads, before it prices: the groups of the set, the state of
 /// its todos, and the environments of its stores.
-struct World<'a> {
-    groups: Groups,
-    state: moves::State,
+pub(crate) struct World<'a> {
+    pub groups: Groups,
+    pub state: State,
+    /// A tree with no situation, for a reading of single levels.
+    nothing: Expanded,
     env: Env,
     envs: Vec<(Prodrome, &'a Env)>,
     now: Instant,
 }
 
 impl<'a> World<'a> {
-    fn of<P: Payload>(
+    pub fn of<P: Payload>(
         set: &[Entry<TodoEvent<P>>],
         now: Instant,
-        moves: &Moves,
         against: &'a Stores,
     ) -> Result<World<'a>, FplError> {
         let groups = Groups::read(set, now, against);
-        let state = moves::state(moves, set, &groups, now)?;
+        let state = state::state(set, &groups, now, against)?;
         Ok(World {
             groups,
             state,
+            nothing: expand(&mk_absent(), Bodies::none(), LIMIT),
             env: Env::default(),
             envs: against
                 .members()
@@ -508,12 +453,11 @@ impl<'a> World<'a> {
     }
 
     /// The kernel's objective over `tree`, at the default exponent.
-    fn objective<'t>(&'t self, tree: &'t Expanded, actions: &'t kernel::Actions) -> Objective<'t> {
+    fn objective<'t>(&'t self, tree: &'t Expanded) -> Objective<'t> {
         Objective {
             tree,
             situations: &self.state.situations,
-            actions,
-            anchors: &self.state.anchors,
+            todos: &self.state.todos,
             env: &self.env,
             envs: &self.envs,
             now: self.now,
@@ -521,100 +465,47 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The actions of the state where the todo `key` holds the candidate at
-    /// `place`, whose action is `action`.
-    fn holding(
-        &self,
-        key: &kernel::Key,
-        place: usize,
-        action: &Action,
-    ) -> Cow<'_, kernel::Actions> {
-        match place {
-            0 => Cow::Borrowed(&self.state.actions),
-            _ => Cow::Owned(self.state.actions.replacing(key, action.clone())),
-        }
+    /// The objective for a reading of single levels, which has no tree.
+    pub fn levels(&self) -> Objective<'_> {
+        self.objective(&self.nothing)
     }
 
-    /// The history of the state, and the environment of the prodrome `store`,
-    /// where the open todo `action` of that prodrome was also done at
-    /// `instant`, before now: a pass at that instant for a todo that recurs,
-    /// and the completion for a todo that is done once.
-    fn done_at(&self, action: &kernel::Key, store: &Prodrome, instant: Instant) -> (Anchors, Env) {
-        let mut anchors = self.state.anchors.clone();
-        let held = self.envs.iter().find(|(prodrome, _)| prodrome == store);
-        let mut env = held.map_or(&self.env, |(_, env)| *env).clone();
-        match anchors.fulfillments.get(action) {
-            Some(Fulfillment::Recurring { todo, .. }) => {
-                env.tended.entry(todo.clone()).or_default().insert(instant);
-            }
-            Some(Fulfillment::Once | Fulfillment::Done { .. }) | None => {
-                let done = Fulfillment::Done { at: instant };
-                anchors.fulfillments.insert(action.clone(), done);
-            }
-        }
-        (anchors, env)
-    }
-
-    /// Each goal of `effects`, which the todo `at` holds in `actions`, with
-    /// its levels.
-    fn moved(
-        &self,
-        actions: &kernel::Actions,
-        at: &Located,
-        effects: &Effects,
-    ) -> BTreeMap<TodoId, Moved> {
-        let action = key_of(at);
-        let (none, done) = (kernel::Plan::new(), [(action.clone(), 0)].into());
-        let tree = expand(&mk_absent(), Bodies::none(), LIMIT);
-        let objective = self.objective(&tree, actions);
-        // A deadline that passed is the last instant at which doing the todo
-        // still counts. With none, that instant is the instant of the reading,
-        // which is day 0 of the plan `done`.
-        let passed = match effects {
-            Effects::Open { .. } => None,
-            Effects::Due { deadline, .. } => {
-                Some(instant_of(*deadline)).filter(|deadline| *deadline < self.now)
-            }
+    /// Each open goal that the todo of `entry` costs something, with its
+    /// levels.
+    fn moved<P: Payload>(&self, entry: &Entry<TodoEvent<P>>) -> BTreeMap<TodoId, Moved> {
+        let at = located(entry);
+        let todo = key_of(&at);
+        let (none, done) = (kernel::Plan::new(), [(todo.clone(), 0)].into());
+        let objective = self.levels();
+        let fulfilled = objective.fulfilled(&none, &todo, self.now);
+        let neglected = self
+            .now
+            .checked_add_signed(CENTURY)
+            .map_or(0.0, |end| objective.fulfilled(&none, &todo, end));
+        let moves = match self.state.todos.get(&todo) {
+            Some(Fulfillment::Open(courses)) => !courses.is_empty(),
+            Some(Fulfillment::Done | Fulfillment::Cancelled(_)) | None => false,
         };
-        let in_time = passed.map(|deadline| self.done_at(&action, &at.0, deadline));
-        let envs: Vec<(Prodrome, &Env)>;
-        let with_done = match &in_time {
-            None => objective,
-            Some((anchors, env)) => {
-                // The first entry of a prodrome is the one that is read.
-                envs = std::iter::once((at.0.clone(), env))
-                    .chain(self.envs.iter().cloned())
-                    .collect();
-                Objective {
-                    anchors,
-                    envs: &envs,
-                    ..objective
+        entry
+            .reading
+            .holds_down()
+            .filter_map(|(goal, left)| {
+                let key = key_of(&(at.0.clone(), goal.clone()));
+                match self.state.situations.get(&key)? {
+                    Situation::Goal(_) => {}
+                    Situation::Settled | Situation::Todo(_) => return None,
                 }
-            }
-        };
-        let goals: Vec<(&TodoId, Option<(Instant, Level)>)> = match effects {
-            Effects::Open { moves } => moves.keys().map(|goal| (goal, None)).collect(),
-            Effects::Due { deadline, moves } => moves
-                .iter()
-                .map(|(goal, outcome)| (goal, Some((instant_of(*deadline), outcome.missed()))))
-                .collect(),
-        };
-        goals
-            .into_iter()
-            .map(|(goal, missed)| (goal, key_of(&(at.0.clone(), goal.clone())), missed))
-            .filter(|(_, key, _)| actions.moves(&action, key))
-            .map(|(goal, key, missed)| {
-                let left = missed
-                    .map(|(deadline, _)| advance(deadline, Delta::microseconds(1)))
-                    .filter(|after| *after > self.now)
-                    .and_then(|after| objective.level(&none, &key, after));
+                let (now, left) = (objective.level(&none, &key, self.now), left.get());
+                let leaves = |felt: f64| Cost { left, felt }.leaves();
+                let missed = now
+                    .filter(|_| moves)
+                    .map(|now| now * leaves(neglected) / leaves(fulfilled));
                 let moved = Moved {
-                    now: objective.level(&none, &key, self.now),
-                    done: with_done.level(&done, &key, self.now),
-                    missed: missed.map(|(_, level)| level),
-                    left,
+                    now,
+                    done: objective.level(&done, &key, self.now),
+                    missed,
                 };
-                (goal.clone(), moved)
+                Some((goal.clone(), moved))
             })
             .collect()
     }
@@ -625,28 +516,16 @@ impl<'a> World<'a> {
         Ok(expand(&term, Bodies::none(), LIMIT))
     }
 
-    /// The price of each open action under the objective, from one batch of
-    /// the kernel ([`Objective::prices_of`]). An action in conflict is also
-    /// priced once for each of its other candidates, and has the least price.
+    /// The price of each todo that has one under the objective, from one batch
+    /// of the kernel ([`Objective::prices_of`]).
     fn prices(&self, objective: &Located) -> Result<BTreeMap<Located, f64>, FplError> {
         let tree = self.tree_of(objective)?;
-        let none = kernel::Plan::new();
-        let objective = self.objective(&tree, &self.state.actions);
         let keys: Vec<kernel::Key> = self.state.priced.iter().map(key_of).collect();
         let lefts: Vec<&[kernel::Key]> = keys.iter().map(std::slice::from_ref).collect();
-        let prices = objective.prices_of(&none, &lefts);
-        let mut least = BTreeMap::new();
-        for ((at, key), price) in self.state.priced.iter().zip(&keys).zip(prices) {
-            let candidates = self.state.candidates.get(key).into_iter().flatten();
-            let rivals = candidates.enumerate().skip(1);
-            let price = rivals.fold(price, |least, (place, (_, rival))| {
-                let actions = self.holding(key, place, rival);
-                let price = self.objective(&tree, &actions).price(&none, key);
-                least.min(price)
-            });
-            least.insert(at.clone(), price);
-        }
-        Ok(least)
+        let prices = self
+            .objective(&tree)
+            .prices_of(&kernel::Plan::new(), &lefts);
+        Ok(self.state.priced.iter().cloned().zip(prices).collect())
     }
 
     /// The gaps of the situations under the objective, from one call of
@@ -654,9 +533,7 @@ impl<'a> World<'a> {
     /// situation.
     fn gaps(&self, objective: &Located, step: Step) -> Result<BTreeMap<Located, Gap>, FplError> {
         let tree = self.tree_of(objective)?;
-        let gaps = self
-            .objective(&tree, &self.state.actions)
-            .gaps(&kernel::Plan::new(), step);
+        let gaps = self.objective(&tree).gaps(&kernel::Plan::new(), step);
         // `Objective::gaps` gives one gap for each key of the situations, in
         // the order of the keys, and `situated` has the same keys.
         Ok(self.state.situated.values().cloned().zip(gaps).collect())
@@ -667,9 +544,7 @@ impl<'a> World<'a> {
     fn level(&self, at: &Located) -> Result<Option<f64>, FplError> {
         let tree = self.tree_of(at)?;
         let none = kernel::Plan::new();
-        Ok(self
-            .objective(&tree, &self.state.actions)
-            .reading(&none, self.now))
+        Ok(self.objective(&tree).reading(&none, self.now))
     }
 
     /// The account of the level of the top of `shape`, `None` where that does
@@ -678,7 +553,7 @@ impl<'a> World<'a> {
         Ok(match shape {
             Shape::Leaf(at) => {
                 let tree = self.tree_of(at)?;
-                self.objective(&tree, &self.state.actions)
+                self.objective(&tree)
                     .account(&key_of(at), self.now)
                     .map(|account| account.try_map(located_of))
                     .transpose()?
@@ -709,7 +584,7 @@ impl<'a> World<'a> {
         let mut readings = BTreeMap::new();
         for at in self.groups.nodes() {
             let tree = self.tree_of(at)?;
-            let value = self.objective(&tree, &self.state.actions).value(&none);
+            let value = self.objective(&tree).value(&none);
             readings.extend(value.map(|value| (at.clone(), value)));
         }
         Ok(Plan {
@@ -747,7 +622,7 @@ fn shape(groups: &Groups, at: &Located, path: &mut Vec<Located>) -> Shape {
 }
 
 /// The key that the kernel names the todo `at` by.
-fn key_of(at: &Located) -> kernel::Key {
+pub(crate) fn key_of(at: &Located) -> kernel::Key {
     kernel::Key::new(at.0.clone(), at.1.as_str())
 }
 

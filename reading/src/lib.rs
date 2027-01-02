@@ -14,11 +14,11 @@
 //!   of each open todo under an objective, a group of any store.
 //!   [`groups::Groups`] reads the groups, the groups above each todo and the
 //!   root of each store from the terms in force alone.
-//! - Write: [`work::link`] gives the events that write a link of a todo to a
-//!   goal in the effects of the todo. A writer of several links takes each
-//!   share from [`work::checked_share`] and gives them to [`work::linked`].
-//!   [`migrate::migrate`] gives the events that move the links of an earlier
-//!   form there.
+//! - Write: [`work::link`] writes what a todo costs a goal, [`work::revise`]
+//!   a spec, and [`work::cancel`] a cancel. Each one gives the events that
+//!   keep the levels that a person said.
+//! - Deadline: [`course::course`] gives the deadline or the recurrence that a
+//!   spec states.
 //! - Context: [`context::context`] reads the entries on the groups above a todo
 //!   of one store, nearest first, and [`context::cut`] drops the farthest of them.
 //! - Name: [`names::Names`] reads the names of the bodies of each prodrome
@@ -36,6 +36,7 @@
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
 pub mod context;
+pub mod course;
 mod declared;
 pub mod fold;
 pub mod groups;

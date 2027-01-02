@@ -3,18 +3,14 @@
 //!
 //! A tree is the group of the parts `alpha` and `beta`, each as
 //! `Offset(d, Ref todo)`. The course of a todo is its own fulfillment:
-//! `Offset(p, Flat(0))`, or for a deadline the translation of
-//! `Decay(0.98, p, deadline, lead)`. A todo moves only itself, to the level 1,
-//! with the likelihood 1.
-
-use std::collections::BTreeMap;
+//! `Flat(p)`, or for a deadline `Decay(0.98, p, deadline, lead)`. No todo here
+//! costs a goal.
 
 use crate::common::cases::cases;
 use crate::common::terms::{moment, ok};
-use crate::common::todos::{Leaves, TodoState};
 use chrono::Duration;
 use prodrome::fpl::{self, Closed, Env, Prodrome};
-use prodrome::plan::{self, Course, Key, Objective, Plan};
+use prodrome::plan::{Key, Objective, Plan, Situation, Situations, Todos, PLAN_EXPONENT};
 use prodrome::term::{expand, Bodies, Expanded, Member, LIMIT};
 use proptest::prelude::*;
 
@@ -42,46 +38,41 @@ fn group(offset: f64) -> Expanded {
 }
 
 /// The own course of a todo with percent `p`, no deadline.
-fn plain(p: f64) -> Course {
-    let flat = Closed::of(&ok(fpl::mk_flat(p))).expect("a closed flat");
-    Course::Open(plan::translate(&flat).expect("a flat translates"))
+fn plain(p: f64) -> Situation {
+    Situation::Todo(Closed::of(&ok(fpl::mk_flat(p))).expect("a closed flat"))
 }
 
 /// The own course of a todo with percent `p` and a deadline `due` hours from
 /// the origin, with the lead-up `lead` hours.
-fn due(p: f64, due: i64, lead: i64) -> Course {
-    let decay = ok(fpl::mk_decay(
-        0.98,
-        p,
-        moment(due),
-        Duration::hours(lead),
-        None,
-    ));
-    let decay = Closed::of(&decay).expect("a closed decay");
-    Course::Missable {
-        term: plan::translate(&decay).expect("a decay translates"),
-        deadline: moment(due),
-    }
+fn due(p: f64, due: i64, lead: i64) -> Situation {
+    let lead = Duration::hours(lead);
+    let decay = ok(fpl::mk_decay(0.98, p, moment(due), lead, None));
+    Situation::Todo(Closed::of(&decay).expect("a closed decay"))
 }
 
-fn price(tree: &Expanded, todos: &BTreeMap<Key, TodoState>, now: i64, todo: &str) -> f64 {
-    let leaves = Leaves::of(todos);
-    let env = Env::new();
+fn objective<'a>(
+    tree: &'a Expanded,
+    situations: &'a Situations,
+    (todos, env): &'a (Todos, Env),
+    now: i64,
+) -> Objective<'a> {
     Objective {
         tree,
-        situations: &leaves.situations,
-        actions: &leaves.actions,
-        anchors: &leaves.anchors,
-        env: &env,
+        situations,
+        todos,
+        env,
         envs: &[],
         now: moment(now),
-        exponent: plan::PLAN_EXPONENT,
+        exponent: PLAN_EXPONENT,
     }
-    .price(&Plan::new(), &key(todo))
 }
 
-fn two(alpha: TodoState, beta: TodoState) -> BTreeMap<Key, TodoState> {
-    BTreeMap::from([(key("alpha"), alpha), (key("beta"), beta)])
+fn price(tree: &Expanded, situations: &Situations, now: i64, todo: &str) -> f64 {
+    objective(tree, situations, &Default::default(), now).price(&Plan::new(), &key(todo))
+}
+
+fn two(alpha: Situation, beta: Situation) -> Situations {
+    Situations::from([(key("alpha"), alpha), (key("beta"), beta)])
 }
 
 proptest! {
@@ -99,10 +90,10 @@ proptest! {
     ) {
         let (low, high) = (f64::from(low) / 100.0, f64::from(low + gap) / 100.0);
         let tree = group(offset);
-        let ranked = two(TodoState::Live(plain(low)), TodoState::Live(plain(high)));
+        let ranked = two(plain(low), plain(high));
         let (a, b) = (price(&tree, &ranked, now, "alpha"), price(&tree, &ranked, now, "beta"));
         prop_assert!(a < b, "{a} >= {b}");
-        let same = two(TodoState::Live(plain(low)), TodoState::Live(plain(low)));
+        let same = two(plain(low), plain(low));
         prop_assert!((price(&tree, &same, now, "alpha") - price(&tree, &same, now, "beta")).abs() <= 1e-12);
     }
 
@@ -118,12 +109,12 @@ proptest! {
     ) {
         let (p, q) = (f64::from(p) / 100.0, f64::from(q) / 100.0);
         let tree = group(offset);
-        let before = two(TodoState::Live(plain(p)), TodoState::Live(plain(q)));
-        let swapped = two(TodoState::Live(plain(q)), TodoState::Live(plain(p)));
+        let before = two(plain(p), plain(q));
+        let swapped = two(plain(q), plain(p));
         prop_assert!((price(&tree, &before, now, "alpha") - price(&tree, &swapped, now, "beta")).abs() <= 1e-12);
         prop_assert!((price(&tree, &before, now, "beta") - price(&tree, &swapped, now, "alpha")).abs() <= 1e-12);
         let mut more = before.clone();
-        more.insert(key("delta"), TodoState::Live(plain(q)));
+        more.insert(key("delta"), plain(q));
         prop_assert!((price(&tree, &before, now, "alpha") - price(&tree, &more, now, "alpha")).abs() <= 1e-12);
     }
 
@@ -142,7 +133,7 @@ proptest! {
         let (p, q) = (f64::from(p) / 100.0, f64::from(q) / 100.0);
         let tree = group(offset);
         let deadline = first + step + lead / 2;
-        let todos = two(TodoState::Live(due(p, deadline, lead)), TodoState::Live(plain(q)));
+        let todos = two(due(p, deadline, lead), plain(q));
         let (early, late) = (
             price(&tree, &todos, first, "alpha"),
             price(&tree, &todos, first + step, "alpha"),
@@ -153,11 +144,11 @@ proptest! {
         }
     }
 
-    /// Law 233: a todo that is done reads 1 at every instant, in every plan.
-    /// A todo that is missed reads its percent in every plan, so its price is
-    /// 1 and it has no gain.
+    /// Law 233: a todo that is done reads 1 at every instant, in every plan,
+    /// also after its deadline. A plan that does a todo on a day after its
+    /// deadline reads it at 1 from that day.
     #[test]
-    fn law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent(
+    fn law_233_a_done_todo_reads_one_also_after_its_deadline(
         offset in 0.0f64..0.9,
         p in 1u32..90,
         lead in 24i64..200,
@@ -167,26 +158,16 @@ proptest! {
     ) {
         let p = f64::from(p) / 100.0;
         let tree = group(offset);
-        let todos = two(TodoState::Done, TodoState::Live(due(p, deadline, lead)));
-        let leaves = Leaves::of(&todos);
-        let env = Env::new();
-        let at = |now: i64| Objective {
-            tree: &tree,
-            situations: &leaves.situations,
-            actions: &leaves.actions,
-            anchors: &leaves.anchors,
-            env: &env,
-            envs: &[],
-            now: moment(now),
-            exponent: plan::PLAN_EXPONENT,
-        };
+        let todos = two(Situation::Settled, due(p, deadline, lead));
+        let none = Default::default();
+        let at = |now: i64| objective(&tree, &todos, &none, now);
         prop_assert_eq!(at(now).level(&Plan::new(), &key("alpha"), moment(now)), Some(1.0));
         let after = deadline + late;
-        for plan in [Plan::new(), Plan::from([(key("beta"), 0)])] {
-            let read = at(after).level(&plan, &key("beta"), moment(after)).expect("a level");
-            prop_assert!((read - p).abs() <= 1e-9, "{read} != {p}");
-        }
-        prop_assert!((price(&tree, &todos, after, "beta") - 1.0).abs() <= 1e-9);
+        let missed = at(after).level(&Plan::new(), &key("beta"), moment(after)).expect("a level");
+        prop_assert!((missed - p).abs() <= 1e-9, "{missed} != {p}");
+        let done = Plan::from([(key("beta"), 0)]);
+        prop_assert_eq!(at(after).level(&done, &key("beta"), moment(after)), Some(1.0));
+        prop_assert!(price(&tree, &todos, after, "beta") < 1.0);
     }
 
     /// Law 239: of two todos in one group with the same percent and the same
@@ -201,7 +182,7 @@ proptest! {
     ) {
         let p = f64::from(p) / 100.0;
         let tree = group_of([("alpha", low), ("beta", low + gap)]);
-        let todos = two(TodoState::Live(plain(p)), TodoState::Live(plain(p)));
+        let todos = two(plain(p), plain(p));
         let (a, b) = (price(&tree, &todos, now, "alpha"), price(&tree, &todos, now, "beta"));
         prop_assert!(a < b, "{a} >= {b}");
     }

@@ -8,7 +8,9 @@ Section 10 compares the form of stage 1 with two other forms on generated
 stores, and records which form we choose. Section 12 states the later
 reading over situations and actions, of which the todo tree of sections 2
 to 4 is the case where each todo is a situation and an action that moves
-itself.
+itself. [`design-goal-cost.md`](design-goal-cost.md) replaces the actions of
+section 12, and the example `plan_forms` of section 10 is not in the
+repository any more.
 
 ## 1. The goal
 

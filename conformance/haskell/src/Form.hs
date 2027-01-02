@@ -187,7 +187,7 @@ text = plain "a text" Str (\case Str s -> Just s; _ -> Nothing)
 -- | The id of a todo, and the name of an actor (§4).
 identifier, todoId, actorName :: Form Text
 identifier = text & must "be a letter of A-Z or a-z, and then any of A-Z, a-z, 0-9 and _" isIdentifier
-todoId = text & must "be one or more of a-z, 0-9, _ and -" (spelled idLetter idLetter)
+todoId = text & must "be a todo id, one or more of a-z, 0-9, _ and -" (spelled idLetter idLetter)
 actorName = text & must "be a letter of a-z, and then any of a-z, 0-9, _ and -" (spelled isAsciiLower idLetter)
 
 isIdentifier :: Text -> Bool
@@ -315,10 +315,10 @@ instance Written a => Written (Map Text a) where
   form = Form (write (tupleOf pair) . M.toAscList) \place x -> M.fromDistinctAscList <$> readAt sorted place x
     where
       sorted = tupleOf pair
-        & must "be sorted by situation, with each situation once" (map fst &. \ids -> distinct ids == ids)
+        & must "be sorted by todo, with each todo once" (map fst &. \ids -> distinct ids == ids)
       pair = Form (\(s, a) -> Tuple [Str s, write form a]) \place -> \case
         Tuple [s, x] -> (,) <$> readAt todoId place s <*> readAt form place x
-        _ -> Left (place <> " must hold pairs of a situation and a move")
+        _ -> Left (place <> " must hold pairs of a todo and a number")
 
 -- | A value that a literal can leave out, and is then empty.
 newtype OrEmpty a = OrEmpty { given :: a } deriving newtype (Eq, Ord, Show, Semigroup, Monoid, IsString)

@@ -7,8 +7,8 @@
 module Event
   ( About (..), Event, Payloads, event, about
   , Created (..), Completed (..), Cancelled (..), Reopened (..), Tended (..)
-  , SpecRevised (..), EffectsRevised (..), EntryRevised (..), Authored (..)
-  , Effects (..), Move (..), Bound (..), Outcome (..), Portion (..), Level (..)
+  , SpecRevised (..), CostRevised (..), GoalRead (..), EntryRevised (..), Authored (..)
+  , Leaves (..), Over (..)
   , EntryKind (..), EntryState (..), Source (..), SubTodo (..), Note (..), Site (..)
   , Prose (..), Identifier (..), Lines (..), EntryId
   ) where
@@ -24,7 +24,7 @@ import Flow
 import Form
 import Literal
 import Hex (Hex)
-import Term (Term, cata, smart)
+import Term (Term, TodoId (..), cata, smart)
 import Union
 
 -- | What every event says beside its payload.
@@ -33,7 +33,7 @@ data About p = About { todo :: Text, at :: Time, actor :: Text, payload :: p, no
 
 type Payloads =
   '[ Created, Completed, Cancelled, Reopened, Tended
-   , SpecRevised, EffectsRevised, EntryRevised, Authored ]
+   , SpecRevised, CostRevised, GoalRead, EntryRevised, Authored ]
 
 type Event = About (Union Payloads Term)
 
@@ -48,10 +48,14 @@ instance Variants p => Variants (About p) where
 instance Variants p => Written (About p)
 instance Variants p => Show (About p) where show = T.unpack . printed form
 
--- | The form of an event, whose parser puts the term of it in normal form.
+-- | The form of an event, whose parser puts the term of it in normal form. A
+-- todo holds down other todos alone.
 event :: Form Event
-event = Form (write form) \place x -> normal <$> readAt form place x
+event = Form (write form) \place x -> normal <$> readAt (refine form \e -> if costsItself e then Just "a todo cannot cost itself" else Nothing) place x
   where
+    costsItself :: Event -> Bool
+    costsItself e = case e.payload of Is c -> (c :: CostRevised Term).goal == TodoId e.todo; _ -> False
+
     normal :: Event -> Event
     normal e = e { payload = cata smart <$> e.payload }
 
@@ -79,7 +83,12 @@ data Tended a = Tended
 data SpecRevised a = SpecRevised { spec :: a }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
-data EffectsRevised a = EffectsRevised { effects :: Effects }
+-- | What the todo leaves of a goal while nothing of it is done.
+data CostRevised a = CostRevised { goal :: TodoId, left :: Leaves }
+  deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
+
+-- | What somebody saw of a goal, and what each todo left of it then.
+data GoalRead a = GoalRead { spec :: a, over :: Over }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
 
 data EntryRevised a = EntryRevised
@@ -100,34 +109,6 @@ data Authored a = Authored
   , notes :: OrEmpty [Note]
   }
   deriving (Eq, Ord, Generic, Functor, Foldable, Traversable)
-
--- * What doing a todo does to other todos, its situations
-
-data Effects
-  = Open { moves :: Map Text Move }
-  | Due { deadline :: Time, moves' :: Map Text Outcome }
-  deriving (Eq, Ord, Generic)
-instance Written Effects
-
-data Move = Move { bound :: Bound, likelihood :: Portion }
-  deriving (Eq, Ord, Generic)
-instance Written Move
-
-data Bound
-  = Closes { share :: Portion }
-  | AtLeast { level :: Level }
-  | AtMost { level :: Level }
-  deriving (Eq, Ord, Generic)
-instance Written Bound
-
-data Outcome = Outcome { done :: Move, missed :: Level }
-  deriving (Eq, Ord, Generic)
-instance Written Outcome
-instance Variants Outcome where
-  cases = fromDeclaration `suchThat` \case
-    Outcome (Move (AtLeast level) _) missed | missed > level ->
-      Just "Outcome.missed must not be above the level of its AtLeast"
-    _ -> Nothing
 
 -- * What a record and an entry hold
 
@@ -160,12 +141,16 @@ instance Written Site where form = oneWord
 
 -- * What a field holds
 
-newtype Portion = Portion Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Portion where
-  form = coerce (within 0 1 real & must "be in (0, 1], got 0" (> 0))
+-- | The part of a goal that a todo leaves. No reading can be divided by 0, and
+-- no open todo raises a goal.
+newtype Leaves = Leaves Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
+instance Written Leaves where
+  form = coerce (real & must "be above 0 and at most 1: it is what the todo leaves of the goal" (\x -> x > 0 && x <= 1))
 
-newtype Level = Level Double deriving newtype (Eq, Ord, Show, Num, Fractional, Real)
-instance Written Level where form = coerce (within 0 1 real)
+-- | What each todo left of a goal. A reading over no todo is a @SpecRevised@.
+newtype Over = Over (Map Text Leaves) deriving newtype (Eq, Ord, Show)
+instance Written Over where
+  form = coerce (form @(Map Text Leaves) & must "hold a todo: a reading over none is a SpecRevised" (not . null))
 
 type EntryId = Hex 64
 

@@ -1,31 +1,33 @@
 -- | SPEC §7.6, "The facts of a store" and "A set of stores": the plan that the
 -- todos of some prodromes state.
 module Goals
-  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot, targets
-  , deadlineAt
+  ( Goals (..), goals, Group (..), groupIn, reading, roots, objective, priceOf, pricesByRoot
+  , courseIn
   ) where
 
 import Data.Foldable (toList)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List (nub, sortOn)
 import Data.Map (Map)
 import qualified Data.Map as M
-import Data.Maybe (listToMaybe)
-import Data.Ord (Down (..))
+import Data.Maybe (catMaybes, mapMaybe)
 import qualified Data.Set as S
 import Data.Text (Text)
 
+import Body (expand)
 import Dag
+import Definition (bodiesOf, definitions)
 import Env
-import Event (About (at), Bound (AtLeast), Effects (..), Move (..), Outcome (..))
 import Flow
 import Fold hiding (reading)
 import Link
 import Literal (Time)
 import Meaning
 import Object (Name)
-import Plan
+import Plan hiding (Seen)
+import qualified Plan
 import Term
-import Todo (Register (Spec), effectsOf, todos)
+import Todo (Seen, checklist, checklists, costsOf, seenOf, todos)
 import Union (type (:<))
 import View hiding (Reading (..))
 import qualified View as V
@@ -34,109 +36,90 @@ import qualified View as V
 data Group = Group { members :: [(Weight, Delta, Node)], rule :: Exponent } deriving (Eq, Show)
 
 -- | What the todos of a set of prodromes state. Each todo is a group or a
--- situation. A todo that acts has one action for each candidate of its effects.
+-- situation.
 data Goals = Goals
   { groups :: Map Node Group
   , facts :: Map Node Situation
-  , works :: Map Node [Action]
-  , priced :: S.Set Node }          -- ^ the open todos that act
+  , works :: Map Node Fulfillment
+  , priced :: S.Set Node }
 
 goals :: Integer -> Map Text Name -> Dag -> Moment -> Goals
 goals limit named dag m = Goals
   { groups = grouped
-  , facts = M.mapWithKey situation alone
-  , works = acting
-  , priced = S.intersection (M.keysSet acting) (M.keysSet open) }
+  , facts = M.mapWithKey situation (M.withoutKeys rows (M.keysSet grouped) & M.filterWithKey counted)
+  , works = M.map (\(x, row) -> fulfillment x (settledAs row)) rows
+  , priced = M.keysSet (M.filter (not . S.null) holding) <> (M.keysSet (M.filterWithKey counted waiting) `S.difference` held) }
   where
     l = sideOf todos dag
     stores = storesOf limit named dag l m
     rows = M.fromList [(node e, (x, e)) | (x, e) <- zip (M.keys (streams l)) (entries limit named dag m)]
     -- A todo is open where each candidate of its state is (§6.4, item 1).
-    open = M.filter (all (== StillOpen) . outcome . snd) rows
+    open = M.filter (snd &. settledAs &. (== StillOpen)) rows
+    grouped = M.mapMaybeWithKey (\n _ -> groupIn stores (fst n) (pieceAt (time m) (functionOf stores n))) open
+    waiting = M.withoutKeys open (M.keysSet grouped)
     -- An open todo whose function does not link is not counted.
-    alone = M.withoutKeys rows (M.keysSet grouped)
-      & M.filterWithKey (\n (_, row) -> M.notMember n open || links (V.value row))
-    waiting = M.intersection open alone
-    links = \case V.Reads _ _ -> True; V.Unlinked _ -> False
+    counted n (_, row) = M.notMember n open || case V.value row of V.Reads _ _ -> True; V.Unlinked _ -> False
 
-    grouped = M.mapMaybeWithKey (\n _ -> groupIn stores (fst n) (inForce n)) open
-    functionOf (g, x) = M.findWithDefault absent x (functions (prodromes stores M.! g))
-    inForce = pieceAt (time m) . functionOf
-    -- The deadline of each open todo that has one, and the spec that states it.
-    deadlines = M.mapMaybeWithKey (\n _ -> deadlineAt (time m) (link stores n)) waiting
+    costs = M.map (fst &. costsOf l m &. M.map toRational) rows
+    -- The open goals that each open todo costs something.
+    holding = M.mapWithKey (\(g, _) lefts ->
+      S.fromList [(g, s) | (s, c) <- M.toList lefts, c < 1, M.member (g, s) waiting]) (M.intersection costs waiting)
+    held = S.unions (M.elems holding)
+    costing = M.fromListWith (<>)
+      [((g, s), M.singleton (g, a) c) | ((g, a), lefts) <- M.toList costs, (s, c) <- M.toList lefts, c < 1]
 
-    situation n (x, row)
-      | M.member n open = Situation (courseOf n) (Just (maximum judged))
-      | otherwise = Situation (progress 1) Nothing
-      where judged = candidates l m x Spec &> (.at) & orElse [begun row]
-
-    -- From the deadline on, a todo reads the spec that states the deadline.
-    courseOf n = case M.lookup n deadlines of
-      Just (ends, d) -> Missable (\t -> if t < ends then own t else meaning nothingBound d t) ends
-      Nothing -> Lasting own
-      where own = readAt stores n
-
-    stated = M.map (\(x, _) -> effectsOf l m x) rows
-    moved = S.fromList [(g, s) | ((g, _), fs) <- M.toList (M.intersection stated open), s <- concatMap targets fs]
-    acting = M.mapMaybeWithKey act (M.withoutKeys rows (M.keysSet grouped))
-    act n@(g, x) (_, row)
-      | all (null . targets) does = Nothing
-      | otherwise = settled &> \how -> [Action (keeping (\s -> M.member (g, s) waiting) f) how | f <- does]
+    situation n (x, _)
+      | M.notMember n open = Settled
+      | M.notMember n costing && all (null . snd) seen = Own (readAt stores n)
+      | otherwise = Goal readings (M.findWithDefault M.empty n costing)
       where
-        does | M.member n waiting && S.notMember n moved = map (raising x deadline) (stated M.! n)
-             | otherwise = stated M.! n
-        deadline = fst <$> M.lookup n deadlines
-        settled = case sortOn (Down . fst) [(t, o) | o <- outcome row, t <- settledAt o] of
-          _ | M.member n open, recurs (inForce n) -> Just (Recurs \pass -> readAt (tended n pass) n)
-            | M.member n open -> Just Pending
-          (_, Done t) : _ -> Just (DoneAt t)
-          (_, Dropped t) : _ | Due ends _ : _ <- stated M.! n, t > ends -> Just Abandoned
-          _ -> Nothing
-        settledAt = \case Done t -> [t]; Dropped t -> [t]; StillOpen -> []
-    recurs = \case Term (Recur {}) -> True; _ -> False
+        seen = seenOf l m x
+        readings = case seen of
+          [] -> [Plan.Seen (readAt stores n) M.empty]
+          [one] -> [Plan.Seen (readAt stores n) (overOf one)]
+          _ -> [ Plan.Seen (readIn (envIn stores (fst n)) (linkTerm stores (fst n) (expanded x u))) (overOf s)
+               | s <- seen, u <- catMaybes (checklist (Just s) <$> checklists l m x) ]
+        overOf :: Seen -> Map Node Rational
+        overOf = snd &. M.mapKeys (fst n,) &. M.map toRational
 
-    -- The stores in which someone tends a todo once more.
-    tended (g, x) pass = stores { prodromes = M.adjust (\p -> p { env = more (env p) }) g (prodromes stores) }
-      where more e = e { tendings = \y -> distinct ([t | Just t <- [pass], y == x] ++ tendings e y) }
+    fulfillment x = \case
+      StillOpen -> Waiting courses
+      Done _ -> Complete
+      Dropped _ -> GivenUp courses
+      where courses = mapMaybe (fst &. expanded x &. courseIn stores (fst (nodeOf dag x))) (seenOf l m x)
+    expanded (g, _) = expand (bodiesOf (sideOf definitions dag) g) limit
+
+-- | The latest settlement of a todo, or open where it has none.
+settledAs :: V.Entry -> Binding
+settledAs row = case sortOn fst [(t, o) | o <- outcome row, t <- settledAt o] of
+  [] -> StillOpen
+  found -> snd (last found)
+  where settledAt = \case Done t -> [t]; Dropped t -> [t]; StillOpen -> []
+
+-- | The course that a spec of a todo of a prodrome is, or nothing where the
+-- spec is none (§7.6): a decay, the least of a number and a decay, or a
+-- recurrence.
+courseIn :: Stores -> Home -> Expanded -> Maybe Course
+courseIn stores g spec = case spec of
+  Term Decay { endDate = ends } -> Just (Falls ends own)
+  Term (Least (Term (Flat _) :| [Term Decay { endDate = ends }])) -> Just (Falls ends own)
+  Term (Recur (TodoId y) _ _ _) -> Just (Rhythm \pass -> readIn (tendedOnceMore y pass) linked)
+  _ -> Nothing
+  where
+    linked = linkTerm stores g spec
+    known = envIn stores g
+    own = readIn known linked
+    tendedOnceMore y pass = known { tendings = \x -> distinct ([t | Just t <- [pass], x == y] ++ tendings known x) }
 
 -- | What a node reads. A node that does not link reads no value.
 readAt :: Stores -> Node -> Time -> Value
-readAt stores n t = case valueAt stores n t of V.Reads x _ -> x; V.Unlinked _ -> Nothing
+readAt stores n = readIn (envIn stores (fst n)) (link stores n)
+
+readIn :: Env -> Linked -> Time -> Value
+readIn known linked t = case standingAt linked t of Closed f -> meaning known f t; _ -> Nothing
 
 pieceAt :: Piecewise :< fs => Time -> Tree fs -> Tree fs
 pieceAt t = \case Term (Piecewise h (Rising ps)) -> maybe h (.term) (lastBy (.at) t ps); f -> f
-
-targets :: Effects -> [Text]
-targets = \case Open ms -> M.keys ms; Due _ ms -> M.keys ms
-
-keeping :: (Text -> Bool) -> Effects -> Effects
-keeping p = \case Open ms -> Open (kept ms); Due ends ms -> Due ends (kept ms)
-  where
-    kept :: Map Text a -> Map Text a
-    kept = M.filterWithKey (\s _ -> p s)
-
--- | The deadline of a todo at an instant, and the decay that states it: the end
--- of the decay that the link holds from the instant up to that end. Where the end
--- is before the instant, the todo missed its deadline.
-deadlineAt :: Time -> Linked -> Maybe (Time, Closed)
-deadlineAt now linked = case held now of
-  Closed d@(Term Decay { endDate = ends })
-    | all (held &. (== Closed d)) [t | t <- turns linked, now < t, t <= ends] -> Just (ends, d)
-  _ -> Nothing
-  where
-    held t = case standingAt linked t of
-      Closed f -> Closed (pieceAt t f)
-      other -> other
-
--- | The effects of a todo that also raises itself to 1. A todo whose effects
--- move no todo has the deadline of its course.
-raising :: Text -> Maybe Time -> Effects -> Effects
-raising x deadline = \case
-  e | null (targets e), Just ends <- deadline -> Due ends (M.singleton x (Outcome done1 1))
-  Due _ ms | null ms -> Open (M.singleton x done1)
-  Open ms -> Open (M.insert x done1 ms)
-  Due ends ms -> Due ends (M.insert x (Outcome done1 1) ms)
-  where done1 = Move (AtLeast 1) 1
 
 -- * Groups
 
@@ -178,19 +161,14 @@ roots gs g = [n | n <- M.keys own, n `notElem` [k | Group ms _ <- M.elems own, (
 
 -- * Prices
 
--- | The objective of a node, with one effect of a todo in force and the first
--- candidate of each other.
 objective :: Goals -> Node -> Objective
-objective gs top = Objective (facts gs) (M.mapMaybe listToMaybe (works gs)) (reading gs top)
+objective gs top = Objective (facts gs) (works gs) (reading gs top)
 
--- | The price of an open todo that acts: the least over its candidates.
+-- | The price of a todo that has one.
 priceOf :: Double -> Goals -> Time -> Node -> Node -> Maybe Rational
 priceOf p gs now top x
-  | S.member x (priced gs) = Just (minimum (map priceWith (works gs M.! x)))
+  | S.member x (priced gs) = Just (price p (objective gs top) now M.empty [x])
   | otherwise = Nothing
-  where
-    o = objective gs top
-    priceWith a = price p o { actions = M.insert x a (actions o) } now M.empty [x]
 
 -- | The price of each todo against the root of its own prodrome.
 pricesByRoot :: Double -> Goals -> Time -> Map Node Rational

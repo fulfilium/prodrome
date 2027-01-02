@@ -46,7 +46,7 @@ files dagFile =
   , ("husk.py", husks)
   , ("folds.py", folds)
   , ("content.py", contents)
-  , ("effects.py", answers "effects.py")
+  , ("costs.py", answers "costs.py")
   , ("entries.py", answers "entries.py")
   , ("declared_term.py", declaredTerms)
   , ("finding.py", findings)

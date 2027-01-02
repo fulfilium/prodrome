@@ -6,6 +6,9 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+use prodrome::work::Cancel;
+
+use crate::work::Levels;
 
 /// What the command line says of the schema that it opens a store at.
 pub const COMPOSED: &str = "\
@@ -151,6 +154,11 @@ pub enum Command {
 
     /// Append a `Cancelled`.
     ///
+    /// A todo that holds a goal down leaves one question: was there no fault,
+    /// so the goal rises, or will nobody do it, so the goal stays where it
+    /// is? `--why` answers it, and the command refuses such a cancel without
+    /// it.
+    ///
     /// Exit status:
     ///   0  the name of each object written is on the standard output
     ///   2  the command refused: a bad argument, or a store that cannot be
@@ -160,6 +168,9 @@ pub enum Command {
     Cancel {
         #[arg(value_name = "ID")]
         id: String,
+        /// What the cancel says of the goals that the todo holds down.
+        #[arg(long, value_enum)]
+        why: Option<Why>,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -175,6 +186,29 @@ pub enum Command {
     Reopen {
         #[arg(value_name = "ID")]
         id: String,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
+    /// Move a store that release 0.14.0 wrote to the form in which a todo
+    /// holds a goal down.
+    ///
+    /// Copy the directory of the store first. The command keeps the level that
+    /// each todo has at this instant, and it writes nothing where it cannot.
+    /// It prints each level that changes with a todo done or missed, and each
+    /// thing that the new form does not hold. It then removes the events of
+    /// the old form, which changes the names of later events, so each other
+    /// copy of the store is cloned again. `docs/UPGRADING.md`, entry 31,
+    /// describes the move.
+    ///
+    /// Exit status:
+    ///   0  the store is moved, or --dry-run printed what would change
+    ///   2  the command refused, and it wrote nothing
+    #[command(verbatim_doc_comment)]
+    MigrateCosts {
+        /// Print what the move changes, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -201,6 +235,15 @@ pub enum Command {
     /// every instant. A later write to the other todo changes nothing that
     /// this revise wrote. To take the price again, revise with
     /// `--snapshot-of` again; to follow it, revise with `--as`.
+    ///
+    /// On a goal that todos hold down, the price is what you see of the goal
+    /// now, with that work not done. Where it is more than the todos leave,
+    /// they hold the goal down by less from then on, and the command prints
+    /// each one.
+    ///
+    /// On a todo that holds a goal down, `--deadline` changes no level today.
+    /// It takes the day and `--lead-up-days`, and not `--start` and `--end`:
+    /// `link --missed` says the level of the goal once the day has passed.
     ///
     /// With `--without`, the todo is the group that it is now, without the
     /// members that the option names. It is one form of the price, so it
@@ -289,73 +332,36 @@ pub enum Command {
         stamp: Stamp,
     },
 
-    /// Append an `EffectsRevised`: what doing the todo does, in force from
-    /// its instant on.
+    /// Link a todo to a goal: say how the todo holds the goal down.
     ///
-    /// EFFECTS is one literal of SPEC §4: `Open(moves=(…))` for a todo with
-    /// no deadline, and `Due(deadline=…, moves=(…))` for a todo with a
-    /// deadline. For example:
+    /// A link states two levels, each a number from 0 to 1: the level of the
+    /// goal now, and its level with the todo done. Each one that you do not
+    /// give stays what it is. `show` of the todo prints both.
     ///
-    ///   prodrome effects ship "Open(moves=(('release', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))"
+    ///   prodrome link leak kitchen --now 0.4     a new lack: kitchen falls
+    ///   prodrome link leak kitchen --done 0.7    a known lack: kitchen stays
     ///
-    /// The bound of a move is `Closes(share=S)`, which closes the share S of
-    /// what is missing from the situation to 1, `AtLeast(level=L)`, which
-    /// raises it to at least L, or `AtMost(level=L)`, which holds it at or
-    /// below L.
+    /// Until the todo is done, the goal has the level `now` at most. The
+    /// levels of several todos multiply: a todo that takes a goal from 0.8 to
+    /// 0.4 halves it, whatever else holds it down. Where a level of `--done`
+    /// leaves no room for what other todos hold the goal down by, they hold
+    /// it down by less from then on, and the command prints each one. Where
+    /// the two levels are equal, the todo no longer holds the goal down.
     ///
-    /// Each situation that the moves name is a todo. A todo that is the
-    /// situation of another todo's effects has no price, and `list` puts it
-    /// after the todos that have one. An open todo that no other todo moves
-    /// raises itself, and its effects add the goals that it moves.
-    /// `link` writes one goal, and keeps the others.
+    /// For a todo with a deadline (`revise --deadline`), `--missed` is the
+    /// level of the goal once the deadline has passed with the todo not done.
+    /// For a todo that recurs, `--missed` is the level where nobody cares for
+    /// it, and the rhythm gives the level now.
     ///
-    /// Exit status:
-    ///   0  the name of the object written is on the standard output
-    ///   2  the command refused: a bad argument, effects that do not
-    ///      parse, or a store that cannot be read or written
-    ///   3  the store holds no todo with this id
-    #[command(verbatim_doc_comment)]
-    Effects {
-        #[arg(value_name = "ID")]
-        id: String,
-        /// What doing the todo does, as one literal.
-        #[arg(value_name = "EFFECTS")]
-        effects: String,
-        #[command(flatten)]
-        stamp: Stamp,
-    },
-
-    /// Link a todo to a goal: write the level that the goal has once the todo
-    /// is done.
-    ///
-    /// The command adds the goal to the effects of the todo, and keeps the
-    /// other goals there. A second link to the same goal replaces the first.
-    /// It writes nothing on the goal. LEVEL is a number from 0 to 1. The level
-    /// of `--done` is above the level that the goal has now without this todo.
-    /// The command stores it as the share of what is missing from the goal to 1
-    /// that the todo closes, so the link keeps its gain when the level of the
-    /// goal changes. `show` prints the levels that the share gives. For
-    /// example:
-    ///
-    ///   prodrome link ship release --done 0.9
-    ///   prodrome link ship release --done 0.9 --missed 0.1
-    ///
-    /// A todo with a deadline needs `--missed`: the level of the goal once the
-    /// deadline passed with the todo not done. The deadline of the todo is the
-    /// one of its function (`revise --deadline`) or of its effects. The link
-    /// moves it into the effects, and it ends the function of the todo where
-    /// the function states only a level or a deadline, and no other todo reads
-    /// it. To change the deadline, run `revise --deadline` and then `link`, or
-    /// run `effects`.
-    ///
-    /// A group has no link, because its level is the mean of its parts.
+    /// The command prints on the standard error the levels that changed. A
+    /// todo does not hold down a group, because the level of a group is the
+    /// mean of its parts.
     ///
     /// Exit status:
     ///   0  the name of the last object written is on the standard output
-    ///   2  the command refused: a link with no level, or with a level that is
-    ///      not above the present one; a link from a group or to one; a todo
-    ///      that is not open, or whose deadline passed; or a store that cannot
-    ///      be read or written
+    ///   2  the command refused: a link with no level, or with levels in the
+    ///      wrong order; a link from a group or to one; a todo or a goal that
+    ///      is not open; or a store that cannot be read or written
     ///   3  the store holds no todo with one of the ids
     #[command(verbatim_doc_comment)]
     Link {
@@ -363,52 +369,8 @@ pub enum Command {
         id: String,
         #[arg(value_name = "GOAL")]
         goal: String,
-        /// The level of the goal with the todo done.
-        #[arg(long, value_name = "LEVEL")]
-        done: Option<f64>,
-        /// The level of the goal once the deadline of the todo passed with
-        /// the todo not done.
-        #[arg(long, value_name = "LEVEL")]
-        missed: Option<f64>,
         #[command(flatten)]
-        stamp: Stamp,
-    },
-
-    /// Move the links that `migrate-links` wrote in the function of each goal
-    /// into the effects of each todo.
-    ///
-    /// `migrate-links` of an earlier version wrote a goal as the mean of its
-    /// level and of one mean of its links. For each such goal, this verb
-    /// writes the level of the goal as its function, and writes each link in
-    /// the effects of its todo. A goal whose links a later level replaced gets
-    /// the links of its latest group back.
-    ///
-    /// A link with the offset 0 states no gain of the goal. The verb
-    /// prints each such link as `GOAL<TODO`, writes nothing, and exits with the
-    /// status 2. Write each one on one line of a file (`GOAL<TODO LEVEL`), with
-    /// the level that the goal has with the todo done and no other work done
-    /// since its judgment, and run the verb again with `--levels FILE`. The
-    /// level is above the judged level of the goal.
-    ///
-    /// A link with the offset 1 says that the todo closes nothing. The verb
-    /// does not write it, prints the count of these links, and prints each one
-    /// whose todo is open. A line of FILE gives such a link a level.
-    ///
-    /// The verb prints counts, and the links that it cannot move: a link from
-    /// a group, a link from a todo that this store does not hold, and a link
-    /// with a weight that is not 1. It leaves the goal of such a link as it
-    /// is.
-    ///
-    /// Exit status:
-    ///   0  the counts are on the standard output
-    ///   2  the command refused: a link with no level, a line of FILE that
-    ///      names no such link, or a store that cannot be read or written
-    #[command(verbatim_doc_comment)]
-    MigrateWork {
-        /// The level of each link with the offset 0 or 1, one `GOAL<TODO LEVEL` on
-        /// each line.
-        #[arg(long, value_name = "FILE")]
-        levels: Option<PathBuf>,
+        levels: Levels,
         #[command(flatten)]
         stamp: Stamp,
     },
@@ -419,9 +381,8 @@ pub enum Command {
     /// todo that raises itself or another todo has a price against it, and the
     /// list is in the order of these prices. A todo that has no price, such as
     /// a goal or a group, comes after the todos that have one, and its number
-    /// is its level: its own reading with the effect of the work that other
-    /// todos finished or missed since its latest judgment. The header names
-    /// the root. Where the store has no root, the number of each todo is its
+    /// is its level: the level with its open work done, times what each open
+    /// todo leaves of it. The header names the root. Where the store has no root, the number of each todo is its
     /// level.
     ///
     /// A todo whose references lead back to itself is on a loop: it reads `∅`,
@@ -483,9 +444,11 @@ pub enum Command {
     /// Where the store has one group that no group names, the root, the line
     /// `plan price` gives the price of the todo against it, as `list`
     /// prints it. For a group, the line `rule` gives its rule in words. The
-    /// line `effects` gives the effects in force as the literal that
-    /// `prodrome effects` takes, one line for each candidate of a conflict.
-    /// A todo that no `effects` wrote moves nothing and has no such line.
+    /// line `deadline` gives the deadline of the todo. The line `holds down`
+    /// gives each goal that the todo holds down, with the level of the goal
+    /// now, its level with the todo done, and its level once the deadline has
+    /// passed. On a goal, the line `held down` gives each todo that holds it
+    /// down and by how much, and what the goal misses that no todo explains.
     ///
     /// The line `spec` prints each call of a word by the word: `claim(0.7,
     /// 0.4)`, and not the expansion of its body. A call whose body no word
@@ -514,8 +477,9 @@ pub enum Command {
     /// With `--json`, print one JSON object on one line, in the shape that
     /// `list --json` prints, with this todo as its only row, and the key
     /// `priced_by`: the writes of the price that the reading names, each
-    /// with its `actor`, `at` and `note`. The key `effects` lists the
-    /// effects in force, each as the literal that `prodrome effects` takes.
+    /// with its `actor`, `at` and `note`. The key `holds_down` holds, for each
+    /// goal that the todo holds down, its levels `now` and `done`, and
+    /// `missed` where the todo has a deadline or recurs.
     ///
     /// Exit status:
     ///   0  the answer is on the standard output
@@ -809,6 +773,24 @@ impl Price {
     pub const DEFAULT_START: u8 = 55;
     pub const DEFAULT_END: u8 = 5;
     pub const DEFAULT_LEAD_UP_DAYS: f64 = 3.0;
+}
+
+/// What a cancel says of the goals that the todo holds down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Why {
+    /// There was no fault: each goal rises.
+    NoFault,
+    /// Nobody will do it: each goal stays where it is.
+    Nobody,
+}
+
+impl From<Why> for Cancel {
+    fn from(why: Why) -> Cancel {
+        match why {
+            Why::NoFault => Cancel::NoFault,
+            Why::Nobody => Cancel::Nobody,
+        }
+    }
 }
 
 /// The form of `revise` that takes members out of a group. It is a form of

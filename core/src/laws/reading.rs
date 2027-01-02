@@ -47,11 +47,12 @@ impl<E: Schema> Registers<E> {
                     .into_iter()
                     .map(|register| {
                         let names = registers
-                            .reading(register)
+                            .reading(register.clone())
                             .iter()
                             .map(|stamp| stamp.name)
                             .collect();
-                        (register, registers.frontier(register).names(), names)
+                        let heads = registers.frontier(register.clone()).names();
+                        (register, heads, names)
                     })
                     .collect();
                 out.insert((*genesis, key.clone()), each);

@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 9fb40c9d23cffe31bdb320754d61da5fe3928c8e396ea0c6a125564ffc6ca164
 cc d49a8ecf0385da0ecc7019c862e441ccf9448c0bb1eafb8e0fc6d28fbe6f7793
+cc 441a52b1c8377bfac6e3a00d1f3dca00425672a9255acad08e97b2aa4c2ed85b # shrinks to steps = [Served(Draft { todo: "alpha", actor: "ada", roll: 8, spec: None, items: 0, text: 0, goal: "alpha", left: Left(Finite(1.0)), over: Over({TodoId("alpha"): Left(Finite(1.0))}) })]

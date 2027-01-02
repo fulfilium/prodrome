@@ -9,14 +9,12 @@
 //!   [`observe::Observation`] of the value changes, and
 //!   [`observe::next_change_before`] stops the search at a horizon.
 //! - Plan: [`plan::Objective`] values a plan over a tree whose references
-//!   name situations, and prices each action by it.
+//!   name goals and todos, and prices each todo by it.
 //!
 //! [`fpl`] re-exports each item of `prodrome_term::fpl`, so a program that
 //! uses this crate names a constructor and the evaluator at one path.
 //! `prodrome-core` re-exports each module of this crate at the same path.
 
-mod action;
-mod anchors;
 mod batch;
 pub mod breaks;
 pub mod chain;
@@ -24,6 +22,7 @@ mod course;
 mod extreme;
 pub mod fpl;
 mod gap;
+mod goal;
 mod lack;
 mod link;
 mod mean;
@@ -33,15 +32,11 @@ mod onward;
 pub mod plan;
 mod reach;
 mod series;
-mod share;
-mod shortfall;
 mod snapshot;
 mod stores;
-mod timeline;
 mod translate;
 mod unknown;
 mod walk;
-mod world;
 
 /// The standing of a todo at an instant, as `docs/design-loops-heal.md`
 /// defines it. The feature `oracle` makes it public for the core's tests,

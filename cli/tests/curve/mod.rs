@@ -26,7 +26,7 @@ use chrono::Duration;
 use prodrome::breaks::{Knot, Series};
 use prodrome::event::TodoId;
 use prodrome::fpl::{datetime_of, instant_of, Instant, Prodrome};
-use prodrome::groups::{Moves, Plan};
+use prodrome::groups::Plan;
 use prodrome::policy::Untrusted;
 use prodrome_cli::others::Others;
 use prodrome_cli::price::instant;
@@ -135,7 +135,6 @@ impl Drawing {
             (&(reading.home(), self.todo.clone()), &BTreeSet::new()),
             (from, to),
             from,
-            &Moves::of(rows.entries()),
             rows.stores(),
             |prodrome, at| {
                 let genesis = match prodrome {

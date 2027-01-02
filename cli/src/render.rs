@@ -5,11 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use prodrome::event::{Effects, TodoId};
+use prodrome::course::{courses, Course};
+use prodrome::event::TodoId;
 use prodrome::fpl::{instant_of, mk_absent, Lack, Prodrome};
-use prodrome::groups::{group_in, in_force, located, Located, Moved, Plan, Root, Shape};
-use prodrome::literal::codec::Literal;
-use prodrome::literal::print_literal;
+use prodrome::groups::{group_in, in_force, located, Accounted, Located, Moved, Plan, Root, Shape};
 use prodrome::names::{Named, Reads};
 use prodrome::registers::Genesis;
 use prodrome::view::{list_order_by, Confidence, Loop, Price, Provisional, Standing, Unlinked};
@@ -53,7 +52,7 @@ pub fn listed(plan: &Plan, entry: &Row) -> Option<f64> {
     plan.price(&at).or_else(|| plan.level(&at))
 }
 
-/// The level of a row where the work of other todos changes it, so that it is
+/// The level of a row where other todos hold it down, so that it is
 /// not the row's own reading.
 pub fn worked(plan: &Plan, entry: &Row) -> Option<f64> {
     let own = entry.value().ok().flatten();
@@ -327,25 +326,15 @@ fn defined(reading: &Reading) -> Vec<String> {
         .collect()
 }
 
-/// The effects in force of a todo, each candidate as the literal that
-/// `prodrome effects` takes. A todo that no `EffectsRevised` wrote moves
-/// nothing and has no line.
-fn effects_written(entry: &Row) -> Vec<String> {
-    match entry.reading.effects.as_slice() {
-        [only] if *only == Effects::default() => Vec::new(),
-        candidates => candidates.iter().map(effects_literal).collect(),
-    }
-}
-
 /// What a todo does for the goal `goal`, in levels: the level now, the level
-/// with the todo done in time, and the missed level where the todo has a
-/// deadline.
-fn works_for(goal: &TodoId, moved: &Moved) -> String {
+/// with the todo done, and the missed level where the todo has a deadline or
+/// recurs.
+pub fn works_for(goal: &TodoId, moved: &Moved) -> String {
     let level =
         |level: Option<f64>| level.map_or("absent".to_owned(), |level| format!("{level:.3}"));
-    let missed = moved.missed.map_or(String::new(), |missed| {
-        format!(", missed {:.3}", missed.get())
-    });
+    let missed = moved
+        .missed
+        .map_or(String::new(), |missed| format!(", missed {missed:.3}"));
     format!(
         "{goal}: now {}, done {}{missed}",
         level(moved.now),
@@ -353,9 +342,32 @@ fn works_for(goal: &TodoId, moved: &Moved) -> String {
     )
 }
 
-/// The effects as the literal that `prodrome effects` takes.
-pub fn effects_literal(effects: &Effects) -> String {
-    print_literal(&effects.to_value())
+/// The deadline of each course of a todo ([`courses`]).
+fn deadlines(reading: &Reading, entry: &Row) -> String {
+    lines(
+        courses(entry, reading.rows.stores())
+            .into_iter()
+            .filter_map(|course| match course {
+                Course::Due(due) => Some(prodrome::fpl::iso(due.end)),
+                Course::Recurs { .. } => None,
+            }),
+    )
+}
+
+/// Each todo that holds a goal down, with the part of the level that it takes,
+/// and what the goal misses that no todo explains. Empty for a todo that no
+/// other one holds down, and for a group.
+fn held_down(held: Option<&Accounted<Located>>) -> String {
+    match held {
+        Some(Accounted::Todo(account)) if !account.factors.is_empty() => lines(
+            account
+                .factors
+                .iter()
+                .map(|((_, todo), leaves)| format!("{todo}: by {:.1}%", 100.0 * (1.0 - leaves)))
+                .chain([format!("no todo explains: {:.3}", 1.0 - account.full)]),
+        ),
+        Some(Accounted::Todo(_) | Accounted::Group { .. }) | None => String::new(),
+    }
 }
 
 /// A field of `show`: its name in a column of eleven, and its value. A name
@@ -505,6 +517,7 @@ pub fn show(
     reading: &Reading,
     plan: &Plan,
     moved: &BTreeMap<TodoId, Moved>,
+    held: Option<&Accounted<Located>>,
     waits: &mut Waits,
     todo: &TodoId,
 ) -> Option<String> {
@@ -555,12 +568,13 @@ pub fn show(
         )
         .map_or(String::new(), |group| group.rule()),
     );
-    field(&mut out, "effects", lines(effects_written(entry)));
+    field(&mut out, "deadline", deadlines(reading, entry));
     field(
         &mut out,
-        "works for",
+        "holds down",
         lines(moved.iter().map(|(goal, moved)| works_for(goal, moved))),
     );
+    field(&mut out, "held down", held_down(held));
     field(
         &mut out,
         "calls",

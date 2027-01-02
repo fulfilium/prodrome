@@ -42,9 +42,9 @@ for nothing here.
    what the number means, why it belongs to a day, and why a low number comes
    first in the list. You make your own store and rate three things.
 2. **[What a piece of work does for a goal](02-what-a-todo-does-for-a-goal.md).** Two repairs in a shared kitchen
-   each promise to close half of what is missing. Together they do not close
-   all of it. The chapter shows why a piece of work closes a *share* of what
-   is missing, and why the program does not add points. You link one piece of
+   each hold the kitchen down. Each one takes a *part* of it away until it is
+   done. The chapter shows why the program multiplies and does not add points,
+   and what to say when work is added or given up. You link one piece of
    work to one goal.
 3. **[A group and its worst member](03-a-group-and-its-worst-member.md).** A small open-source release has good
    code, good tests and no instructions. Its average is fine, and nobody can

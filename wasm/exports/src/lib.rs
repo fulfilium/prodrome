@@ -1631,12 +1631,12 @@ pub fn readings<E: Json>(
                 .into_iter()
                 .map(|register| {
                     let reading = registers
-                        .reading(register)
+                        .reading(register.clone())
                         .into_iter()
                         .map(|stamp| {
                             json!({
                                 "hash": stamp.name.to_hex(),
-                                "value": stamp.event.value(register),
+                                "value": stamp.event.value(register.clone()),
                             })
                         })
                         .collect();
@@ -1708,7 +1708,10 @@ fn json_entry<E: RowJson>(
                             .conflicts
                             .iter()
                             .map(|(register, writes)| {
-                                (E::register(schema, *register).into_owned(), names(writes))
+                                (
+                                    E::register(schema, register.clone()).into_owned(),
+                                    names(writes),
+                                )
                             })
                             .collect(),
                     ),

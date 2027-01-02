@@ -108,10 +108,11 @@ where
                 .registers()
                 .into_iter()
                 .map(|register| {
-                    let reading = registers.reading(register);
+                    let reading = registers.reading(register.clone());
+                    let frontier = registers.frontier(register.clone()).names();
                     (
                         name(register),
-                        registers.frontier(register).names(),
+                        frontier,
                         reading.iter().map(|stamp| stamp.name).collect(),
                     )
                 })

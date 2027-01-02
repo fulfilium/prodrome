@@ -136,7 +136,8 @@ $ prodrome list --at 2026-04-02T22:00:00
 ```
 
 The cakes are first now, and the four songs come right after them. Would it
-have been the same with 0.85? Ada tries it in a copy:
+have been the same with 0.85? A store is a directory of files, so Ada
+tries it in a copy:
 
 ```console
 $ cp -r . ../choir-if

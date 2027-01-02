@@ -75,7 +75,7 @@ $ prodrome list --at 2026-05-04
 0.197  ready   The release is ready
 ```
 
-Now that `write` works for the manual, the list prices `write`, and the manual
+Now that `write` holds the manual down, the list prices `write`, and the manual
 stands below with its level. Polishing is what Ada likes. It has the price
 1.000.
 

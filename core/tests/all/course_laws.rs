@@ -1,7 +1,9 @@
-//! The course of an open todo in a plan is the link of the todo over the
-//! whole time axis (SPEC §7.6, law 268).
+//! An open todo that no cost names reads, in a plan, the link of the todo over
+//! the whole time axis (SPEC §7.6, law 268). How much of a todo that costs a
+//! goal is fulfilled is the reading of its spec in force, where that spec is a
+//! course (law 277).
 //!
-//! The law draws two stores whose todos read each other, with loops and
+//! Law 268 draws two stores whose todos read each other, with loops and
 //! unknown nodes that exist at some instants only. The todos of the first
 //! store are written to one log, and a plan reads the log at an instant of the
 //! grid of the knots. The last tests are small stores with exact numbers.
@@ -9,16 +11,14 @@
 use crate::common::{self, cases::cases, chain_of};
 use common::standing::{a_set_with_loops, half, Drawn};
 use common::terms::{moment, ok};
-use prodrome::event::{
-    mk_effects_revised, mk_spec_revised, Bound, Effects, Likelihood, Move, Share, TodoEvent, TodoId,
-};
+use prodrome::event::{mk_cost_revised, mk_spec_revised, Left, TodoEvent, TodoId};
 use prodrome::fpl::{self, Instant, Library, Prodrome, Standing, Stores};
 use prodrome::group::{Edge, Group, Referent};
-use prodrome::groups::{Located, Moves, Plan};
+use prodrome::groups::{Located, Plan};
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, mk_subtodo, Todo as Payload};
 use prodrome::schedule::Schedule;
-use prodrome::term::{Closed, KernelF, Term};
+use prodrome::term::{Closed, KernelF, Term, TermF};
 use prodrome::view::{entries_with, stores_with, Entry};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,21 +99,19 @@ fn knots(row: &Entry<Event>) -> BTreeSet<Instant> {
         .collect()
 }
 
-/// The deadline of `row` in a plan at `now`, by the text of SPEC §7.6: the end
-/// of the `Decay` that the link holds at `now`, where the link holds it up to
-/// and at that end, and the level that the decay reads there.
-fn deadline(row: &Entry<Event>, now: Instant) -> Option<(Instant, Option<f64>)> {
-    let decay = held(row, now)?;
-    let KernelF::Decay { end_date, .. } = decay.out() else {
-        return None;
-    };
-    let end = *end_date;
-    let same = |at: &Instant| held(row, *at).as_ref() == Some(&decay);
-    let holds = knots(row)
-        .iter()
-        .filter(|at| now < **at && **at <= end)
-        .all(same);
-    holds.then(|| (end, fpl::fulfillment(&decay, end, &fpl::Env::new())))
+/// The level of `at` in the plan of `rows` at `now`, as its line gives it at
+/// the later instant `to`, where nothing is done and each store reads `env`.
+fn line(
+    (rows, stores): (&[Entry<Event>], &Stores),
+    at: &Located,
+    (now, to): (Instant, Instant),
+    env: &fpl::Env,
+) -> Option<f64> {
+    let none = BTreeSet::new();
+    let env = |_: &Prodrome, _: Instant| env.clone();
+    let series = Plan::level_series_with(rows, (at, &none), (to, to), now, stores, env);
+    let knots = series.expect("reads").knots;
+    knots.last().expect("a knot at the end").value
 }
 
 /// The instants from `now` to the end of the grid at which the law reads
@@ -132,20 +130,18 @@ fn instants(drawn: &Drawn, row: &Entry<Event>, now: Instant) -> BTreeSet<Instant
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 268, in a plan: the level that a plan gives an open todo at an
-    /// instant, with nothing done, is the reading of the link of the todo at
-    /// that instant, also where the todo is on a loop or does not link at some
-    /// instants only. After a missed deadline it is the level of the decay at
-    /// its end. A todo has a price where it links or is on a loop at the
-    /// instant of the plan, and none where it does not link there.
+    /// Law 268, in a plan: the level that a plan gives an open todo that no cost
+    /// names, at an instant, is the reading of the link of the todo at that
+    /// instant, also where the todo is on a loop or does not link at some
+    /// instants only. The todo has a price where it links or is on a loop at
+    /// the instant of the plan, and none where it does not link there.
     #[test]
     fn law_268_a_plan_reads_the_link_of_a_todo_at_every_instant(drawn in a_set_with_loops()) {
         let (now, rows, stores) = drawn_rows(&drawn);
         let env = &drawn.member(0).env;
-        let moves = Moves::of(&rows);
         for row in &rows {
             let at = prodrome::groups::located(row);
-            let plan = Plan::read_with(&rows, &at, now, &moves, &stores).expect("reads");
+            let plan = Plan::read_with(&rows, &at, now, &stores).expect("reads");
             if plan.group(&at).is_some() {
                 continue;
             }
@@ -154,25 +150,9 @@ proptest! {
             if !counted {
                 continue;
             }
-            let deadline = deadline(row, now);
             for to in instants(&drawn, row, now) {
-                let series = Plan::level_series_with(
-                    &rows,
-                    (&at, &BTreeSet::new()),
-                    (to, to),
-                    now,
-                    &moves,
-                    &stores,
-                    |_, _| env.clone(),
-                )
-                .expect("reads");
-                let level = series.knots.last().expect("a knot at the end").value;
-                let link = match deadline {
-                    Some((end, missed)) if end < to => missed,
-                    Some(_) | None => {
-                        held(row, to).and_then(|closed| fpl::fulfillment(&closed, to, env))
-                    }
-                };
+                let level = line((&rows, &stores), &at, (now, to), env);
+                let link = held(row, to).and_then(|closed| fpl::fulfillment(&closed, to, env));
                 let same = match (level, link) {
                     (Some(level), Some(link)) => (level - link).abs() < 1e-9,
                     (level, link) => level == link,
@@ -229,13 +209,9 @@ fn a_revised_set() -> impl Strategy<Value = (Drawn, Revised)> {
     })
 }
 
-/// The rows and the stores at the first probe of `drawn`, where `alpha` is
-/// revised by `revision`, with its first spec or with the second one alone.
-fn revised_rows(
-    drawn: &Drawn,
-    revision: &Revised,
-    first: Option<&Term>,
-) -> (Vec<Entry<Event>>, Stores) {
+/// The log of the first store of `drawn`, where `alpha` is revised by
+/// `revision`, with its first spec or with the second one alone.
+fn revised_log(drawn: &Drawn, revision: &Revised, first: Option<&Term>) -> Vec<Event> {
     let others = drawn
         .member(0)
         .specs
@@ -247,91 +223,89 @@ fn revised_rows(
         .chain([revised("alpha", revision.at, &revision.after)])
         .collect();
     log.extend(others.map(|(key, term)| revised(key, moment(-200_000), term)));
-    read(&log, drawn.probes[0], drawn.set())
+    log
 }
 
-/// Whether the plan of a revised todo takes the todo as missed.
+/// Where the deadline of a revised todo is, seen from the plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Deadline {
     /// The deadline passed before the plan.
-    Missed,
+    Passed,
     /// The deadline is at the plan or after it.
     Ahead,
     /// The todo has no deadline.
     Never,
 }
 
-fn deadline_of(row: &Entry<Event>, now: Instant) -> Deadline {
-    match deadline(row, now) {
-        Some((end, _)) if end < now => Deadline::Missed,
-        Some(_) => Deadline::Ahead,
-        None => Deadline::Never,
+fn deadline_of(revision: &Revised, now: Instant) -> Deadline {
+    match revision.after.out() {
+        TermF::Kernel(KernelF::Decay { end_date, .. }) if *end_date < now => Deadline::Passed,
+        TermF::Kernel(KernelF::Decay { .. }) => Deadline::Ahead,
+        TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => Deadline::Never,
     }
+}
+
+/// A goal that reads 1 with each todo done. While `todo` is not done, it
+/// leaves `left` of the goal.
+fn held_down(goal: &str, todo: &str, left: f64) -> [Event; 2] {
+    let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
+    let left = Left::new(left).expect("in (0, 1]");
+    [
+        revised(goal, moment(-24), &flat(1.0)),
+        mk_cost_revised(todo, at, "ada", located(goal).1, left, "").expect("valid"),
+    ]
 }
 
 proptest! {
     #![proptest_config(cases(256))]
 
-    /// Law 277: a plan reads the deadline of the spec in force. A todo that is
+    /// Law 277: a plan reads the spec in force of a todo. A todo that is
     /// revised to `before` and then to `after` has the levels and the price of
     /// the todo that is revised to `after` alone, at each instant from the plan
-    /// on. Where `after` is a `Decay` that ended before the plan, the todo is
-    /// missed: it reads the end level, and its price is 1.
+    /// on. So has a goal that the todo costs. Where `after` is a `Decay`, as
+    /// much of the todo is fulfilled as the decay reads, also after its end.
     #[test]
-    fn law_277_a_plan_reads_the_deadline_of_the_spec_in_force(
+    fn law_277_a_plan_reads_the_spec_in_force_of_a_todo(
         (drawn, revision) in a_revised_set(),
     ) {
         let now = drawn.probes[0];
         let env = &drawn.member(0).env;
-        let at = located("alpha");
-        let stores = [Some(&revision.before), None].map(|first| revised_rows(&drawn, &revision, first));
-        let read = |(rows, stores): &(Vec<Entry<Event>>, Stores)| {
-            let moves = Moves::of(rows);
-            let price = Plan::read_with(rows, &at, now, &moves, stores).expect("reads").price(&at);
-            let row = rows.iter().find(|row| prodrome::groups::located(row) == at).expect("a row");
-            let levels: Vec<_> = drawn
-                .probes
-                .iter()
-                .filter(|to| now <= **to)
-                .chain([&half(END)])
-                .map(|to| {
-                    Plan::level_series_with(
-                        rows,
-                        (&at, &BTreeSet::new()),
-                        (*to, *to),
-                        now,
-                        &moves,
-                        stores,
-                        |_, _| env.clone(),
-                    )
-                    .expect("reads")
-                    .knots
-                    .last()
-                    .expect("a knot at the end")
-                    .value
-                })
-                .collect();
-            (price, levels, deadline(row, now))
+        let (at, goal) = (located("alpha"), located("goal"));
+        let probes: BTreeSet<Instant> =
+            drawn.probes.iter().copied().filter(|to| now <= *to).chain([half(END)]).collect();
+        let read = |first: Option<&Term>| {
+            let mut log = revised_log(&drawn, &revision, first);
+            let alone = self::read(&log, now, drawn.set());
+            log.extend(held_down("goal", "alpha", 0.5));
+            let costing = self::read(&log, now, drawn.set());
+            let levels = |(rows, stores): &(Vec<Entry<Event>>, Stores), at: &Located| {
+                probes
+                    .iter()
+                    .map(|to| line((rows, stores), at, (now, *to), env))
+                    .collect::<Vec<_>>()
+            };
+            let (rows, stores) = &alone;
+            let price = Plan::read_with(rows, &at, now, stores).expect("reads").price(&at);
+            (price, levels(&alone, &at), levels(&costing, &goal))
         };
-        let (twice, once) = (read(&stores[0]), read(&stores[1]));
-        prop_assert_eq!(&twice, &once);
-        if let Some(KernelF::Decay { end_date, end, .. }) = Closed::of(&revision.after).as_ref().map(Closed::out) {
-            if *end_date < now {
-                let (price, levels, _) = twice;
-                prop_assert_eq!(price, Some(1.0));
-                for level in levels {
-                    prop_assert!(level.is_some_and(|level| (level - end).abs() < 1e-9), "{:?}, not {}", level, end);
-                }
+        let twice = read(Some(&revision.before));
+        prop_assert_eq!(&twice, &read(None));
+        if let Deadline::Passed | Deadline::Ahead = deadline_of(&revision, now) {
+            let closed = Closed::of(&revision.after).expect("a decay reads no todo");
+            for (to, level) in probes.iter().zip(twice.2) {
+                let felt = fpl::fulfillment(&closed, *to, env).expect("a decay reads a number");
+                let level = level.expect("the goal counts");
+                prop_assert!((level - (0.5 + 0.5 * felt)).abs() < 1e-9, "{} at {}", level, felt);
             }
         }
     }
 }
 
-/// The generator of law 277 draws revised todos that are missed, that have a
-/// deadline ahead, and that have none. Over 256 draws from a fixed seed, each
+/// The generator of law 277 draws revised todos with a deadline that passed,
+/// with a deadline ahead, and with none. Over 256 draws from a fixed seed, each
 /// occurs at least 40 times.
 #[test]
-fn the_generator_draws_revised_todos_that_are_missed() {
+fn the_generator_draws_each_kind_of_deadline() {
     use proptest::strategy::ValueTree;
     let mut runner = proptest::test_runner::TestRunner::deterministic();
     let mut counts = BTreeMap::new();
@@ -340,16 +314,10 @@ fn the_generator_draws_revised_todos_that_are_missed() {
             .new_tree(&mut runner)
             .expect("a draw")
             .current();
-        let (rows, _) = revised_rows(&drawn, &revision, Some(&revision.before));
-        let row = rows
-            .iter()
-            .find(|row| prodrome::groups::located(row) == located("alpha"))
-            .expect("a row");
-        *counts
-            .entry(deadline_of(row, drawn.probes[0]))
-            .or_insert(0usize) += 1;
+        let deadline = deadline_of(&revision, drawn.probes[0]);
+        *counts.entry(deadline).or_insert(0usize) += 1;
     }
-    for deadline in [Deadline::Missed, Deadline::Ahead, Deadline::Never] {
+    for deadline in [Deadline::Passed, Deadline::Ahead, Deadline::Never] {
         let count = counts.get(&deadline).copied().unwrap_or(0);
         assert!(count >= 40, "{deadline:?} occurs {count} times: {counts:?}");
     }
@@ -442,8 +410,7 @@ fn plan_of(mut log: Vec<Event>, members: &[&str]) -> Plan {
     let root = Group::new(-4.0, edges.collect()).expect("valid");
     log.extend(log_of([("root", root.term())]));
     let (rows, stores) = read(&log, moment(0), &Stores::new());
-    let moves = Moves::of(&rows);
-    Plan::read_with(&rows, &located("root"), moment(0), &moves, &stores).expect("reads")
+    Plan::read_with(&rows, &located("root"), moment(0), &stores).expect("reads")
 }
 
 /// The price of `key` in [`plan`].
@@ -526,26 +493,28 @@ fn decay(days: i64) -> Term {
     ))
 }
 
-/// Law 277: a todo that is revised to a `Recur` has no deadline and recurs, as
-/// the todo whose only spec is that `Recur` does. A share link shows whether
-/// its todo recurs: a pass closes a share that then opens again, and the
-/// completion of a todo that is done once closes the share for good.
+/// The level at the origin of a goal that the todo `alpha` of `log` costs half
+/// of, where the goal reads 1 with `alpha` done.
+fn felt(mut log: Vec<Event>) -> f64 {
+    log.extend(held_down("goal", "alpha", 0.5));
+    let level = plan_of(log, &["goal"]).level(&located("goal"));
+    (level.expect("the goal counts") - 0.5) / 0.5
+}
+
+/// Law 277: a todo that is revised to a `Recur` recurs, as the todo whose only
+/// spec is that `Recur` does. The price of a todo that costs a goal shows
+/// whether the todo recurs: a pass fulfills it for some days, and the
+/// completion of a todo that is done once fulfills it for good.
 #[test]
 fn a_todo_revised_to_a_recur_recurs() {
-    let price = |alpha: Term| {
-        let link = Move {
-            bound: Bound::Closes {
-                share: Share::new(0.5).expect("a share"),
-            },
-            likelihood: Likelihood::CERTAIN,
-        };
-        let effects = Effects::Open {
-            moves: [(located("beta").1, link)].into(),
-        };
-        let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
-        let mut log = log_of([("alpha", &alpha), ("beta", &flat(0.3))]);
-        log.push(mk_effects_revised("alpha", at, "ada", effects, "").expect("valid"));
-        plan_of(log, &["beta"]).price(&located("alpha"))
+    let price = |specs: &[&Term]| {
+        let mut log: Vec<Event> = specs
+            .iter()
+            .zip(-48..)
+            .map(|(term, hour)| revised("alpha", moment(hour), term))
+            .collect();
+        log.extend(held_down("goal", "alpha", 0.5));
+        plan_of(log, &["goal"]).price(&located("alpha"))
     };
     let recurs = ok(fpl::mk_recur(
         "alpha".to_owned(),
@@ -553,73 +522,73 @@ fn a_todo_revised_to_a_recur_recurs() {
         decay(4),
         decay(3),
     ));
-    let alone = price(recurs.clone());
-    assert_ne!(alone, price(decay(3)));
+    let alone = price(&[&recurs]);
+    assert_ne!(alone, price(&[&decay(3)]));
     for first in [flat(0.5), decay(-1), decay(9)] {
-        assert_eq!(price(until(first, -1, recurs.clone())), alone);
+        assert_eq!(price(&[&first, &recurs]), alone);
     }
 }
 
-/// Law 277: a todo that reads a missed todo by a `Ref` is missed with it, also
-/// where a loop begins after the deadline. A todo that reads a `Recur` by a
-/// `Ref` is not missed, and neither is a todo that reads an `OffsetBy`.
+/// Law 277: a spec that is no course says nothing about how much of a todo is
+/// fulfilled, so the todo costs its goal all that somebody said.
 #[test]
-fn a_reference_has_the_deadline_of_the_term_it_reads() {
-    let recurs = ok(fpl::mk_recur(
-        "beta".to_owned(),
-        moment(-96),
-        decay(0),
-        decay(-1),
-    ));
-    let read = |beta: Term| plan(&[("alpha", to("beta")), ("beta", beta)], &["alpha"]);
-    let alpha = located("alpha");
-    assert_eq!(read(decay(-1)).price(&alpha), Some(1.0));
-    assert_eq!(
-        read(until(decay(-3), -2, decay(-1))).price(&alpha),
-        Some(1.0)
-    );
-    assert_ne!(
-        read(until(decay(-1), -2, flat(0.2))).price(&alpha),
-        Some(1.0)
-    );
-    assert_ne!(read(recurs).price(&alpha), Some(1.0));
-    assert_eq!(
-        read(until(decay(-1), 1, to("alpha"))).price(&alpha),
-        Some(1.0)
-    );
-    let over = ok(fpl::mk_offset_by(decay(-1), flat(0.4)));
-    assert_ne!(read(over).price(&alpha), Some(1.0));
+fn a_todo_whose_spec_is_no_course_is_not_fulfilled() {
+    let beta = decay(2);
+    let read = |alpha: Term| felt(log_of([("alpha", &alpha), ("beta", &beta)]));
+    assert!((read(decay(2)) - 0.55).abs() < 1e-9);
+    let least = ok(fpl::mk_least(vec![flat(0.4), decay(2)]));
+    assert!((read(least) - 0.4).abs() < 1e-9);
+    let over = ok(fpl::mk_offset_by(decay(2), flat(0.4)));
+    for spec in [flat(0.7), to("beta"), over, until(decay(2), 1, flat(0.2))] {
+        assert!(read(spec).abs() < 1e-9);
+    }
 }
 
-/// Law 277: a todo with sub-todos has no deadline, because its function is an
-/// `OffsetBy` over them. The same todo without them is missed.
+/// The record of the todo `alpha` with a spec and the sub-todos `items`.
+fn authored(spec: Option<Term>, items: &[&str]) -> Event {
+    let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
+    let subtodos = items
+        .iter()
+        .map(|item| mk_subtodo(*item, false).expect("valid"));
+    mk_authored(
+        "alpha",
+        at,
+        "ada",
+        "todo",
+        at,
+        "Write the docs",
+        spec,
+        vec![],
+        "",
+        "",
+        "",
+        None,
+        subtodos.collect(),
+        vec![],
+        "",
+    )
+    .expect("valid")
+}
+
+/// Law 277: the sub-todos of a todo with a deadline change what the todo reads
+/// by itself, and they do not change how much of it is fulfilled.
 #[test]
-fn a_todo_with_sub_todos_has_no_deadline() {
-    let price = |items: &[&str]| {
-        let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
-        let subtodos = items
-            .iter()
-            .map(|item| mk_subtodo(*item, false).expect("valid"));
-        let alpha = mk_authored(
-            "alpha",
-            at,
-            "ada",
-            "todo",
-            at,
-            "Write the docs",
-            Some(decay(-1)),
-            vec![],
-            "",
-            "",
-            "",
-            None,
-            subtodos.collect(),
-            vec![],
-            "",
-        )
-        .expect("valid");
-        plan_of(vec![alpha], &["alpha"]).price(&located("alpha"))
-    };
-    assert_eq!(price(&[]), Some(1.0));
-    assert!(price(&["Write the summary"]).is_some_and(|price| price < 1.0));
+fn a_todo_with_sub_todos_keeps_its_deadline() {
+    let alpha = |items: &[&str]| vec![authored(Some(decay(2)), items)];
+    let own = |items: &[&str]| plan_of(alpha(items), &["alpha"]).level(&located("alpha"));
+    assert_ne!(own(&[]), own(&["Write the summary"]));
+    assert_eq!(felt(alpha(&[])), felt(alpha(&["Write the summary"])));
+}
+
+/// A goal that has sub-todos and no spec reads its sub-todos, and a cost takes
+/// its part of that (SPEC §7.6).
+#[test]
+fn a_goal_with_sub_todos_alone_is_held_down() {
+    let goal = || authored(None, &["Write the summary"]);
+    let level = |log| plan_of(log, &["alpha"]).level(&located("alpha"));
+    let alone = level(vec![goal()]).expect("a level");
+    let [_, cost] = held_down("alpha", "beta", 0.5);
+    let held = vec![goal(), cost];
+    assert!((alone - 0.5).abs() < 1e-9);
+    assert!((level(held).expect("a level") - 0.25).abs() < 1e-9);
 }

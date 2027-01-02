@@ -64,7 +64,7 @@ order:
 | `Chain` | 7.1: the chain compiler, and the normal form |
 | `Link` | 7.2: references |
 | `Body` | 7.5: bodies, calls and expansion |
-| `Plan` | 7.6: the level of a situation, the value of a plan, and a price |
+| `Plan` | 7.6: the level of a goal, the value of a plan, and a price |
 | `Goals` | 7.6: the plan that the todos of some prodromes state |
 
 ## How it is written
@@ -189,7 +189,7 @@ data FindingCase = FindingCase
 So a field of a row that the record does not declare is a failure. The name of
 a field that the row has and that no check compares starts with `_`. The
 checker also computes the lists of three chapters of `docs/book/`, and the
-worked examples of a missed deadline (`check/Deadlines.hs`), because no vector
+worked examples of a deadline (`check/Deadlines.hs`), because no vector
 holds a price.
 
 The directory `compare/` holds the comparison, in this order:
