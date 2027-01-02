@@ -190,6 +190,29 @@ pub enum Command {
         stamp: Stamp,
     },
 
+    /// Move a store that release 0.14.0 wrote to the form in which a todo
+    /// holds a goal down.
+    ///
+    /// Copy the directory of the store first. The command keeps the level that
+    /// each todo has at this instant, and it writes nothing where it cannot.
+    /// It prints each level that changes with a todo done or missed, and each
+    /// thing that the new form does not hold. It then removes the events of
+    /// the old form, which changes the names of later events, so each other
+    /// copy of the store is cloned again. `docs/UPGRADING.md`, entry 31,
+    /// describes the move.
+    ///
+    /// Exit status:
+    ///   0  the store is moved, or --dry-run printed what would change
+    ///   2  the command refused, and it wrote nothing
+    #[command(verbatim_doc_comment)]
+    MigrateCosts {
+        /// Print what the move changes, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stamp: Stamp,
+    },
+
     /// Append a `SpecRevised`: a new price, in force from its instant on.
     ///
     /// With `--as`, the todo reads the other todo's price from the revise's

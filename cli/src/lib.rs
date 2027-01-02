@@ -19,6 +19,7 @@ pub mod define;
 pub mod exit;
 pub mod findings;
 pub mod json;
+pub mod migrate;
 pub mod others;
 pub mod price;
 pub mod render;
@@ -880,6 +881,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
 
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
         Command::Cancel { id, why, stamp } => work::cancel(&store, id, why.map(Into::into), stamp),
+        Command::MigrateCosts { dry_run, stamp } => migrate::migrate(&store, *dry_run, stamp),
         Command::Reopen { id, stamp } => lifecycle(&store, id, stamp, mk_reopened),
 
         Command::Revise {

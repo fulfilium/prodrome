@@ -25,8 +25,12 @@ pub use plan::{Act, Plan};
 pub use refusal::Refusal;
 pub use signers::Signers;
 
-use crate::store::EventStore;
+use std::sync::Arc;
+
+use crate::store::{EventStore, Memory};
+use prodrome_dag::dag::Dag;
 use prodrome_dag::policy::Policy;
+use prodrome_dag::registers;
 use prodrome_data::schema::Schema;
 use resolve::Resolved;
 
@@ -57,6 +61,29 @@ pub fn rewrite<E: Schema, Pol: Policy<E>>(
     let resolved = Resolved::of(decision.dag(), plan, &map, sign)?;
     decision.replace(resolved.placed, &resolved.gone)?;
     Ok(resolved.moved)
+}
+
+/// The DAG that [`rewrite`] leaves of `dag`, in memory: no store changes. A
+/// caller reads it to check what the rewrite means before it writes.
+///
+/// # Errors
+///
+/// The refusals of [`rewrite`].
+pub fn rewritten<E: Schema>(
+    dag: &Dag<E>,
+    plan: &Plan,
+    map: impl Fn(&E) -> E,
+    sign: &Signers,
+) -> Result<Arc<Dag<E>>, Refusal> {
+    let resolved = Resolved::of(dag, plan, &map, sign)?;
+    let folded = registers::fold(&dag.nodes()?);
+    let mut memory = Memory::over(Arc::new(dag.clone()), Arc::new(folded));
+    let placed = resolved.placed.into_iter();
+    memory.admit(
+        &resolved.gone,
+        placed.map(|(object, _)| (object, None)).collect(),
+    );
+    Ok(memory.dag().clone())
 }
 
 /// What [`rewrite`] with the same arguments does to each object, with nothing

@@ -1,0 +1,1 @@
+Change(genesis='5d1b749bf524b764bab9ce72085f86d46b16e9e06b77807f92b87d9775219990', deps=('929faf2b8bc782caa6b776bd0e8e73ed3f66554f98b0655750d36a8e26c1764d',), event=SpecRevised(todo='permit', at=datetime(2026, 5, 1, 0, 0, 0), actor='ada', spec=Flat(value=0.5), note=''))

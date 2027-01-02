@@ -41,6 +41,7 @@ mod declared;
 pub mod fold;
 pub mod groups;
 pub mod join;
+pub mod migrate;
 pub mod names;
 pub mod schema;
 pub mod sides;

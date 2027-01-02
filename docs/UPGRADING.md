@@ -7,7 +7,7 @@ last release before 0.13.0, for a reader who comes from v0.13.0
 v0.12.0. It lists each breaking change, what a store written before the
 change reads as, and the steps to move it. Release 0.13.0 holds the pull
 requests #170 to #220, and release 0.14.0 adds #223 to #254. Entries 9 to 11
-are changes after 0.13.0. Entries 12 to 29 are changes after 0.14.0. Where an
+are changes after 0.13.0. Entries 12 to 31 are changes after 0.14.0. Where an
 entry says `main`, read 0.14.0 or a later commit.
 
 A *store* is the directory of objects that Prodrome writes. A *reading* is
@@ -34,7 +34,7 @@ todo.
 | Your store was written by | Entries that apply |
 |---|---|
 | v0.12.0 | 2, 3 and 4. Its `list` and `show` print the same text under 0.14.0, and `show --json` adds the key `effects`. |
-| v0.13.0 | 11. No stored byte needs a move. |
+| v0.13.0 | 11, and 31 if a todo has effects. |
 | A commit of `main` from #200 to #212, with a group | 1 to 4, and 11 |
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
 | A commit of `main` after 0.13.0 | 11. Entry 10 too, if `prodrome migrate-links` or `prodrome effects` wrote a link in the function of a goal. |
@@ -43,6 +43,7 @@ todo.
 | Any of these, with a todo without a spec whose later record dropped every item | 17 |
 | Any version before entry 21, with a todo whose spec was revised and that has a deadline, or with effects that have a deadline | 21 |
 | Any version before entry 24, where two copies each added one id with different texts and no `--detail` | 24 |
+| Any version before entry 31, where a todo has effects or a link to a goal | 31, after the entries that come before it |
 
 A store that several of these versions wrote takes the entries of each.
 
@@ -67,6 +68,7 @@ A program that links the library also reads these entries:
 | A commit of `main` with `exchange::Peer`, before entry 20 | 20 |
 | A commit of `main` with `exchange::Peer`, before entry 23 | 23 |
 | A commit of `main` with `exchange::Peer`, before entry 30 | 30 |
+| Any version before entry 31, and the program reads or writes effects | 31 |
 | Any version before entry 21, and the program prints the prices or the levels of a plan | 21, for the stores that entry 21 names |
 
 A program that calls the WebAssembly module of 0.14.0 or earlier, or
@@ -347,6 +349,9 @@ fn from_call(call: &mut Call) -> Result<Mark, ProdromeError> {
 
 ## 10. A link moves from the goal to the effects of its todo
 
+The commands and the output of this entry are those of release 0.14.0. Entry 31
+moves the store from there on.
+
 **What changed.** Between 0.13.0 and this change, `main` stored the links of a
 goal in the function of the goal: the mean of a judged level J and of one mean
 of its links. The verb `prodrome migrate-links` wrote this form, and
@@ -435,12 +440,11 @@ that the verb prints. Sign and append all the events, in their order. If the
 function refuses, it gives no event, and `Refused::Unstated` holds the links
 that need a level.
 
-The store of `cli/tests/fixtures/links-form/` shows each step. The build
-before this change wrote it. The goals `release` and `launch` are in the old
+This store shows each step. The build before this change wrote it. The goals `release` and `launch` are in the old
 form. The goal `latency` lost its link to `cache` when a person gave it the
 level 0.45. The todo `tests` is done, and `release` was judged before that.
 
-```console
+```text
 $ prodrome list --at 2026-12-06T12:00:00
 6 open at 2026-12-06T12:00:00 — standing behind every writer — priced against the root program
 0.640  release  an application release
@@ -476,7 +480,7 @@ which is done, takes it to 0.9. A second run of the verb writes nothing.
 
 After the move, a link and a level of a goal do not change each other:
 
-```console
+```text
 $ prodrome link docs release --done 0.95 --actor ada --at 2026-12-06T13:00:00
 $ prodrome revise latency --priority 40 --actor ada --at 2026-12-06T14:00:00
 $ prodrome list --at 2026-12-06T15:00:00
@@ -499,6 +503,9 @@ $ prodrome list --at 2026-12-06T15:00:00
 | `Group::of_judged`, `Group::judged`, `Group::judging` | deleted: write the level of a goal as its spec |
 
 ## 11. The plan computes the level of a goal from the work of its todos
+
+The commands and the output of this entry are those of release 0.14.0. A store
+with effects that release 0.13.0 wrote takes entry 31 alone.
 
 **What changed.** A goal keeps its own reading, which its spec states. A todo
 keeps the work that it does, which its effects state. The plan computes the
@@ -551,13 +558,12 @@ what they mean in 0.13.0, so no verb moves the store.
    that was finished before it, also where `N` is the level that the goal
    already had.
 
-A small store before and after: the store of
-`cli/tests/fixtures/effects-form/` holds the goal `release`, judged at 0.4.
+A small store before and after: a store holds the goal `release`, judged at 0.4.
 The todo `docs` takes it to 1.0. The todo `tests` takes it to 0.9, and to 0.3
 where `tests` is not done by 2026-12-10. The first commands add a root and
 finish `docs`:
 
-```console
+```text
 $ prodrome add program --body "an application program" --all-of release --actor ada --at 2026-12-06T09:00:00
 $ prodrome done docs --actor ada --at 2026-12-06T11:00:00
 $ prodrome list --at 2026-12-06T12:00:00
@@ -571,7 +577,7 @@ The build before this change printed 0.400 for `tests`, `program` and
 `release` here. After the deadline of `tests`, the goal reads the missed
 level, and a judgment ends that:
 
-```console
+```text
 $ prodrome list --at 2026-12-10T12:00:00
 3 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root program
 1.000  tests    write the tests
@@ -884,6 +890,8 @@ it had not written, can ask its storage and drop the copy.
 
 ## 21. A missed deadline is the deadline of the spec in force
 
+The output of this entry is that of the build before entry 31.
+
 **What changed.** Two answers of a plan change after a deadline passes.
 
 - An earlier build took a todo as missed only when its spec was one `Decay`
@@ -917,7 +925,7 @@ deadlines are past. An earlier build lists the store so:
 The new build prices `docs` at 1, because it is missed. The level of `release`
 is lower, because the missed `review` adds nothing to it:
 
-```console
+```text
 $ prodrome list --at 2026-12-10T12:00:00
 4 open at 2026-12-10T12:00:00 — standing behind every writer — priced against the root release
 1.000  tests    Test the release
@@ -930,7 +938,7 @@ A price before the deadline can change too, because a plan reads the days
 after its instant. On 4 December an earlier build prices `docs` at 0.569,
 `tests` at 0.620 and `review` at 0.948:
 
-```console
+```text
 $ prodrome list --at 2026-12-04T12:00:00
 4 open at 2026-12-04T12:00:00 — standing behind every writer — priced against the root release
 0.574  docs     Write the docs
@@ -947,7 +955,7 @@ before.
 `prodrome list`, and look at each todo that rose to `1.000`. If a missed todo
 can still be done, give it a new deadline:
 
-```console
+```text
 $ prodrome revise docs --deadline 2026-12-15 --actor ada --at 2026-12-10T13:00:00
 $ prodrome list --at 2026-12-10T14:00:00
 4 open at 2026-12-10T14:00:00 — standing behind every writer — priced against the root release
@@ -1341,6 +1349,178 @@ the `Peer` itself at each change of its state. A program that builds a `Report`
 by hand states `place` and `heard`, and gives no two different reports to one
 reader one place. A program that drops objects from its store makes a new `Peer`
 with a new name.
+
+## 31. A todo says what it costs a goal while it is open
+
+**What changed.** A store held what each todo *gains* a goal, in the event
+`EffectsRevised`. It now holds what each open todo *costs* a goal, in the event
+`CostRevised`. The *cost* is the part of the goal that the todo takes away until
+it is done. A goal reads what no todo explains, times what each open todo leaves
+of it (`SPEC.md` §7.6). The level of a goal that somebody writes is a `GoalRead`,
+which also holds the costs that were in force then.
+
+- The event `EffectsRevised`, its bounds `Closes`, `AtLeast` and `AtMost`, and
+  its likelihood are deleted. So are the verbs `effects` and `migrate-work`.
+- `prodrome link TODO GOAL` takes `--now`, `--done` and `--missed`.
+- `prodrome cancel TODO` asks for `--why` where the todo holds a goal down:
+  `no-fault` lets the goal rise, and `nobody` leaves it where it is.
+- A todo whose deadline has passed can still be done. It still holds its goal
+  down, so its price shows what the goal gains with it done. Before, its price
+  was 1.
+
+**What an old store reads as.** The new build does not read an `EffectsRevised`.
+`prodrome list` leaves each one out, with every later event of the same todo, and
+it prints a line for each one on the standard error:
+
+```text
+prodrome: left out object 1b7a12bd57958a951e8dd5e997902f6e4ef4216b8fc546d213f46769f61606d2 failed to parse: parse_literal: unknown constructor "Closes", and the 2 objects resting on it (`prodrome verify`)
+```
+
+The list is then wrong, and each write refuses, until you move the store. A store
+in which no todo has effects reads as before.
+
+**The steps.**
+
+1. Copy the directory of the store. Keep the copy until you have looked at the
+   moved store.
+2. If the store can hold the form of entry 10, run `prodrome migrate-work` of
+   release 0.14.0 on it first, as entry 10 says. The new verb does not read the
+   links of that form, and it removes the events that `migrate-work` needs.
+3. Run `prodrome migrate-costs --dry-run` with the new build. It writes nothing,
+   and prints what the move changes.
+4. Run `prodrome migrate-costs`.
+5. Clone each other copy of the store again from the moved one. The move changes
+   the names of later events. If you merge an old copy into the moved store, the
+   verb refuses the store, and you go back to the copy of step 1.
+
+The verb keeps the level that each goal has at the instant of the move. It
+computes the moved store in memory first, and it writes nothing where a level
+differs. A goal below 0.001 reads 0.001 afterwards. These are the lines that it
+prints:
+
+- **`made smaller GOAL`**: the gains of the open todos together were greater than
+  what the goal lacks. The level now stays, and the gain of each todo gets
+  smaller. Look at these goals. If a todo matters more than the new number says,
+  write it again with `prodrome link TODO GOAL --done LEVEL`.
+- **`changed GOAL with TODO missed`** or **`done`**: another level that reads
+  otherwise. A dated todo has one fulfillment for all its goals, and it is at most
+  0.98 while the todo is open, so some numbers of the old form do not fit.
+- **`… so the link is dropped`**: a todo that lowers a goal or gives it nothing,
+  or a goal with no level. If the work matters to the goal, give the goal a level
+  with `prodrome revise`, and then link the todo.
+- **`the deadline of TODO is dropped`**: the deadline was part of effects that
+  move no goal now, or the todo has a level of its own that the deadline would
+  change. Give it again with `prodrome revise TODO --deadline DAY`.
+- **`the level of GOAL moved with time`**: a todo lowered the goal since somebody
+  wrote that function, which the new form cannot say. The goal stays at its level
+  now.
+
+A todo whose deadline has passed keeps its date. Nothing of it is fulfilled, so it
+leaves the goal the level now divided by the level with the todo done.
+
+The store of `cli/tests/fixtures/moves-form/` holds the plan of a move of house,
+which release 0.14.0 wrote. That release lists it so:
+
+```text
+12 open at 2026-06-01T12:00:00 — standing behind every writer — priced against the root move
+0.708  form     Send the form
+0.943  sink     Fit the sink
+0.943  stove    Connect the stove
+0.999  fence    Mend the fence
+0.999  inspect  Book the inspection
+1.000  fee      Pay the fee
+1.003  dust     Do not raise dust
+0.850  garden   The garden looks good
+0.900  heating  The heating works
+0.400  kitchen  The kitchen can be used
+0.394  move     Move into the new house
+0.300  permit   The permit is in hand
+```
+
+The todos `sink` and `stove` each take the kitchen from 0.40 to 0.70. The two
+together take it above 1, so the move makes both smaller:
+
+```console
+$ prodrome migrate-costs --dry-run --actor ada --at 2026-06-01T12:00:00
+would write 13 events and remove 8 of the old form
+made smaller  kitchen  0.400 now
+  sink  done 0.700 -> 0.632
+  stove  done 0.700 -> 0.632
+made smaller  permit  0.300 now
+  fee  done 0.700 -> 0.519
+  form  done 0.825 -> 0.578
+garden does not rise when dust is done, so the link is dropped
+nothing was written
+$ prodrome migrate-costs --actor ada --at 2026-06-01T12:00:00
+made smaller  kitchen  0.400 now
+  sink  done 0.700 -> 0.632
+  stove  done 0.700 -> 0.632
+made smaller  permit  0.300 now
+  fee  done 0.700 -> 0.519
+  form  done 0.825 -> 0.578
+garden does not rise when dust is done, so the link is dropped
+wrote 13 events and removed 8 of the old form
+$ prodrome list --at 2026-06-01T12:00:00
+12 open at 2026-06-01T12:00:00 — standing behind every writer — priced against the root move
+0.733  form     Send the form
+0.760  fee      Pay the fee
+0.947  sink     Fit the sink
+0.947  stove    Connect the stove
+0.999  fence    Mend the fence
+0.999  inspect  Book the inspection
+1.000  dust     Do not raise dust
+0.850  garden   The garden looks good
+0.900  heating  The heating works
+0.400  kitchen  The kitchen can be used
+0.394  move     Move into the new house
+0.300  permit   The permit is in hand
+$ prodrome verify
+ok: 52 objects, 13 heads
+```
+
+Each of the five goals keeps its level. To say that the sink alone takes the
+kitchen to 0.70, link it again. The kitchen stays at 0.40:
+
+```console
+$ prodrome link sink kitchen --done 0.7 --actor ada --at 2026-06-02T09:00:00
+$ prodrome list --at 2026-06-02T12:00:00
+12 open at 2026-06-02T12:00:00 — standing behind every writer — priced against the root move
+0.733  form     Send the form
+0.760  fee      Pay the fee
+0.943  sink     Fit the sink
+0.953  stove    Connect the stove
+0.999  fence    Mend the fence
+0.999  inspect  Book the inspection
+1.000  dust     Do not raise dust
+0.850  garden   The garden looks good
+0.900  heating  The heating works
+0.400  kitchen  The kitchen can be used
+0.394  move     Move into the new house
+0.300  permit   The permit is in hand
+```
+
+**A store that the verb refuses.** The verb writes nothing where the store holds a
+`Sealed` or a `Woven` object, or a group record with a member whose name the move
+changes (`SPEC.md` §3). Keep release 0.14.0 for such a store, or start a new store
+and add its open todos. The verb also refuses a store that holds both forms, and a
+store that holds a todo of another store with effects.
+
+**A store that an application writes.** The verb reads the reference payload and
+signs no event. An application that has a payload of its own, or that signs its
+events, calls `prodrome::migrate::before` and `prodrome::migrate::migrate`, as
+`cli/src/migrate.rs` does. It appends the events of the `Migration`, and then
+removes the old ones with `prodrome::rewrite::rewrite`.
+
+**What a program changes.**
+
+| Before | After |
+|---|---|
+| `TodoEvent::EffectsRevised`, `Effects`, `Move`, `Bound`, `Outcome`, `Share` | `CostRevised` with a `Left`, and `GoalRead` |
+| `work::Link` with the level with the todo done | `work::Link` also takes the level now |
+| `prodrome::migrate::migrate` for the links of a goal | the function of the same name moves the effects to costs |
+
+The module `prodrome::migrate` and the verb `migrate-costs` are deleted in the
+release after the next one.
 
 ## What did not break
 

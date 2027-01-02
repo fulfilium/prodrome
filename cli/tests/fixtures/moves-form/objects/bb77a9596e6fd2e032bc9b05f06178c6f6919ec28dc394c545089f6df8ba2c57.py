@@ -1,0 +1,1 @@
+Change(genesis='5d1b749bf524b764bab9ce72085f86d46b16e9e06b77807f92b87d9775219990', deps=('1f4f58d5a765bb2e4eb9810dd559d6cd216f334c7926de9da217c24f5a647329',), event=EffectsRevised(todo='stove', at=datetime(2026, 5, 2, 0, 0, 0), actor='ada', effects=Open(moves=(('kitchen', Move(bound=Closes(share=0.4999999999999999), likelihood=1.0)),)), note=''))
