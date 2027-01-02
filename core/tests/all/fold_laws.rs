@@ -37,7 +37,6 @@ use prodrome::event::{
 };
 use prodrome::fold::{Kind, Product, Write};
 use prodrome::fpl::{self, print_term, Env};
-use prodrome::literal::codec::Literal;
 use prodrome::literal::Datetime;
 use prodrome::policy::{Everything, Policy, Untrusted};
 use prodrome::reference::{mk_authored, mk_subtodo, Todo};
@@ -52,7 +51,7 @@ use proptest::prelude::*;
 use common::entries::revised;
 use common::{
     a_draft, a_log, a_log_with_absence, a_log_with_loops, a_repair, a_schedule, authored_at,
-    chain_of, effects_at, entries_at, env_at, far, flatten, moment, realise, seal, specs_at,
+    chain_of, costs_at, entries_at, env_at, far, flatten, moment, realise, seal, specs_at,
     two_writers_with_loops, Draft, TODOS, WINDOW,
 };
 
@@ -78,13 +77,13 @@ fn closed(term: &Term) -> fpl::Closed {
 }
 
 /// A draft the reference policy can only let CLAIM: a lifecycle write or a
-/// repricing, from the one actor on the roster. `Draft`'s rolls 3..10 are
-/// `SpecRevised`, `Completed`, `Cancelled`, `Reopened`, `Tended`, `EffectsRevised` and
-/// `EntryRevised` — the
+/// repricing, from the one actor on the roster. `Draft`'s rolls 3..11 are
+/// `SpecRevised`, `Completed`, `Cancelled`, `Reopened`, `Tended`,
+/// `CostRevised`, `EntryRevised` and `GoalRead` — the
 /// kinds §5 makes provisional — and rolls 0..3 (`Created`, `Authored`) are the
 /// ones it does not, which is why the range is exactly this one.
 fn a_claim() -> impl Strategy<Value = Draft> {
-    (a_draft(), 3u8..10).prop_map(|(draft, roll)| Draft {
+    (a_draft(), 3u8..11).prop_map(|(draft, roll)| Draft {
         actor: "triage",
         roll,
         ..draft
@@ -98,7 +97,7 @@ fn a_claim() -> impl Strategy<Value = Draft> {
 struct Folds {
     env: Env,
     specs: BTreeMap<String, String>,
-    effects: BTreeMap<String, String>,
+    costs: BTreeMap<TodoId, String>,
     entries: BTreeMap<String, Vec<(String, &'static str, String)>>,
     content: BTreeMap<String, String>,
     flatten: BTreeMap<String, String>,
@@ -111,15 +110,7 @@ fn folds(log: &[Event], t: Datetime, policy: &impl Policy<TodoEvent<Todo>>) -> F
             .iter()
             .map(|(todo, spec)| (todo.as_str().to_owned(), print_term(spec)))
             .collect(),
-        effects: effects_at(log, t, policy)
-            .iter()
-            .map(|(todo, effects)| {
-                (
-                    todo.as_str().to_owned(),
-                    prodrome::literal::print_literal(&effects.to_value()),
-                )
-            })
-            .collect(),
+        costs: costs_at(log, t, policy),
         entries: entries_at(log, t, policy)
             .into_iter()
             .map(|(todo, entries)| {
@@ -794,7 +785,8 @@ fn short_texts(events: &[Event]) -> BTreeMap<TodoId, &str> {
             | EventKind::Reopened { .. }
             | EventKind::Tended { .. }
             | EventKind::SpecRevised { .. }
-            | EventKind::EffectsRevised { .. }
+            | EventKind::CostRevised(_)
+            | EventKind::GoalRead(_)
             | EventKind::EntryRevised(_) => None,
         })
         .collect()
@@ -1131,7 +1123,7 @@ proptest! {
                         .flat_map(|(kind, pick)| {
                             stream
                                 .iter()
-                                .filter(move |s| Write::of(&s.event).any(|w| w.kind() == Some(kind)))
+                                .filter(move |s| Write::of(&s.event).any(|w| w.kind().as_ref() == Some(&kind)))
                                 .map(|s| &s.name)
                                 .filter(move |name| *name != pick && !state.descends(pick, name))
                         })

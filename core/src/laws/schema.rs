@@ -139,7 +139,7 @@ pub fn routed<E: Schema>(event: &E) -> Result<(), Broken> {
         ));
     }
     for register in held {
-        let joined = registers.frontier(register).writes().len();
+        let joined = registers.frontier(register.clone()).writes().len();
         let named = usize::from(event.writes().any(|written| written == register));
         if joined != named {
             return Err(Broken::of(

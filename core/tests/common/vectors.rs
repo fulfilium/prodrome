@@ -54,7 +54,7 @@ pub const VECTORS: Table = Table(&[
     ("Findings", &["schema", "untrusted", "cases"]),
     ("Contents", &["cases"]),
     ("DeclaredTerms", &["schema", "genesis", "cases"]),
-    ("EffectsVectors", &["prints", "folds"]),
+    ("CostsVectors", &["prints", "folds"]),
     ("EntryVectors", &["prints", "folds"]),
     // --- one case of each ---------------------------------------------------
     (
@@ -243,10 +243,10 @@ pub const VECTORS: Table = Table(&[
         "DeclaredCase",
         &["why", "event", "canonical", "object", "name", "says"],
     ),
-    // One print row, one fold row and one write of `effects.py`.
-    ("EffectPrint", &["why", "text", "canonical", "says"]),
-    ("EffectFold", &["why", "events", "at", "candidates"]),
-    ("EffectWrite", &["event", "deps"]),
+    // One print row, one fold row and one write of `costs.py`.
+    ("CostPrint", &["why", "text", "canonical", "says"]),
+    ("CostFold", &["why", "events", "at", "candidates"]),
+    ("CostWrite", &["event", "deps"]),
     // One print row, one fold row and one write of `entries.py`.
     ("EntryPrint", &["why", "text", "canonical", "says"]),
     ("EntryFold", &["why", "events", "at", "candidates"]),

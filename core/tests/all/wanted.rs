@@ -75,13 +75,14 @@ fn names(listed: &[(&Hash, &Envelope<Event>)]) -> Vec<Hash> {
 fn named_by(event: &Event) -> BTreeSet<String> {
     let term: Option<&Term> = match &event.kind {
         EventKind::SpecRevised { spec, .. } => Some(spec),
+        EventKind::GoalRead(read) => Some(&read.spec),
         EventKind::Authored(payload) => payload.spec(),
         EventKind::Created { .. }
         | EventKind::Completed { .. }
         | EventKind::Cancelled { .. }
         | EventKind::Reopened { .. }
         | EventKind::Tended { .. }
-        | EventKind::EffectsRevised { .. }
+        | EventKind::CostRevised(_)
         | EventKind::EntryRevised(_) => None,
     };
     let mut named = BTreeSet::new();

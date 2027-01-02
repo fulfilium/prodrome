@@ -8,9 +8,9 @@ use crate::common::entries::{a_revision, entry_id, revised};
 use crate::registers::{at, read_vectors, Prodrome, Vectors};
 use prodrome::context::context;
 use prodrome::event::{
-    canonical_envelope, mk_effects_revised, mk_entry_revised, mk_sealed, mk_spec_revised,
-    parse_envelope, Bound, Effects, Entry, EntryKind, EntryRevised, EntryState, EventKind, Hash,
-    Level, Likelihood, Move, TodoEvent, TodoId, Word,
+    canonical_envelope, mk_cost_revised, mk_entry_revised, mk_sealed, mk_spec_revised,
+    parse_envelope, Entry, EntryKind, EntryRevised, EntryState, EventKind, Hash, Left, TodoEvent,
+    TodoId, Word,
 };
 use prodrome::fold::{read, Kind, Product};
 use prodrome::fpl::instant_of;
@@ -217,29 +217,29 @@ proptest! {
     }
 }
 
-/// The todos of a world of groups, situations and entries.
+/// The todos of a world of groups, costs and entries.
 const WORLD: usize = 6;
 
 /// A world: for each todo, the todos that it names as members when it is a
-/// group, the situations that its effects move and, for some todos, a second
-/// concurrent revision of the effects with its own situations; and the runs
-/// of entries of each todo. A mask has one bit for each todo.
+/// group, the goals that it costs something, the goals of these whose cost
+/// somebody takes away again, and the runs of entries of each todo. A mask
+/// has one bit for each todo.
 #[derive(Debug, Clone)]
 struct World {
     members: Vec<u8>,
-    moves: Vec<(u8, Option<u8>)>,
+    costs: Vec<(u8, u8)>,
     entries: Vec<Vec<u32>>,
 }
 
 fn a_world() -> impl Strategy<Value = World> {
     (
         prop::collection::vec(any::<u8>(), WORLD),
-        prop::collection::vec((any::<u8>(), prop::option::of(any::<u8>())), WORLD),
+        prop::collection::vec((any::<u8>(), any::<u8>()), WORLD),
         prop::collection::vec(prop::collection::vec(0u32..999, 0..4), WORLD),
     )
-        .prop_map(|(members, moves, entries)| World {
+        .prop_map(|(members, costs, entries)| World {
             members,
-            moves,
+            costs,
             entries,
         })
 }
@@ -255,32 +255,13 @@ fn named(mask: u8, except: usize) -> Vec<usize> {
         .collect()
 }
 
-fn open(situations: &[usize]) -> Effects {
-    Effects::Open {
-        moves: situations
-            .iter()
-            .map(|situation| {
-                (
-                    todo(*situation),
-                    Move {
-                        bound: Bound::AtLeast {
-                            level: Level::new(0.5).expect("in [0, 1]"),
-                        },
-                        likelihood: Likelihood::CERTAIN,
-                    },
-                )
-            })
-            .collect(),
-    }
-}
-
 proptest! {
     #![proptest_config(cases(256))]
 
     /// Law 193: the context of a todo is the entries in force of the todo and
     /// of each todo above it, where the todos above a todo are the groups that
-    /// name it and the situations that its effects move, in each candidate of
-    /// a conflict. An entry on a group reaches exactly the todos below it,
+    /// name it and the goals that it costs something. A cost that somebody
+    /// took away is no way up. An entry on a group reaches exactly the todos below it,
     /// at the length of the shortest way up, nearest first and in id order at
     /// one distance, and a retired entry reaches none.
     #[test]
@@ -302,15 +283,16 @@ proptest! {
                 let event = mk_spec_revised(&id, next_day(), "ada", group.term().clone(), "");
                 p.write(&[], event.expect("valid"));
             }
-            let (first, second) = world.moves[index];
-            let mut write_moves = |mask: u8| {
-                let event: Event = mk_effects_revised(&id, next_day(), "ada", open(&named(mask, index)), "")
-                    .expect("valid");
-                p.write(&[], event);
-            };
-            write_moves(first);
-            if let Some(second) = second {
-                write_moves(second);
+            let (costs, over) = world.costs[index];
+            for goal in named(costs, index) {
+                let mut cost = |left: Left, deps: &[&Hash]| {
+                    let event = mk_cost_revised(&id, next_day(), "ada", todo(goal), left, "");
+                    p.write(deps, event.expect("valid"))
+                };
+                let first = cost(Left::new(0.5).expect("in (0, 1]"), &[]);
+                if over >> goal & 1 == 1 {
+                    cost(Left::ALL, &[&first]);
+                }
             }
             let mut last = None;
             let mut by_entry = BTreeMap::new();
@@ -343,10 +325,10 @@ proptest! {
                 let mut changed = false;
                 for below in 0..WORLD {
                     let Some(&here) = distance.get(&below) else { continue };
-                    let (first, second) = world.moves[below];
-                    let situations = named(first, below).into_iter().chain(named(second.unwrap_or(0), below));
+                    let (costs, over) = world.costs[below];
+                    let goals = named(costs & !over, below);
                     let groups_above = (0..WORLD).filter(|group| named(world.members[*group], *group).contains(&below));
-                    for above in situations.chain(groups_above) {
+                    for above in goals.into_iter().chain(groups_above) {
                         if distance.get(&above).is_none_or(|known| *known > here + 1) {
                             distance.insert(above, here + 1);
                             changed = true;

@@ -13,17 +13,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::effects::an_effects;
+use common::costs::{a_left, an_over};
 use common::vectors::{
     each, field, integer, maybe_text, moment, moment_at, strings, text, text_at, vectors,
 };
 use prodrome::change::mk_change;
 use prodrome::dag::{Dag, Finding};
+use prodrome::event::Left;
+use prodrome::event::Word;
 use prodrome::event::{
-    canonical_envelope, mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened,
-    mk_sealed, parse_envelope, seal_hash, Actor, Bound, Effects, Envelope, Hash, TodoEvent, TodoId,
+    canonical_envelope, mk_cancelled, mk_completed, mk_cost_revised, mk_created, mk_goal_read,
+    mk_reopened, mk_sealed, parse_envelope, seal_hash, Actor, Envelope, Hash, TodoEvent, TodoId,
 };
-use prodrome::event::{Level, Likelihood, Move, Word};
 use prodrome::fold::{Kind, Product};
 use prodrome::fpl::{instant_of, iso, Env};
 use prodrome::genesis::mk_genesis;
@@ -458,98 +459,44 @@ fn a_mixed_store_folds_a_todo_as_one_stream() {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 167: an `EffectsRevised` prints and parses back to itself, for both
-    /// variants of its effects, the empty map included.
+    /// Law 287: a cost is 1 or lowers the goal. A `CostRevised` and a
+    /// `GoalRead` print and parse back to themselves, and no number outside
+    /// `(0, 1]` is what a todo leaves.
     #[test]
-    fn effects_revised_prints_and_parses_back(effects in an_effects()) {
-        let event: TodoEvent<Todo> =
-            mk_effects_revised("alpha", at(1), "bob", effects, "why").expect("valid");
-        let envelope = mk_sealed(None, event);
-        let parsed = parse_envelope::<TodoEvent<Todo>>(&Default::default(), &canonical_envelope(&envelope))
-            .expect("a canonical print parses");
-        prop_assert_eq!(parsed, envelope);
+    fn law_287_a_cost_and_a_reading_print_and_parse_back(
+        left in a_left(),
+        over in an_over(),
+        outside in prop_oneof![-10.0f64..=0.0, 1.0f64..10.0],
+    ) {
+        let beta = TodoId::new("beta").expect("valid");
+        let half = prodrome::fpl::mk_flat(0.5).expect("in [0, 1]");
+        let written: [TodoEvent<Todo>; 2] = [
+            mk_cost_revised("alpha", at(1), "bob", beta, left, "why").expect("valid"),
+            mk_goal_read("alpha", at(1), "bob", half, over, "why").expect("valid"),
+        ];
+        for event in written {
+            let envelope = mk_sealed(None, event);
+            let print = canonical_envelope(&envelope);
+            let parsed = parse_envelope::<TodoEvent<Todo>>(&Default::default(), &print)
+                .expect("a canonical print parses");
+            prop_assert_eq!(parsed, envelope);
+        }
+        prop_assert!(outside == 1.0 || Left::new(outside).is_err());
     }
-}
-
-/// Law 168: a todo whose effects register has two heads reads both as its
-/// candidates, and a todo that no `EffectsRevised` wrote reads the one
-/// candidate `Effects::default()`, an empty `Open`.
-#[test]
-fn concurrent_effects_are_both_candidates() {
-    let level = |value| Level::new(value).expect("in [0, 1]");
-    let moves = |value| Effects::Open {
-        moves: [(
-            TodoId::new("beta").expect("valid"),
-            Move {
-                bound: Bound::AtLeast {
-                    level: level(value),
-                },
-                likelihood: Likelihood::CERTAIN,
-            },
-        )]
-        .into(),
-    };
-    let mut p = Prodrome::new();
-    let written = p.write(
-        &[],
-        mk_created("alpha", at(1), "bob", "", "").expect("valid"),
-    );
-    let one = p.write(
-        &[&written],
-        mk_effects_revised("alpha", at(2), "bob", moves(0.5), "").expect("valid"),
-    );
-    let two = p.write(
-        &[&written],
-        mk_effects_revised("alpha", at(3), "bob", moves(1.0), "").expect("valid"),
-    );
-    let mut heads = vec![one, two];
-    heads.sort();
-
-    let state = fold(&p.nodes());
-    let (_, stream) = state.entities().next().expect("alpha");
-    let registers = prodrome::fold::read(stream, None, &Everything);
-    assert_eq!(registers.effects.names(), heads);
-    let candidates = registers.effects_in_force();
-    assert_eq!(candidates.len(), 2);
-    assert!(candidates.contains(&moves(0.5)) && candidates.contains(&moves(1.0)));
-    let rows = view::entries(
-        &p.nodes(),
-        &prodrome::fpl::Library::new(),
-        at(9),
-        &Everything,
-    )
-    .expect("folds");
-    let [row] = &rows[..] else { panic!("one todo") };
-    assert_eq!(row.conflicts[&Kind::Effects], heads);
-    assert_eq!(
-        row.reading.effects.len(),
-        2,
-        "the row shows both candidates"
-    );
-
-    let mut quiet = Prodrome::new();
-    quiet.write(
-        &[],
-        mk_created("alpha", at(1), "bob", "", "").expect("valid"),
-    );
-    let state = fold(&quiet.nodes());
-    let (_, stream) = state.entities().next().expect("alpha");
-    let registers = prodrome::fold::read(stream, None, &Everything);
-    assert_eq!(registers.effects_in_force(), [Effects::default()]);
 }
 
 /// The registers whose vectors a file holds: the closed set of the files that
 /// `read_vectors` reads.
 #[derive(Clone, Copy)]
 pub(crate) enum Vectors {
-    Effects,
+    Costs,
     Entries,
 }
 
 impl Vectors {
     fn file(self) -> &'static str {
         match self {
-            Vectors::Effects => "effects.py",
+            Vectors::Costs => "costs.py",
             Vectors::Entries => "entries.py",
         }
     }
@@ -558,11 +505,32 @@ impl Vectors {
     /// sorted.
     fn candidates(self, registers: &prodrome::fold::Registers<'_, Todo>) -> Vec<String> {
         let mut printed: Vec<String> = match self {
-            Vectors::Effects => registers
-                .effects_in_force()
-                .iter()
-                .map(|effects| prodrome::literal::print_literal(&effects.to_value()))
-                .collect(),
+            Vectors::Costs => {
+                let costs = registers.costs_in_force();
+                let costs = costs.iter().map(|(goal, left)| {
+                    Value::call(
+                        "Cost",
+                        vec![
+                            prodrome::event::field("goal", goal.to_value()),
+                            prodrome::event::field("left", left.to_value()),
+                        ],
+                    )
+                });
+                let seen = registers.readings().into_iter().map(|(spec, over)| {
+                    let over = over.map_or(Value::Tuple(vec![]), Literal::to_value);
+                    Value::call(
+                        "Seen",
+                        vec![
+                            prodrome::event::field("spec", spec.to_value()),
+                            prodrome::event::field("over", over),
+                        ],
+                    )
+                });
+                costs
+                    .chain(seen)
+                    .map(|value| prodrome::literal::print_literal(&value))
+                    .collect()
+            }
             Vectors::Entries => registers
                 .entries_in_force()
                 .iter()
@@ -636,8 +604,8 @@ pub(crate) fn read_vectors(which: Vectors) {
     }
 }
 
-/// Laws 167 and 168, on `conformance/effects.py`.
+/// Law 287, on `conformance/costs.py`.
 #[test]
-fn the_effects_vectors_read_as_frozen() {
-    read_vectors(Vectors::Effects);
+fn the_costs_vectors_read_as_frozen() {
+    read_vectors(Vectors::Costs);
 }

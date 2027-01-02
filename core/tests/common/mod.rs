@@ -14,8 +14,8 @@ pub mod terms;
 #[path = "cases.rs"]
 pub mod cases;
 
-#[path = "effects.rs"]
-pub mod effects;
+#[path = "costs.rs"]
+pub mod costs;
 
 #[path = "entries.rs"]
 pub mod entries;
@@ -31,12 +31,6 @@ pub mod calls;
 
 #[path = "horizon.rs"]
 pub mod horizon;
-
-#[path = "links_form.rs"]
-pub mod links_form;
-
-#[path = "todos.rs"]
-pub mod todos;
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -159,11 +153,12 @@ pub fn reading(path: &str, mine: Option<f64>, theirs: &Value) -> Result<(), Stri
 // one as typed envelopes (§4). One corpus, two readings, exactly as the two
 // files always stood to each other.
 
-use effects::an_effects;
+use costs::{a_left, an_over};
+use prodrome::event::Left;
+use prodrome::event::Over;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_sealed,
-    mk_spec_revised, mk_tended, mk_woven, seal_hash, Authored, Effects, Envelope, Hash, TodoEvent,
-    TodoId,
+    mk_cancelled, mk_completed, mk_cost_revised, mk_created, mk_goal_read, mk_reopened, mk_sealed,
+    mk_spec_revised, mk_tended, mk_woven, seal_hash, Authored, Envelope, Hash, TodoEvent, TodoId,
 };
 use prodrome::fpl::{self, mk_conj, mk_decay, mk_flat, mk_piecewise, mk_within, Instant};
 use prodrome::literal::Datetime;
@@ -363,7 +358,10 @@ pub struct Draft {
     pub spec: Option<Term>,
     pub items: usize,
     pub text: u32,
-    pub effects: Effects,
+    /// The goal of a `CostRevised`: another todo than `todo`.
+    pub goal: &'static str,
+    pub left: Left,
+    pub over: Over,
 }
 
 impl Draft {
@@ -406,24 +404,38 @@ impl Draft {
                 self.todo,
                 at,
                 self.actor,
-                self.spec
-                    .clone()
-                    .unwrap_or_else(|| fpl::mk_flat(0.5).expect("0.5 is a fulfillment")),
+                self.stated(),
                 note,
             )),
             4 => ok(mk_completed(self.todo, at, self.actor, note)),
             5 => ok(mk_cancelled(self.todo, at, self.actor, note)),
             6 => ok(mk_reopened(self.todo, at, self.actor, note)),
-            8 => ok(mk_effects_revised(
+            8 => ok(mk_cost_revised(
                 self.todo,
                 at,
                 self.actor,
-                self.effects.clone(),
+                TodoId::new(self.goal).expect("valid"),
+                self.left,
                 note,
             )),
             9 => entries::revised(self.todo, at, self.actor, self.text, note),
+            10 => ok(mk_goal_read(
+                self.todo,
+                at,
+                self.actor,
+                self.stated(),
+                self.over.clone(),
+                note,
+            )),
             _ => ok(mk_tended(self.todo, at, self.actor, note)),
         }
+    }
+
+    /// The spec of the draft, and a half where it has none.
+    fn stated(&self) -> Term {
+        self.spec
+            .clone()
+            .unwrap_or_else(|| fpl::mk_flat(0.5).expect("0.5 is a fulfillment"))
     }
 }
 
@@ -525,24 +537,30 @@ pub fn a_draft() -> impl Strategy<Value = Draft> {
 /// [`a_draft`] with its specs drawn from `specs`.
 pub fn a_draft_with(specs: impl Strategy<Value = Term>) -> impl Strategy<Value = Draft> {
     (
-        prop::sample::select(TODOS.to_vec()),
+        0..TODOS.len(),
+        1..TODOS.len(),
         prop::sample::select(ACTORS.to_vec()),
-        0u8..10,
+        0u8..11,
         // The generator carries a spec on most `Authored` records and not all.
         prop::option::weighted(0.85, specs),
         prop::sample::select(vec![0usize, 0, 2, 3]),
         0u32..999,
-        an_effects(),
+        a_left(),
+        an_over(),
     )
-        .prop_map(|(todo, actor, roll, spec, items, text, effects)| Draft {
-            todo,
-            actor,
-            roll,
-            spec,
-            items,
-            text,
-            effects,
-        })
+        .prop_map(
+            |(todo, goal, actor, roll, spec, items, text, left, over)| Draft {
+                todo: TODOS[todo],
+                goal: TODOS[(todo + goal) % TODOS.len()],
+                actor,
+                roll,
+                spec,
+                items,
+                text,
+                left,
+                over,
+            },
+        )
 }
 
 /// Drafts with their instants, ready to realise. Kept apart from the events so
@@ -822,23 +840,27 @@ pub fn specs_at(
     ))
 }
 
-/// The effects in force of each todo of a log that an `EffectsRevised` wrote,
-/// read as its chain: one candidate each. A todo that none wrote is not in the
-/// map, as a todo with no spec is not in [`specs_at`].
-pub fn effects_at(
+/// The costs and the readings in force of each todo of a log that a
+/// `CostRevised` or a `GoalRead` wrote, read as its chain and printed: each
+/// goal with what the todo leaves of it, and each reading with what each todo
+/// left of it.
+pub fn costs_at(
     log: &[Event],
     t: Datetime,
     policy: &impl prodrome::policy::Policy<TodoEvent<Todo>>,
-) -> BTreeMap<TodoId, Effects> {
+) -> BTreeMap<TodoId, String> {
     let at = fpl::instant_of(t);
-    only(
-        prodrome_of(log)
-            .iter()
-            .map(|(todo, stream)| (todo, prodrome::fold::read(stream, Some(at), policy)))
-            .filter(|(_, registers)| !registers.effects.names().is_empty())
-            .map(|(todo, registers)| (todo.clone(), registers.effects_in_force()))
-            .collect(),
-    )
+    prodrome_of(log)
+        .iter()
+        .map(|(todo, stream)| (todo, prodrome::fold::read(stream, Some(at), policy)))
+        .map(|(todo, registers)| {
+            let costs = registers.costs_in_force();
+            (
+                todo.clone(),
+                format!("{costs:?} {:?}", registers.readings()),
+            )
+        })
+        .collect()
 }
 
 /// The entries in force of each todo of a log that an `EntryRevised` wrote,
