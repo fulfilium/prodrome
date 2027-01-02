@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Duration;
-use prodrome::fpl::{self, weighted_power_mean, Env};
+use prodrome::fpl::{self, weighted_power_mean, Env, Instant};
 use prodrome::plan::{
     Course, Fulfillment, Goal, Key, Objective, Plan, Situation, Situations, Step, Todos, FLOOR,
     HORIZON, PLAN_EXPONENT,
@@ -105,6 +105,24 @@ fn a_fulfillment(
         1 => Fulfillment::Cancelled(courses),
         _ => Fulfillment::Open(courses),
     })
+}
+
+/// The instant at which the rhythm of each todo of `world` begins.
+fn begins(world: &World) -> Vec<Instant> {
+    let courses = world.todos.values().flat_map(|todo| match todo {
+        Fulfillment::Done => &[][..],
+        Fulfillment::Cancelled(courses) | Fulfillment::Open(courses) => courses,
+    });
+    courses
+        .filter_map(|course| match course {
+            Course::Once(_) => None,
+            Course::Recurs { term, .. } => Some(term),
+        })
+        .filter_map(|term| match term.out() {
+            KernelF::Recur { anchor, .. } => Some(*anchor),
+            _ => None,
+        })
+        .collect()
 }
 
 fn todos_of(fulfillment: impl Strategy<Value = Fulfillment>) -> impl Strategy<Value = Todos> {
@@ -261,7 +279,9 @@ proptest! {
 
     /// Law 165: over a tree with no situation under the gate of a `Gate`, the
     /// price of a todo that the plan does not do is at least the value of the
-    /// plan and at most 1.
+    /// plan and at most 1. The rhythm of each todo began by the instant of the
+    /// reading: to do a todo before its rhythm begins brings its next fall
+    /// nearer.
     #[test]
     fn law_165_a_price_lies_between_the_value_and_1(
         tree in a_tree(true),
@@ -271,7 +291,8 @@ proptest! {
         now in hours(),
         exponent in an_exponent(),
     ) {
-        let at = objective(&tree, &world, &env, moment(now), exponent);
+        let now = begins(&world).into_iter().fold(moment(now), Instant::max);
+        let at = objective(&tree, &world, &env, now, exponent);
         for todo in WORK {
             let plan = without(&plan, &key(todo));
             let price = at.price(&plan, &key(todo));

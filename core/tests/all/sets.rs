@@ -540,6 +540,10 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
     prop::collection::vec(
         prop_oneof![
             2 => common::a_draft().prop_map(|mut draft| {
+                // A todo costs another todo, so the two names change places.
+                if draft.goal == "alpha" {
+                    draft.goal = draft.todo;
+                }
                 draft.todo = "alpha";
                 Step::Served(draft)
             }),

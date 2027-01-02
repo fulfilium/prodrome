@@ -853,12 +853,10 @@ pub fn costs_at(
     prodrome_of(log)
         .iter()
         .map(|(todo, stream)| (todo, prodrome::fold::read(stream, Some(at), policy)))
-        .map(|(todo, registers)| {
-            let costs = registers.costs_in_force();
-            (
-                todo.clone(),
-                format!("{costs:?} {:?}", registers.readings()),
-            )
+        .filter_map(|(todo, registers)| {
+            let (costs, readings) = (registers.costs_in_force(), registers.readings());
+            let empty = costs.is_empty() && readings.is_empty();
+            (!empty).then(|| (todo.clone(), format!("{costs:?} {readings:?}")))
         })
         .collect()
 }

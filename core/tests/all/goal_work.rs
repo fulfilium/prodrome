@@ -9,6 +9,7 @@
 
 use crate::common::{self, cases::cases, chain_of};
 use common::terms::{moment, ok, TODOS};
+use prodrome::course::{courses, Course};
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_cost_revised, mk_goal_read, mk_reopened, mk_sealed,
@@ -204,6 +205,48 @@ fn account(log: &[Event], goal: usize, now: Instant) -> Account<Located> {
     }
 }
 
+/// Whether a todo costs `goal` something, or cost it something at the
+/// instant of the reading in force.
+fn costed(log: &[Event], goal: usize, now: Instant) -> bool {
+    let goal = id(GOALS[goal]);
+    reading(&chain_of(log), now, |rows, _| {
+        rows.iter().any(|row| {
+            row.reading.holds_down().any(|(named, _)| *named == goal)
+                || row.key == goal && row.reading.seen.iter().any(|seen| !seen.over.is_empty())
+        })
+    })
+}
+
+/// Whether `todo` costs `goal` something.
+fn holds(log: &[Event], todo: usize, goal: usize, now: Instant) -> bool {
+    reading(&chain_of(log), now, |rows, _| {
+        let row = rows.iter().find(|row| row.key == id(TODOS[todo]));
+        let mut goals = row.expect("a row").reading.holds_down();
+        goals.any(|(named, _)| *named == id(GOALS[goal]))
+    })
+}
+
+/// Whether `todo` has a deadline or a rhythm.
+fn moves(log: &[Event], todo: usize, now: Instant) -> bool {
+    reading(&chain_of(log), now, |rows, stores| {
+        let row = rows.iter().find(|row| row.key == id(TODOS[todo]));
+        !courses(row.expect("a row"), stores).is_empty()
+    })
+}
+
+/// The deadline of each course of `todo`.
+fn deadlines(log: &[Event], todo: usize, now: Instant) -> Vec<Instant> {
+    let due = |course| match course {
+        Course::Due(due) => Some(due.end),
+        Course::Recurs { .. } => None,
+    };
+    reading(&chain_of(log), now, |rows, stores| {
+        let row = rows.iter().find(|row| row.key == id(TODOS[todo]));
+        let courses = courses(row.expect("a row"), stores);
+        courses.into_iter().filter_map(due).collect()
+    })
+}
+
 /// The events that the library writes for `act` at `now` in the store `log`.
 fn write(log: &[Event], now: Instant, act: Act) -> Result<Vec<Event>, Refused> {
     let hand = Hand {
@@ -394,6 +437,7 @@ proptest! {
     #![proptest_config(cases(64))]
 
     /// Law 215: just after a reading at `r`, the goal reads `max(0.001, r)`.
+    /// A goal that no todo costs reads `r`.
     #[test]
     fn law_215_a_goal_reads_what_somebody_saw(
         story in acts(an_undated_act()),
@@ -403,7 +447,8 @@ proptest! {
         let (log, now) = told(&story);
         let log = after(&log, now, Act::Read(goal, seen)).expect("no refusal");
         let read = level(&log, goal, now);
-        prop_assert!(close(read, seen.max(FLOOR)), "{read} != {seen}");
+        let least = if costed(&log, goal, now) { FLOOR } else { 0.0 };
+        prop_assert!(close(read, seen.max(least)), "{read} != {seen}");
     }
 
     /// Law 215, where a todo recurs or has a deadline: the goal reads at most
@@ -458,7 +503,8 @@ proptest! {
     /// the first level now and the second level with the todo done. A level
     /// that the person leaves out is the one that the goal has. Once the
     /// deadline has passed, the goal reads the level that the person says for
-    /// it.
+    /// it. The todo keeps its deadline. Where the course of another todo limits
+    /// how little that todo costs, the three levels are less by one factor.
     #[test]
     fn law_244_a_goal_reads_what_its_link_says(
         story in acts(an_act()),
@@ -475,12 +521,17 @@ proptest! {
         let done = said.done.unwrap_or(free);
         let first = said.now.map(|share| share * done);
         let (read, with) = (level(&linked, goal, now), levels_with(&linked, &[todo], now)[goal]);
-        prop_assert!(close(with, done), "done: {with} != {done}");
+        let limited = (0..TODOS.len())
+            .any(|other| other != todo && moves(&log, other, now) && holds(&log, other, goal, now));
+        let limit = with / done;
+        prop_assert!(with <= done + 1e-9);
+        prop_assert!(limited || close(with, done), "done: {with} != {done}");
+        prop_assert_eq!(deadlines(&linked, todo, now), deadlines(&log, todo, now));
         prop_assert!(read <= done + 1e-9);
         // Where a todo recurs, its rhythm says what is felt of it now.
         if said.missed.is_none() || first.is_some() {
             let first = first.unwrap_or(present);
-            prop_assert!(close(read, first), "now: {read} != {first}");
+            prop_assert!(close(read, first * limit), "now: {read} != {first} * {limit}");
         }
         if let Some(share) = said.missed {
             let missed = share * first.unwrap_or(present);
@@ -490,7 +541,7 @@ proptest! {
             });
             let moved = moved[&located(TODOS[todo])][&id(GOALS[goal])];
             let read = moved.missed.expect("a deadline or a rhythm");
-            prop_assert!(close(read, missed), "missed: {read} != {missed}");
+            prop_assert!(close(read, missed * limit), "missed: {read} != {missed} * {limit}");
         }
     }
 
@@ -719,7 +770,7 @@ proptest! {
     /// Law 294: a date is not news about today. The first deadline of a todo,
     /// a move of its deadline, and the act that takes the deadline away change
     /// the level of no goal at that instant, and they keep each level with the
-    /// todo done.
+    /// todo done. The todo then has the deadline that the person says.
     #[test]
     fn law_294_a_date_is_not_news_about_today(
         story in acts(an_act()),
@@ -730,6 +781,8 @@ proptest! {
         for date in dates {
             let act = date.map_or(Act::Plain(todo), |(days, lead)| Act::Date(todo, days, lead));
             let dated = after(&log, now, act).expect("no refusal");
+            let said = date.map(|(days, _)| now + chrono::Duration::days(days));
+            prop_assert_eq!(deadlines(&dated, todo, now), Vec::from_iter(said));
             for done in [&[][..], &[todo]] {
                 let (before, after) = (levels_with(&log, done, now), levels_with(&dated, done, now));
                 for (before, after) in before.iter().zip(after) {

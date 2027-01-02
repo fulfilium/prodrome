@@ -62,24 +62,18 @@ pub(super) fn state<P: Payload>(
         let at = located(entry);
         let key = key_of(&at);
         let works = settlement(entry).is_none() && groups.group(&at).is_none();
-        let mut counts = false;
         for (goal, left) in entry.reading.holds_down() {
             let goal = key_of(&(at.0.clone(), goal.clone()));
             if works {
                 held.insert(goal.clone());
+                state.priced.insert(at.clone());
             }
             costs
                 .entry(goal)
                 .or_default()
                 .insert(key.clone(), left.get());
-            counts = true;
         }
-        if counts {
-            state.todos.insert(key, fulfillment(entry, &mut links));
-            if works {
-                state.priced.insert(at);
-            }
-        }
+        state.todos.insert(key, fulfillment(entry, &mut links));
     }
     for entry in entries {
         let at = located(entry);

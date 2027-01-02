@@ -484,6 +484,16 @@ pub fn link<P: Payload>(
             let now = floor(said(link.now, present)?)?;
             above(goal, now, done)?;
             let leaves = now / done;
+            // The level of today is also the missed level where nobody said
+            // one, so nothing is felt of the todo until it is done.
+            let first = leaves < 1.0 && desk.holds(entry).is_empty() && !desk.is_goal(entry);
+            let felt = match desk.course(entry).filter(|_| first) {
+                Some(Course::Due(due)) => {
+                    desk.write_spec(todo, Due { last: 0.0, ..due }.spec(0.0, desk.now)?)?;
+                    0.0
+                }
+                Some(Course::Recurs { .. }) | None => felt,
+            };
             if leaves < 1.0 && leaves <= felt {
                 return Err(Refused::LowestNow {
                     todo: todo.clone(),

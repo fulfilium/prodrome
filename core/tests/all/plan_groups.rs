@@ -210,6 +210,7 @@ impl World {
             let costs: BTreeMap<_, _> = actions
                 .iter()
                 .filter_map(|(todo, action)| Some((key(todo), *action.leaves.get(name)?)))
+                .filter(|(_, left)| *left < 1.0)
                 .collect();
             let seen = closed(&mk_flat(*level).expect("valid"));
             let situation = if done.contains(name) {
@@ -311,7 +312,9 @@ fn the_gaps_of_a_plan_are_the_gaps_of_the_kernel_by_todo() {
         term: mk_ref(todo.to_owned()).expect("valid"),
     });
     let tree = mk_mean(members.to_vec(), ALL_OF).expect("valid");
-    let world = World::of(&Prodrome::Legacy, &levels, &[], &actions);
+    // The action has a level of its own, which no todo explains.
+    let situated = [&levels[..], &[("fly", 0.5)]].concat();
+    let world = World::of(&Prodrome::Legacy, &situated, &[], &actions);
     let expected: BTreeMap<Located, plan::Gap> = world
         .read(&tree, |objective| {
             objective.gaps(&plan::Plan::new(), Step::DEFAULT)
@@ -710,10 +713,6 @@ impl Frame {
                 prodrome::event::Hash::new(self.hexes[store].as_str()).expect("a genesis"),
             ),
         }
-    }
-
-    fn key(&self, store: usize, todo: &str) -> plan::Key {
-        plan::Key::new(self.prodrome(store), todo)
     }
 
     fn located(&self, store: usize, todo: prodrome::event::TodoId) -> Located {
