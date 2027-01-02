@@ -1052,8 +1052,8 @@ proptest! {
     fn law_197_the_absent_store_is_the_identity(mut universe in a_universe(3, 3)) {
         // Each group of stores 0 and 1 keeps a member of its own store, so that
         // removing the members of store 2 leaves a group.
-        for n in 0..2 {
-            for group in &mut universe.stores[n].groups {
+        for (n, local) in universe.stores.iter_mut().enumerate().take(2) {
+            for group in &mut local.groups {
                 group.links[0].of = Of { store: n, name: Name::Situation(0) };
                 group.links = distinct(std::mem::take(&mut group.links));
             }

@@ -223,9 +223,9 @@ proptest! {
     #[test]
     fn a_todo_write_joins_the_registers_it_names(event in a_todo_event()) {
         routed(&event)?;
-        laws::valued::<_, State>(&event, Kind::State).map_err(failed)?;
-        laws::valued::<_, Spec>(&event, Kind::Spec).map_err(failed)?;
-        laws::valued::<_, Content>(&event, Kind::Content).map_err(failed)?;
+        laws::valued::<_, State>(&event, &Kind::State).map_err(failed)?;
+        laws::valued::<_, Spec>(&event, &Kind::Spec).map_err(failed)?;
+        laws::valued::<_, Content>(&event, &Kind::Content).map_err(failed)?;
     }
 
     /// Law 33, over the review schema, by the kit: a write joins the
@@ -233,7 +233,7 @@ proptest! {
     #[test]
     fn a_review_write_joins_the_registers_it_names(event in a_review_event()) {
         routed(&event)?;
-        laws::valued::<_, PhaseRegister>(&event, Field::Phase).map_err(failed)?;
+        laws::valued::<_, PhaseRegister>(&event, &Field::Phase).map_err(failed)?;
     }
 
     /// Law 33, over the note schema: a title joins `Only`, a view joins no
@@ -241,6 +241,6 @@ proptest! {
     #[test]
     fn a_note_write_joins_the_registers_it_names(event in a_note_event()) {
         routed(&event)?;
-        laws::valued::<_, Whole<Note>>(&event, Only).map_err(failed)?;
+        laws::valued::<_, Whole<Note>>(&event, &Only).map_err(failed)?;
     }
 }

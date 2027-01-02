@@ -1516,6 +1516,8 @@ removes the old ones with `prodrome::rewrite::rewrite`.
 | `TodoEvent::EffectsRevised`, `Effects`, `Move`, `Bound`, `Outcome`, `Share` | `CostRevised` with a `Left`, and `GoalRead` |
 | `work::Link` with the level with the todo done | `work::Link` also takes the level now |
 | `prodrome::migrate::migrate` for the links of a goal | the function of the same name moves the effects to costs |
+| `Schema::Register: Copy` | `Schema::Register: Clone`, because the name of a cost register holds its goal |
+| `laws::valued(&event, register)` | `laws::valued(&event, &register)` |
 
 The module `prodrome::migrate` and the verb `migrate-costs` are deleted in the
 release after the next one.

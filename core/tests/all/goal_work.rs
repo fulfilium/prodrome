@@ -429,16 +429,16 @@ fn some_registers() -> impl Strategy<Value = Vec<Vec<Event>>> {
         GOALS.len(),
     )
     .prop_map(|lists| {
-        let read = |(goal, writes): (&str, Vec<(f64, BTreeMap<TodoId, Left>, Datetime)>)| {
-            writes
-                .into_iter()
-                .map(|(level, over, at)| {
-                    let over = Over::new(over).expect("at least one todo");
-                    mk_goal_read(goal, at, "ada", flat(level), over, "").expect("valid")
-                })
-                .collect::<Vec<Event>>()
-        };
-        GOALS.into_iter().zip(lists).map(read).collect::<Vec<_>>()
+        let mut lines = Vec::new();
+        for (goal, writes) in GOALS.into_iter().zip(lists) {
+            let mut line = Vec::new();
+            for (level, over, at) in writes {
+                let over = Over::new(over).expect("at least one todo");
+                line.push(mk_goal_read(goal, at, "ada", flat(level), over, "").expect("valid"));
+            }
+            lines.push(line);
+        }
+        lines
     });
     (costs, states, readings)
         .prop_map(|(costs, states, readings)| [costs, states, readings].concat())

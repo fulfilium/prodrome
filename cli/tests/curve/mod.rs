@@ -138,7 +138,7 @@ impl Drawing {
             rows.stores(),
             |prodrome, at| {
                 let genesis = match prodrome {
-                    Prodrome::Genesis(genesis) => Some(genesis.clone()),
+                    Prodrome::Genesis(genesis) => Some(*genesis),
                     Prodrome::Legacy => None,
                 };
                 state

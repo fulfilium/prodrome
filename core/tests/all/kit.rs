@@ -230,9 +230,9 @@ fn routed_finds_a_write_joined_where_it_names_no_register() {
 /// Law 33's third clause fails for a register type that values a sighting.
 #[test]
 fn valued_finds_a_value_where_the_event_names_no_register() {
-    let broken = laws::valued::<_, Always>(&mark("ada", Mark::Seen), Only).expect_err("valued");
+    let broken = laws::valued::<_, Always>(&mark("ada", Mark::Seen), &Only).expect_err("valued");
     assert_eq!(broken.law, 33);
-    laws::valued::<_, Always>(&mark("ada", Mark::Set), Only).expect("named and valued");
+    laws::valued::<_, Always>(&mark("ada", Mark::Set), &Only).expect("named and valued");
 }
 
 /// A replica in memory that drops the greatest name of each receipt.

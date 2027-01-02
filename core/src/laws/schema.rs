@@ -162,9 +162,9 @@ pub fn routed<E: Schema>(event: &E) -> Result<(), Broken> {
 /// A value without the name, or the name without a value.
 pub fn valued<E: Schema, R: RegisterType<E>>(
     event: &E,
-    register: E::Register,
+    register: &E::Register,
 ) -> Result<(), Broken> {
-    let named = event.writes().any(|written| written == register);
+    let named = event.writes().any(|written| written == *register);
     let has_value = R::value(event).is_some();
     if has_value == named {
         Ok(())
