@@ -99,12 +99,12 @@ against — is one expression of THIS grammar, printed by this printer and read
 by this parser, against a SECOND whitelist that is disjoint from a store's:
 `Folds`, `Dags`, `Fpl`, `Axis`, `Series`, `View`, `Links`, `Recurs`,
 `Changes`, `Husks`, `Hashes`, `Loops`, `Expansions`, `Defines`, `Snapshots`,
-`Findings`, `Contents`, `DeclaredTerms`, `EffectsVectors`, `EntryVectors`;
+`Findings`, `Contents`, `DeclaredTerms`, `CostsVectors`, `EntryVectors`;
 `FoldCase`, `DagCase`, `FplCase`, `AxisCase`,
 `SeriesCase`, `ViewCase`, `LinkCase`, `RecurCase`, `ChangeCase`, `HuskCase`,
 `HashCase`, `LoopCase`, `LoopStore`, `LoopEvent`, `LoopReading`, `LoopRow`,
 `BodyCase`, `CallCase`, `DefineCase`, `SnapshotCase`, `FindingCase`,
-`ContentCase`, `DeclaredCase`, `EffectPrint`, `EffectFold`, `EffectWrite`, `EntryPrint`,
+`ContentCase`, `DeclaredCase`, `CostPrint`, `CostFold`, `CostWrite`, `Cost`, `Seen`, `EntryPrint`,
 `EntryFold`, `EntryWrite`;
 `Bound`, `Open`, `Spec`, `Content`, `Object`, `Parents`, `Conflict`, `RowConflict`, `Stretch`, `LoopPath`, `LoopStep`, `Step`, `Price`, `Sample`,
 `Wrote`, `Priced`, `Named`,
@@ -1284,25 +1284,19 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   a pass at a recurring chore. It changes no state, spec or content: §6.1
   folds it into the tendings, and §7.3's `Recur` reads them.
 - `SpecRevised(todo, at, actor, spec, note)`
-- `EffectsRevised(todo, at, actor, effects, note)` — what doing the todo
-  does, from `at`. The field `effects` is one of two constructors:
-  `Open(moves)` for a todo with no deadline, and `Due(deadline, moves)`
-  for a todo with a deadline, where `deadline` is an instant. A situation
-  is a todo. The field `moves` is a tuple of pairs `(situation, move)`
-  sorted by situation, with each situation once; the empty tuple says that
-  the todo moves nothing. In an `Open` the move is `Move(bound,
-  likelihood)`. In a `Due` the move is `Outcome(done, missed)`, where `done`
-  is a `Move` and `missed` is a level. A `bound` is `Closes(share)`, which is
-  a gain that closes a share of what is missing to 1, `AtLeast(level)`, which
-  is a gain to a floor, or `AtMost(level)`, which is a cost. A level is a
-  float in `[0, 1]`. A share and a likelihood are floats in `(0, 1]`. The
-  print always holds the bound and the likelihood of a move, the likelihood 1
-  included, so a move has one print. The parse refuses a level, a share or a
-  likelihood outside its range, a move with no likelihood, an `Outcome` whose
-  `missed` is above the level of an `AtLeast` bound, and a `moves` tuple
-  that is not sorted or that holds a situation twice. For a `Closes` or an
-  `AtMost` bound the parse admits every `missed`, because a share and a level, or a cost
-  and a miss, have no order. The kind holds no field for the effort of the todo.
+- `CostRevised(todo, at, actor, goal, left, note)` — from `at`, the todo
+  leaves `left` of the level of the todo `goal` while nothing of the todo is
+  done (§7.6). The field `left` is a float in `(0, 1]`, and 1 takes the cost
+  away. A cost of 0 would hold a goal at 0 for ever, and no reading over it
+  could say what the rest is worth. The parse refuses a `left` outside the
+  range, and a `goal` that is the todo itself.
+- `GoalRead(todo, at, actor, spec, over, note)` — at `at`, somebody saw the
+  todo at `spec`, while each todo of `over` left of it what `over` says
+  (§7.6). The field `over` is a tuple of pairs `(todo, left)` sorted by todo,
+  with each todo once, and each `left` is a float in `(0, 1]`. The parse
+  refuses a tuple that is empty or not sorted, or that holds a todo twice,
+  and a number outside the range. A reading over no todo is a `SpecRevised`,
+  so each reading has one print.
 - `EntryRevised(todo, at, actor, entry, kind, words, state, note)` — from
   `at`, the todo carries the entry `entry`. A group is a todo, so a group
   carries entries too. The field `entry` is the id of the entry: 64
@@ -1314,7 +1308,7 @@ it. Kinds and fields, in order; all shipped; `""` means absent.
   the entry, and retires it where its `state` is `retired`.
 - **The record kind**: `KIND(todo, at, actor, <the host's fields>)`.
 
-The eight kinds above are the TODO SCHEMA's: their fields are its semantics,
+The nine kinds above are the TODO SCHEMA's: their fields are its semantics,
 and they are frozen here. Each is about the todo it names. A text can leave
 out the field `note` of each, and no other field: the note is then `''`, and
 the print holds it. A record is a todo's CONTENT, and content is a
@@ -1785,10 +1779,11 @@ linearisation picks a winner. Every fold factors per genesis (§3), an entity
 keyed by `(genesis, key)`; in a store of one genesis that key reads as the
 entity's.
 
-**The todo schema's registers** are its state, spec, content and effects,
-which a write supersedes in, and its tendings. An `EffectsRevised` writes the
-effects register, and no other kind does. The orders of the first four are
-discrete, a value being the event that wrote it, so a reading is its
+**The todo schema's registers** are its state, its spec, its content and one
+cost for each goal, which a write supersedes in, and its tendings. A
+`CostRevised` writes the cost register of its todo and its goal, and no other
+kind does. A `GoalRead` writes the spec register, as a `SpecRevised` does. The
+orders of these registers are discrete, a value being the event that wrote it, so a reading is its
 CANDIDATES, the distinct events of its frontier, exactly as before, in the
 order of the names of the objects that hold them, and
 twins (§3) are one candidate; the tendings are a grow-only set, ordered by
@@ -1821,8 +1816,8 @@ entry as it stands. Two or more candidates are a conflict. A row shows
 such a register whole, and its `conflicts` names the register with its
 writes, as for the other registers of a todo. The name of an entry
 register is `entry:` followed by the id of the entry in lowercase hex.
-The names of the other registers are `state`, `spec`, `content` and
-`effects`. The ENTRIES IN FORCE of a todo are the candidates of its
+The names of the other registers are `state`, `spec`, `content` and, for the
+cost of a goal, `cost:` followed by the id of the goal. The ENTRIES IN FORCE of a todo are the candidates of its
 entry registers whose `state` is `in_force`, in the order of the ids of
 the entries. A candidate whose `state` is `retired` gives no entry. A
 retirement and a revision of one entry that two writers write over the
@@ -1835,32 +1830,33 @@ for the other registers (§5).
 **The context of a todo.** A GROUP is a todo whose spec in force is a `Mean`
 over references to the todos of its store, and a todo is NAMED by each group
 that holds a reference to it. The PARENTS of a todo at the instant `t` are
-the groups that name it, and the situations (§7.6) that the effects in force
-of the todo move, in each candidate of a conflict. A situation is a todo, so
-it has parents too, and it can carry entries. The CONTEXT of a todo at `t` is
+the groups that name it, and the goals (§7.6) that it costs something: those
+whose cost register reads below 1. A goal is a todo, so it has parents too,
+and it can carry entries. The CONTEXT of a todo at `t` is
 the list of the entries in force at `t` of the todo and of each ancestor of
 the todo, each with its distance. The distance of an ancestor is the length of
 the shortest way up from the todo, and the distance of the todo is 0. Each
 ancestor is read once, at its distance. The list is in the order of the
 distance, then of the id of the ancestor, then of the order of the entries in
 force. A todo under two groups has both lines of ancestors, and a todo that
-no group names and whose effects move no situation has only its own
+no group names and that costs no goal anything has only its own
 entries. A CUT of a context for a budget of `n` bytes is its longest prefix
 whose words hold at most `n` bytes. So a cut drops the entries of the
 farthest ancestors first, and the entries of a root go first.
 
-The effects register holds what doing the todo does (§4). Its reading is the
-`Effects` of each candidate: one candidate is the effects in force, and two or
-more are a conflict, which a row shows whole (§6.7). A todo that no
-`EffectsRevised` wrote reads the one candidate `Open(moves=())`. None of the
-folds of this section reads the effects register, so the environment, the
-specs and the function of a todo do not depend on it. A writer that the
-policy does not bind is a claim, as for the other registers (§5). The
-command line's `show` prints the candidates of the register as the line
-`effects`, each as the literal that `effects` takes (§4), with no line for
-the one candidate `Open(moves=())`, and `show --json` adds the key
-`effects`, the array of those literals, with that one literal where no
-`EffectsRevised` was written (law 208).
+**The cost registers.** A todo has one register for each goal that a
+`CostRevised` of the todo names. So two writers can say what one todo costs two
+goals, or what two todos cost one goal, and no write replaces another one. The
+reading of a cost register is its candidates. Where two or more of them stand,
+the row names the register in its `conflicts`, and the plan reads the greatest
+`left`, which is the least cost: no goal is held down by more than what each
+writer said. None of the folds of this section reads a cost register, so the
+environment, the specs and the function of a todo do not depend on it. A writer
+that the policy does not bind is a claim, as for the other registers (§5).
+The line `holds down` of the command line's `show` names each open goal that
+the todo holds down, with its levels (§7.6), and the line `held down` of a goal
+names the todos that hold it down. `show --json` gives the same levels under
+the key `holds_down` (law 208).
 
 1. `env(t, policy)`, the environment, in two halves. `outcomes : TodoId →
    set of candidate bindings`: the candidates of the todo's state register,
@@ -1893,7 +1889,9 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    todo's first spec and first checklist are recorded; a late first half
    re-heads the curve before it. Absent when there was never a spec or a
    checklist. `checklist(own, n)` is `own` when `n == 0`; `Conj(n ×
-   Flat(0.5))` when `own` is `None`; else `OffsetBy(own, Conj(…))`.
+   Flat(0.5))` when `own` is `None`; else `OffsetBy(own, Conj(…))`. For the
+   spec of a `GoalRead`, `n` is 0: somebody saw the goal with its items as they
+   were (§7.6).
 
    **A conflict prices as its most urgent world.** A WORLD of todo `x` picks
    one candidate from each of `x`'s written state, spec and content
@@ -1919,7 +1917,7 @@ the one candidate `Open(moves=())`, and `show --json` adds the key
    `flatten`'s pieces are it priced.
 6. **Registers** over nodes `(name, parents, event, genesis)`, under any
    schema; for the todo's, one register
-   per `(genesis, kind ∈ {state, spec, content}, todo)` holds its frontier,
+   per `(genesis, kind ∈ {state, spec, content, cost of a goal}, todo)` holds its frontier,
    the writes to it that no later write to it descends from. A `Tended`
    writes no register: it joins the tendings, a grow-only set kept beside the
    frontiers, so concurrent tendings are their union and never a conflict.
@@ -3249,170 +3247,116 @@ Laws 100 to 103 and law 118.
 
 ### 7.6 The value of a plan
 
-A program values a PLAN over a TREE, and prices each ACTION by it
-(`docs/design-plan-value.md`). The module `plan` holds the types and the
-functions. They change no stored byte. A program weights the members of a
-group of the tree with `Mean` (§7).
+A program values a PLAN over a TREE, and prices each TODO by it. The module
+`plan` holds the types and the functions. They change no stored byte. A
+program weights the members of a group of the tree with `Mean` (§7).
 
-A SITUATION is a fact with a level, and it has a COURSE. A course has a
-closed term and answers, at each instant, `Ongoing(r)` or `Missed(r)`, where
-`r` is a reading of §7. `Open(term)` answers `Ongoing` with the reading of
-the term at every instant. `Missable { term, deadline }` answers `Ongoing`
-with the reading of the term up to and at `deadline`, and after it answers
-`Missed` with the reading of the term at `deadline`. No other course answers
-`Missed`.
+A goal is what it would be with its open work done, held down by what each
+open todo leaves of it. A todo has one fulfillment, from 0 (open) to 1 (done),
+and what it leaves of a goal is a line in that number. So a goal rises when
+somebody does a todo, and no program checks afterwards whether the work
+helped.
 
+A SITUATION is what a reference of the tree names: a todo that is not a group.
 The tree is an expanded term (§7.5). Each reference names a situation by its
 prodrome and its entity: a `Ref` names the legacy chain, and a `RefIn` names
 the prodrome of the genesis that it holds. A reference reads `∅` at every
 instant where the objective holds no such situation, and a call that did not
 expand reads `∅`. Each layer of the kernel reads as §7 defines it.
 
-An action has MOVES. A move names one situation, and it gives a bound and a
-likelihood `p(a, s)` in `(0, 1]` (§4). The bound is one of three.
-`Closes(c(a, s))` is a gain: doing `a` closes the share `c(a, s)` of what is
-missing from `s` to 1. `AtLeast(done(a, s))` is a gain too: doing `a` raises
-`s` to at least the level. `AtMost(done(a, s))` is a cost: doing `a` holds `s`
-at or below the level. An action with a deadline `D_a` also gives, for each
-move, the missed level `missed(a, s)`. For an `AtLeast` bound, `missed(a, s) ≤
-done(a, s)`. For the other two, the missed level has no order with the bound.
-A plan maps some actions to a number of days after now. The action `a`
-is DONE BY the instant `t` in the plan `P` where `P` maps `a` to `k`, the
-instant `k` days after now is not after `t`, and, where `a` has a deadline,
-is not after `D_a`. An action that is done after its deadline is not done
-for any reading.
+A PLAN maps some open todos to a number of days after now. It DOES a todo at
+the instant that many days after now. A todo that is done is done on any day,
+also after its deadline.
 
-A WORLD says, for each move of each action, whether the move holds. A move
-that fails reads as if its action were not done: the situation keeps the
-level that the plan without that action gives it, its missed level included.
-The moves of one action fail together. Each action has one draw `u_a`,
-uniform on `[0, 1)`, and its move to `s` holds where `u_a < p(a, s)`. Let `q_1
-> … > q_k` be the distinct likelihoods of the moves of `a`, with `q_0 = 1` and
-`q_{k+1} = 0`. The action has `k + 1` nested worlds: the world 0 holds no
-move, with the weight `q_0 − q_1`, and for `j` in `1..=k` the world `j` holds
-the moves with a likelihood of at least `q_j`, with the weight `q_j −
-q_{j+1}`. A world of weight 0 is not read. Actions draw independently, so the
-weight of a world of several actions is the product of the weights of its
-parts.
+A COST is a number `c(a, g)` in `(0, 1]`: what the todo `a` leaves of the level
+of the goal `g` while nothing of `a` is done. A pair that nobody wrote has the
+cost 1, which changes nothing. A cost that names a group is not read. A GOAL
+is an open todo that is not a group and that has a cost below 1, or a reading
+with an `over` (below).
 
-An action has one FULFILLMENT `f` in `[0, 1]` for each instant: how much of
-the action is done. For an action that is done once, `f` is 0 until the plan
-does it and 1 from then. For an action that was done at an instant before
-now, `f` is 0 before that instant and 1 from then. An action that recurs has
-a `Recur` as its function (§7.3), and `f` is the reading of that term, where
-a pass of the plan is one more pass of the todo. A percent that a plain todo
-states for itself does not enter the level of another situation: a change of
-that number would only rename the point of the link at which the todo stands
-now.
+The COURSE of a todo is a spec that says how the fulfillment of the todo moves
+with time while nobody does the todo. One function gives it, from an expanded
+term, and each reader of a deadline asks that function:
 
-The JUDGMENT of a situation is the instant `J(s)` at which a writer last
-stated its course. The reading of the course already counts the work that was
-done by then, so only what happens after the judgment changes the level. A
-LINK `a → s` is a move `Closes(c)` of the action `a` on `s`.
-
-The SHORTFALL of a situation is `1 − level`. Each move and each missed level is
-a map on the shortfall, and no map depends on the instant at which somebody
-wrote the move. So a stored link means the same whatever is judged or written
-after it. The LEVEL of the situation `s` at the instant `t` under `P` in a
-world is a fold over the time. Let `b(t)` be the reading of the course of `s`.
-The fold starts at `L = b(t)`, and it applies each event after `J(s)` and up
-to `t`, in the order of their instants. A move that does not hold in the world
-gives no event:
-
-| Event | The level after it |
+| The term, with each call expanded | The course |
 |---|---|
-| `a`, with `AtLeast(D)` on `s`, is done | the greater of `L` and `D` |
-| `a`, with `Closes(c)` on `s` and done once, is done | `1 − (1 − L) · (1 − c)` |
-| `a`, with `AtMost(D)` on `s`, is done | `Least(L, D)` |
-| the deadline of `a` passes, where `a` is not done by it or its move fails in the world | the lesser of `L` and `missed(a, s)`, and `∅` where `L` is `∅` |
+| a `Decay` | a fall to a DEADLINE, which is the `end_date` of the `Decay` |
+| a `Least` of a `Flat` and a `Decay`, in this order | the same, and the `Flat` holds the fulfillment before the fall |
+| a `Recur` | a rhythm, which has no deadline |
+| any other term, such as a `Flat`, a `Ref`, or a `Piecewise` that somebody wrote | none |
 
-An event at the instant of the judgment is before the judgment, except an
-event of the plan, which always counts. At one instant, the floors of
-`AtLeast` come first, then the shares, and then the costs and the missed
-levels. A deadline passes right after its instant, and a deadline at the
-instant of the judgment does not count.
+The FULFILLMENT `f_a(t)` of a todo is in `[0, 1]`. It is 1 where the todo is
+completed, and from the instant at which the plan does it. Otherwise it is the
+least reading at `t` over the specs of the todo that are in force (§6) and that
+are a course. Where no spec is a course, and where the reading is `∅`, it is 0.
+A todo that recurs is never done for ever: a plan that does it at `s` adds a
+tending at `s`, and `f_a` is the reading of the `Recur` with that tending. The
+fulfillment reads each spec alone, and not the function of the todo (§6). So
+the sub-todos of a todo, two concurrent deadlines and a cancel do not hide it.
 
-An action that recurs gives its links a state at the instant `t`, and not an
-event. Its other moves have an event for a pass of the plan alone. Let `f(t)`
-be the fulfillment of `a` under the plan. The judgment
-already counts what was done of `a` at its instant, so let `φ` be the
-fulfillment of `a` at `J(s)`, read without the plan, or 0 where the program
-gives no judgment. The FACTOR of the link is
+What `a` LEAVES of `g` at `t` is
 
 ```
-factor(c, φ, f) = (1 − c f) / (1 − c φ)
+m(a, g, t) = c(a, g) + (1 − c(a, g)) · f_a(t)
 ```
 
-It is 1 where `f = φ`, and it is 1 where `c φ = 1`, because the judgment then
-counts the whole shortfall as closed. For an action that is done once, `φ` is 0,
-and the factor is the `1 − c` of the table. The factors of the actions that
-recur apply after all the events: with `R` the product of
-`factor(c, φ, f(t))` over the links whose action recurs, the level is
-`max(0, 1 − (1 − L) · R)`.
-
-The ACCOUNT of the level of a situation at `t`, under the empty plan, is
-this fold with its intermediate values. It holds the instant `J(s)`, the
-reading `b(t)`, and each step that changed the level, in the order in which
-the fold applies them. A step names its action, its cause and the level after
-it. The causes are three: the action was done at an instant, the deadline of
-the action passed at an instant, or the action recurs and its factor applies.
-The factors of the actions that recur apply as their running product, so the
-last of their levels is the level with `R`. The level of the account is the
-level after its last step, or `b(t)` where it has no step, and it is the level
-of `s` at `t` (law 257). The account of a group holds the level of the group
-and the account of each member that has one.
-
-A person says a link as a LEVEL and not as a share. The writer of the link turns
-the level `D` into the share once, at the write. With `L` the level that `s`
-has now without the action `a`, and `φ` as above, the share is
+A READING of a goal is a term `r` with a map `over` from todos to numbers in
+`(0, 1]`. The term is what somebody saw. The map holds what each todo left of
+the goal at that instant, for each todo whose cost of this goal somebody
+wrote. It holds 1 for a todo that was done, and for a cost that was taken
+away. A `SpecRevised`, and a `Created` that holds a spec, is a reading with an
+empty map. The level of the goal with every open todo done is
 
 ```
-c = (D − L) / ((1 − L) − φ (1 − D))
+R(t) = min(1, max(0.001, r(t)) · Π m(a, g, t) over the cancelled todos / Π over)
 ```
 
-So `s` reads `D` where `a` is done at the instant of the write (law 244). The
-divisor holds the shortfall before the cut at the level 0. The share lies in
-`(0, 1]` for `D > L` and `φ < 1`. For `D ≤ L` or `φ = 1` no share gives the
-level, and the writer refuses the link.
+and it is `∅` where `r(t)` is `∅`. So `R` holds the cost of a todo that nobody
+will do. The number 0.001 is the floor that a `Mean` puts under each of its
+members (§7). It applies to goals alone. The term `r` of one reading is the
+link of the todo (§7.2), which holds its earlier specs too. A reading with an
+`over` is not moved by the sub-todos of the goal (§6), because somebody saw
+the goal with its sub-todos as they were.
 
-`Least` is the minimum of §7, and `∅` is its identity. A reference to `s`
-reads the level at the instant `t`. Where no event happens and no action
-recurs, the level is `b(t)`, and it is `∅` where `b(t)` is `∅`. Where a gain
-has an effect, a level of `∅` counts as 0. A missed deadline gives no number to
-a level of `∅`, so a miss never raises a level. In a situation that the program
-gives no judgment, each event is after the judgment.
+Where concurrent readings stand, each one is linked alone, and `R` is the
+least over them. A todo that one reading holds and another does not is a todo
+that the writer of the second did not know. So the second reading is also
+divided by the number that the other holds, and by the greatest where several
+hold one. Where each reading is `∅`, the goal is `∅`.
 
-An event changes the level that is there when it happens. So work after a
-missed deadline gains from the missed level (law 250). Two links of one
-situation both count: the shares `c` and `d` together close the share
-`1 − (1 − c)(1 − d)`, so two half-measures raise the situation more than one.
+The LEVEL of a situation at `t` under a plan is:
 
-The fold starts from the reading `b(t)` of the course, and not from the
-reading at the judgment. So a measured course keeps its movement after the
-judgment. At the judgment, no event counts and every factor is 1, so
-the level is the reading of the course (law 215).
+| The situation | Its level |
+|---|---|
+| a todo that is completed or cancelled | 1 |
+| an open todo that the plan does by `t` | 1 |
+| a goal | `R(t) · Π m(a, g, t)`, over each todo `a` that is not cancelled |
+| any other open todo | its own function at `t` |
 
-A tree of todos is a case of this reading. Each todo is a situation. A todo
-that is done has the course `Open(Flat(1))`. A todo that is not done has its
-own course, and it is also an action that moves itself, with the bound
-`AtLeast(1)` and the likelihood 1. An action that moves itself is done once,
-whatever its function, because its course already reads the passes of the
-todo. Where the course is `Missable`, the action has the deadline of the
-course and the missed level 1. So a todo reads 1 from the instant at which
-the plan does it, if the course answers `Ongoing` there, and else it reads
-the answer of its course at `t`. A todo whose course answers `Missed` now
-reads the missed reading of its course at every instant, in every plan.
+The functions of a plan read these facts and store nothing.
 
-Two builders give the course of a todo's own state. `progress(f)` is
-`Open(Flat(f))`. `due(deadline, lead)` is `Missable` over `Decay(0.98, 0,
-deadline, lead)` with that deadline. The function `translate` gives, for a
-term that the command line writes, the leaf of the todo's own state under
-the offset of its importance: a priority `Flat(p)` becomes `Offset(p,
-Flat(0))`, and a decay `Decay(s, e, D, L)` with `e ≤ s` becomes `Offset(e,
-Decay((s − e)/(1 − e), 0, D, L))`, with the same start date. Where the
-decay reads 0.98, before its lead-up, the translation reads `0.98 +
-0.02·e`; elsewhere it reads as the decay (law 154). `translate` gives no
-leaf for any other term.
+- The level of the goal now.
+- The level of the goal with `a` done: the same product with the fulfillment of
+  `a` after the doing.
+- The part that no todo explains: `1 − R`. It is what is still missing when
+  every open todo is done.
+- The ACCOUNT of a level: `R`, and the list of the numbers `m(a, g, t)` below
+  1, each with its todo. Their product is the level (law 257), so the list has
+  no order. The account of a group holds the level of the group and the
+  account of each member that has one.
+- The price of a todo at the root, below.
+
+The costs of a goal multiply, and the parts of a group compose with the power
+mean. These are two operations: work changes one level, and parts compose a
+whole. The kernel has no term for the product, so no spec is a mean of costs.
+
+The function `translate` gives, for a term that the command line writes, the
+leaf of the todo's own state under the offset of its importance: a priority
+`Flat(p)` becomes `Offset(p, Flat(0))`, and a decay `Decay(s, e, D, L)` with `e
+≤ s` becomes `Offset(e, Decay((s − e)/(1 − e), 0, D, L))`, with the same start
+date. Where the decay reads 0.98, before its lead-up, the translation reads
+`0.98 + 0.02·e`; elsewhere it reads as the decay (law 154). `translate` gives
+no leaf for any other term.
 
 The value of a plan is the weighted power mean, with an exponent that the
 program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
@@ -3421,84 +3365,57 @@ program gives (0.5 by default), of the readings of the root now and 1, 2, 4,
 value is `None` where no day is counted. The power mean of `Conj` and
 `Within` is the weighted mean with every weight 1.
 
-The value of a plan in the world where every move holds is `value(P)`. The
-EXPECTED VALUE `E(x)` of a plan with `x` done now is the sum, over the worlds
-`j` of `x`, of the weight `q_j − q_{j+1}` times the value of the plan in the
-world `j`. Every move of an action other than `x` holds. It is not counted
-where the plan is not counted in a world that is read.
+The PRICE of a todo `x` under a plan `P` is the value of `P`, divided by the
+value of `P` with `x` done now. Where two todos hold down one goal, each has
+the gain of doing it next. A price is 1 where the divisor is not counted or is
+0, and where the dividend is not counted. Doing a todo never costs value, so a
+price lies between the value of the plan and 1 (law 165). That law states the
+two cases that it leaves out: a situation under the gate of a `Gate`, and a
+rhythm whose tendings do not help.
 
-The price of an action `x` under a plan `P` is a quotient of two values. The
-dividend is the value of `P` in the world where every move holds. The divisor
-is the expected value `E(x)` of `P` with `x` done now. Where two actions
-raise the same situation, each has the gain of doing it next. A price is 1
-where the divisor is not counted or is 0, and where the dividend is not
-counted. A price above 1 means that doing `x` now costs value.
+The price of the todos `X` together is the same quotient, with each todo of
+`X` done now. The price of one todo is the price of the set that holds it. A
+program prices a group by the todos below it.
 
-The price of the actions `X` together is the same quotient, with the worlds
-of `X` in the place of the worlds of `x`: the product of the worlds of each
-action of `X`. The price of one action is the price of the set that holds it.
-A program prices a group by the actions below it. Where `x` has the moves of
-one likelihood `p`, `E(x) = p · value(P with x done now) + (1 − p) ·
-value(P without the moves of x)`.
+A program that prices several sets of todos under one plan `P` reads the value
+of `P` once, and it reads the level of each situation under `P` once for all
+the sets. Only a situation that a todo of the set holds down, or that is a todo
+of the set, needs another level. The result of the batch is the result of the
+definition, bit for bit (law 199), because both multiply the same numbers in
+the same order. The cost of the batch is in the order of the number of todos
+that hold a goal down, and not of its square.
 
-A program that prices several sets of actions under one plan `P` reads the
-value `value(P)` once, and it reads the level of a situation once for all the
-sets. In a world of the set `X`, the level of the situation `s` at the instant
-`t` takes what each action that moves `s` gives, as the fold above defines
-it, from two parts. The first part is each action that is not in `X`, under
-`P` and in the world where every move holds. The second part is each action in
-`X`, done now, in the world. The history before now is the same for every set
-and every world, so the program folds it once. Only a situation that an action
-of `X` moves needs the second part. The result of the batch is the result of
-the definition, bit for bit (law 199). The reason is that both readings apply
-the same events in the same order: by instant, by kind, and then by the number
-of the event. The cost of the batch is in the order of the number of
-actions that move situations, and not of its square.
-
-**The gaps of a plan.** A price ranks the actions that exist. The GAPS of a
+**The gaps of a plan.** A price ranks the todos that exist. The GAPS of a
 plan rank the situations, so that a program can see where the objective
-needs actions that no one wrote down. `Objective::gaps(P, step)` gives, for
+needs todos that no one wrote down. `Objective::gaps(P, step)` gives, for
 each situation of the objective in the order of the keys, its PULL and its
 COVER. The STEP is a number in `(0, 1]`, 0.2 by default, and it is the same
 for every situation.
 
-Let `L` be the level of the situation `s` now under `P`, in the world where
-every move holds, and `to = min(1, L + step)`. The RISE of `s` takes the
-level from `L` to `to` as new work does: it multiplies the shortfall of `s`
-by `(1 − to) / (1 − L)` at every instant from now on, or by 0 where `to` is
-1. It changes no other situation. The pull of `s` is `value(P with the rise) / value(P)`. It
-is 1 where the two values are equal and where either is not counted, so it
-is +∞ where `value(P)` is 0 and the rise gives a value above 0.
+Let `L` be the level of the situation `s` now under `P`, and `to = min(1, L +
+step)`. The RISE of `s` multiplies the level of `s` by `to / L` at every
+instant from now on, and the level stays at most 1. The floor 0.001 stands
+under `L` here. The rise changes no other situation. The pull of `s` is the
+value of `P` with the rise, divided by the value of `P`. It is 1 where the two
+values are equal and where either is not counted, so it is +∞ where the value
+of `P` is 0 and the rise gives a value above 0.
 
-The cover of `s` is the share of the step that the gains of the actions
-already claim. Each action that moves `s` with a gain is done now, and each
-gain holds with its likelihood, independently. A cost is no cover, and an
-action whose deadline is before now gives none. Let `factor_0(a)` be the
-factor that a link of `a` gives `s` now under `P`, or 1 where it gives none,
-and `factor_1(a)` the factor where the plan does `a` now. The EXPECTED level is
-the level of `s` now, with the factor `factor_0(a) + p(a, s) · (factor_1(a) −
-factor_0(a))` for each link, with the mean of the level before and after each
-floor of `AtLeast`, weighted by its likelihood, and with each cost and each
-missed deadline as `P` has it. Where `P` does no cost now, it is the mean of the
-levels of the worlds, because the draws are independent. The cover is
+The cover of `s` is the share of the step that the open todos explain. With
+`R` the level of `s` with every open todo done, it is
 
 ```
-cover(s) = clamp((expected(s) − L) / step, 0, 1)
+cover(s) = clamp((R − L) / step, 0, 1)
 ```
 
-Where `L` is not counted, the pull is 1 and the cover is 0. A situation with a
-high pull and a low cover is a gap.
+For an open todo that is no goal, `R` is 1 here, because doing the todo takes
+it to 1. Where `L` is not counted, the pull is 1 and the cover is 0. A
+situation with a high pull and a low cover is a gap.
 
-The gaps read the levels of the situations and `value(P)` once, as the
+The gaps read the levels of the situations and the value of `P` once, as the
 prices of a batch do, and they share that reading with the prices: the
 value that each pull divides by is the dividend of each price. Then they
 read one value for each situation, so the cost is in the order of the
 number of situations.
-
-Against a plan whose moves all have the likelihood 1, the plan has one world,
-and the price of `x` mixes its worlds exactly. Against a plan that holds an
-action with a likelihood below 1, the price mixes the worlds of `x` alone, and
-it reads every other move of the plan as holding.
 
 A GROUP is a todo whose spec in force is a `Mean` (§7) over references to
 distinct todos, its members. A member is a `Ref` to a todo of the store of the
@@ -3527,112 +3444,153 @@ one register (§4).
 
 | Fact | Register |
 |---|---|
-| the own reading of a goal, any term, judged or measured | the spec of the goal |
-| the parts of a goal, under an exponent | the spec of the goal, a group |
-| the work of a todo: for each goal, the share of its shortfall that the todo closes, and its level once the deadline is missed; and the deadline | the effects of the todo (law 168) |
-| the level of a goal | none: the plan computes it |
+| what somebody saw of a goal, and what each todo left of it then | the spec of the goal |
+| the parts of a group, under an exponent | the spec of the group |
+| what a todo leaves of a goal | the cost of the pair (todo, goal) |
+| the deadline or the rhythm of a todo | the spec of the todo |
+| the level of a goal, and `R` | none: the plan computes them |
 
-So a judgment and a link write registers of different entities, and they
-commute (law 246).
+The costs of two pairs are two registers, and the cost of a goal and a reading
+of it are two registers also. So two writers can change them apart, and the
+join holds both (laws 246 and 289).
 
 Each todo that an event names and that is not a group is a situation, also
-before it exists (§6). An open todo has its function as its course: the
-course is the link of the todo (§7.2) over the whole time axis, and not only
-the term in force at the instant of the plan (law 268).
-
-The DEADLINE of an open todo comes from its spec in force: the term `d` that
-the link holds at the instant of the plan. The todo has a deadline where `d` is
-a `Decay` and the link holds `d` at every instant from there up to and at the
-end of `d`. The deadline is that end, and no other term gives one. The course
-is then `Missable`: its term is the link with `d` in force from the deadline
-on. So the todo is MISSED where the end of its spec in force is before the
-instant of the plan, and it then reads what that spec reads at its end. A spec
-that is no longer in force has no deadline that counts:
-
-| The writes of the todo | Its deadline |
-|---|---|
-| a `Decay`, revised to a `Decay` with another end, once or more | the end of the last one, also where an earlier end had passed at the revision, and also where the last end had passed when it was written |
-| a `Decay`, revised to a term that is not a `Decay` | none |
-| any term, revised to a `Recur` | none: the todo recurs |
-| any term, where the todo has sub-todos | none: its function is an `OffsetBy` over the sub-todos (§6), and it goes on |
-| `Ref(b)`, where `b` is a `Recur` | none: the todo reads `b`, and `b` recurs |
-| `Ref(d)`, where `d` is a `Decay` | the end of `d` |
-| `Ref(d)`, on a loop at another instant | the end of `d`, unless the loop begins at or before that end; none where the todo is on the loop at the instant of the plan |
-
-A `RefIn` to a `Recur` of another store links as one `Decay` for each
-occurrence (§7.2), so the deadline is that of the occurrence that is in force.
-Where two concurrent specs stand, the link holds their `Least`, which gives no
-deadline.
+before it exists (§6). An open todo that is no goal reads its function: the
+link of the todo (§7.2) over the whole time axis, and not only the term in
+force at the instant of the plan (law 268). So a plain todo that nobody did by
+its deadline keeps the level of its function there, and it reads 1 once
+somebody does it, on any day.
 
 An open todo that is on a loop at the instant of the plan is a situation that
 reads `∅` there, so it stays in the plan and it has a price. At any other
-instant of the plan where the todo does not link, its course reads `∅` too. An
-open todo that does not link at the instant of the plan is no situation and
-does not raise itself, and its moves of other todos stay. A todo that is not
-open reads 1 at every instant of a plan. The moves of an action that name such
-a todo are left out of the state that the plan values, so no work, no missed
-deadline and no cost moves a completed or a cancelled goal, and no action
-gains through it (law 248). The other moves of the action and its deadline
-stay. The judgment `J(s)` is the instant of the spec in force of the todo, and
-the latest one where the register holds several candidates. A `Created` that
-holds a spec writes the register, and a todo with no spec has the instant from
-which it exists. A new write of the same term is a new judgment (law 245). No
-level depends on the instant at which the effects of a todo were written (law
-253).
+instant of the plan where the todo does not link, it reads `∅` too. An open
+todo that does not link at the instant of the plan is no situation. What it
+leaves of its goals still counts, because the fulfillment of a todo does not
+read its link.
 
-A todo is an action where its effects in force move a todo, and its moves are
-those effects. The set of the MOVED todos holds the todos that the effects in
-force of the open todos move, or it is a set that the program chooses. An
-open todo outside that set also raises itself to 1, beside its effects, and
-its own missed level is 1. The deadline of the action is the deadline of its
-effects, or none for an `Open`. Where its effects move no todo, it is the
-deadline of its course. So a store with no
-effects is the tree of todos above. The settlement of a todo decides the
-fulfillment of its action:
+The deadline of a todo is the deadline of its course, above. Where the spec of
+a todo is revised, only the last spec counts (law 277):
 
-- an open todo whose function at the instant of the plan is a `Recur` recurs.
-  Where the todo is on a loop at that instant, the piece in force of its own
-  function decides. The todo meets a deadline only by a pass of the plan. Any
-  other open todo is done once;
-- a completed todo was done at the instant of its completion. So the goal
-  gets the gain with no write on the goal, until its next judgment.
-  Where the completion is after the deadline, the todo missed the deadline;
-- a todo that was cancelled after its deadline missed the deadline, so the
-  goal fell to the missed level at the deadline (law 249);
-- a todo that was cancelled at or before its deadline, or that had none, is no
-  action.
+| The writes of the todo | Its deadline |
+|---|---|
+| a `Decay`, revised to a `Decay` with another end, once or more | the end of the last one, also where an end had passed at the revision |
+| a `Decay`, revised to a term that is not a course | none |
+| any term, revised to a `Recur` | none: the todo recurs |
+| a `Decay`, where the todo has a checklist | the end of the `Decay` |
+| a `Ref` to another todo, whatever that todo has | none |
+| two concurrent specs, each with a deadline | each has its own, and the fulfillment is the least of the two |
 
-Each open todo that exists at `t` and is an action has a price. A todo whose
-effects register
-holds several candidates is in conflict, and its price is the least price
-over its candidates. The other actions read their first candidate while a
-candidate is priced. An action whose moves the tree does not name has the
-price 1 (law 198). A group, a todo that is not open, and an open todo of the
-moved set that has no effects have no price.
+An open todo that is no group and holds a goal down has a price. So does an
+open todo that is no group and that no todo with a price holds down, because
+doing it is the one way to raise it. Any other open todo is a goal, and the
+todos that hold it down have the prices. A todo that the tree does not name,
+and whose goals it does not name, has the price 1 (law 198). A group and a todo
+that is not open have no price.
+
+A todo of a conflict reads as §6 says: each cost reads its least cost, which is
+the greatest number, and concurrent specs give the least fulfillment.
 
 **What a todo does for its goals.** `Plan::moved_with` takes a set of todos
-and reads the store once. For each todo it gives one answer for each
-candidate of its effects, in the order of the register. The other actions read
-their first candidate. For an open todo, the answer of a candidate is the
-answer where the todo holds that candidate alone (law 266).
-For each goal that the candidate moves, it gives the level of the goal now,
-the level with the todo done, and the missed level of the candidate. Where the
-deadline of the candidate is ahead, it also gives the level of the goal just
-after the deadline where nothing more is done.
+and reads the store once. The answer for each todo is the answer of a reading
+for that todo alone (law 266). For each open goal that the todo holds down, it
+gives the level of the goal now, and its level with the todo done now. Where
+the todo has a course, it also gives the level of the goal where the course has
+run out and nothing else changes: the level once the deadline has passed, or
+where nobody cares for a todo that recurs.
 
-The level with the todo done is the level at the instant of the reading, where
-the todo was done at the last instant that still counts: the earlier of that
-instant and the deadline of the candidate. So for a todo past its deadline, it
-is the level that the goal would have if the todo was done in time. For a todo
-that recurs, the doing is a pass (law 267). A judgment of the goal that was
-made after the deadline ends the effect of the work before it (law 245). So it
-leaves a todo that is done once nothing to add. A pass of a todo that recurs is
-a state, so it can still change the level.
+**The writers.** A person says levels, and not costs. The module `work` of
+`prodrome-reading` turns what a person says into events. Each writer returns
+the events, and a program that prints what changed reads them. Below, `r` is
+the level of the goal now and `m` is what a todo leaves of the goal now.
+
+*A new reading of a goal* (`work::revise`). Somebody sees the goal at `r`. The
+writer writes a `GoalRead` of `r` over what each todo leaves now. Nothing else
+is needed while `r` is at most the product `Π m` over the open todos. Above
+that, the costs were too big, because `R` would pass 1. Then what each open
+todo leaves becomes `m^k`, with the one number `k` in `[0, 1]` for which the
+product is `r`, and `R` is 1 (law 288). The writer changes one fact for each
+such todo:
+
+- For a todo with no course, `m` is its cost, so the new cost is `c^k`.
+- For a todo with a deadline ahead that holds down this goal alone, the writer
+  raises the fulfillment in its `Flat` and keeps its cost. So the level after
+  the deadline stays as low as somebody said, in proportion to the level with
+  the todo done.
+- For any other todo with a course, the writer raises the cost to at most
+  `c^f`, because the fulfillment is a fact of its other goals too, or of its
+  rhythm.
+
+The fulfillment of a todo with a deadline is at most 0.98, which is the
+greatest `start` of a `Decay` (§7). For this reason, and for the reason of the
+last rule, a goal that somebody sees at 1 can read a little less than 1. The
+cost of a cancelled todo is in `R` and not in this product, so the writer does
+not change it.
+
+*A link* (`work::link`). A person says the level of the goal now, `n`, and its
+level with the todo done, `d`. The todo then leaves `n / d`. A level that the
+person does not say is the level that the goal has. With `f` the fulfillment of
+the todo now, the writer stores `c = (n/d − f) / (1 − f)`.
+
+- Where `d` is the level that the goal has without this todo, the lack is new.
+  The writer writes the cost alone, and the goal falls to `n`.
+- Where `d` is another level, the lack was known. The writer applies the rule of
+  a new reading to the level `d` over the other todos, and writes a reading of
+  `n`. So the level with the todo done is the number that was said, and the
+  costs of the other todos become smaller where they need to.
+- Where a person also says the level `l` once the deadline has passed, the cost
+  is `l / d`, and the fulfillment now is `(n/d − c) / (1 − c)`. The writer
+  writes the spec `Least(Flat(f), Decay(0.98, 0, D, L))`, so the goal falls
+  from `n` to `l` at the deadline `D`. Each other goal of the todo keeps its
+  level now, because its cost changes with `f`.
+- Where a todo with a deadline holds nothing down yet, and the person says no
+  level for after the deadline, `f` is 0. The goal then reads `n` now and also
+  after the deadline.
+- For a todo that recurs, a person says the level `l` where nobody cares for it,
+  in place of `n`, and the cost is `l / d`. The rhythm decides the level now.
+  The level with the todo done is the one just after a tending, so the goal
+  reads `d` there where the `Recur` reads 1 just after a tending.
+
+A level below 0.001 is refused, because `R` cannot be 0. A level now above the
+level with the todo done is refused, and so are a goal that is a group, a goal
+or a todo that is not open, and a level for after a deadline that no todo has.
+The writer also refuses a link that would take the place of a goal's function
+that moves with time.
+
+Two cases give a level a little above what was said. The fulfillment of a todo
+with a deadline is at most 0.98. So where a person says that nothing of the
+todo is felt now, the writer keeps the level now, and the goal with the todo
+done reads above `d` by less than one part in 49 (law 244).
+
+*A deadline* (`work::revise` on a todo that holds goals down). The writer takes
+the end and the lead from the term that a person gives, and no other number.
+The fulfillment today stays `f`, and the lead becomes shorter where the fall
+would read below `f` today. So the first deadline of a todo, a move of the
+deadline, and taking the deadline away change no level of any goal at that
+instant, and no level with the todo done (law 294). Where the deadline is taken
+away, each cost becomes what the todo leaves today. A deadline that has passed
+is refused. A `Recur` keeps the fulfillment of today until the first tending of
+its todo. After one, the rhythm decides the fulfillment, and the level of a
+goal can change.
+
+*A cancel* (`work::cancel`). One question decides what a cancel means. Where
+nobody will do the todo, the writer writes the `Cancelled` alone. `R` then
+holds what the todo leaves, so each goal keeps its level. Where there was no
+fault, the writer also writes the cost 1 for each goal, so each goal rises. A
+`Reopened` after the first kind restores each level exactly. The limit 1 of `R`
+makes one exception to the first rule: where a goal would read above 1 with
+every todo done but for that limit, a cancel where nobody will do the todo can
+raise the goal a little, and it never lowers it (law 290).
+
+A program that appends a bare `SpecRevised` uses no writer. On a goal, the
+event says the level of the goal with every cost gone. On a todo that holds a
+goal down, a bare `Decay` raises the fulfillment to 0.98 before its lead, so
+its goals rise. The parse cannot refuse these events, because it does not see
+the costs.
 
 **A set of stores.** The plan reads a UNIVERSE `U`, a finite set of stores.
 Two copies of one genesis are one member of `U`. A NODE is a pair `(g, k)` of
-a genesis and a key of that store. The key of a situation or of an action in
-the kernel is a node, where the legacy chain stands for the store that has no
+a genesis and a key of that store. The key of a situation or of a todo in the
+kernel is a node, where the legacy chain stands for the store that has no
 genesis.
 
 The READING of a node `n = (g, k)` in `U` at the instant `t` is:
@@ -3650,23 +3608,20 @@ mean. A loop across stores reads `∅`, as a loop in one store does.
 
 An OBJECTIVE `O` is any node that is a component of any member. The ROOT of a
 member `S`, `root(S)`, is the one component of `S` that no component of `S`
-names. The ACTIONS of `S`, `actions(S)`, are the todos of `S` that act, as
-the facts of a store above give them. The moves of an action name keys of its
-own store only. `actions(U)` is the union of `actions(S)` for each member `S`
-of `U`. The price of an action `a` under `O` is the quotient of this section,
-over the tree of `O`:
+names. The todos of `S` that have a price are those that the facts of a store
+give, above. The costs of a todo name keys of its own store only. The price of
+a todo `a` under `O` is the quotient of this section, over the tree of `O`:
 
 ```
-price_U(a, O) = value_U(O, ∅) / E_{U,O}(a)
+price_U(a, O) = value_U(O, ∅) / value_U(O, {a now})
 ```
 
-The default objective of an action is the root of its own store.
+The default objective of a todo is the root of its own store.
 
 The function `Plan::read_with` of `prodrome-reading` reads a universe. It
 takes the rows of each member, the set of stores of `view::stores_with`
-(§7.2) that reads the names of the stores, the moved todos
-(`Moves::of` gives the todos that the effects of each store move), the
-objective, and the instant of the reading. A member of a group that the set
+(§7.2) that reads the names of the stores, the objective, and the instant of
+the reading. A member of a group that the set
 does not hold reads `∅`, and `Plan::lacks` names its store and its entity, as
 `lacks` of §7.2 does. A todo of a member that no row of the set holds reads
 `∅`. A reader that finds no one root in a store gives no objective, and
@@ -3681,27 +3636,24 @@ is a function of time. `Objective::reading_series` gives it over `[from, to]`
 as the knots of §7: each knot holds the reading at its instant, and a second
 knot comes before each jump. The tree of one situation gives its level. A
 knot reads the history of each prodrome as it was believed at the instant,
-and the courses that the objective holds. Between two changes that the level
-counts, the course is a line where its term is exact, and each change maps
-it by a monotone piecewise linear function. So the level bends only where a
-change falls, where the course bends, and where the course reaches a bend of
-one of the maps: the level of an `AtLeast`, an `AtMost` or a missed deadline,
-and `1 − 1/k` of a factor `k > 1`, each taken back through the changes before
-it. The series is EXACT where each term that the reading
-reads is exact and no action that recurs closes a share of a situation.
-Otherwise the series holds the samples of a sampled term too, and it says so.
-A jump of a situation's level has a knot on each side in both cases (law
-256). `Plan::level_series_with` gives this series for a group, over the
+and the readings, the costs and the courses that the objective holds. Between
+two changes, the level of a goal is the product of a reading and of what each
+todo leaves. It is a line where at most one of them moves. So the level bends
+where a reading or a fulfillment bends, where a reading crosses the floor
+0.001, and where `R` reaches 1. The series is EXACT where each term that the
+reading reads is exact and where no two factors of one goal move at the same
+time, because the product of two lines is not a line. Otherwise the series
+holds samples too, and it says so. A jump of a situation's level has a knot on
+each side in both cases (law 256). `Plan::level_series_with` gives this series for a group, over the
 objective that `Plan::level` reads, with a set of todos that are done at the
 instant of the reading. With no todo in the set, the series is the level where
 nothing more is done. With todos in the set, it is the level where those todos
-are done now. Each uncertain move of those todos holds in the series. The
-series with no todo and the series with one todo say together what the todo
+are done now. The series with no todo and the series with one todo say together what the todo
 does (law 262).
 
-Laws 146 to 148, 151, 154, 157 to 159, 161 to 166, 169 to 173, 194 to
-198, 199, 202 to 206, 210 to 220, 244 to 250, 256, 257, 262, 266 to 268,
-277 and 278.
+Laws 147, 151, 154, 157 to 159, 161, 163 to 165, 171, 173, 194 to 199, 202 to
+206, 212, 215, 233, 244, 246 to 248, 253, 254, 256, 257, 262, 266, 268, 277,
+278 and 287 to 294.
 
 ## 8. Types an implementation must have
 
@@ -6161,27 +6113,21 @@ ready.
     one.
     `slot.rs::a_husk_and_its_sealed_slots_fold_to_the_same_state`.
 
-Laws 146 to 151, and 157, are the value of a plan and the price of a todo (§7.6),
+Laws 147 to 151, and 157, are the value of a plan and the price of a todo (§7.6),
 over generated courses, environments, plans and trees whose references name
 four todos. Law 147 holds where doing a todo never lowers a reading of the
 tree, so its trees hold no todo under the gate of a `Gate`, and its courses
 read a number at every instant.
 
-146. **A course does not return from missed.** For any course, environment
-    and instants `s ≤ t`, if the course answers `Missed(r)` at `s`, it
-    answers `Missed(r)` at `t`. A `Missable` course answers `Ongoing`
-    exactly at the instants up to and at its deadline.
-    `plan_laws.rs::law_146_a_course_does_not_return_from_missed`.
+146. **Retired.** A course has no state of its own for a deadline that
+    passed. Law 292 states what a late todo does.
 
 147. **Doing a todo never lowers the value.** For any plan, a todo that is
     done in the plan on any day has a value at least that of the plan
-    without it.
+    without it. The tree holds no situation under the gate of a `Gate`.
     `plan_laws.rs::law_147_doing_a_todo_never_lowers_the_value`.
 
-148. **Doing a todo after its deadline changes nothing.** For any tree, a
-    plan in which a `Missable` todo is done after its deadline has the value
-    of the plan without it.
-    `plan_laws.rs::law_148_doing_a_todo_after_its_deadline_changes_nothing`.
+148. **Retired.** A todo that is done after its deadline is done (law 292).
 
 149. **Retired.** Law 165 holds the bounds of a price, and it replaces this
     law.
@@ -6262,119 +6208,71 @@ writes that it has not posted.
     groups directly above each todo, as the plan of the fold.
     `plan_groups.rs::law_159_the_groups_of_the_terms_in_force_are_the_groups_of_the_plan`.
 
-Laws 161 to 166 are the reading of a tree over situations that actions move
-(§7.6), over generated courses, actions, bounds, likelihoods, worlds,
-environments, plans and trees whose references name four situations. Laws
-161, 165 and 172 hold where every move of the action is a gain, and where
-each course reads a number at every instant. Where a course reads `∅`, a
-mean leaves the situation out, and a gain gives it a number that the mean
-counts, which can lower the mean. Laws 161, 165 and 172 also hold where
-doing an action never lowers a reading of the tree, so their trees hold no
-situation under the gate of a `Gate`.
+Laws 161 to 165, 171, 199, 202 to 206, 212, 256, 278, 291 and 292 are the
+reading of a tree over goals that todos hold down (§7.6), over generated
+courses, costs, readings, environments, plans and trees whose references name
+four situations. Laws 161 and 165 hold where each course reads a number at every
+instant. Where a course reads `∅`, a mean leaves the situation out, and a plan
+that does the todo gives it a number that the mean counts, which can lower the
+mean.
 
 160. **Retired.** Law 173 states the price of each todo of a store by its
-    effects, and it replaces this law.
+    costs, and it replaces this law.
 
-161. **Doing a gain never lowers a level.** For any plan and any world, an
-    action whose moves all raise, with any likelihoods, that is added to the
-    plan on a day that is not after its deadline, or moved to such a day,
-    does not lower the level of any situation at any instant, and does not
-    lower the value of a tree with no situation under a `Gate`. This holds for
-    any judgments, writes of moves, completions and missed deadlines before
-    now, which are the same for both plans. The expected
-    value of the plan with the action done now is at least the value of the
-    plan without it.
-    `plan_laws.rs::law_161_doing_a_gain_never_lowers_a_level`.
+161. **Doing a todo never lowers a level.** For any plan, doing one more todo
+    on any day does not lower the level of any situation at any instant, and
+    it does not lower the value of a tree with no situation under the gate of
+    a `Gate`. Each rhythm begins at or before the instant of the plan: a
+    todo that is done before its rhythm begins brings its next fall nearer.
+    `plan_laws/goals.rs::law_161_doing_a_todo_never_lowers_a_level`.
 
-162. **Doing an action late changes nothing.** For any tree, plan and world,
-    and for any bound and likelihood, adding an action on a day after its
-    deadline changes no level and no value.
-    `plan_laws.rs::law_162_doing_an_action_late_changes_nothing`.
+162. **Retired.** A todo that is done after its deadline is done (law 292).
 
-163. **The order of the actions does not matter.** The level of a situation
-    at an instant, and the value, in a world, are functions of the set of
-    pairs of an action and a day. A plan that is built from the pairs in one
-    order reads as the plan that is built from them in another order, and so
-    does its expected value.
-    `plan_laws.rs::law_163_the_order_of_the_actions_does_not_matter`.
+163. **The order of the todos does not matter.** The level of a situation at
+    an instant, and the value, are functions of the set of pairs of a todo and
+    a day. A plan that is built from the pairs in one order reads as the plan
+    that is built from them in another order.
+    `plan_laws/goals.rs::law_163_the_order_of_the_todos_does_not_matter`.
 
-164. **An action that moves nothing has the price 1.** An action that moves no
-    situation that the tree names has the price 1, in any plan, for any likelihood. The price is 1 to
-    within the rounding of the sum of the worlds.
-    `plan_laws.rs::law_164_an_action_that_moves_nothing_has_the_price_1`.
+164. **A todo that costs nothing has the price 1.** A todo that no reference
+    of the tree names, and that holds down no goal that the tree names, has
+    the price 1 in any plan.
+    `plan_laws/goals.rs::law_164_a_todo_that_costs_nothing_has_the_price_1`.
 
-165. **A price lies between the value and 1.** Where every move of an action
-    raises, and doing an action never lowers the value, the price of an
-    action that the plan does not do is at least the value of the plan and at
-    most 1, for any likelihoods.
-    `plan_laws.rs::law_165_a_price_lies_between_the_value_and_1`.
+165. **A price lies between the value and 1.** The price of a todo that the
+    plan does not do is at least the value of the plan and at most 1. The tree
+    holds no situation under the gate of a `Gate`, and each rhythm begins at
+    or before the instant of the plan. Outside these two conditions, doing a
+    todo can lower a reading, and a price can be above 1.
+    `plan_laws/goals.rs::law_165_a_price_lies_between_the_value_and_1`.
 
-166. **A miss holds until a later gain.** An action with a deadline that is
-    not done by its deadline, or whose move fails in the world, holds each
-    situation that it moves at or below its missed level, or at `∅`, at every
-    instant after the deadline, until a gain that is done after the deadline raises
-    the situation. The deadline is after the judgment of the situation, and no
-    action that raises the situation recurs.
-    `plan_laws.rs::law_166_a_miss_holds_until_a_later_gain`.
+166. **Retired.** A deadline that passed is the end of a course, and not an
+    event that lowers a level. Law 244 states the level once it has passed.
 
-Laws 167 and 168 are the effects register of a todo (§4, §6).
+167. **Retired.** No schema names `EffectsRevised`. Law 287 states the prints
+    of `CostRevised` and `GoalRead`.
 
-167. **An `EffectsRevised` prints and parses back to itself.** For every
-    `Effects`, with both constructors, each bound, each likelihood in `(0,
-    1]`, and an empty tuple of moves, the canonical print of an
-    `EffectsRevised` parses to the same event. The parse refuses a level
-    outside `[0, 1]`, a share or a likelihood outside `(0, 1]`, a move without its
-    likelihood, a `missed` above the level of an `AtLeast` bound, and a
-    `moves` tuple that is unsorted or holds a situation twice. The file
-    `conformance/effects.py` holds the rows of the print.
-    `registers.rs::effects_revised_prints_and_parses_back` and
-    `registers.rs::the_effects_vectors_read_as_frozen`.
+168. **Retired.** A todo has no effects register. A cost of a pair reads its
+    least candidate (§6), which law 289 uses.
 
-168. **Concurrent revisions are both candidates.** A todo whose effects
-    register has two heads reads both effects as its candidates, and
-    `conflicts` of its row names the writes of the two heads. A revision
-    written over the heads replaces them. A todo that no `EffectsRevised`
-    wrote reads the one candidate `Open(moves=())`. The file
-    `conformance/effects.py` holds the rows of the fold.
-    `registers.rs::concurrent_effects_are_both_candidates` and
-    `registers.rs::the_effects_vectors_read_as_frozen`.
+169. **Retired.** No todo lowers a goal by being done, so no price is above
+    1 for that reason. Law 165 holds the bounds.
 
-Laws 169 to 172 are the price of an action by its effects (§7.6), over the
-same generated trees and actions as laws 161 to 166, and law 173 is the
-reading of a store by them.
+170. **Retired.** No todo lowers a goal by being done.
 
-169. **A price lies between the plan and the inverse of the mix.** For any
-    action, with gains and costs, any plan and any likelihoods, the price
-    is at least `value(P)` and at most `1 / E(x)`, where
-    `E(x) > 0`. The price is above 1 exactly where `E(x) < value(P)`: doing
-    the action now costs value.
-    `plan_laws.rs::a_price_lies_between_the_plan_and_the_inverse_of_the_mix`.
+171. **Doing moves only what the todo costs.** Adding a todo to a plan, on any
+    day, leaves unchanged the level of each goal of which the todo leaves
+    everything.
+    `plan_laws/goals.rs::law_171_doing_moves_only_what_the_todo_costs`.
 
-170. **A cost holds until a later gain.** An action that is done on day `k`
-    holds each situation that it lowers, in a world where the move holds, at
-    or below its done level at every instant from `now + k` on, until a gain
-    that is done after day `k` raises the situation. No action that raises the
-    situation recurs.
-    `plan_laws.rs::a_cost_holds_until_a_later_gain`.
+172. **Retired.** A cost has no likelihood.
 
-171. **Doing moves only what it moves.** Adding an action to a plan, on any
-    day, leaves unchanged, in every world, the level of each situation that
-    the action does not move.
-    `plan_laws.rs::doing_moves_only_what_it_moves`.
-
-172. **A likelihood never raises the price of a gain.** For an action that
-    the plan does not do, whose moves all raise, over a tree with no
-    situation under a `Gate`, raising the likelihood of one move never raises
-    the price. Where the moves share one likelihood `p`, `E(x)
-    = p · value(P with x done now) + (1 − p) · value(P)`.
-    `plan_laws.rs::a_likelihood_never_raises_the_price_of_a_gain`.
-
-173. **A store prices an action by its effects in force.** For any set of
-    moved todos, the price of each open todo that acts, under the empty plan,
-    is the price of the kernel over the tree of the root, the situations of
-    the store, and the actions that the effects in force of the todos give,
-    with their moves to the todos that are open (law 248). A group and a moved todo with no effects have no price.
-    `plan_groups.rs::under_stated_each_open_action_has_the_price_of_the_kernel`.
+173. **A store prices a todo by its costs.** For any set of costs, the price
+    under the empty plan of each open todo that holds a goal down is the price
+    of the kernel over the tree of the root, the situations of the store, and
+    the costs of the store. A group has no price, and a goal that an open todo
+    holds down has none.
+    `plan_groups.rs::law_173_each_open_action_has_the_price_of_the_kernel`.
 
 Laws 190 to 193 are the entries of a todo (§4, §6).
 
@@ -6406,26 +6304,24 @@ Laws 190 to 193 are the entries of a todo (§4, §6).
 
 193. **An entry reaches exactly the todos below it.** The context of a todo
     holds an entry in force of an ancestor exactly where the ancestor is
-    above the todo through the groups that name it and the situations that
-    its effects move, at the length of the shortest way up. The list is
-    nearest first and in id order at one distance, and a retired entry
-    reaches no todo.
+    above the todo through the groups that name it and the goals that it
+    holds down, at the length of the shortest way up. A cost that somebody
+    took away is no way up. The list is nearest first and in id order at one
+    distance, and a retired entry reaches no todo.
     `entries.rs::an_entry_reaches_exactly_the_todos_below_it`.
 
 Laws 194 to 198 are the plan over a set of stores (§7.6).
 
 194. **One store is an instance.** For a universe of one store `S` and any
     group `O` of `S`, the reading of each group of `S` and the price of each
-    action of `S` under `O` are the reading and the price of the kernel over
+    todo of `S` under `O` are the reading and the price of the kernel over
     the tree of `O`, with the todos named by their keys alone, as the plan of
-    one store named them. The actions hold their moves to the open todos. The
-    values are equal to the last bit. Where `S` has a
-    root, `O` can be the root.
+    `S` alone reads them. The equality is bit for bit.
     `plan_groups.rs::law_194_one_store_is_an_instance`.
 
 195. **A referrer changes nothing.** Adding a store `R` that no store of the
     universe names leaves unchanged the reading of each node, the root of each
-    store, and the price of each action of the universe under each objective
+    store, and the price of each todo of the universe under each objective
     of the universe.
     `plan_groups.rs::law_195_a_referrer_changes_nothing`.
 
@@ -6433,7 +6329,7 @@ Laws 194 to 198 are the plan over a set of stores (§7.6).
     member `RefIn(h, k)`, where `k` is a group of `h` whose members are
     situations. Replacing that member with the term of `k`, in which each
     unqualified reference is qualified by `h`, leaves the value of `O` and the
-    price of each action unchanged.
+    price of each todo unchanged.
     `plan_groups.rs::law_196_a_qualified_member_is_its_term_qualified`.
 
 197. **The absent store is the identity.** If the store `h` is not a member of
@@ -6443,20 +6339,20 @@ Laws 194 to 198 are the plan over a set of stores (§7.6).
     the tree of `O` reaches a member that names `h`, and name it nowhere else.
     `plan_groups.rs::law_197_the_absent_store_is_the_identity`.
 
-198. **An action outside the objective has the price 1.** If the tree of `O`
-    names no situation that an action `a` moves, then `price_U(a, O) = 1`.
+198. **A todo outside the objective has the price 1.** If the tree of `O`
+    names neither the todo `a` nor a goal that `a` holds down, then
+    `price_U(a, O) = 1`.
     `plan_groups.rs::law_198_an_action_outside_the_objective_has_the_price_1`.
 
 199. **The prices of a batch are the prices of the definition.** For any
-    tree, any actions with gains, costs, deadlines and likelihoods, any plan
-    `P` and any sets `X_1 … X_m` of actions, the batched price of `X_i` is,
-    bit for bit, `value(P)` divided by `E(X_i)`, with the price 1 where
-    either is not counted or `E(X_i)` is 0 (§7.6). A key that names no action
-    is allowed in a set. The batch reads each value and each level once, and
-    it multiplies the factors in the order that the definition uses. So no
-    bound other than equality is needed. The sign of a zero level is the one
-    case that `Least` leaves open, and no price shows it.
-    `plan_laws.rs::law_199_the_prices_of_a_batch_are_the_prices_of_the_definition`.
+    tree, any goals, costs and courses, any plan `P` and any sets `X_1 … X_m`
+    of todos, the batched price of `X_i` is, bit for bit, the value of `P`
+    divided by the value of `P` with each todo of `X_i` done now, with the
+    price 1 where either is not counted or the divisor is 0 (§7.6). A key that
+    names no todo is allowed in a set. The batch reads each value and each
+    level once, and it multiplies the numbers in the order that the definition
+    uses. So no bound other than equality is needed.
+    `plan_laws/goals.rs::law_199_the_prices_of_a_batch_are_the_prices_of_the_definition`.
 
 Law 200 is §7's next change with a horizon, over generated terms on and off
 the exact fragment, links, environments, instants, observations and horizons
@@ -6491,41 +6387,38 @@ refused, with words.
     objects resting on the other.
     `wasm/exports/src/refused.rs::a_replica_reads_what_it_holds_less_what_the_remote_refused`.
 
-Laws 202 to 206 are the gaps of a plan (§7.6), over generated trees,
-situations, actions with gains, costs, deadlines and likelihoods, plans and
-steps.
+Laws 202 to 206 are the gaps of a plan (§7.6), over the same generated trees as
+law 161, and over steps.
 
 202. **A situation outside the tree has the pull 1.** If the tree names no
     reference to the situation `s`, the pull of `s` is 1, for every plan and
     every step.
-    `plan_laws.rs::law_202_a_situation_outside_the_tree_has_the_pull_1`.
+    `plan_laws/goals.rs::law_202_a_situation_outside_the_tree_has_the_pull_1`.
 
 203. **A pull lies between 1 and the inverse of the value.** For every tree,
     the pull of each situation is at most `1 / value(P)`. Over a tree with no
     situation under the gate of a `Gate`, a rise never lowers the value, and
     the pull is at least 1.
-    `plan_laws.rs::law_203_a_pull_lies_between_1_and_the_inverse_of_the_value`.
+    `plan_laws/goals.rs::law_203_a_pull_lies_between_1_and_the_inverse_of_the_value`.
 
 204. **Under "all of", a higher level has no higher pull.** Over a tree that
     is a `Mean` of the situations with a negative exponent, and with the
     levels of the other situations fixed, the pull of a situation does not
     rise as its level rises. The strict mean gives the most to its lowest
     member.
-    `plan_laws.rs::law_204_under_all_of_a_higher_level_has_no_higher_pull`.
+    `plan_laws/goals.rs::law_204_under_all_of_a_higher_level_has_no_higher_pull`.
 
-205. **A cover is a share that a likelihood never lowers.** Each cover lies
-    in `[0, 1]`. The cover of a situation that no action raises, of the
-    actions that can be done now, is 0. Raising the likelihood of one move
-    never lowers a cover.
-    `plan_laws.rs::law_205_a_cover_is_a_share_that_a_likelihood_never_lowers`.
+205. **A cover is a share of the step.** Each cover lies in `[0, 1]`. The
+    cover of a goal of which every open todo leaves everything is 0.
+    `plan_laws/goals.rs::law_205_a_cover_is_a_share_of_the_step`.
 
 206. **The pulls of a batch are the pulls of the definition.** For any tree,
-    any actions with gains, costs, deadlines and likelihoods, any plan `P`
-    and any step, the pull of each situation is, bit for bit, the value of
-    `P` with the rise divided by `value(P)`, with the pull 1 where the two
-    are equal or either is not counted. With law 199, the value that each
-    pull divides by is the dividend of each price of the batch.
-    `plan_laws.rs::law_206_the_pulls_of_a_batch_are_the_pulls_of_the_definition`.
+    any goals, costs and courses, any plan `P` and any step, the pull of each
+    situation is, bit for bit, the value of `P` with the rise divided by the
+    value of `P`, with the pull 1 where the two are equal or either is not
+    counted. With law 199, the value that each pull divides by is the dividend
+    of each price of the batch.
+    `plan_laws/goals.rs::law_206_the_pulls_of_a_batch_are_the_pulls_of_the_definition`.
 
 Law 207 is the price in the command line's JSON.
 
@@ -6540,17 +6433,17 @@ Law 207 is the price in the command line's JSON.
     adds no key `price` to a row. The number of the column is then the
     `level` of the row, and its `value` where it has no `level`.
     `verbs.rs::json_rows_carry_the_price_that_the_list_prints`,
-    `verbs.rs::a_goal_shows_the_level_that_finished_work_gives`.
+    `verbs.rs::a_goal_shows_the_level_that_its_todos_leave`.
 
-Law 208 is the effects in the command line's `show`.
+Law 208 is the costs in the command line's `show`.
 
-208. **`show` names the effects in force as the literals that `effects`
-    takes.** The line `effects` of `show` and the key `effects` of `show
-    --json` give each candidate of the effects register, in the print of §4.
-    A todo that no `EffectsRevised` wrote has no line, and the key holds the
-    one literal `Open(moves=())`. Given as the argument of `effects`, a
-    literal that `show` prints writes the same effects.
-    `verbs.rs::show_names_the_effects_in_force_as_the_literals_that_effects_takes`.
+208. **`show` names what holds a goal down.** The line `holds down` of `show`
+    names each open goal that the todo holds down, with its level now, its
+    level with the todo done, and, where the todo has a course, its level once
+    the deadline has passed. The key `holds_down` of `show --json` holds the
+    same levels. On a goal, the line `held down` names each todo that holds it
+    down and by how much, and the part that no todo explains.
+    `verbs.rs::show_names_what_a_todo_holds_down`.
 
 Law 209 is a write of a replica in a page (§3, "A replica"), over generated
 histories of notes, read at a schema whose reader keeps no part of one
@@ -6568,64 +6461,44 @@ field of each note.
     `wasm/exports/src/lossy.rs::a_replica_appends_over_the_prints_it_admitted`,
     `wasm/exports/src/lossy.rs::a_write_rests_on_the_name_that_the_replica_admitted`.
 
-Laws 210 to 220 are the link reading of a gain (§7.6), over generated
-shares, links and situations. The level `B` at the judgment, the
-fulfillment `φ` at the judgment and the fulfillment `f` are generated in
-`[0, 1]`, and the share `c` in `(0, 1]`. A situation has up to five links. A
-tolerance of `1e-9` bounds the rounding of each equality.
+Laws 210 to 220 are about the level of a goal (§7.6).
 
-210. **A link at its anchor reads the judged level.** The level at `f = φ`
-    is `B`.
-    `plan_laws.rs::link_reading::law_210_a_link_at_its_anchor_reads_the_judged_level`.
+210. **Retired.** A link has no anchor. Law 244 states the level at the
+    write of a link.
 
-211. **The share of a level takes the situation to the level.** For `D > L`
-    and `φ < 1`, the share that the writer computes lies in `(0, 1]`, and the
-    link reads `D` at `f = 1`.
-    `plan_laws.rs::link_reading::law_211_the_share_of_a_level_takes_the_situation_to_the_level`.
+211. **Retired.** A link stores no share. Law 244 states the level with the
+    todo done.
 
-212. **A link does not fall.** The level does not fall as `f` rises. Where it
-    is above 0, it is a line in `f`.
-    `plan_laws.rs::link_reading::law_212_a_link_does_not_fall`.
+212. **A level is a line in each fulfillment.** The level of a goal is a line
+    in the fulfillment of each todo that holds it down, and it does not fall
+    as the fulfillment rises.
+    `plan_laws/goals.rs::law_212_a_level_is_a_line_in_each_fulfillment`.
 
-213. **A link reads a level.** For any `B`, `c`, `φ` and `f`, the level
-    lies in `[0, 1]`.
-    `plan_laws.rs::link_reading::law_213_a_link_reads_a_level`.
+213. **Retired.** A level is a product of numbers in `[0, 1]`, so it is one.
 
-214. **A judgment that counts the action as done leaves no gain.** Where
-    `φ = 1`, the link never takes the situation above `B`, and no share takes
-    it to a higher level.
-    `plan_laws.rs::link_reading::law_214_a_judgment_that_counts_the_action_as_done_leaves_no_gain`.
+214. **Retired.** A reading holds what each todo left, and no fulfillment at
+    its instant.
 
-215. **The level at the judgment is the judged level.** At the instant of
-    the anchor, the level of the situation is `B`, whatever the links and
-    the plan.
-    `plan_laws.rs::link_reading::law_215_the_level_at_the_judgment_is_the_judged_level`.
+215. **A goal reads what somebody saw.** Just after a person says that a goal
+    that a todo costs is at `r`, with the writer of §7.6, the goal reads
+    `max(0.001, r)`. Where a todo of the goal recurs or has a deadline, the
+    goal reads that or less, because the fulfillment of today limits how small
+    its cost can be made. A goal that no todo costs reads `r`.
+    `goal_work.rs::law_215_a_goal_reads_what_somebody_saw`,
+    `goal_work.rs::law_215_a_goal_with_a_date_reads_at_most_what_somebody_saw`.
 
-216. **A new link leaves the present level, and a rise never lowers it.**
-    Adding a link of an action that is done once, and that the plan does not
-    do, leaves the level now as it was. Raising the fulfillment of any one link never lowers the
-    level.
-    `plan_laws.rs::link_reading::law_216_a_new_link_leaves_the_present_level`,
-    `plan_laws.rs::link_reading::law_216_raising_a_fulfillment_never_lowers_the_level`.
+216. **Retired.** Law 244 states the level after a link, and law 212 states
+    that a level does not fall as a fulfillment rises.
 
-217. **The order of the links does not matter.** The level is the same for
-    each order of the actions of a situation.
-    `plan_laws.rs::link_reading::law_217_the_order_of_the_links_does_not_matter`.
+217. **Retired.** The level is a product, so it has no order. Law 246 states
+    it for the writes.
 
-218. **Several links read a level.** For any links, plan and instant, the
-    level of the situation lies in `[0, 1]`.
-    `plan_laws.rs::link_reading::law_218_the_level_with_several_links_is_a_level`.
+218. **Retired.** A level is a product of numbers in `[0, 1]`, so it is one.
 
-219. **No link gives no effect.** Where no action gains the situation, the
-    level is the least of the course and the done levels of the costs that
-    are done.
-    `plan_laws.rs::link_reading::law_219_no_link_gives_no_effect`.
+219. **Retired.** A goal that no todo holds down reads `R`, by definition.
 
-220. **A gain that is done once reads the judged level, then its level.**
-    For one link whose fulfillment is 0 before the plan does the action and
-    1 after, the level is `B` before the day of the action, and
-    `1 − (1 − B)(1 − c)` from that day on.
-    `plan_laws.rs::link_reading::law_220_a_gain_done_once_reads_the_judged_level_and_then_its_level`.
+220. **Retired.** Law 244 states the two levels, and law 292 the day from
+    which the second one holds.
 
 221. **The empty plan writes nothing.** A rewrite with a plan that names no
     object writes no file, renames no object, and leaves the store verified.
@@ -6681,12 +6554,12 @@ horizons, and instants before, at and after each knot and anchor.
     `observe.rs::a_term_cut_from_now_reads_as_the_term_from_now`.
 
 Laws 230 to 233 and law 239 are the own fulfillment of a todo and the reading of
-a group. A todo's *course* reads how bad it is that the todo stays open: the
-percent p for a plain todo, `translate` of a `Decay` for a todo with a deadline,
-and 1 for a done todo. A *part* is a reference to a todo in a group, with an
+a group. The *value* of an open todo that is no goal is its own function: the
+percent p for a plain todo, and a `Decay` for a todo with a deadline. The value
+of a done todo is 1. A *part* is a reference to a todo in a group, with an
 offset d, and it reads `m = d + (1 - d) x` where x is the value of the todo. The
-price of a todo is the value of the plan with the todo's course set to done,
-divided by the value as it is. A todo moves only itself, with likelihood 1.
+price of a todo is the value of the plan, divided by its value with the todo
+done.
 
 230. **Two parts of one group with the same offset rank by their own
     fulfillment.** The todo with the lower percent has the lower price.
@@ -6703,24 +6576,25 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     instant.
     `own_fulfillment.rs::law_232_a_deadline_todo_gains_more_as_the_deadline_nears`.
 
-233. **A done todo reads 1, and a missed todo reads p in every plan.** So the
-    gain of a missed todo is 0 and its price is 1.
-    `own_fulfillment.rs::law_233_a_done_todo_reads_one_and_a_missed_todo_reads_its_percent`.
+233. **A done todo reads 1, also after its deadline.** A todo that is done
+    reads 1 at every instant and in every plan. A plan that does a todo on a
+    day after its deadline reads it at 1 from that day.
+    `own_fulfillment.rs::law_233_a_done_todo_reads_one_also_after_its_deadline`.
 
 234. **Retired.** The law was about a goal whose function holds a judged level and its links.
     A group holds parts only (§7.6).
 
-235. **Retired.** The law was about the verb `migrate-links`. Law 252 states the move
-    of a store.
+235. **Retired.** The law was about the verb `migrate-links`. Law 293 states the
+    move of a store.
 
-236. **Retired.** The law was about a writer that turned effects into links. Law 251
+236. **Retired.** The law was about a writer that turned effects into links. Law 244
     states what the writer of a link writes.
 
 237. **Retired.** The law was about a goal whose function holds a judged level and its links.
-    The level of a goal lies in [0, 1] for any number of links (law 218).
+    The level of a goal is a product of numbers in [0, 1].
 
 238. **Retired.** The law was about a goal whose function holds a judged level and its links.
-    A goal reads its judged level at its judgment (law 215).
+    A goal reads what somebody saw at the instant of the reading (law 215).
 
 239. **The lower mapped value has the higher gain.** Of two todos in one group
     with the same percent and the same course shape, the todo with the lower
@@ -6728,10 +6602,10 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     `own_fulfillment.rs::law_239_the_lower_mapped_value_has_the_higher_gain`.
 
 240. **Retired.** The law was about a goal whose function holds a judged level and its links.
-    A new link leaves the present level as it was (law 216).
+    Law 244 states the level after a link.
 
-241. **Retired.** The law was about the offsets that `migrate-links` wrote. Law 252
-    states the level that each of these offsets gives.
+241. **Retired.** The law was about the offsets that `migrate-links` wrote. Law 293
+    states the level that each goal keeps.
 
 242. **An answer at fixed heads is the function at those heads.** The tips
     of the objects below some heads are those heads, and the objects below
@@ -6749,110 +6623,67 @@ divided by the value as it is. A todo moves only itself, with likelihood 1.
     newest answers.
     `answers.rs::law_243_the_newest_answers_do_not_depend_on_arrival`.
 
-Laws 244 to 250, 253, 254 and 266 are the goals of a store and the work on them (§7.6), over
-goals with several linked todos, judgments, completions, cancellations and
-deadlines. The mean of a group reads each member at 0.001 or above, and the
-laws compare the levels up to that bound and up to `1e-9`.
+Laws 244 to 248, 253, 254, 262 and 266 are the goals of a store and the todos
+that hold them down (§7.6), over the stories of laws 287 to 294. The mean of a
+group reads each member at 0.001 or above, and the laws compare the levels up
+to `1e-9`.
 
 244. **A goal reads what its link says.** Let a person say, with the writer of
-    a link, that the goal reads `D` with the todo done. The goal then reads `D`
-    where the todo is done at that instant. This holds for every history before
-    the link: done and missed work, costs and judgments, and also for a todo
-    that recurs. While a todo that is done once is open, its link changes no
-    level. The writer refuses a level that is not above the present one.
-    `goal_work.rs::law_244_a_goal_reads_what_its_link_says`,
-    `plan_laws.rs::link_reading::law_244_a_share_takes_the_situation_to_the_level_that_was_said`,
-    `goal_work.rs::a_link_says_a_level_against_the_level_at_its_write`.
+    a link, the level of a goal now and its level with the todo done. The goal
+    then reads the first level, and the second with the todo done. A level that
+    the person does not say is the one that the goal has. Where the person also
+    says a level for after the deadline of the todo, the goal reads it once the
+    deadline has passed, and the todo keeps its deadline. This holds for every
+    history before the link. There are two limits. A todo with a deadline is at
+    most 0.98 fulfilled, so where nothing of it is felt now, the goal reads a
+    little more with the todo done than the person says: at most one part in 49.
+    Where the course of another todo limits how small the cost of that todo can
+    be made, the levels are less than what the person says by one factor.
+    `goal_work.rs::law_244_a_goal_reads_what_its_link_says`.
 
-245. **A judgment ends the work before it.** After a judgment, the goal reads
-    the judged level, whatever was completed, cancelled or missed before it,
-    and also where the judged level is the level of the judgment before.
-    `goal_work.rs::law_245_a_judgment_ends_the_work_before_it`,
-    `goal_work.rs::a_judgment_at_the_same_level_is_a_judgment`.
+245. **Retired.** A reading holds what each todo left then, so no instant ends
+    the work before it. Law 215 states the level after a reading.
 
-246. **Writes of different todos commute.** The level of a goal does not
-    depend on the order in which one store receives the writes of different
-    todos, and replicas that write them apart and then join read that level.
-    So a judgment and a link commute, and no order of links or completions
-    matters.
-    `goal_work.rs::law_246_writes_of_different_todos_commute`.
+246. **Writes of different registers commute.** The level of a goal depends on
+    the registers alone. So it does not depend on the order in which one store
+    receives writes of different registers, and replicas that write them apart
+    and then join read that level. A reading of a goal and a cost of it are two
+    registers, and so are the costs of two todos.
+    `goal_work.rs::law_246_writes_of_different_registers_commute`.
 
 247. **Equal work on the lower goal gains at least as much.** Of two goals
-    under one mean, each with work that raises it by the same amount, the
-    work on the lower goal has a price that is not higher.
-    `goal_work.rs::law_247_equal_work_on_the_lower_goal_gains_at_least_as_much`,
+    under one mean, each with a todo that raises it by the same amount, the
+    todo of the lower goal has a price that is not higher.
     `goal_work.rs::the_work_on_a_goal_far_from_done_comes_first`.
 
-248. **A settled goal reads 1, and no action moves it.** A goal that is
-    completed or cancelled reads 1, whatever work was finished or missed, or
-    lowered it, before or after its settlement. The levels and the prices of
-    a store are those of the store whose todos do not name the settled goal.
-    A todo that moves settled goals only has the price 1.
+248. **A settled goal reads 1, and no todo moves it.** A goal that is
+    completed or cancelled reads 1, whatever todos hold it down. A todo that
+    holds down settled goals only has the price 1, where the tree does not
+    name the todo.
     `goal_work.rs::law_248_a_settled_goal_reads_1_and_no_action_moves_it`.
 
-249. **A missed deadline takes the goal to the missed level.** Right after a
-    deadline that passed undone, the goal reads the lesser of its level before
-    the deadline and the missed level, and `∅` where that level is `∅`, for
-    every history before it. This holds
-    also where the todo is closed afterwards. A todo that is cancelled by its
-    deadline changes nothing. The law is stated over todos that are done once:
-    the factor of a todo that recurs applies after the miss, so where its
-    fulfillment rose since the judgment, the goal can read above the missed
-    level.
-    `goal_work.rs::law_249_a_missed_deadline_takes_the_goal_to_the_missed_level`.
+249. **Retired.** A deadline that passed is the end of a course, and not an
+    event. Law 244 states the level once it has passed.
 
-250. **Work after a miss gains.** Let a goal fall to the missed level `M`. A
-    todo whose link holds the share `c` and that is done after the miss takes
-    the goal to `1 − (1 − M)(1 − c)`, on whatever day the link was written.
-    `goal_work.rs::law_250_work_after_a_miss_gains`,
-    `goal_work.rs::a_goal_is_repaired_from_its_missed_level`.
+250. **Retired.** The costs of a goal multiply, in no order, so work after a
+    deadline has no rule of its own. Law 292 states it for the late todo.
 
-Laws 251 and 252 are the two writers of the work of a todo (§7.6), over generated
-scripts of writes: the verb `link`, and the function `migrate::migrate`, whose
-events the verb `migrate-work` appends.
+251. **Retired.** Law 244 states what the writer of a link writes.
 
-251. **A link writes the effects of its todo.** After any writes of `link`, the
-    effects of each todo hold the last link to each goal and the deadline of the
-    todo. Each link holds the share that takes the goal from its level at the
-    write to the level that was said. The function of each goal and the instant
-    of its judgment stay as they are.
-    `work.rs::law_251_a_link_writes_the_effects_of_its_todo`.
+252. **Retired.** The function `migrate::migrate` and the verb `migrate-work`
+    are gone. Law 293 states the move of a store.
 
-252. **`migrate` keeps each link and each level.** Take a store whose goals
-    are in the form of `migrate-links`: the mean of a judged level J and of one
-    mean of the links, each link under an offset d. Append the events that
-    `migrate::migrate` gives for it, in their order. The effects of each todo
-    then hold one link for each link of the latest group of each goal
-    with d < 1, with the share `1 − d`. For d = 0 the share is the one of the
-    level that the owner of the store gives, and the function refuses a link with
-    no level. A link with d = 1 closes nothing, so the effects hold it only where
-    the owner gives it a level, with the share of that level. The missed level
-    of a link and its deadline are those of the todo. The function of each goal
-    is its own reading, at the level that the work finished since the judgment
-    gives. A second call gives no event. The function reads no field of a payload
-    but the function of the todo. `prodrome migrate-work` gives the rows that a
-    host gets when it appends the events itself.
-    `migrate_work.rs::law_252_migrate_keeps_each_link_and_each_level`,
-    `work.rs::law_252_migrate_work_appends_the_events_of_migrate`.
+253. **A cost of one pair changes no other goal.** A link that says no level
+    for after a deadline changes the level of each other goal at no instant,
+    also with the todo done.
+    `goal_work.rs::law_253_a_cost_of_one_pair_changes_no_other_goal`.
 
-253. **A write of the effects of a todo is local.** The effects of a todo
-    written again as they are, and a link of the todo to a second goal, change
-    the level of no other goal, on every day of a plan and for every history.
-    They change no price where the second goal is not in the tree. A new
-    deadline of the todo changes no level until the earlier of the two
-    deadlines.
-    `goal_work.rs::law_253_a_write_of_the_effects_of_a_todo_is_local`.
-
-254. **A judgment at the present level changes nothing.** A judgment of a goal
-    at the level that the goal has at that instant changes no level and no price
-    from then on, whatever was done or missed before it, and whatever is done or
-    missed after it. The law is stated over goals whose own reading is flat and
-    over todos that are done once, for a judgment that is at the instant of no
-    deadline. No link that is written after the judgment is of a todo that was
-    done, or whose deadline passed, before the judgment: the judgment did not
-    count such a link.
-    `goal_work.rs::law_254_a_judgment_at_the_present_level_changes_nothing`,
-    `goal_work.rs::a_link_keeps_its_gain_when_something_else_is_written`.
+254. **A reading at the present level changes nothing.** A reading of a goal
+    at the level that the goal has at that instant changes no level and no
+    price, then or later, whatever was done, cancelled or missed before it. The
+    law is stated for a goal whose reading is flat and whose level is at least
+    0.001.
+    `goal_work.rs::law_254_a_reading_at_the_present_level_changes_nothing`.
 
 255. **A copy of a replica in a page is the replica it was.** Take any
     interleaving of copies of replicas and writes to them. Each holder reads
@@ -6869,7 +6700,7 @@ events the verb `migrate-work` appends.
     apart is the reading too, and no line joins a number and `∅`. A jump of a
     situation that the tree reads at the instant of the reading has a knot on
     each side, also where the series is sampled.
-    `plan_laws.rs::law_256_the_knots_of_a_reading_are_the_reading`.
+    `plan_laws/goals.rs::law_256_the_knots_of_a_reading_are_the_reading`.
 
 257. **An account ends at the level.** For each todo and each group of a set,
     the level of its account (§7.6) is the level that the plan of the set
@@ -6917,9 +6748,9 @@ change to the wanted order.
 262. **The lines of a level give the price.** Take the series of a goal with no
     todo done, and the series with one todo done now (§7.6). At the instant of
     the reading they hold the levels `now` and `done` that `Plan::moved_with`
-    gives for the goal. Take a root, and a todo whose effects have one candidate
-    and only certain moves. The price of the todo is then the mean of the first
-    series over the days of the plan, divided by the mean of the second.
+    gives for the goal. For the root, the mean of the first series over the
+    days of the plan, divided by the mean of the second, is the price of the
+    todo.
     `goal_work.rs::law_262_the_lines_of_a_level_give_the_price`.
 
 263. **A stranger's texts are a set.** Take any list of texts, and a replica
@@ -6954,26 +6785,18 @@ change to the wanted order.
     `wasm/exports/src/exchange.rs::law_265_two_sides_that_write_snapshots_still_end`.
 
 266. **Todos read at once are the todos read alone.** Read what the todos of
-    a set do for their goals in one call (§7.6). For each candidate of the
-    effects of an open todo, the answer is the answer of a reading where the
-    todo holds that candidate alone. The level just after a deadline is the
-    level that the series of the goal with no todo done has at that instant
-    (law 256).
+    a set do for their goals in one call (§7.6). The answer for each todo is
+    the answer of a call for that todo alone.
     `goal_work.rs::law_266_todos_read_at_once_are_the_todos_read_alone`.
-267. **A missed todo reads as done at its deadline.** For an open todo past its
-    deadline, the level with the todo done (§7.6) is the level of the goal in
-    the store that also holds the doing at the deadline: a completion, or a
-    pass where the todo recurs. After a judgment of the goal that was made
-    after the deadline, the level with a todo that is done once done is the
-    level now.
-    `goal_work.rs::law_267_a_missed_todo_reads_as_done_at_its_deadline`.
+
+267. **Retired.** A todo that is done after its deadline is done (law 292), so
+    the level with a late todo done is the level with the todo done.
 
 268. **A plan reads the link of a todo at every instant.** Take an open todo
-    that links or is on a loop at the instant of the plan. At each instant, its
-    course (§7.6) reads what the standing of the todo reads there (§7.2): the
-    value of the term, and `∅` on a loop or where the todo does not link. A
-    course with a deadline reads, from the deadline on, what the spec in
-    force reads there.
+    that is no goal. At each instant of a plan, its level is the reading of the
+    standing of the todo there (§7.2): the value of the term, and `∅` on a loop
+    or where the todo does not link. The todo has a price where it links or is
+    on a loop at the instant of the plan, and none where it does not link there.
     `course_laws.rs::law_268_a_plan_reads_the_link_of_a_todo_at_every_instant`,
     `link_laws.rs::law_268_the_whole_link_reads_the_standing_at_every_instant`.
 
@@ -7043,23 +6866,21 @@ change to the wanted order.
     answers and can keep any number of them, none included.
     `signatures.rs::law_276_a_proof_that_grows_is_the_proof_of_the_whole`.
 
-277. **A plan reads the deadline of the spec in force.** Take a store, and a
-    todo that is revised to `d0` and then to `d`. At each instant from the
-    second revision on, the course of the todo and its own deadline are those
-    of the store where the todo was revised to `d` alone. The two stores hold
-    different functions of the todo before the second revision, so the law
-    takes stores in which no term reads the todo at such an instant, and in
-    which the same todos link (§7.2). Where `d` is a `Decay` that ended before
-    the plan, and the todo has no sub-todos, the todo is missed and reads the
-    end level of `d`. If its effects move no todo, its price is 1.
-    `course_laws.rs::law_277_a_plan_reads_the_deadline_of_the_spec_in_force`.
+277. **A plan reads the spec in force of a todo.** Take a todo that is revised
+    to `before` and then to `after`. At each instant from the plan on, its
+    levels, its price, and the levels of a goal that it holds down are those of
+    the store where the todo was revised to `after` alone. Where `after` is a
+    `Decay`, as much of the todo is fulfilled as the decay reads, also after
+    its end. The two stores hold different functions of the todo before the
+    second revision, so the law takes stores in which no term reads the todo at
+    such an instant, and in which the same todos link (§7.2).
+    `course_laws.rs::law_277_a_plan_reads_the_spec_in_force_of_a_todo`.
 
-278. **No miss raises the reading of a goal.** Take a store and a goal. Move
-    the deadline of an action that is not done, and that has passed, to after
-    the instant that is read. The goal then reads at least what it read, and
-    it reads `∅` exactly where it read `∅`. The tree holds no situation under
-    the gate of a `Gate`.
-    `plan_laws.rs::law_278_no_miss_raises_the_reading_of_a_goal`.
+278. **A later deadline lowers no reading.** Take a todo that falls towards a
+    deadline. Moving the deadline to a later instant lowers the level of no goal
+    at any instant, and it does not lower the value of a tree with no situation
+    under the gate of a `Gate`.
+    `plan_laws/goals.rs::law_278_a_later_deadline_lowers_no_reading`.
 
 279. **One that begins gets what is owed.** Take two holders as in law 269
     that can lose their stores. Let letters be lost, repeated and late, and let
@@ -7143,6 +6964,73 @@ change to the wanted order.
     The unsigned print reads back from its three texts, and those of a print
     that says no object and no report are refused.
     `exchange.rs::law_286_an_unsigned_print_that_a_key_completes_is_the_signed_print`.
+
+Laws 287 to 294 are the goals of a store and what holds them down (§7.6),
+over stories of generated acts: readings, links, deadlines, completions,
+cancels and reopenings of todos that hold down one or several goals, one in
+eight of them a todo that recurs. Laws 288, 289, 290 and 294 run at 20,000
+cases before a change to the writers.
+
+287. **A cost is 1 or lowers the goal.** The print of each `CostRevised` and of
+    each `GoalRead` parses to the same event. The parse refuses a `left` and
+    a number of `over` outside `(0, 1]`, an empty `over`, an `over` that is not
+    sorted or that holds a todo twice, and a cost of a todo for itself. The
+    file `conformance/costs.py` holds the rows of the prints and of the fold.
+    `registers.rs::law_287_a_cost_and_a_reading_print_and_parse_back`,
+    `registers.rs::the_costs_vectors_read_as_frozen`.
+
+288. **Costs that are too big are made smaller together.** After any reading
+    with the writer of §7.6, the level of the goal with every open todo done
+    is at most 1, and each open todo leaves at least what it left before.
+    Where no todo of the goal has a deadline or recurs, each cost becomes the
+    same power of itself, so the logarithms of the costs keep their
+    proportions.
+    `goal_work.rs::law_288_costs_that_are_too_big_are_made_smaller_together`.
+
+289. **A merge says what both meant.** Two replicas each link a new todo to one
+    goal that reads `r`, where the lack was known. After the join, the goal
+    reads `r`, or the product of the two costs where that is less. Two replicas
+    each finish one todo and read the goal again at its level. After the join,
+    the goal reads what it reads with both todos done. Two replicas read one
+    goal at two levels, with the same todos open. After the join, the level
+    lies between the two.
+    `goal_work.rs::law_289_two_known_lacks_join`,
+    `goal_work.rs::law_289_two_finished_todos_join`,
+    `goal_work.rs::law_289_two_readings_join_between`.
+
+290. **A cancel leaves the level.** Cancelling a todo that nobody will do
+    changes the level of no goal that reads less than 1 with every todo done.
+    For a goal that reads 1 there, the limit 1 of `R` can have a part, and the
+    cancel can raise the goal and never lowers it. Reopening the todo restores
+    each level. Where the cancel also takes the costs away, because there was
+    no fault, each goal reads what it reads with the todo done.
+    `goal_work.rs::law_290_a_cancel_leaves_the_level`.
+
+291. **A level is explained.** The level of a goal is its level with every open
+    todo done, times what each open todo leaves of it. No todo of the law
+    recurs, because such a todo is never done for ever.
+    `plan_laws/goals.rs::law_291_a_level_is_explained`.
+
+292. **A late todo is done.** From the day on which a plan does a todo that does
+    not recur, the level of each goal does not depend on the course of the
+    todo, also where that day is after its deadline.
+    `plan_laws/goals.rs::law_292_a_late_todo_is_done`.
+
+293. **The move to costs keeps each level.** Take a store with `EffectsRevised`
+    events that release 0.14.0 can write. After `prodrome migrate-costs`, each
+    goal reads at that instant what it read before, or 0.001 where it read
+    less. An open todo that holds a goal down keeps its deadline, also one that
+    has passed. The store holds no `EffectsRevised`, a second run writes
+    nothing, and a dry run prints the same changes and writes nothing.
+    `migrate_costs.rs::law_293_the_move_keeps_each_level`,
+    `migrate_costs.rs::the_plan_of_a_move_of_house_keeps_its_levels`.
+
+294. **A date is not news about today.** The first deadline of a todo, a move of
+    its deadline, and the act that takes the deadline away change the level of
+    no goal at that instant, and they keep the level of each goal with the
+    todo done. The todo then has the deadline that the person says. The new
+    deadline is after that instant, and the events are those of the writer.
+    `goal_work.rs::law_294_a_date_is_not_news_about_today`.
 
 ## 10. Non-goals
 

@@ -229,7 +229,7 @@ one JSON object on one line. The text output does not change. The names in
 
 ```console
 $ prodrome show write-the-report --at 2026-09-14 --json
-{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"definitions":[],"effects":["Open(moves=())"],"entries":[{"at":"","begun":"2026-09-08T09:00:00","calls":[],"claimed":"","conflicts":{},"content":null,"loop":null,"shown":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["f4c025c502c8a65c2e4a8f411a63ec5838dca9123e8bacf1d100fac343eacb50","dad75f034c11058065d2d85191589f8a4f4aa7848cb265af527c42e68cfa93ba"],"todo":"write-the-report","unconfirmed":false,"unexpanded":null,"unlinked":null,"value":0.3347222222222222,"waits":[]}],"order":["write-the-report"],"priced_by":[{"actor":"ada","at":"2026-09-08T09:00:00","note":""}],"records":{}}
+{"at":"2026-09-14T00:00:00","created":{"write-the-report":{"at":"2026-09-08T09:00:00","text":"write the report"}},"definitions":[],"entries":[{"at":"","begun":"2026-09-08T09:00:00","calls":[],"claimed":"","conflicts":{},"content":null,"loop":null,"shown":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","spec":"Decay(start=0.55, end=0.05, end_date=datetime(2026, 9, 15, 17, 0, 0), lead_up=timedelta(days=3), start_date=None)","state":"open","stream":["f4c025c502c8a65c2e4a8f411a63ec5838dca9123e8bacf1d100fac343eacb50","dad75f034c11058065d2d85191589f8a4f4aa7848cb265af527c42e68cfa93ba"],"todo":"write-the-report","unconfirmed":false,"unexpanded":null,"unlinked":null,"value":0.3347222222222222,"waits":[]}],"holds_down":{},"order":["write-the-report"],"priced_by":[{"actor":"ada","at":"2026-09-08T09:00:00","note":""}],"records":{}}
 ```
 
 The object has the shape that the WebAssembly module's `entries` prints, and
@@ -246,9 +246,9 @@ its word, `calls` lists the bodies that its spec calls, `unexpanded` holds
 the finding of a call that stops the row from linking (or `null`), and
 `waits` lists the todos that the price reads at the instant. The key
 `definitions` holds the words of each store that defines words, and
-`priced_by` and `effects` (in `show --json`) hold the writes that name the
-price and the effects in force, each as the literal that `prodrome effects`
-takes. Where the store has one root, each row of `list --json` has the key
+`priced_by` (in `show --json`) holds the writes that name the price. The key
+`holds_down` (in `show --json`) holds each open goal that the todo holds down,
+with the level of the goal now and with the todo done. Where the store has one root, each row of `list --json` has the key
 `price`: the number of the price column of the text, or `null`. `list --json`
 holds the open todos, and `show --json` holds the one todo. The flags `--at` and `--untrusted` give
 the same shape.

@@ -146,7 +146,8 @@ impl Objective<'_> {
     /// under it. A todo that no goal and no reference of the tree names
     /// changes no value, and has the price 1.
     ///
-    /// The price is between the value of `plan` and 1 (law 169).
+    /// The price is between the value of `plan` and 1, where no situation is
+    /// under the gate of a `Gate` and each rhythm began by now (law 165).
     #[must_use]
     pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
         let (base, dividend) = self.batch(plan);

@@ -1,5 +1,5 @@
 //! The laws of a goal over the writes of a store (SPEC §7.6, laws 215, 244,
-//! 246, 253, 254, 262, 266, 288 to 290 and 294).
+//! 246 to 248, 253, 254, 262, 266, 288 to 290 and 294).
 //!
 //! A story is a sequence of acts of a person on two goals and four todos. The
 //! library writes each act (`prodrome::work`), one day after the act before
@@ -301,25 +301,36 @@ fn after(log: &[Event], now: Instant, act: Act) -> Option<Vec<Event>> {
     Some(log.iter().cloned().chain(events).collect())
 }
 
+/// The root: the group of the goals under `exponent`.
+fn root(exponent: f64) -> (&'static str, Term) {
+    let edges = GOALS.iter().map(|goal| Edge::to(id(goal))).collect();
+    let group = Group::new(exponent, edges).expect("valid");
+    (ROOT, group.term().clone())
+}
+
 /// A store with the two goals, the four todos and the group of the goals.
 fn opening() -> Vec<Event> {
-    let edges = GOALS.iter().map(|goal| Edge::to(id(goal))).collect();
-    let group = Group::new(ALL_OF, edges).expect("valid").term().clone();
     let goals = GOALS.iter().map(|goal| (*goal, flat(0.5)));
     let todos = TODOS.iter().map(|todo| (*todo, flat(0.0)));
     goals
         .chain(todos)
-        .chain([(ROOT, group)])
+        .chain([root(ALL_OF)])
         .map(|(todo, spec)| mk_spec_revised(todo, stamp(day(0)), "ada", spec, "").expect("valid"))
         .collect()
 }
 
 /// The log of a story, and the instant of the day after its last act.
 fn told(acts: &[Act]) -> (Vec<Event>, Instant) {
-    let log = acts.iter().enumerate().fold(opening(), |log, (step, act)| {
-        after(&log, day(step + 1), *act).unwrap_or(log)
+    told_from(opening(), 1, acts)
+}
+
+/// The log of `log` and of a story that begins on the day `first`, and the
+/// instant of the day after its last act.
+fn told_from(log: Vec<Event>, first: usize, acts: &[Act]) -> (Vec<Event>, Instant) {
+    let log = acts.iter().enumerate().fold(log, |log, (step, act)| {
+        after(&log, day(first + step), *act).unwrap_or(log)
     });
-    (log, day(acts.len() + 1))
+    (log, day(first + acts.len()))
 }
 
 /// A story in which `todo` is open at its end.
@@ -582,6 +593,55 @@ proptest! {
         prop_assert_eq!(read(&one), apart);
     }
 
+    /// Law 247: of two goals in one mean, each with a todo that raises it by
+    /// the same amount, the todo of the lower goal gains at least as much.
+    #[test]
+    fn law_247_equal_work_on_the_lower_goal_gains_at_least_as_much(
+        (low, high) in (0.001f64..0.999, 0.001f64..0.999),
+        share in 0.001f64..=1.0,
+        exponent in prop::sample::select(vec![-32.0, -8.0, ALL_OF, -1.0, -0.5, 0.0]),
+    ) {
+        let (low, high) = if low <= high { (low, high) } else { (high, low) };
+        let rise = (1.0 - high) * share;
+        let [lower, higher] = prices([(low, low + rise), (high, high + rise)], exponent);
+        prop_assert!(lower <= higher + 1e-9, "{lower} above {higher}");
+    }
+
+    /// Law 248: a goal that is completed or cancelled reads 1, whatever acts
+    /// come before or after its settlement, and no todo gains through it. The
+    /// levels and the prices are those of the store in which no todo costs the
+    /// settled goal, and a todo that costs settled goals only has the price 1.
+    #[test]
+    fn law_248_a_settled_goal_reads_1_and_no_action_moves_it(
+        (before, later) in (acts(an_act()), acts(an_act())),
+        goal in a_goal(),
+        settle in prop::sample::select(vec![mk_completed::<Payload>, mk_cancelled::<Payload>]),
+    ) {
+        let (mut log, settled) = told(&before);
+        log.push(settle(GOALS[goal], stamp(settled), "ada", "").expect("valid"));
+        let (log, now) = told_from(log, before.len() + 2, &later);
+        let free = |log: &[Event], goal: usize| -> Vec<Event> {
+            let costs = TODOS.iter().map(|todo| {
+                let cost = Left::new(1.0).expect("in (0, 1]");
+                mk_cost_revised(todo, stamp(now), "ada", id(GOALS[goal]), cost, "").expect("valid")
+            });
+            log.iter().cloned().chain(costs).collect()
+        };
+        let plan = |log: &[Event]| reading(&chain_of(log), now, |rows, stores| {
+            Plan::read_with(rows, &located(ROOT), now, stores).expect("builds")
+        });
+        let other = 1 - goal;
+        let (both, open, only) = (plan(&log), plan(&free(&log, goal)), plan(&free(&log, other)));
+        prop_assert_eq!(both.level(&located(GOALS[goal])), Some(1.0));
+        prop_assert_eq!(only.level(&located(GOALS[goal])), Some(1.0));
+        prop_assert_eq!(both.reading(&located(ROOT)), open.reading(&located(ROOT)));
+        prop_assert_eq!(both.level(&located(GOALS[other])), open.level(&located(GOALS[other])));
+        for todo in TODOS.map(located) {
+            prop_assert_eq!(both.price(&todo), open.price(&todo));
+            prop_assert!(only.price(&todo).is_none_or(|price| price == 1.0));
+        }
+    }
+
     /// Law 253: a cost of one pair changes no other goal. A link that says no
     /// level for a missed deadline changes the level of the other goal at no
     /// instant, also with the todo done.
@@ -814,13 +874,16 @@ proptest! {
 }
 
 /// The price of each of the first two todos, where the todo `n` takes the goal
-/// `n` from the first level to the second.
-fn prices(goals: [(f64, f64); 2]) -> [f64; 2] {
+/// `n` from the first level to the second, and `exponent` is that of the root.
+fn prices(goals: [(f64, f64); 2], exponent: f64) -> [f64; 2] {
     let now = day(2);
+    let (group, mean) = root(exponent);
+    let mut log = opening();
+    log.push(mk_spec_revised(group, stamp(day(0)), "ada", mean, "").expect("valid"));
     let log = goals
         .into_iter()
         .enumerate()
-        .fold(opening(), |log, (place, (from, to))| {
+        .fold(log, |log, (place, (from, to))| {
             let said = Said {
                 done: Some(to),
                 now: Some(from / to),
@@ -838,7 +901,7 @@ fn prices(goals: [(f64, f64); 2]) -> [f64; 2] {
 /// takes a goal from 0.95 to 1.00.
 #[test]
 fn the_work_on_a_goal_far_from_done_comes_first() {
-    let [far, near] = prices([(0.10, 0.90), (0.95, 1.00)]);
+    let [far, near] = prices([(0.10, 0.90), (0.95, 1.00)], ALL_OF);
     assert!(far < near, "{far} >= {near}");
 }
 
