@@ -153,19 +153,26 @@ impl Objective<'_> {
             .map(|seen| Line::Full(goal, seen))
             .chain([Line::Level(1.0)])
             .collect();
-        // Between two cuts each reading and each todo is a line. The level
-        // bends where a reading crosses the floor, and where a reading without
-        // the cost of the open work crosses 1 or another such reading. The
-        // cuts go beyond the window, because a `Least` over this situation
-        // reads it between two breakpoints, and they can lie outside the
-        // window.
-        let cuts: BTreeSet<Instant> = [from, to]
-            .into_iter()
-            .chain(whole.slopes.iter().chain(&whole.jumps).copied())
-            .collect();
-        for (start, end) in cuts.iter().zip(cuts.iter().skip(1)) {
-            let middle = *start + (*end - *start) / 2;
-            let moves = |line: &Line| read(line, *start) != read(line, middle);
+        // Between two breakpoints each reading and each todo is a line. The
+        // level bends where a reading crosses the floor, and where a reading
+        // without the cost of the open work crosses 1 or another such reading.
+        // A reading without that cost is a line only between two crossings of
+        // the floor. The cuts go beyond the window, because a `Least` over
+        // this situation reads it between two breakpoints, and they can lie
+        // outside the window.
+        let cuts = |whole: &Breaks| -> Vec<(Instant, Instant)> {
+            let cuts: BTreeSet<Instant> = [from, to]
+                .into_iter()
+                .chain(whole.slopes.iter().chain(&whole.jumps).copied())
+                .collect();
+            cuts.iter()
+                .copied()
+                .zip(cuts.iter().copied().skip(1))
+                .collect()
+        };
+        for (start, end) in cuts(&whole) {
+            let middle = start + (end - start) / 2;
+            let moves = |line: &Line| read(line, start) != read(line, middle);
             let moving = usize::from(saw.iter().any(moves))
                 + leaves.iter().filter(|line| moves(line)).count();
             whole.exact &= moving < 2;
@@ -173,11 +180,13 @@ impl Objective<'_> {
                 let pair = [Line::Saw(&seen.term), Line::Level(FLOOR)];
                 whole
                     .slopes
-                    .extend(breaks::crossings(&pair, &read, *start, *end));
+                    .extend(breaks::crossings(&pair, &read, start, end));
             }
+        }
+        for (start, end) in cuts(&whole) {
             whole
                 .slopes
-                .extend(breaks::crossings(&full, &read, *start, *end));
+                .extend(breaks::crossings(&full, &read, start, end));
         }
         whole
     }
