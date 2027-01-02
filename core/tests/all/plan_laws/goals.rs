@@ -125,6 +125,12 @@ fn begins(world: &World) -> Vec<Instant> {
         .collect()
 }
 
+/// `now`, or the last instant at which a rhythm of `world` begins, where that
+/// is later. To do a todo before its rhythm begins brings its next fall nearer.
+fn when_begun(world: &World, now: Instant) -> Instant {
+    begins(world).into_iter().fold(now, Instant::max)
+}
+
 fn todos_of(fulfillment: impl Strategy<Value = Fulfillment>) -> impl Strategy<Value = Todos> {
     prop::collection::vec(fulfillment, WORK.len())
         .prop_map(|todos| WORK.iter().map(|todo| key(todo)).zip(todos).collect())
@@ -176,7 +182,8 @@ fn some_orders() -> impl Strategy<Value = (Pairs, Pairs)> {
 proptest! {
     #![proptest_config(crate::common::cases::cases(256))]
 
-    /// Law 161: doing a todo, on any day, never lowers a level.
+    /// Law 161: doing a todo, on any day, never lowers a level, where each
+    /// rhythm begins at or before the instant of the plan.
     #[test]
     fn law_161_doing_a_todo_never_lowers_a_level(
         world in a_world(),
@@ -188,10 +195,11 @@ proptest! {
         now in hours(),
     ) {
         let tree = expanded(&fpl::mk_absent());
-        let at = objective(&tree, &world, &env, moment(now), PLAN_EXPONENT);
+        let now = when_begun(&world, moment(now));
+        let at = objective(&tree, &world, &env, now, PLAN_EXPONENT);
         let (before, after) = (without(&plan, &todo), doing(&plan, &todo, day));
+        let instant = now + Duration::hours(later);
         for goal in TODOS {
-            let instant = moment(now + later);
             match (at.level(&before, &key(goal), instant), at.level(&after, &key(goal), instant)) {
                 (Some(before), Some(after)) => prop_assert!(after >= before - 1e-12, "{after} < {before}"),
                 (before, after) => prop_assert_eq!(before, after),
@@ -291,7 +299,7 @@ proptest! {
         now in hours(),
         exponent in an_exponent(),
     ) {
-        let now = begins(&world).into_iter().fold(moment(now), Instant::max);
+        let now = when_begun(&world, moment(now));
         let at = objective(&tree, &world, &env, now, exponent);
         for todo in WORK {
             let plan = without(&plan, &key(todo));
