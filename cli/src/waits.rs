@@ -62,13 +62,14 @@ impl Priced {
     fn of(event: &TodoEvent<Todo>) -> Option<Priced> {
         let (spec, note) = match &event.kind {
             EventKind::SpecRevised { spec, note } => (spec.clone(), note.clone()),
+            EventKind::GoalRead(read) => (read.spec.clone(), read.note.clone()),
             EventKind::Authored(record) => (record.spec.clone()?, String::new()),
             EventKind::Created { .. }
             | EventKind::Completed { .. }
             | EventKind::Cancelled { .. }
             | EventKind::Reopened { .. }
             | EventKind::Tended { .. }
-            | EventKind::EffectsRevised { .. }
+            | EventKind::CostRevised(_)
             | EventKind::EntryRevised(_) => return None,
         };
         Some(Priced {

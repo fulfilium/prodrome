@@ -1,17 +1,17 @@
-//! The value of a plan over a tree of situations, and the price of each
-//! action by it (`docs/design-plan-value.md`, section 12).
+//! The value of a plan over a tree of goals and todos, and the price of each
+//! todo by it (SPEC §7.6).
 //!
 //! A tree is an [`Expanded`] term. Each reference of the tree names a
-//! situation, and each situation has a [`Course`]. An action moves
-//! situations. A plan holds a day for each action that is done in the plan.
-//! The value of a plan is a weighted power mean of the readings of the tree
-//! at seven instants: now, and 1, 2, 4, 8, 16 and 32 days after now.
+//! [`Situation`]. The level of a goal is what no todo explains, times what each
+//! open todo leaves of the goal. A plan holds a day for each todo that is done
+//! in the plan. The value of a plan is a weighted power mean of the readings of
+//! the tree at seven instants: now, and 1, 2, 4, 8, 16 and 32 days after now.
 //!
 //! [`Objective::gaps`] reads, for each situation, how much a rise of its
-//! level is worth and how much of that rise the actions already claim.
+//! level is worth and how much of that rise the open todos explain.
 //!
 //! The module evaluates each layer of the tree with the evaluator of SPEC
-//! §7, and reads each situation by the rule of [`Objective::level_in`].
+//! §7, and reads each situation by the rule of [`Objective::level`].
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -19,24 +19,16 @@ use std::convert::Infallible;
 use prodrome_data::event::Hash;
 use prodrome_term::term::{Expanded, ExpandedF, Term};
 
-pub use crate::action::{Action, Actions, Fulfillment};
-pub use crate::anchors::Anchors;
 use crate::batch::Base;
-pub use crate::course::{due, progress, Answer, Course};
+pub use crate::course::{Course, Fulfillment};
 use crate::fpl::{
-    advance, eval_layer, mk_ref, mk_ref_in, offset, weighted_power_mean, Delta, Env, FplError,
-    Instant,
+    advance, eval_layer, mk_ref, mk_ref_in, weighted_power_mean, Delta, Env, FplError, Instant,
 };
 pub use crate::gap::{Gap, Step};
+pub use crate::goal::{Account, Goal, Situation, FLOOR};
 use crate::node::{Node, Prodrome};
-pub use crate::share::Unshared;
-pub use crate::shortfall::{factor, level as linked_level, share};
-use crate::timeline::Timeline;
-pub use crate::timeline::{Account, Cause, Happened};
 pub use crate::translate::translate;
-pub use crate::world::{Holds, World};
-pub use prodrome_data::level::{Level, Likelihood, Share};
-pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
+pub use prodrome_data::level::{Left, Level};
 
 /// The days after now at which a plan reads the tree.
 pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];
@@ -45,7 +37,7 @@ pub const HORIZON: [u32; 7] = [0, 1, 2, 4, 8, 16, 32];
 /// note gives as the default.
 pub const PLAN_EXPONENT: f64 = 0.5;
 
-/// A situation or an action as a tree names it: the prodrome that holds it,
+/// A goal or a todo as a tree names it: the prodrome that holds it,
 /// a genesis or the legacy chain, and its key.
 pub type Key = Node;
 
@@ -74,10 +66,13 @@ pub(crate) fn key_of_leaf(store: Option<&str>, entity: &str) -> Option<Key> {
     Some(Node::new(prodrome, entity))
 }
 
-/// The course of each situation that the tree can name.
-pub type Situations = BTreeMap<Key, Course>;
+/// What each reference of the tree can name.
+pub type Situations = BTreeMap<Key, Situation>;
 
-/// The actions that are done in a plan, each with the number of days after
+/// The fulfillment of each todo that costs a goal.
+pub type Todos = BTreeMap<Key, Fulfillment>;
+
+/// The todos that are done in a plan, each with the number of days after
 /// now at which it is done.
 pub type Plan = BTreeMap<Key, u32>;
 
@@ -94,13 +89,12 @@ pub(crate) fn after(now: Instant, day: u32) -> Instant {
 }
 
 /// The state against which a program values a plan: the tree, the
-/// situations that its references name, the actions that move them, the
-/// history of both ([`Anchors`]), the environment of the tree and of each
-/// course, the instant now, and the exponent of the mean over the days.
+/// situations that its references name, the todos that cost a goal, the
+/// environments, the instant now, and the exponent of the mean over the days.
 ///
-/// A course reads against the environment that `envs` lists for the prodrome
-/// of its situation, and against `env` where `envs` lists none. The tree
-/// reads against `env`.
+/// A term of a todo or of a goal reads against the environment that `envs`
+/// lists for the prodrome of the todo, and against `env` where `envs` lists
+/// none. The tree reads against `env`.
 ///
 /// A reference reads `∅`, which is "not counted", where it names no
 /// situation of `situations`, and a call that did not expand reads `∅`.
@@ -110,8 +104,7 @@ pub(crate) fn after(now: Instant, day: u32) -> Instant {
 pub struct Objective<'a> {
     pub tree: &'a Expanded,
     pub situations: &'a Situations,
-    pub actions: &'a Actions,
-    pub anchors: &'a Anchors,
+    pub todos: &'a Todos,
     pub env: &'a Env,
     pub envs: &'a [(Prodrome, &'a Env)],
     pub now: Instant,
@@ -119,55 +112,41 @@ pub struct Objective<'a> {
 }
 
 impl Objective<'_> {
-    /// The value of `plan` in the world where every move holds.
-    /// See [`Objective::value_in`].
-    #[must_use]
-    pub fn value(&self, plan: &Plan) -> Option<f64> {
-        self.value_in(plan, &World::default())
-    }
-
-    /// The value of `plan` in `world`: the weighted power mean, with
-    /// exponent `self.exponent`, of the readings of the tree at the days of
+    /// The value of `plan`: the weighted power mean, with exponent
+    /// `self.exponent`, of the readings of the tree at the days of
     /// [`HORIZON`], each with the weight `0.1^(day/32)`. A day at which the
     /// tree reads `∅` is not counted, and the value is `None` where no day
     /// is counted.
     #[must_use]
-    pub fn value_in(&self, plan: &Plan, world: &World) -> Option<f64> {
-        self.value_by(&Levels::Rule(plan), world)
+    pub fn value(&self, plan: &Plan) -> Option<f64> {
+        self.value_by(&Levels::Rule(plan))
     }
 
-    /// The value in `world` of the plan that `levels` reads.
-    pub(crate) fn value_by(&self, levels: &Levels, world: &World) -> Option<f64> {
+    /// The value of the plan that `levels` reads.
+    pub(crate) fn value_by(&self, levels: &Levels) -> Option<f64> {
         let readings = HORIZON.iter().filter_map(|&day| {
-            let reading = self.read(self.tree, after(self.now, day), levels, world)?;
+            let reading = self.read(self.tree, after(self.now, day), levels)?;
             Some((weight(day), reading))
         });
         weighted_power_mean(readings, self.exponent)
     }
 
-    /// The price of `action` under `plan`. A low price means that the action
+    /// The price of `todo` under `plan`. A low price means that the todo
     /// is urgent. See [`Objective::price_of`].
     #[must_use]
-    pub fn price(&self, plan: &Plan, action: &Key) -> f64 {
-        self.price_of(plan, std::slice::from_ref(action))
+    pub fn price(&self, plan: &Plan, todo: &Key) -> f64 {
+        self.price_of(plan, std::slice::from_ref(todo))
     }
 
-    /// The price of the actions `left` together, as a quotient of two values:
-    /// the dividend is the value of `plan` in the world where every move
-    /// holds, and the divisor is the expected value of `plan` with each of
-    /// `left` done now ([`Objective::expected`]).
+    /// The price of the todos `left` together: the value of `plan`, divided
+    /// by the value of `plan` with each of `left` done now.
     ///
     /// The price is 1 where the divisor is not counted or is 0, and where
-    /// the dividend is not counted. A program prices a group by the actions
-    /// under it. A key of `left` that names no action of `self.actions`
-    /// changes no value, and an action that moves no situation that the
-    /// tree names has the price 1.
+    /// the dividend is not counted. A program prices a group by the todos
+    /// under it. A todo that no goal and no reference of the tree names
+    /// changes no value, and has the price 1.
     ///
-    /// For any actions the price lies in `[value(plan), 1 / E]`, where `E`
-    /// is the divisor (law 169). Where every move of `left` raises, and doing
-    /// an action never lowers the value, it lies in `[value(plan), 1]` for
-    /// every likelihood (law 165). Its negative logarithm is the unbounded
-    /// form of the price.
+    /// The price is between the value of `plan` and 1 (law 169).
     #[must_use]
     pub fn price_of(&self, plan: &Plan, left: &[Key]) -> f64 {
         let (base, dividend) = self.batch(plan);
@@ -178,10 +157,10 @@ impl Objective<'_> {
     /// gives it, with the value of `plan` and the level of each situation
     /// read once for all of them (law 199).
     ///
-    /// The level of a situation under the plan with no action of `lefts` done
-    /// is the same for each price, except for the situations that the actions
-    /// of one entry move. So the prices of a plan with `n` actions that move
-    /// situations cost time in the order of `n`, and not of `n` squared.
+    /// The level of a situation under the plan with no todo of `lefts` done
+    /// is the same for each price, except for the goals that the todos of one
+    /// entry cost. So the prices of a plan with `n` todos cost time in the
+    /// order of `n`, and not of `n` squared.
     #[must_use]
     pub fn prices_of(&self, plan: &Plan, lefts: &[&[Key]]) -> Vec<f64> {
         let (base, dividend) = self.batch(plan);
@@ -192,102 +171,37 @@ impl Objective<'_> {
     }
 
     /// The two things that every reading of a batch shares: the levels of
-    /// the situations under `plan`, and the value of `plan` in the world
-    /// where every move holds. [`Objective::prices_of`] and
-    /// [`Objective::gaps`] each call it once (law 206).
+    /// the situations under `plan`, and the value of `plan`.
+    /// [`Objective::prices_of`] and [`Objective::gaps`] each call it once
+    /// (law 206).
     pub(crate) fn batch<'s>(&'s self, plan: &'s Plan) -> (Base<'s>, Option<f64>) {
         (Base::new(self, plan), self.value(plan))
     }
 
-    /// The quotient of `dividend` by the expected value of the plan of `base`
-    /// with each of `left` done now.
+    /// The quotient of `dividend` by the value of the plan of `base` with each
+    /// of `left` done now.
     fn priced(&self, base: &Base, dividend: Option<f64>, left: &[Key]) -> f64 {
-        match (
-            dividend,
-            self.expected_by(&Levels::Batch { base, left }, left),
-        ) {
+        let now: Plan = left.iter().map(|todo| (todo.clone(), 0)).collect();
+        match (dividend, self.value_by(&Levels::Batch { base, now: &now })) {
             (Some(dividend), Some(divisor)) if divisor > 0.0 => dividend / divisor,
             _ => 1.0,
         }
     }
 
-    /// The expected value of `plan` over the worlds of the actions `left`:
-    /// the sum, over the worlds of [`World::mix`], of the weight of the world
-    /// times the value of `plan` in it. Every move of an action that is not
-    /// in `left` holds. It is `None` where `plan` is not counted in some
-    /// world.
+    /// The level of `situation` at `at` under `plan`, `∅` (`None`) where the
+    /// situation is not one of `self.situations`.
     ///
-    /// For one action `x` with the moves of one likelihood `p`, it is `p`
-    /// times the value of `plan` plus `1 − p` times the value of `plan`
-    /// without the moves of `x` (law 172).
-    #[must_use]
-    pub fn expected(&self, plan: &Plan, left: &[Key]) -> Option<f64> {
-        self.expected_by(&Levels::Rule(plan), left)
-    }
-
-    /// The expected value of the plan that `levels` reads, over the worlds of
-    /// `left`.
-    fn expected_by(&self, levels: &Levels, left: &[Key]) -> Option<f64> {
-        World::mix(self.actions, left)
-            .into_iter()
-            .try_fold(0.0, |sum, (world, weight)| {
-                Some(sum + weight * self.value_by(levels, &world)?)
-            })
-    }
-
-    /// The level of `situation` at `at` under `plan` in the world where every
-    /// move holds. See [`Objective::level_in`].
+    /// A situation that is settled, or that the plan has done by `at`, reads 1.
+    /// A todo that no cost names reads its own function. A goal reads `R`
+    /// times what each todo leaves of it, where `R` is what the readings of
+    /// the goal say of it without the cost of its open work ([`Goal`]). Where
+    /// every reading is `∅`, the goal reads `∅`.
     #[must_use]
     pub fn level(&self, plan: &Plan, situation: &Key, at: Instant) -> Option<f64> {
-        self.level_in(plan, situation, at, &World::default())
+        Some(self.account_by(plan, situation, at)?.level())
     }
 
-    /// The level of `situation` at `at` under `plan` in `world`, `∅` (`None`)
-    /// where the situation is not one of `self.situations`.
-    ///
-    /// The level starts from the reading of the course, and what happens after
-    /// the latest judgment of the situation ([`Anchors`]) changes it, in the
-    /// order of the instants:
-    ///
-    /// - A share that is closed multiplies the shortfall, `1 − level`, by the
-    ///   [`factor`] of the share ([`Bound::Closes`](crate::plan::Bound)).
-    /// - A floor takes the level up to its level, and a higher level stays.
-    /// - A cost that is done takes the level down to the level of the cost, and
-    ///   a deadline before `at` that passes with its action not done takes the
-    ///   level down to the missed level. A lower level stays. A level that is
-    ///   `∅` becomes the level of a cost, and it stays `∅` under a missed
-    ///   deadline.
-    ///
-    /// The factor of a share whose action recurs is a state at `at` and no
-    /// event, and it applies last. No change depends on when a move was
-    /// written.
-    ///
-    /// Where a move does not hold in `world`, the plan does not do its action
-    /// for the situation. An action that has a deadline is done only if it is
-    /// done at or before the deadline.
-    #[must_use]
-    pub fn level_in(
-        &self,
-        plan: &Plan,
-        situation: &Key,
-        at: Instant,
-        world: &World,
-    ) -> Option<f64> {
-        let timeline = Timeline::new(self, situation, at)?;
-        timeline.level(|mover| {
-            let holds = world.holds(mover.key, mover.done.likelihood);
-            timeline.gift(mover, plan.get(mover.key).copied().filter(|_| holds))
-        })
-    }
-
-    /// How [`Objective::level`] at `at` came about, under the empty plan.
-    /// `None` where `situation` is not one of `self.situations`.
-    #[must_use]
-    pub fn account(&self, situation: &Key, at: Instant) -> Option<Account<Key>> {
-        Some(Timeline::new(self, situation, at)?.account())
-    }
-
-    /// The environment that the course of the todo `key` reads against.
+    /// The environment that the terms of the todo `key` read against.
     pub(crate) fn env_of(&self, key: &Key) -> &Env {
         self.envs
             .iter()
@@ -295,26 +209,20 @@ impl Objective<'_> {
             .map_or(self.env, |(_, env)| *env)
     }
 
-    /// The reading of the tree at `at` under `plan` in the world where every
-    /// move holds: `∅` (`None`) where the tree is not counted at `at`.
+    /// The reading of the tree at `at` under `plan`: `∅` (`None`) where the
+    /// tree is not counted at `at`.
     #[must_use]
     pub fn reading(&self, plan: &Plan, at: Instant) -> Option<f64> {
-        self.reading_in(plan, at, &World::default())
+        self.read(self.tree, at, &Levels::Rule(plan))
     }
 
-    /// The reading of the tree at `at` under `plan` in `world`.
-    #[must_use]
-    pub fn reading_in(&self, plan: &Plan, at: Instant, world: &World) -> Option<f64> {
-        self.read(self.tree, at, &Levels::Rule(plan), world)
-    }
-
-    /// The reading of `tree` at `at` in `world`, where `levels` gives the
-    /// level of each situation.
-    fn read(&self, tree: &Expanded, at: Instant, levels: &Levels, world: &World) -> Option<f64> {
+    /// The reading of `tree` at `at`, where `levels` gives the level of each
+    /// situation.
+    fn read(&self, tree: &Expanded, at: Instant, levels: &Levels) -> Option<f64> {
         match tree.out() {
             ExpandedF::Kernel(layer) => {
                 let read = &mut |child: &Expanded, at: Instant| {
-                    Ok::<_, Infallible>(self.read(child, at, levels, world))
+                    Ok::<_, Infallible>(self.read(child, at, levels))
                 };
                 match eval_layer(layer, at, self.env, read) {
                     Ok(reading) => reading,
@@ -324,16 +232,17 @@ impl Objective<'_> {
             ExpandedF::Ref { store, entity } => {
                 let key = key_of_leaf(store.as_deref(), entity)?;
                 match levels {
-                    Levels::Rule(plan) => self.level_in(plan, &key, at, world),
-                    Levels::Batch { base, left } => base.level(left, &key, at, world),
+                    Levels::Rule(plan) => self.level(plan, &key, at),
+                    Levels::Batch { base, now } => base.level(now, &key, at),
                     Levels::Raised {
                         base,
                         situation,
-                        rise,
+                        from,
+                        to,
                     } => {
-                        let level = base.level(&[], &key, at, world);
+                        let level = base.level(&Plan::new(), &key, at);
                         if key == **situation && at >= self.now {
-                            level.map(|level| offset(level, *rise))
+                            level.map(|level| (level.max(FLOOR) * to / from.max(FLOOR)).min(1.0))
                         } else {
                             level
                         }
@@ -347,16 +256,18 @@ impl Objective<'_> {
 
 /// Where a reading of the tree gets the level of a situation.
 pub(crate) enum Levels<'s, 'o> {
-    /// From [`Objective::level_in`], under the plan.
+    /// From [`Objective::level`], under the plan.
     Rule(&'s Plan),
-    /// From the levels that `base` holds for its plan, with each action of
-    /// `left` done now.
-    Batch { base: &'s Base<'o>, left: &'s [Key] },
-    /// From the levels that `base` holds for its plan, with the offset
-    /// `rise` on the level of `situation` at every instant from now on.
+    /// From the levels that `base` holds for its plan, with each todo of
+    /// `now` done on the day that `now` gives.
+    Batch { base: &'s Base<'o>, now: &'s Plan },
+    /// From the levels that `base` holds for its plan, where the level of
+    /// `situation` is multiplied by `to / from` at every instant from now on,
+    /// with the floor of a goal under both levels, and stays at most 1.
     Raised {
         base: &'s Base<'o>,
         situation: &'s Key,
-        rise: f64,
+        from: f64,
+        to: f64,
     },
 }

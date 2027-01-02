@@ -4,19 +4,21 @@
 //! A todo has these parents:
 //!
 //! - the groups that name it as a member ([`Groups::groups_of`]);
-//! - the situations that the effects in force of the todo move
-//!   ([`Effects::situations`]), in each candidate of a conflict.
+//! - the goals that the todo costs something
+//!   ([`Registers::costs_in_force`]).
 //!
-//! A situation is a todo, so it has parents too, and it can carry entries.
+//! A goal is a todo, so it has parents too, and it can carry entries.
 //! The context of a todo is the entries in force of the todo and of each
 //! ancestor, with the distance from the todo to the ancestor.
+//!
+//! [`Registers::costs_in_force`]: prodrome_todo::todo::Registers::costs_in_force
 
 use std::collections::BTreeSet;
 
 use prodrome_dag::policy::Policy;
 use prodrome_dag::registers::Prodrome;
 use prodrome_fpl::fpl::{Instant, Prodrome as Store};
-use prodrome_todo::event::{Effects, Entry, TodoEvent, TodoId};
+use prodrome_todo::event::{Entry, Left, TodoEvent, TodoId};
 use prodrome_todo::payload::Payload;
 
 use crate::fold::read;
@@ -35,9 +37,9 @@ pub type Reached = (usize, TodoId, Entry);
 /// one distance, the ancestors are in id order, and the entries of one
 /// ancestor are in the order of [`Registers::entries_in_force`]. A todo under
 /// two groups has both lines of ancestors. A todo with no group above it and
-/// no situation that its effects move has only its own entries.
+/// no goal that it costs something has only its own entries.
 ///
-/// A todo that `prodrome` does not hold has no entry and no effect. The
+/// A todo that `prodrome` does not hold has no entry and no cost. The
 /// function reads the one store `home`, the store that `prodrome` holds, so a
 /// group of another store that names a todo is no ancestor of it.
 ///
@@ -74,10 +76,10 @@ pub fn context<P: Payload>(
             );
             parents.extend(
                 registers
-                    .effects_in_force()
-                    .iter()
-                    .flat_map(Effects::situations)
-                    .cloned(),
+                    .costs_in_force()
+                    .into_iter()
+                    .filter(|(_, left)| *left < Left::ALL)
+                    .map(|(goal, _)| goal),
             );
         }
         parents.retain(|parent| !seen.contains(parent));

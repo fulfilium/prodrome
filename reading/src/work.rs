@@ -1,367 +1,656 @@
-//! The work that a todo does for its goals: a *link*. A link names a goal,
-//! the share of the shortfall of the goal that the todo closes, and, for a
-//! todo with a deadline, the level of the goal once the deadline passed with
-//! the todo not done.
+//! The writers of a plan: what a todo costs a goal, a new reading of a goal, a
+//! deadline, and a cancel (SPEC §7.6, "The writers").
 //!
-//! A person says a level: the level of the goal with the todo done. [`link`]
-//! turns that level into the share once, against the level that the goal has
-//! at the write. The share then means the same whatever happens to the goal.
-//! [`crate::groups::Plan::moved_with`] turns the shares of a todo back into
-//! levels.
-//!
-//! The effects of the todo hold its links and its deadline (SPEC §4,
-//! `EffectsRevised`), so [`Effects::situations`] answers which goals a todo
-//! works for. A link writes nothing on the goal. The spec of the goal states
-//! the goal's own reading, and [`crate::groups::Plan::level`] computes the
-//! level from both (SPEC §7.6).
+//! A person says levels: the level of the goal now, its level with the todo
+//! done, and its level once a deadline has passed with the todo not done. Each
+//! writer gives the events with which the plan reads the levels that were said,
+//! and with which each other goal keeps its level. The events are all that a
+//! writer changes, so a command that prints what changed reads them, or reads
+//! the plan again. [`crate::groups::Plan::moved_with`] gives the levels back.
 
 use std::collections::BTreeMap;
 
-use prodrome_data::instant::{datetime_of, instant_of, FplError, Instant};
-use prodrome_data::level::{Level, Likelihood, Share};
+use prodrome_data::instant::{instant_of, FplError, Instant};
 use prodrome_data::literal::{Datetime, ProdromeError};
-use prodrome_fpl::fpl::Stores;
-use prodrome_term::fpl::mk_absent;
-use prodrome_term::term::{Argument, KernelF, Term, TermF};
+use prodrome_fpl::fpl::{fulfillment, Links, Prodrome, Stores};
+use prodrome_fpl::plan::{self as kernel, FLOOR};
+use prodrome_term::fpl::{mk_absent, mk_flat, mk_recur};
+use prodrome_term::term::{expand, KernelF, Term, TermF};
 use prodrome_todo::event::{
-    mk_effects_revised, mk_outcome, mk_spec_revised, Bound, Effects, Move, TodoEvent, TodoId,
+    mk_cancelled, mk_cost_revised, mk_goal_read, mk_spec_revised, Left, Level, Over, TodoEvent,
+    TodoId,
 };
 use prodrome_todo::group::Group;
 use prodrome_todo::payload::Payload;
 
-use crate::groups::{in_force, located, Plan, Unshared};
+use crate::course::{course, courses, Course, Due, FRESH};
+use crate::groups::state::settlement;
+use crate::groups::{in_force, key_of, located, World};
 use crate::view::Entry;
 
-/// Why a link is not written.
+/// Why a writer writes nothing.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Refused {
     #[error("no todo {:?} in this store", .0.as_str())]
     NoSuchTodo(TodoId),
-    #[error("{0} is a group: its level is the mean of its parts, and work changes the reading of a todo that is not a group; link one of the parts of {0}")]
+    #[error("{0} is a group: its level is the mean of its parts, and a todo holds down a todo that is not a group; link one of the parts of {0}")]
     Parts(TodoId),
-    #[error("{0} is the todo and the goal of the link: an open todo that no other todo moves raises itself, with no link")]
+    #[error("{0} is the todo and the goal: an open todo that no other todo holds down is raised by doing it, with no link")]
     Itself(TodoId),
-    #[error("{todo} has the deadline {deadline:?}, so its link to {goal} needs the level of {goal} once the deadline passed with {todo} not done")]
-    NoMissed {
+    #[error("{0} is not open, so no work holds it down and it holds nothing down")]
+    NotOpen(TodoId),
+    #[error("{0} has no one deadline and does not recur, so it has no level for a deadline that has passed; give {0} a deadline first, or leave that level out")]
+    NoDeadline(TodoId),
+    #[error("the deadline of {0} has passed; give {0} a later deadline first")]
+    Passed(TodoId),
+    #[error("{0} recurs, so its rhythm decides what is felt today; say the level where nobody cares for {0}, or the level now, and not both")]
+    Rhythm(TodoId),
+    #[error("{0} has no level yet; say both its level now and its level with the todo done")]
+    NoLevel(TodoId),
+    #[error("the level {now} of {goal} now is above its level {done} with the todo done")]
+    NowAbove { goal: TodoId, now: f64, done: f64 },
+    #[error(
+        "the level {missed} of {goal} once the deadline has passed is above its level {now} now"
+    )]
+    MissedAbove { goal: TodoId, now: f64, missed: f64 },
+    #[error("the level {level} is too low for {goal}: say at least {FLOOR}, because work raises a level by a factor")]
+    Low { goal: TodoId, level: f64 },
+    #[error("{todo} is felt less than that today, so {goal} cannot be so low now; the lowest level now is {lowest}, or say also the level once the deadline has passed")]
+    LowestNow {
         todo: TodoId,
         goal: TodoId,
-        deadline: Datetime,
+        lowest: f64,
     },
-    #[error("{0} has no deadline, so its link has no missed level; give {0} a deadline first, or leave the missed level out")]
-    NoDeadline(TodoId),
-    #[error("{goal} has the level {now} without this link, and the level {} that the link says is not above it; say a higher level, or judge {goal} first", .done.get())]
-    NotAbove { goal: TodoId, now: f64, done: Level },
-    #[error("{todo} recurs, and the latest judgment of {goal} counts it as done, so a link adds nothing to that level; judge {goal} again when {todo} is not done")]
-    Counted { todo: TodoId, goal: TodoId },
-    #[error("the missed level {} of {goal} is above its done level {}", .missed.get(), .done.get())]
-    MissedAbove {
+    #[error("{todo} also holds down {other}, and one deadline serves both, so {goal} cannot be so low once it has passed; the lowest level is {lowest}")]
+    LowestMissed {
+        todo: TodoId,
         goal: TodoId,
-        done: Level,
-        missed: Level,
+        other: TodoId,
+        lowest: f64,
     },
-    #[error(
-        "{0} is not open, and a link says what doing an open todo will do; judge the goal instead"
-    )]
-    NotOpen(TodoId),
-    #[error("the deadline of {0} passed, so no plan does {0}; give {0} a new deadline first")]
-    Passed(TodoId),
-    #[error("two writers revised the effects of {0}, and neither read the other; write the effects that hold, then link")]
-    Conflict(TodoId),
+    #[error("the function of {0} moves with time or reads another todo, and a new level would take its place; say the level of {0} first with a revision, or say only a lower level now")]
+    Moves(TodoId),
+    #[error("{0} is held down by other todos, so its function says its level; give the deadline to those todos")]
+    Held(TodoId),
     #[error("{0}")]
     Store(#[from] ProdromeError),
     #[error("{0}")]
     Fpl(#[from] FplError),
 }
 
-/// What the function of a todo states, for a reader of its links.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Function {
-    /// No more than open and done: no function, or one level.
-    Open,
-    /// No more than open, done and missed: a fall to one level at a deadline.
-    Due(Instant),
-    /// A group: the parts of the todo.
-    Parts,
-    /// More: a recurrence, a curve, a reference, or a computed form.
-    More,
+/// Who writes, when, and why.
+#[derive(Debug, Clone, Copy)]
+pub struct Hand<'a> {
+    pub at: Datetime,
+    pub actor: &'a str,
+    pub note: &'a str,
 }
 
-impl Function {
-    /// What the term in force at `now` of the function `spec` states.
-    #[must_use]
-    pub fn of(spec: &Term, now: Instant) -> Function {
-        let spec = in_force(spec, now);
-        if Group::of_term(spec).is_some() {
-            return Function::Parts;
-        }
-        let course = match spec.out() {
-            TermF::Kernel(KernelF::Offset { term, .. }) => term,
-            TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => spec,
-        };
-        match course.out() {
-            TermF::Kernel(KernelF::Absent | KernelF::Flat { .. }) => Function::Open,
-            TermF::Kernel(KernelF::Decay { end_date, .. }) => Function::Due(*end_date),
-            TermF::Kernel(_) | TermF::Ref { .. } | TermF::Call { .. } => Function::More,
-        }
-    }
-}
-
-/// Whether `entry` keeps no function once its effects hold its links and its
-/// deadline: its function states no more than they do, no todo of `rows`
-/// moves it, and the function of no other todo of `rows` reads it.
-#[must_use]
-pub fn spent<P: Payload>(
-    rows: &[Entry<TodoEvent<P>>],
-    entry: &Entry<TodoEvent<P>>,
-    now: Instant,
-) -> bool {
-    let plain = match Function::of(entry.spec(), now) {
-        Function::Open | Function::Due(_) => true,
-        Function::Parts | Function::More => false,
-    };
-    plain
-        && !rows.iter().any(|other| {
-            other
-                .reading
-                .effects
-                .iter()
-                .any(|effects| effects.situations().contains(&&entry.key))
-                || other.key != entry.key && names(in_force(other.spec(), now), &entry.key)
-        })
-}
-
-/// Whether `spec` reads the todo `todo`, by a reference or as an argument of
-/// a call. A reference to a todo of another store with the same key counts.
-pub(crate) fn names(spec: &Term, todo: &TodoId) -> bool {
-    spec.any(|layer| {
-        let mut below = false;
-        layer.each_child(|child| below |= *child);
-        below
-            || match layer {
-                TermF::Kernel(_) => false,
-                TermF::Ref { entity, .. } => entity.as_str() == todo.as_str(),
-                TermF::Call { args, .. } => args.iter().any(|arg| match arg {
-                    Argument::Entity(entity) => entity.as_str() == todo.as_str(),
-                    Argument::Term(_)
-                    | Argument::Number(_)
-                    | Argument::At(_)
-                    | Argument::Span(_) => false,
-                }),
-            }
-    })
-}
-
-/// One link of a todo. `Gain` is what the link says that the todo does once
-/// it is done: a [`Level`] as a person says it, and a [`Share`] as the effects
-/// hold it.
+/// What a person says of a todo and a goal. A level that is `None` is not
+/// said: the goal keeps the one that it has.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Link<Gain> {
+pub struct Link {
     pub goal: TodoId,
-    pub done: Gain,
-    /// The level of the goal once the deadline passed with the todo not
-    /// done, where the writer states one.
+    /// The level of the goal now.
+    pub now: Option<Level>,
+    /// The level of the goal with the todo done.
+    pub done: Option<Level>,
+    /// The level of the goal once the deadline of the todo has passed, or
+    /// where nobody cares for a todo that recurs.
     pub missed: Option<Level>,
 }
 
-/// The effects `effects` of the todo `todo` with `links` in them. A link
-/// replaces the move of its goal, and every other move stays. `deadline` is
-/// a deadline that replaces the one of `effects`.
-///
-/// # Errors
-///
-/// A link or a move that states no missed level where the result has a
-/// deadline, and a link that states one where the result has no deadline.
-pub fn linked(
-    todo: &TodoId,
-    effects: Effects,
-    deadline: Option<Datetime>,
-    links: Vec<Link<Share>>,
-) -> Result<Effects, Refused> {
-    let done = |share| Move {
-        bound: Bound::Closes { share },
-        likelihood: Likelihood::CERTAIN,
-    };
-    let (deadline, open, mut due) = match (effects, deadline) {
-        (Effects::Open { mut moves }, None) => {
-            for link in links {
-                match link.missed {
-                    Some(_) => return Err(Refused::NoDeadline(todo.clone())),
-                    None => moves.insert(link.goal, done(link.done)),
-                };
+/// What a cancel says of the goals of the todo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cancel {
+    /// There was no fault, so each goal rises.
+    NoFault,
+    /// Nobody will do the todo, so each goal stays where it is.
+    Nobody,
+}
+
+/// What a todo leaves of one goal: the number `left` while nothing of it is
+/// done, and more where `felt` of it is fulfilled.
+#[derive(Debug, Clone, Copy)]
+struct Cost {
+    left: f64,
+    felt: f64,
+}
+
+impl Cost {
+    fn leaves(self) -> f64 {
+        self.left + (1.0 - self.left) * self.felt
+    }
+
+    /// The number with which a todo whose fulfillment is `felt` leaves
+    /// `leaves`. It is above 0 only where `leaves` is above `felt`.
+    fn solved(leaves: f64, felt: f64) -> f64 {
+        if leaves < 1.0 {
+            (leaves - felt) / (1.0 - felt)
+        } else {
+            1.0
+        }
+    }
+}
+
+/// The rows that a writer reads, the plan over them at the instant of the
+/// write, and the events so far.
+struct Desk<'a, P: Payload> {
+    rows: &'a [Entry<TodoEvent<P>>],
+    against: &'a Stores,
+    world: World<'a>,
+    now: Instant,
+    hand: Hand<'a>,
+    events: Vec<TodoEvent<P>>,
+}
+
+impl<'a, P: Payload> Desk<'a, P> {
+    fn open(
+        rows: &'a [Entry<TodoEvent<P>>],
+        against: &'a Stores,
+        hand: Hand<'a>,
+    ) -> Result<Desk<'a, P>, FplError> {
+        let now = instant_of(hand.at);
+        Ok(Desk {
+            rows,
+            against,
+            world: World::of(rows, now, against)?,
+            now,
+            hand,
+            events: Vec::new(),
+        })
+    }
+
+    fn row(&self, todo: &TodoId) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
+        self.rows
+            .iter()
+            .find(|entry| entry.key == *todo)
+            .ok_or_else(|| Refused::NoSuchTodo(todo.clone()))
+    }
+
+    /// The open todo `todo`, which is no group.
+    fn part(&self, todo: &TodoId) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
+        let entry = self.row(todo)?;
+        if self.world.groups.group(&located(entry)).is_some() {
+            return Err(Refused::Parts(todo.clone()));
+        }
+        if settlement(entry).is_some() {
+            return Err(Refused::NotOpen(todo.clone()));
+        }
+        Ok(entry)
+    }
+
+    fn key(&self, entry: &Entry<TodoEvent<P>>) -> kernel::Key {
+        key_of(&located(entry))
+    }
+
+    /// How much of the todo of `entry` is fulfilled now.
+    fn felt(&self, entry: &Entry<TodoEvent<P>>) -> f64 {
+        self.world
+            .levels()
+            .fulfilled(&kernel::Plan::new(), &self.key(entry), self.now)
+    }
+
+    /// The course of the todo of `entry`, where one spec stands for it.
+    fn course(&self, entry: &Entry<TodoEvent<P>>) -> Option<Course> {
+        match (&entry.reading.seen[..], &courses(entry, self.against)[..]) {
+            ([_], [course]) => Some(course.clone()),
+            _ => None,
+        }
+    }
+
+    fn course_of(&self, entry: &Entry<TodoEvent<P>>, spec: &Term) -> Option<Course> {
+        let store = located(entry).0;
+        course(&expand(
+            spec,
+            self.against.bodies(&store),
+            self.against.limit(),
+        ))
+    }
+
+    /// The rows whose cost of `goal` somebody wrote, each with that cost.
+    fn costs(
+        &self,
+        goal: &TodoId,
+    ) -> impl Iterator<Item = (&'a Entry<TodoEvent<P>>, Cost)> + use<'_, 'a, P> {
+        let goal = goal.clone();
+        self.rows.iter().filter_map(move |entry| {
+            let left = entry.reading.costs.get(&goal)?.get();
+            let felt = self.felt(entry);
+            Some((entry, Cost { left, felt }))
+        })
+    }
+
+    /// Whether the todo of `entry` is a goal: somebody wrote what a todo
+    /// costs it.
+    fn is_goal(&self, entry: &Entry<TodoEvent<P>>) -> bool {
+        self.costs(&entry.key).next().is_some()
+    }
+
+    /// What the todo of `entry` leaves of each goal that it holds down.
+    fn holds(&self, entry: &'a Entry<TodoEvent<P>>) -> Vec<(&'a TodoId, Cost)> {
+        let felt = self.felt(entry);
+        let cost = |left: Left| Cost {
+            left: left.get(),
+            felt,
+        };
+        entry
+            .reading
+            .holds_down()
+            .map(|(goal, left)| (goal, cost(left)))
+            .collect()
+    }
+
+    fn write_cost(&mut self, todo: &TodoId, goal: &TodoId, left: f64) -> Result<(), Refused> {
+        let Hand { at, actor, note } = self.hand;
+        let left = Left::new(left)?;
+        self.events.push(mk_cost_revised(
+            todo.as_str(),
+            at,
+            actor,
+            goal.clone(),
+            left,
+            note,
+        )?);
+        Ok(())
+    }
+
+    fn write_spec(&mut self, todo: &TodoId, spec: Term) -> Result<(), Refused> {
+        let Hand { at, actor, note } = self.hand;
+        self.events
+            .push(mk_spec_revised(todo.as_str(), at, actor, spec, note)?);
+        Ok(())
+    }
+
+    /// What each todo leaves of `goal`, where the open todos leave `level` of
+    /// it or more.
+    ///
+    /// Where they leave less, what they leave was too low. Each open todo then
+    /// leaves `m^k` in place of `m`, with the one `k` for which their product
+    /// is `level`, and the events that say so are written. The todo `except`
+    /// is not one of them, and the answer does not hold it. A todo whose
+    /// course decides what is felt today cannot leave more than its course
+    /// lets it, so the product can stay below `level`.
+    fn rescale(
+        &mut self,
+        goal: &TodoId,
+        level: f64,
+        except: Option<&TodoId>,
+    ) -> Result<BTreeMap<TodoId, f64>, Refused> {
+        let costs: Vec<_> = self
+            .costs(goal)
+            .filter(|(entry, _)| Some(&entry.key) != except)
+            .collect();
+        let product: f64 = costs
+            .iter()
+            .filter(|(entry, _)| settlement(entry).is_none())
+            .map(|(_, cost)| cost.leaves())
+            .product();
+        let mut leaves = BTreeMap::new();
+        for (entry, cost) in costs {
+            let now = cost.leaves();
+            let counts = settlement(entry).is_none() && now < 1.0 && product < level;
+            let now = if counts {
+                self.soften(goal, entry, cost, now.powf(level.ln() / product.ln()))?
+            } else {
+                now
+            };
+            leaves.insert(entry.key.clone(), now);
+        }
+        Ok(leaves)
+    }
+
+    /// The todo of `entry` leaves `leaves` of `goal` now, or as much as its
+    /// course lets it. A todo with a deadline ahead and with no other goal
+    /// keeps its level for the deadline that has passed, and its course
+    /// starts higher.
+    fn soften(
+        &mut self,
+        goal: &TodoId,
+        entry: &'a Entry<TodoEvent<P>>,
+        cost: Cost,
+        leaves: f64,
+    ) -> Result<f64, Refused> {
+        let Cost { left, felt } = cost;
+        if let Some(Course::Due(due)) = self.course(entry) {
+            if due.end > self.now && self.holds(entry).len() == 1 && !self.is_goal(entry) {
+                let felt = ((leaves - left) / (1.0 - left)).min(FRESH);
+                self.write_spec(&entry.key, due.spec(felt, self.now)?)?;
+                return Ok(Cost { left, felt }.leaves());
             }
-            return Ok(Effects::Open { moves });
         }
-        (Effects::Open { moves }, Some(deadline)) => (deadline, moves, BTreeMap::new()),
-        (Effects::Due { deadline, moves }, stated) => {
-            (stated.unwrap_or(deadline), BTreeMap::new(), moves)
+        let left = Cost::solved(leaves, felt).clamp(left, left.powf(felt));
+        self.write_cost(&entry.key, goal, left)?;
+        Ok(Cost { left, felt }.leaves())
+    }
+
+    /// A reading of `goal` by the term `spec`, over what each todo leaves of
+    /// it, or a plain revision where no todo costs it.
+    fn write_reading(
+        &mut self,
+        goal: &TodoId,
+        spec: Term,
+        leaves: BTreeMap<TodoId, f64>,
+    ) -> Result<(), Refused> {
+        if leaves.is_empty() {
+            return self.write_spec(goal, spec);
         }
-    };
-    let no_missed = |goal: &TodoId| Refused::NoMissed {
-        todo: todo.clone(),
-        goal: goal.clone(),
-        deadline,
-    };
-    if let Some(goal) = open
-        .keys()
-        .find(|goal| !links.iter().any(|link| link.goal == **goal))
-    {
-        return Err(no_missed(goal));
+        let Hand { at, actor, note } = self.hand;
+        let over = leaves
+            .into_iter()
+            .map(|(todo, leaves)| Ok((todo, Left::new(leaves)?)))
+            .collect::<Result<BTreeMap<_, _>, FplError>>()?;
+        self.events.push(mk_goal_read(
+            goal.as_str(),
+            at,
+            actor,
+            spec,
+            Over::new(over)?,
+            note,
+        )?);
+        Ok(())
     }
-    for link in links {
-        let missed = link.missed.ok_or_else(|| no_missed(&link.goal))?;
-        due.insert(link.goal, mk_outcome(done(link.done), missed)?);
+
+    /// What `term` reads now as a function of a todo of `store`.
+    fn value(&self, term: &Term, store: &Prodrome) -> Option<f64> {
+        let linked = Links::new(self.against).link_term(term, store).whole();
+        let env = self.against.members().find(|(name, _)| *name == store)?.1;
+        fulfillment(&linked, self.now, &env.env)
     }
-    Ok(Effects::Due {
-        deadline,
-        moves: due,
-    })
+
+    /// The course of the todo of `entry` is now one whose fulfillment today
+    /// is `felt`. Each goal but `except` keeps its level now and its level
+    /// with the todo done.
+    fn refelt(
+        &mut self,
+        entry: &'a Entry<TodoEvent<P>>,
+        felt: f64,
+        except: Option<&TodoId>,
+    ) -> Result<(), Refused> {
+        for (goal, cost) in self.holds(entry) {
+            if Some(goal) != except && cost.felt != felt {
+                self.write_cost(&entry.key, goal, Cost::solved(cost.leaves(), felt))?;
+            }
+        }
+        Ok(())
+    }
 }
 
-/// The row of the todo `key`.
-fn row<'a, P: Payload>(
-    rows: &'a [Entry<TodoEvent<P>>],
-    key: &TodoId,
-) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
-    rows.iter()
-        .find(|entry| entry.key == *key)
-        .ok_or_else(|| Refused::NoSuchTodo(key.clone()))
-}
-
-/// Refuses the todo of `entry` where it is a group at `now`.
-fn not_a_group<P: Payload>(entry: &Entry<TodoEvent<P>>, now: Instant) -> Result<(), Refused> {
-    match Function::of(entry.spec(), now) {
-        Function::Parts => Err(Refused::Parts(entry.key.clone())),
-        Function::Open | Function::Due(_) | Function::More => Ok(()),
-    }
-}
-
-/// The open todo `todo` of `rows`, with the effects that are in force for it.
+/// The events that write `link`, what the todo `todo` costs a goal.
+///
+/// The todo leaves of the goal the level now, divided by the level with the
+/// todo done. Where the level with the todo done is the one that the goal has
+/// already, the lack is new: the goal falls, and nothing is written on the
+/// goal. Where it is another level, the lack was known: the goal is read again,
+/// and other todos hold it down by less where that level needs it. Where the
+/// two levels are equal, the todo costs the goal nothing.
 ///
 /// # Errors
 ///
-/// A todo that `rows` do not hold, a group, a todo that is not open, and two
-/// effects in force.
-pub fn open_todo<'a, P: Payload>(
-    rows: &'a [Entry<TodoEvent<P>>],
-    now: Instant,
-    todo: &TodoId,
-) -> Result<(&'a Entry<TodoEvent<P>>, &'a Effects), Refused> {
-    let entry = row(rows, todo)?;
-    not_a_group(entry, now)?;
-    if !entry.is_open() {
-        return Err(Refused::NotOpen(todo.clone()));
-    }
-    let [effects] = &entry.reading.effects[..] else {
-        return Err(Refused::Conflict(todo.clone()));
-    };
-    Ok((entry, effects))
-}
-
-/// The link `link` of the todo `todo` at `now`, with its level as the share
-/// that gives that level when the todo is done at `now`. The share does not
-/// depend on the other links of the todo, so a writer of several links takes
-/// each share from the same `rows`, and gives all of them to [`linked`].
-///
-/// # Errors
-///
-/// A todo or a goal that `rows` do not hold, a link from a todo to itself, a
-/// link from a group or to one, a todo that is not open, two effects in force,
-/// a missed level above the done level, and a level that no share gives.
-pub fn checked_share<P: Payload>(
-    rows: &[Entry<TodoEvent<P>>],
-    against: &Stores,
-    now: Instant,
-    todo: &TodoId,
-    link: Link<Level>,
-) -> Result<Link<Share>, Refused> {
-    let (entry, goal) = (row(rows, todo)?, row(rows, &link.goal)?);
-    if entry.key == goal.key {
-        return Err(Refused::Itself(todo.clone()));
-    }
-    not_a_group(entry, now)?;
-    not_a_group(goal, now)?;
-    open_todo(rows, now, todo)?;
-    let done = link.done;
-    if let Some(missed) = link.missed.filter(|missed| *missed > done) {
-        let goal = link.goal;
-        return Err(Refused::MissedAbove { goal, done, missed });
-    }
-    let share = Plan::share_with(rows, (&located(entry), &located(goal)), done, now, against)
-        .map_err(|unshared| match unshared {
-            Unshared::NotAbove { now } => Refused::NotAbove {
-                goal: link.goal.clone(),
-                now,
-                done,
-            },
-            Unshared::Counted => Refused::Counted {
-                todo: todo.clone(),
-                goal: link.goal.clone(),
-            },
-            Unshared::Refused(error) => Refused::Fpl(error),
-        })?;
-    Ok(Link {
-        goal: link.goal,
-        done: share,
-        missed: link.missed,
-    })
-}
-
-/// The events that write the link `link` of the todo `todo`, read at `at`:
-/// the effects of the todo with the link, and the end of the todo's function
-/// where it is [`spent`]. The effects then hold the deadline of the todo. The
-/// goal reads the level of the link when the todo is done at `at`.
-///
-/// # Errors
-///
-/// Each refusal of [`checked_share`] and of [`linked`], and a todo whose
-/// deadline passed.
+/// A todo or a goal that the store does not hold, that is not open, or that is
+/// a group, and levels that no number gives.
 pub fn link<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
     against: &Stores,
-    at: Datetime,
-    actor: &str,
-    note: &str,
+    hand: Hand<'_>,
     todo: &TodoId,
-    link: Link<Level>,
+    link: &Link,
 ) -> Result<Vec<TodoEvent<P>>, Refused> {
-    let now = instant_of(at);
-    let link = checked_share(rows, against, now, todo, link)?;
-    let (entry, effects) = open_todo(rows, now, todo)?;
-    let spent = spent(rows, entry, now);
-    let deadline = match (Function::of(entry.spec(), now), effects) {
-        (Function::Due(end), Effects::Open { .. }) => Some(datetime_of(end)?),
-        (Function::Due(end), Effects::Due { .. }) if spent => Some(datetime_of(end)?),
-        (Function::Due(_), Effects::Due { .. })
-        | (Function::Open | Function::Parts | Function::More, _) => None,
+    let mut desk = Desk::open(rows, against, hand)?;
+    let goal = &link.goal;
+    if goal == todo {
+        return Err(Refused::Itself(todo.clone()));
+    }
+    let (entry, aim) = (desk.part(todo)?, desk.part(goal)?);
+    let felt = desk.felt(entry);
+    let level = |plan: kernel::Plan| desk.world.levels().level(&plan, &desk.key(aim), desk.now);
+    let present = level(kernel::Plan::new());
+    let free = level([(desk.key(entry), 0)].into());
+    let said = |said: Option<Level>, held: Option<f64>| {
+        said.map(Level::get)
+            .or(held)
+            .ok_or_else(|| Refused::NoLevel(goal.clone()))
     };
-    let effects = linked(todo, effects.clone(), deadline, vec![link])?;
-    match effects {
-        Effects::Due { deadline, .. } if instant_of(deadline) < now => {
-            return Err(Refused::Passed(todo.clone()));
+    let missed = link.missed.map(Level::get);
+    let done = said(link.done, free)?;
+    let floor = |level: f64| {
+        if level < FLOOR {
+            return Err(Refused::Low {
+                goal: goal.clone(),
+                level,
+            });
         }
-        Effects::Due { .. } | Effects::Open { .. } => {}
+        Ok(level)
+    };
+    let course = missed.map(|missed| (floor(missed), desk.course(entry)));
+    let (now, left, felt) = match course {
+        Some((_, None)) => return Err(Refused::NoDeadline(todo.clone())),
+        Some((missed, Some(Course::Recurs { .. }))) => {
+            let missed = missed?;
+            if link.now.is_some() {
+                return Err(Refused::Rhythm(todo.clone()));
+            }
+            if missed > done {
+                return Err(Refused::NowAbove {
+                    goal: goal.clone(),
+                    now: missed,
+                    done,
+                });
+            }
+            let left = missed / done;
+            (done * Cost { left, felt }.leaves(), left, felt)
+        }
+        Some((missed, Some(Course::Due(due)))) => {
+            let (missed, now) = (missed?, floor(said(link.now, present)?)?);
+            above(goal, now, done)?;
+            if missed > now {
+                return Err(Refused::MissedAbove {
+                    goal: goal.clone(),
+                    now,
+                    missed,
+                });
+            }
+            if due.end <= desk.now {
+                return Err(Refused::Passed(todo.clone()));
+            }
+            if desk.is_goal(entry) {
+                return Err(Refused::Held(todo.clone()));
+            }
+            let (leaves, left) = (now / done, missed / done);
+            let felt = if left < 1.0 {
+                ((leaves - left) / (1.0 - left)).min(FRESH)
+            } else {
+                0.0
+            };
+            let other = desk
+                .holds(entry)
+                .into_iter()
+                .filter(|(other, _)| *other != goal)
+                .map(|(other, cost)| (other, cost.leaves()))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((other, least)) = other.filter(|(_, least)| felt >= *least) {
+                return Err(Refused::LowestMissed {
+                    todo: todo.clone(),
+                    goal: goal.clone(),
+                    other: other.clone(),
+                    lowest: done * (leaves - least) / (1.0 - least),
+                });
+            }
+            desk.refelt(entry, felt, Some(goal))?;
+            desk.write_spec(todo, Due { last: 0.0, ..due }.spec(felt, desk.now)?)?;
+            (now, left, felt)
+        }
+        None => {
+            let now = floor(said(link.now, present)?)?;
+            above(goal, now, done)?;
+            let leaves = now / done;
+            if leaves < 1.0 && leaves <= felt {
+                return Err(Refused::LowestNow {
+                    todo: todo.clone(),
+                    goal: goal.clone(),
+                    lowest: done * felt,
+                });
+            }
+            (now, Cost::solved(leaves, felt), felt)
+        }
+    };
+    desk.write_cost(todo, goal, left)?;
+    let leaves = Cost { left, felt }.leaves();
+    let follows = link.done.is_none_or(|said| Some(said.get()) == free)
+        && free.is_some_and(|free| close(free * leaves, now));
+    if !follows {
+        if !flat(aim.spec(), desk.now) {
+            return Err(Refused::Moves(goal.clone()));
+        }
+        let mut over = desk.rescale(goal, (now / leaves).min(1.0), Some(todo))?;
+        over.insert(todo.clone(), leaves);
+        desk.write_reading(goal, mk_flat(now)?, over)?;
     }
-    let mut events = vec![mk_effects_revised(todo.as_str(), at, actor, effects, note)?];
-    if spent {
-        events.extend(ended(entry, at, actor, note)?);
-    }
-    Ok(events)
+    Ok(desk.events)
 }
 
-/// The event that leaves the todo of `entry` with no function, or `None`
-/// where it has none.
+/// Refuses a level `now` above the level `done`.
+fn above(goal: &TodoId, now: f64, done: f64) -> Result<(), Refused> {
+    if now > done {
+        return Err(Refused::NowAbove {
+            goal: goal.clone(),
+            now,
+            done,
+        });
+    }
+    Ok(())
+}
+
+/// Whether two levels are one level, but for the rounding of the kernel.
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-12
+}
+
+/// Whether the term in force at `now` of `spec` is one level, or no term.
+fn flat(spec: &Term, now: Instant) -> bool {
+    matches!(
+        in_force(spec, now).out(),
+        TermF::Kernel(KernelF::Flat { .. } | KernelF::Absent)
+    )
+}
+
+/// The events that give the todo `todo` the spec `spec`.
+///
+/// On a goal, `spec` is what somebody sees of it: the goal reads `spec` from
+/// the instant of the write, while nothing else changes. Where the open todos
+/// leave less than that, they hold it down by less from then on.
+///
+/// On a todo that holds goals down, no goal changes its level now, nor its
+/// level with the todo done. A deadline takes the end and the length of the
+/// fall from `spec`, and no other number. The same holds for the fall that a
+/// `Recur` reads before its first tending. A spec that is no course takes the
+/// deadline away.
 ///
 /// # Errors
 ///
-/// An actor or a note that the store refuses.
-pub fn ended<P: Payload>(
-    entry: &Entry<TodoEvent<P>>,
-    at: Datetime,
-    actor: &str,
-    note: &str,
-) -> Result<Option<TodoEvent<P>>, ProdromeError> {
-    let none = mk_absent();
-    (*entry.spec() != none)
-        .then(|| mk_spec_revised(entry.key.as_str(), at, actor, none, note))
-        .transpose()
+/// A todo that the store does not hold, a deadline that is not ahead on a todo
+/// that holds a goal down, and a course for a goal that holds another goal
+/// down.
+pub fn revise<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    against: &Stores,
+    hand: Hand<'_>,
+    todo: &TodoId,
+    spec: Term,
+) -> Result<Vec<TodoEvent<P>>, Refused> {
+    let mut desk = Desk::open(rows, against, hand)?;
+    let entry = desk.row(todo)?;
+    let works = settlement(entry).is_none() && !desk.holds(entry).is_empty();
+    let goal = desk.is_goal(entry);
+    if Group::of_term(&spec).is_some() || !works && !goal {
+        desk.write_spec(todo, spec)?;
+        return Ok(desk.events);
+    }
+    let course = desk.course_of(entry, &spec).filter(|_| works);
+    let (spec, felt) = match course {
+        None => (spec, 0.0),
+        Some(_) if goal => return Err(Refused::Held(todo.clone())),
+        Some(Course::Due(due)) => {
+            if due.end <= desk.now {
+                return Err(Refused::Passed(todo.clone()));
+            }
+            let felt = desk.felt(entry).min(FRESH);
+            (Due { last: 0.0, ..due }.spec(felt, desk.now)?, felt)
+        }
+        Some(Course::Recurs { .. }) => desk.rhythm(entry, spec)?,
+    };
+    if works {
+        desk.refelt(entry, felt, None)?;
+    }
+    if goal && spec != mk_absent() {
+        let level = desk.value(&spec, &located(entry).0).unwrap_or(0.0);
+        let leaves = desk.rescale(todo, level.max(FLOOR), None)?;
+        desk.write_reading(todo, spec, leaves)?;
+    } else {
+        desk.write_spec(todo, spec)?;
+    }
+    Ok(desk.events)
+}
+
+impl<P: Payload> Desk<'_, P> {
+    /// The recurrence `spec` for the todo of `entry`, and its fulfillment now.
+    /// Before the first tending, the fulfillment stays what it is. After one,
+    /// the rhythm decides it, and a goal can change its level.
+    fn rhythm(&self, entry: &Entry<TodoEvent<P>>, spec: Term) -> Result<(Term, f64), Refused> {
+        let felt = self.felt(entry);
+        let TermF::Kernel(KernelF::Recur {
+            todo,
+            anchor,
+            term,
+            pending,
+        }) = spec.out()
+        else {
+            return Ok((spec, felt));
+        };
+        let pending = match self.course_of(entry, pending) {
+            Some(Course::Due(due)) if due.end > self.now => {
+                Due { last: 0.0, ..due }.spec(felt, self.now)?
+            }
+            Some(Course::Due(_) | Course::Recurs { .. }) | None => mk_flat(felt)?,
+        };
+        let spec = mk_recur(todo.clone(), *anchor, term.clone(), pending)?;
+        Ok((spec, felt))
+    }
+}
+
+/// The events that cancel the todo `todo`. Where nobody will do it, each goal
+/// keeps its level. Where there was no fault, the todo costs its goals nothing
+/// from then on, and each goal rises.
+///
+/// # Errors
+///
+/// A todo that the store does not hold, and an actor that the store refuses.
+pub fn cancel<P: Payload>(
+    rows: &[Entry<TodoEvent<P>>],
+    hand: Hand<'_>,
+    todo: &TodoId,
+    cancel: Cancel,
+) -> Result<Vec<TodoEvent<P>>, Refused> {
+    let entry = rows
+        .iter()
+        .find(|entry| entry.key == *todo)
+        .ok_or_else(|| Refused::NoSuchTodo(todo.clone()))?;
+    let Hand { at, actor, note } = hand;
+    let mut events = vec![mk_cancelled(todo.as_str(), at, actor, note)?];
+    match cancel {
+        Cancel::Nobody => {}
+        Cancel::NoFault => {
+            for (goal, _) in entry.reading.holds_down() {
+                events.push(mk_cost_revised(
+                    todo.as_str(),
+                    at,
+                    actor,
+                    goal.clone(),
+                    Left::ALL,
+                    note,
+                )?);
+            }
+        }
+    }
+    Ok(events)
 }

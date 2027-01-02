@@ -19,12 +19,11 @@ pub mod define;
 pub mod exit;
 pub mod findings;
 pub mod json;
-pub mod link;
-pub mod migrate;
 pub mod others;
 pub mod price;
 pub mod render;
 pub mod waits;
+pub mod work;
 
 /// The one rule of the number of cases of a law (`core/tests/common/cases.rs`).
 #[cfg(test)]
@@ -40,14 +39,13 @@ use prodrome::composed::{self, Composed};
 use prodrome::dag::{Absent, Dag, Finding};
 use prodrome::definitions::Definitions;
 use prodrome::event::{
-    mk_cancelled, mk_completed, mk_created, mk_effects_revised, mk_reopened, mk_spec_revised,
-    Actor, Effects, EventKind, Hash, TodoEvent, TodoId,
+    mk_completed, mk_created, mk_reopened, mk_spec_revised, Actor, EventKind, Hash, TodoEvent,
+    TodoId,
 };
 use prodrome::fpl::{FplError, Lack, Prodrome, Stores, Unsnapped, TERM_NESTING};
 use prodrome::group::Group;
-use prodrome::groups::{in_force, Groups, Moved, Moves, Plan, Root};
-use prodrome::literal::codec::Literal;
-use prodrome::literal::{parse_literal, Datetime, ProdromeError};
+use prodrome::groups::{in_force, located, Accounted, Groups, Located, Moved, Plan, Root};
+use prodrome::literal::{Datetime, ProdromeError};
 use prodrome::names::Names;
 use prodrome::policy::Untrusted;
 use prodrome::reference::{mk_authored, Todo};
@@ -58,7 +56,6 @@ use prodrome::schema::side::Side;
 use prodrome::sides::Sided;
 use prodrome::store::{EventStore, Overlay, Replica};
 use prodrome::term::DEPTH;
-use prodrome::todo::TodoVocabulary;
 use prodrome::view::Entry;
 use prodrome::view::Unlinked;
 use prodrome::words::Words;
@@ -329,33 +326,39 @@ impl Reading {
 }
 
 /// The groups of the reading, its root and its prices under that root, read
-/// against the set of stores of the reading, with the situations that
-/// [`Moves::of`] gives.
+/// against the set of stores of the reading.
 pub fn plan_of(reading: &Reading) -> Result<Plan, Error> {
     let entries = reading.rows.entries();
     let stores = reading.rows.stores();
     let now = prodrome::fpl::instant_of(reading.rows.at());
-    let moves = Moves::of(entries);
     let home = reading.home();
     Ok(match Groups::read(entries, now, stores).root(&home) {
-        Root::One(root) => Plan::read_with(entries, &(home, root), now, &moves, stores)?,
-        Root::Several(_) | Root::Missing => Plan::read_unpriced(entries, now, &moves, stores)?,
+        Root::One(root) => Plan::read_with(entries, &(home, root), now, stores)?,
+        Root::Several(_) | Root::Missing => Plan::read_unpriced(entries, now, stores)?,
     })
 }
 
-/// Each goal that the effects of the todo `todo` move, with its levels, for
-/// the first candidate of the effects.
+/// Each open goal that the todo `todo` holds down, with its levels.
 fn moved_by(reading: &Reading, todo: &TodoId) -> Result<BTreeMap<TodoId, Moved>, Error> {
     let entries = reading.rows.entries();
     let now = prodrome::fpl::instant_of(reading.rows.at());
-    let (moves, stores) = (Moves::of(entries), reading.rows.stores());
+    let stores = reading.rows.stores();
     Ok(match entries.iter().find(|entry| entry.key == *todo) {
-        Some(entry) => Plan::moved_with(entries, [entry], now, &moves, stores)?
+        Some(entry) => Plan::moved_with(entries, [entry], now, stores)?
             .into_values()
-            .flatten()
             .next()
             .unwrap_or_default(),
         None => BTreeMap::new(),
+    })
+}
+
+/// How the level of the todo `todo` comes about, `None` where it has none.
+fn held_by(reading: &Reading, todo: &TodoId) -> Result<Option<Accounted<Located>>, Error> {
+    let entries = reading.rows.entries();
+    let now = prodrome::fpl::instant_of(reading.rows.at());
+    Ok(match entries.iter().find(|entry| entry.key == *todo) {
+        Some(entry) => Plan::account_with(entries, &located(entry), now, reading.rows.stores())?,
+        None => None,
     })
 }
 
@@ -829,25 +832,6 @@ fn lifecycle(store: &Store, id: &str, stamp: &Stamp, make: MkLifecycle) -> Resul
     Ok(Outcome::said(digest.to_hex()))
 }
 
-/// An `EffectsRevised` of the todo `id`, from the literal `text`.
-fn effects(store: &Store, id: &str, text: &str, stamp: &Stamp) -> Result<Outcome, Error> {
-    let todo = TodoId::new(id)?;
-    let at = price::instant(stamp.at.as_deref())?;
-    require_known(store, &todo, at)?;
-    let effects = parse_literal(text, &TodoVocabulary::<Todo>::default())
-        .and_then(Effects::from_value)
-        .map_err(|why| Error::usage(format!("the effects are refused: {why}")))?;
-    let actor = actor_of(stamp)?;
-    let digest = store.append(of_todos(mk_effects_revised(
-        id,
-        at,
-        &actor,
-        effects,
-        &stamp.note,
-    )?))?;
-    Ok(Outcome::said(digest.to_hex()))
-}
-
 /// Run one verb.
 ///
 /// # Errors
@@ -887,26 +871,15 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             stamp,
         } => restate(&store, id, body, detail, stamp),
 
-        Command::Effects {
-            id,
-            effects: text,
-            stamp,
-        } => effects(&store, id, text, stamp),
-
         Command::Link {
             id,
             goal,
-            done,
-            missed,
+            levels,
             stamp,
-        } => link::link(&store, id, goal, *done, *missed, stamp),
-
-        Command::MigrateWork { levels, stamp } => {
-            migrate::migrate(&store, levels.as_deref(), stamp)
-        }
+        } => work::link(&store, id, goal, *levels, stamp),
 
         Command::Done { id, stamp } => lifecycle(&store, id, stamp, mk_completed),
-        Command::Cancel { id, stamp } => lifecycle(&store, id, stamp, mk_cancelled),
+        Command::Cancel { id, why, stamp } => work::cancel(&store, id, why.map(Into::into), stamp),
         Command::Reopen { id, stamp } => lifecycle(&store, id, stamp, mk_reopened),
 
         Command::Revise {
@@ -934,21 +907,15 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 )
             })?;
             let actor = actor_of(stamp)?;
-            let revised =
-                mk_spec_revised(id, at, &actor, stated.term()?, &stated.noted(&stamp.note))?;
-            admit(
-                &store,
-                &todo,
-                &stated,
-                &others,
-                Vec::new(),
-                revised.clone(),
-                at,
-            )?;
-            let digest = store.append(of_todos(revised))?;
+            let (spec, note) = (stated.term()?, stated.noted(&stamp.note));
+            let revised = mk_spec_revised(id, at, &actor, spec.clone(), &note)?;
+            admit(&store, &todo, &stated, &others, Vec::new(), revised, at)?;
             let mut warnings = stated.resolved();
             warnings.extend(unchecked(&stated, &others));
-            Ok(Outcome::said(digest.to_hex()).warning(warnings))
+            let reading = read(&store, at, others)?;
+            let outcome = work::revise(&store, &reading, at, &todo, spec, (&actor, &note))?;
+            warnings.extend(outcome.warnings);
+            Ok(Outcome::said(outcome.text).warning(warnings))
         }
 
         Command::List {
@@ -986,14 +953,16 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
                 verified(&store, &reading)?;
                 let plan = plan_of(&reading)?;
                 let waits = Waits::of(&reading, store.policy());
-                return json::show(&reading, &plan, &waits, &todo)?
+                let moved = moved_by(&reading, &todo)?;
+                return json::show(&reading, &plan, &moved, &waits, &todo)?
                     .map(Outcome::said)
                     .ok_or(Error::NoSuchTodo(todo));
             }
             let plan = plan_of(&reading)?;
             let mut waits = Waits::of(&reading, store.policy());
             let moved = moved_by(&reading, &todo)?;
-            render::show(&reading, &plan, &moved, &mut waits, &todo)
+            let held = held_by(&reading, &todo)?;
+            render::show(&reading, &plan, &moved, held.as_ref(), &mut waits, &todo)
                 .map(|text| Outcome::said(text).reading(&reading))
                 .ok_or(Error::NoSuchTodo(todo))
         }

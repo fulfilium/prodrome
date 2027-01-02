@@ -4,18 +4,20 @@
 //! Like [`crate::render`], every function here returns a `String`, so a test
 //! reads the answer of a verb.
 
+use std::collections::BTreeMap;
+
 use prodrome::event::TodoId;
-use prodrome::groups::{Plan, Root};
+use prodrome::groups::{Moved, Plan, Root};
 use prodrome_wire::{json_entries, Ambiguous, Select};
 use serde_json::Value;
 
 use crate::price::iso;
-use crate::render::{effects_literal, listed, worked};
+use crate::render::{listed, worked};
 use crate::waits::Waits;
 use crate::Reading;
 
 /// The answer of `json_entries`, with the key `level` on each row whose level
-/// the work of other todos changes ([`worked`]). Where the plan reads the
+/// other todos hold down ([`worked`]). Where the plan reads the
 /// store against one root, each row also has its `price`: the number that
 /// `list` prints in its price column, at full precision, or `null` where the
 /// row has no number. In a store with no root, or with several, that number
@@ -55,10 +57,8 @@ pub fn list(reading: &Reading, plan: &Plan) -> Result<String, Ambiguous> {
 /// writes that the reading of the todo's spec register names under the
 /// policy at the instant ([`Waits::priced`]), each with its `actor`, its
 /// `at` and its `note`: one write, or each candidate of a conflict. The key
-/// `effects` lists the effects in force, each candidate as the literal that
-/// `prodrome effects` takes: one literal, or one for each candidate of a
-/// conflict. A todo that no `EffectsRevised` wrote has the literal of effects
-/// that move nothing.
+/// `holds_down` holds each open goal that the todo holds down, with its levels
+/// `now` and `done`, and `missed` where the todo has a deadline or recurs.
 ///
 /// # Errors
 ///
@@ -66,6 +66,7 @@ pub fn list(reading: &Reading, plan: &Plan) -> Result<String, Ambiguous> {
 pub fn show(
     reading: &Reading,
     plan: &Plan,
+    moved: &BTreeMap<TodoId, Moved>,
     waits: &Waits<'_>,
     todo: &TodoId,
 ) -> Result<Option<String>, Ambiguous> {
@@ -91,6 +92,15 @@ pub fn show(
         .collect();
     // `json_entries` answers an object, whose keys this adds two to.
     answer["priced_by"] = serde_json::Value::Array(priced);
-    answer["effects"] = row.reading.effects.iter().map(effects_literal).collect();
+    answer["holds_down"] = moved
+        .iter()
+        .map(|(goal, moved)| {
+            let mut levels = serde_json::json!({"now": moved.now, "done": moved.done});
+            if let Some(missed) = moved.missed {
+                levels["missed"] = missed.into();
+            }
+            (goal.as_str().to_owned(), levels)
+        })
+        .collect();
     Ok(Some(answer.to_string()))
 }

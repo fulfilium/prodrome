@@ -834,8 +834,9 @@ mod tests {
             reading: Reading {
                 outcome: candidates,
                 content: vec![name('a'), name('b')],
-                effects: vec![],
-                judged: vec![],
+                costs: std::collections::BTreeMap::new(),
+                seen: vec![],
+                checklists: vec![0],
             },
             claim: None,
             confidence: Confidence::Confirmed,

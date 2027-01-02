@@ -54,7 +54,7 @@ impl<R> PartialEq for Basis<R> {
     }
 }
 
-impl<R: Copy + Eq> Basis<R> {
+impl<R: Clone + Eq> Basis<R> {
     /// The deps of an append: the names of the heads.
     pub(super) fn heads<E: Schema<Register = R>>(&self, stream: &[Stamp<E>]) -> Vec<Hash> {
         self.heads.iter().map(|&index| stream[index].name).collect()
@@ -123,7 +123,7 @@ impl<R: Copy + Eq> Basis<R> {
         self.readings = inflationary(stream)
             .into_iter()
             .map(|register| {
-                let mut writes = indices(stream, &product.reading(register));
+                let mut writes = indices(stream, &product.reading(register.clone()));
                 writes.sort_unstable();
                 (register, writes)
             })
@@ -155,7 +155,7 @@ fn joined<E: Schema>(
         let mut pair = E::Registers::of_stream(stream);
         pair.join(&stream[index]);
         pair.join(write);
-        let reading = pair.reading(register);
+        let reading = pair.reading(register.clone());
         if reading.iter().any(|read| read.name == stream[index].name) {
             writes.push(index);
         }

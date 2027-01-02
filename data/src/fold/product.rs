@@ -174,7 +174,7 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     ) -> Vec<&'a Stamp<Self::Schema>> {
         registers
             .iter()
-            .flat_map(|register| self.reading(*register))
+            .flat_map(|register| self.reading(register.clone()))
             .collect()
     }
 
@@ -224,7 +224,7 @@ pub trait Product<'a>: Default + Clone + Debug + PartialEq {
     fn conflicts(&self) -> BTreeMap<<Self::Schema as Schema>::Register, Vec<Hash>> {
         self.registers()
             .into_iter()
-            .filter_map(|register| Some((register, self.conflict(register)?)))
+            .filter_map(|register| Some((register.clone(), self.conflict(register)?)))
             .collect()
     }
 }

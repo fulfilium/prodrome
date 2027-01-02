@@ -2,10 +2,10 @@
 
 use std::fmt;
 
-use prodrome_data::event::Hash;
+use prodrome_data::event::{Hash, TodoId};
 use prodrome_data::instant::{instant_of, Instant};
 
-use crate::event::{Effects, EntryRevised, EventKind, TodoEvent};
+use crate::event::{CostRevised, EntryRevised, EventKind, Over, TodoEvent};
 use crate::payload::Payload;
 use prodrome_term::fpl::Outcome;
 use prodrome_term::term::Term;
@@ -17,7 +17,11 @@ pub enum Write<'e, P> {
     State(Option<Outcome>),
     Tend(Instant),
     Spec(&'e Term),
-    Effects(&'e Effects),
+    /// A reading of a goal: its spec, and what each todo left of the goal.
+    Read(&'e Term, &'e Over),
+    /// A revision of what the todo costs one goal, which supersedes in the
+    /// register of that goal.
+    Cost(&'e CostRevised),
     /// A revision of one entry, which supersedes in the register of its entry.
     Entry(&'e EntryRevised),
     Content(&'e P),
@@ -25,12 +29,13 @@ pub enum Write<'e, P> {
 
 /// The name of a register of a todo: every register whose frontier can hold a
 /// conflict. The tendings only accumulate, so no name gives them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     State,
     Spec,
     Content,
-    Effects,
+    /// The register of what the todo costs this goal.
+    Cost(TodoId),
     /// The register of the entry with this id.
     Entry(Hash),
 }
@@ -47,7 +52,8 @@ impl<'e, P: Payload> Write<'e, P> {
             EventKind::Reopened { .. } => (Some(Write::State(None)), None),
             EventKind::Tended { .. } => (Some(Write::Tend(at)), None),
             EventKind::SpecRevised { spec, .. } => (Some(Write::Spec(spec)), None),
-            EventKind::EffectsRevised { effects, .. } => (Some(Write::Effects(effects)), None),
+            EventKind::CostRevised(revised) => (Some(Write::Cost(revised)), None),
+            EventKind::GoalRead(read) => (Some(Write::Read(&read.spec, &read.over)), None),
             EventKind::EntryRevised(e) => (Some(Write::Entry(e)), None),
             EventKind::Authored(e) => (Some(Write::Content(&**e)), e.spec().map(Write::Spec)),
         };
@@ -57,8 +63,8 @@ impl<'e, P: Payload> Write<'e, P> {
     pub fn kind(&self) -> Option<Kind> {
         match self {
             Write::State(_) => Some(Kind::State),
-            Write::Spec(_) => Some(Kind::Spec),
-            Write::Effects(_) => Some(Kind::Effects),
+            Write::Spec(_) | Write::Read(..) => Some(Kind::Spec),
+            Write::Cost(revised) => Some(Kind::Cost(revised.goal.clone())),
             Write::Content(_) => Some(Kind::Content),
             Write::Entry(revised) => Some(Kind::Entry(revised.entry.id)),
             Write::Tend(_) => None,
@@ -68,9 +74,9 @@ impl<'e, P: Payload> Write<'e, P> {
 
 impl Kind {
     /// The registers that every todo has, in the order a reading lists them.
-    /// A todo also has one [`Kind::Entry`] register for each entry that a
-    /// revision wrote.
-    pub const FIXED: [Kind; 4] = [Kind::State, Kind::Spec, Kind::Content, Kind::Effects];
+    /// A todo also has one [`Kind::Cost`] register for each goal and one
+    /// [`Kind::Entry`] register for each entry that a revision wrote.
+    pub const FIXED: [Kind; 3] = [Kind::State, Kind::Spec, Kind::Content];
 }
 
 /// The name of the register, as a reader of a row sees it.
@@ -80,7 +86,7 @@ impl fmt::Display for Kind {
             Kind::State => f.write_str("state"),
             Kind::Spec => f.write_str("spec"),
             Kind::Content => f.write_str("content"),
-            Kind::Effects => f.write_str("effects"),
+            Kind::Cost(goal) => write!(f, "cost:{goal}"),
             Kind::Entry(id) => write!(f, "entry:{}", id.to_hex()),
         }
     }

@@ -102,7 +102,7 @@ impl<I> Order for &Heads<I> {
 /// A held register's history sits at the path `key/segment` of the entity
 /// that holds it, and each of its objects at that path and then its own
 /// key. So a nest refuses an entity key that is not a path segment.
-pub trait Nests: Schema<Key: AsRef<str>> {
+pub trait Nests: Schema<Key: AsRef<str>, Register: Copy> {
     /// The registers whose values are histories.
     const HELD: &'static [Self::Register];
 

@@ -195,7 +195,8 @@ fn authored<P>(event: &TodoEvent<P>) -> Option<&P> {
         | EventKind::Reopened { .. }
         | EventKind::Tended { .. }
         | EventKind::SpecRevised { .. }
-        | EventKind::EffectsRevised { .. }
+        | EventKind::CostRevised(_)
+        | EventKind::GoalRead(_)
         | EventKind::EntryRevised(_) => None,
     }
 }
@@ -208,7 +209,8 @@ fn created<P>(event: &TodoEvent<P>) -> Option<&str> {
         | EventKind::Reopened { .. }
         | EventKind::Tended { .. }
         | EventKind::SpecRevised { .. }
-        | EventKind::EffectsRevised { .. }
+        | EventKind::CostRevised(_)
+        | EventKind::GoalRead(_)
         | EventKind::EntryRevised(_)
         | EventKind::Authored(_) => None,
     }

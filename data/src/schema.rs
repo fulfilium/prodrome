@@ -30,7 +30,7 @@ pub trait Schema: Clone + PartialEq + Debug + Send + Sync + 'static {
     type Key: Clone + Ord + Debug + Send + Sync;
 
     /// The name of a register that a write supersedes in.
-    type Register: Copy + Ord + Debug + Send + Sync + 'static;
+    type Register: Clone + Ord + Debug + Send + Sync + 'static;
 
     /// The registers that every entity of the vocabulary has, in the order
     /// that a reading lists them. [`Product::registers`] lists the registers

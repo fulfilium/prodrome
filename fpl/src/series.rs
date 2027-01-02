@@ -8,27 +8,22 @@ use std::collections::BTreeSet;
 use prodrome_term::term::{Expanded, ExpandedF};
 
 use crate::breaks::{self, Breaks, Series};
-use crate::course::Course;
-use crate::fpl::{Env, Instant};
+use crate::fpl::{fulfillment, Closed, Env, Instant};
+use crate::goal::{Goal, Seen, Situation, FLOOR};
 use crate::node::Prodrome;
 use crate::plan::{key_of_leaf, Key, Objective, Plan};
-use crate::timeline::Timeline;
 
-/// A line between two cuts: the course of a situation, or a fixed level.
-#[derive(Clone, Copy)]
-enum Line<'c> {
-    Course(&'c Course),
+/// A line between two cuts, where the readings and the courses of a goal are
+/// exact.
+enum Line<'g> {
+    /// What somebody saw, as the term reads.
+    Saw(&'g Closed),
+    /// The goal without the cost of its open work, by one reading, before the
+    /// limit 1.
+    Full(&'g Goal, &'g Seen),
+    /// What a todo leaves of the goal.
+    Leaves(&'g Key, f64),
     Level(f64),
-}
-
-impl Line<'_> {
-    fn read(self, at: Instant) -> Option<f64> {
-        match self {
-            // The course of an exact situation reads no history.
-            Line::Course(course) => course.answer(at, &Env::new()).reading(),
-            Line::Level(level) => Some(level),
-        }
-    }
 }
 
 impl Objective<'_> {
@@ -36,13 +31,13 @@ impl Objective<'_> {
     ///
     /// `env_at` gives the history of a prodrome as it was believed at an
     /// instant. The knots are exact where each term that the reading reads is
-    /// exact and no action that recurs closes a share of a situation.
-    /// Otherwise they hold the samples of [`breaks::series_knots`] too. A
+    /// exact and no two of the readings and the todos of a goal move at the
+    /// same time, because the product of two lines is not a line. Otherwise
+    /// they hold the samples of [`breaks::series_knots`] too. A
     /// jump of a situation's level has a knot on each side in both cases.
     ///
-    /// For a tree that is one situation, the knots and their values follow
-    /// the same rules as [`breaks::series_knots`] on the term of its course,
-    /// and they are the same knots where no action moves the situation.
+    /// For a tree that is one todo that no cost names, the knots are those of
+    /// [`breaks::series_knots`] on its term.
     #[must_use]
     pub fn reading_series(
         &self,
@@ -54,7 +49,7 @@ impl Objective<'_> {
         let prodromes: BTreeSet<&Prodrome> = self
             .situations
             .keys()
-            .chain(self.actions.iter().map(|(key, _)| key))
+            .chain(self.todos.keys())
             .map(|key| &key.prodrome)
             .collect();
         let breaks = self.breaks(self.tree, plan, from, to);
@@ -111,49 +106,78 @@ impl Objective<'_> {
 
     /// The breakpoints of the level of `situation` under `plan`.
     fn level_breaks(&self, situation: &Key, plan: &Plan, from: Instant, to: Instant) -> Breaks {
-        let (Some(course), Some(timeline)) = (
-            self.situations.get(situation),
-            Timeline::new(self, situation, from),
-        ) else {
-            return Breaks::default();
+        let mut whole = match self.situations.get(situation) {
+            None | Some(Situation::Settled) => Breaks::default(),
+            Some(Situation::Todo(term)) => breaks::breakpoints(&term.normalize()),
+            Some(Situation::Goal(goal)) => self.goal_breaks(goal, plan, from, to),
         };
-        let mut whole = course.breakpoints();
-        for happening in timeline.happenings(plan) {
-            whole.slopes.push(happening.instant());
-            whole.jumps.push(happening.from);
-        }
-        for (term, done) in timeline.recurrences(plan) {
-            let mut state = breaks::breakpoints(term);
-            state.jumps.extend(done);
-            state.exact = false;
-            whole = [whole, state].into_iter().sum();
-        }
+        whole.jumps.extend(self.done(plan, situation));
+        whole
+    }
+
+    /// The breakpoints of the level of `goal`.
+    fn goal_breaks(&self, goal: &Goal, plan: &Plan, from: Instant, to: Instant) -> Breaks {
+        let seen = goal
+            .seen()
+            .iter()
+            .map(|seen| breaks::breakpoints(&seen.term.normalize()));
+        let todos = goal
+            .costs()
+            .keys()
+            .filter_map(|todo| Some(self.todos.get(todo)?.breakpoints(self.done(plan, todo))));
+        let mut whole: Breaks = seen.chain(todos).sum();
         if !whole.exact {
             return whole;
         }
-        // Between two cuts the course is a line, and the changes that the
-        // level counts stay the same. So the level bends only where the
-        // course reaches one of the bends of those changes. The cuts go
-        // beyond the window, because a `Least` over this situation reads it
-        // between two breakpoints, and they can lie outside the window.
+        // An exact term reads no history.
+        let none = Env::new();
+        let read = |line: &Line, at: Instant| match line {
+            Line::Saw(term) => fulfillment(term, at, &none),
+            Line::Full(goal, seen) => seen.full(at, self.given_up(goal, at), &none),
+            Line::Leaves(todo, left) => Some(self.leaves(plan, todo, *left, at)),
+            Line::Level(level) => Some(*level),
+        };
+        let saw: Vec<Line> = goal
+            .seen()
+            .iter()
+            .map(|seen| Line::Saw(&seen.term))
+            .collect();
+        let leaves: Vec<Line> = goal
+            .costs()
+            .iter()
+            .map(|(todo, left)| Line::Leaves(todo, *left))
+            .collect();
+        let full: Vec<Line> = goal
+            .seen()
+            .iter()
+            .map(|seen| Line::Full(goal, seen))
+            .chain([Line::Level(1.0)])
+            .collect();
+        // Between two cuts each reading and each todo is a line. The level
+        // bends where a reading crosses the floor, and where a reading without
+        // the cost of the open work crosses 1 or another such reading. The
+        // cuts go beyond the window, because a `Least` over this situation
+        // reads it between two breakpoints, and they can lie outside the
+        // window.
         let cuts: BTreeSet<Instant> = [from, to]
             .into_iter()
             .chain(whole.slopes.iter().chain(&whole.jumps).copied())
             .collect();
         for (start, end) in cuts.iter().zip(cuts.iter().skip(1)) {
             let middle = *start + (*end - *start) / 2;
-            let Some(timeline) = Timeline::new(self, situation, middle) else {
-                continue;
-            };
-            for level in timeline.bends(plan) {
-                let lines = [Line::Course(course), Line::Level(level)];
-                whole.slopes.extend(breaks::crossings(
-                    &lines,
-                    &|line, at| line.read(at),
-                    *start,
-                    *end,
-                ));
+            let moves = |line: &Line| read(line, *start) != read(line, middle);
+            let moving = usize::from(saw.iter().any(moves))
+                + leaves.iter().filter(|line| moves(line)).count();
+            whole.exact &= moving < 2;
+            for seen in goal.seen() {
+                let pair = [Line::Saw(&seen.term), Line::Level(FLOOR)];
+                whole
+                    .slopes
+                    .extend(breaks::crossings(&pair, &read, *start, *end));
             }
+            whole
+                .slopes
+                .extend(breaks::crossings(&full, &read, *start, *end));
         }
         whole
     }

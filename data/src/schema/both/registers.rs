@@ -165,7 +165,7 @@ where
     /// Joins `stamp` into the register of its side. A register of the
     /// other side joins nothing, because no write of the entity writes it.
     fn join_to(&mut self, register: Named<A, B>, stamp: &'a Stamp<Both<A, B>>) {
-        if self.joins(stamp, Into::One(register)) {
+        if self.joins(stamp, Into::One(register.clone())) {
             self.frontier_of(register).join(stamp);
         }
     }

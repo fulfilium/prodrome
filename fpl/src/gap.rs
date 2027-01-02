@@ -1,17 +1,17 @@
-//! Where an objective needs actions that nobody wrote down (SPEC §7.6, the
+//! Where an objective needs todos that nobody wrote down (SPEC §7.6, the
 //! gaps of a plan, laws 202 to 206).
 //!
-//! A price ranks the actions that exist. This reading ranks the situations.
+//! A price ranks the todos that exist. This reading ranks the situations.
 //! For each situation of an objective, the PULL is how much the value of the
 //! plan rises when the level of the situation rises by a fixed step, and the
-//! COVER is the share of that step that the gains of the actions already
-//! claim. A situation with a high pull and a low cover is a gap.
+//! COVER is the share of that step that the open todos explain. A situation
+//! with a high pull and a low cover is a gap.
 
 use prodrome_data::instant::FplError;
 
+use crate::batch::Base;
+use crate::goal::Situation;
 use crate::plan::{Key, Levels, Objective, Plan};
-use crate::timeline::Timeline;
-use crate::world::World;
 
 /// The rise of a level that a pull reads: a number in `(0, 1]`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -55,8 +55,7 @@ pub struct Gap {
     /// The value of the plan with the situation raised by the step, divided
     /// by the value of the plan. It is 1 where the rise changes nothing.
     pub pull: f64,
-    /// The share of the step that the gains of the actions claim, in
-    /// `[0, 1]`.
+    /// The share of the step that the open todos explain, in `[0, 1]`.
     pub cover: f64,
 }
 
@@ -65,19 +64,17 @@ impl Objective<'_> {
     /// `plan`, in the order of the keys, with the rise `step`.
     ///
     /// Let `L` be the level of the situation `s` now under `plan`, and
-    /// `to = min(1, L + step)`. The rise of `s` takes the level from `L` to
-    /// `to` as new work does: it multiplies the shortfall of `s` by
-    /// `(1 − to) / (1 − L)` at every instant from now on, or by 0 where `to`
-    /// is 1. The pull of `s` is the value of `plan` with the rise divided by
-    /// the value of `plan`. It is 1 where the two values are equal, and where
-    /// either is not counted. So it is +∞ where the value of `plan` is 0 and
-    /// the rise gives a value above 0.
+    /// `to = min(1, L + step)`. The rise multiplies the level of `s` by
+    /// `to / L` at every instant from now on, and the level stays at most 1.
+    /// The floor of a goal stands under both levels. The pull of `s` is the
+    /// value of `plan` with the rise divided by the value of `plan`. It is 1
+    /// where the two values are equal, and where either is not counted. So it
+    /// is +∞ where the value of `plan` is 0 and the rise gives a value above
+    /// 0.
     ///
-    /// The cover of `s` is the expected lift of `s` above `L` under the
-    /// gains of the actions that move `s`, each done now, capped at `step` and
-    /// divided by `step`. Each gain holds with its likelihood, independently,
-    /// and the gains that hold compose with the history and with the costs of
-    /// the plan as [`Objective::level_in`] composes them. A cost is no cover.
+    /// The cover of a goal is `(R − L) / step`, at most 1, where `R` is the
+    /// level with every open todo done. The cover of a todo that no cost names
+    /// is `(1 − L) / step`, at most 1, because to do the todo takes it to 1.
     ///
     /// Where the level of `s` now is not counted, the pull is 1 and the cover
     /// is 0. The reading reads the levels and the value of `plan` once, as
@@ -85,59 +82,50 @@ impl Objective<'_> {
     #[must_use]
     pub fn gaps(&self, plan: &Plan, step: Step) -> Vec<Gap> {
         let (base, value) = self.batch(plan);
-        let world = World::default();
         self.situations
-            .keys()
-            .map(|situation| {
-                let Some(level) = base.level(&[], situation, self.now, &world) else {
-                    return Gap {
-                        situation: situation.clone(),
-                        pull: 1.0,
-                        cover: 0.0,
-                    };
-                };
-                let to = (level + step.get()).min(1.0);
-                let rise = if to < 1.0 {
-                    (to - level) / (1.0 - level)
-                } else {
-                    1.0
-                };
-                let raised = self.value_by(
-                    &Levels::Raised {
-                        base: &base,
-                        situation,
-                        rise,
-                    },
-                    &world,
-                );
-                let pull = match (raised, value) {
-                    (Some(raised), Some(value)) if raised != value => raised / value,
-                    _ => 1.0,
-                };
+            .iter()
+            .map(|(situation, state)| {
+                let (pull, cover) =
+                    self.account_by(plan, situation, self.now)
+                        .map_or((1.0, 0.0), |account| {
+                            let level = account.level();
+                            let full = match state {
+                                Situation::Settled | Situation::Todo(_) => 1.0,
+                                Situation::Goal(_) => account.full,
+                            };
+                            (
+                                self.pull(&base, value, situation, level, step),
+                                ((full - level) / step.get()).clamp(0.0, 1.0),
+                            )
+                        });
                 Gap {
                     situation: situation.clone(),
                     pull,
-                    cover: self.cover(plan, situation, level, step),
+                    cover,
                 }
             })
             .collect()
     }
 
-    /// The cover of `situation` at the level `level` now, with the rise
-    /// `step`: the level where each gain has its expected factor, less
-    /// `level`.
-    ///
-    /// The gains hold independently, so the expected product of their factors
-    /// is the product of the expected factors.
-    fn cover(&self, plan: &Plan, situation: &Key, level: f64, step: Step) -> f64 {
-        let risen = Timeline::new(self, situation, self.now).and_then(|timeline| {
-            timeline.level(|mover| {
-                let idle = timeline.gift(mover, plan.get(mover.key).copied());
-                let done = timeline.gift(mover, Some(0));
-                idle.mixed(done, mover.done.likelihood.get())
-            })
+    /// The pull of `situation`, whose level now is `level`, where the plan of
+    /// `base` has the value `value`.
+    fn pull(
+        &self,
+        base: &Base,
+        value: Option<f64>,
+        situation: &Key,
+        level: f64,
+        step: Step,
+    ) -> f64 {
+        let raised = self.value_by(&Levels::Raised {
+            base,
+            situation,
+            from: level,
+            to: (level + step.get()).min(1.0),
         });
-        let lift = risen.map_or(0.0, |risen| risen - level);
-        (lift / step.get()).clamp(0.0, 1.0)
+        match (raised, value) {
+            (Some(raised), Some(value)) if raised != value => raised / value,
+            _ => 1.0,
+        }
     }
 }

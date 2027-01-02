@@ -6,13 +6,12 @@
 //! canonical print, so no stored object would match its hash any more. Store
 //! new data in a new kind.
 
-pub use crate::effects::Effects;
+pub use crate::cost::{mk_cost_revised, mk_goal_read, CostRevised, GoalRead, Over};
 pub use crate::entry::{mk_entry_revised, Entry, EntryKind, EntryRevised, EntryState};
 pub use crate::header::Header;
 pub use crate::word::Word;
 pub use prodrome_data::event::*;
-pub use prodrome_data::level::{Level, Likelihood, Share};
-pub use prodrome_data::moves::{mk_outcome, Bound, Move, Outcome};
+pub use prodrome_data::level::{Left, Level};
 
 use crate::payload::{datetime_field, required, string_field, string_or_empty, Payload};
 use prodrome_data::literal::codec::{Constructor, Literal};
@@ -66,12 +65,12 @@ pub enum EventKind<P> {
         spec: Term,
         note: String,
     },
-    /// What doing the todo does, from the event's instant.
-    EffectsRevised {
-        effects: Effects,
-        note: String,
-    },
-    /// Boxed, because it is the widest of the other kinds.
+    /// What the todo leaves of one goal while it is not done, from the
+    /// event's instant.
+    CostRevised(Box<CostRevised>),
+    /// What somebody saw of the goal, and what each todo left of it then. It
+    /// writes the spec register, as a `SpecRevised` does.
+    GoalRead(Box<GoalRead>),
     EntryRevised(Box<EntryRevised>),
     /// The todo's whole content, as the payload of [`mk_record`].
     ///
@@ -98,10 +97,11 @@ const CANCELLED: Constructor = ("Cancelled", &["note"]);
 const REOPENED: Constructor = ("Reopened", &["note"]);
 const TENDED: Constructor = ("Tended", &["note"]);
 const SPEC_REVISED: Constructor = ("SpecRevised", &["spec", "note"]);
-const EFFECTS_REVISED: Constructor = ("EffectsRevised", &["effects", "note"]);
+const COST_REVISED: Constructor = ("CostRevised", &["goal", "left", "note"]);
+const GOAL_READ: Constructor = ("GoalRead", &["spec", "over", "note"]);
 const ENTRY_REVISED: Constructor = ("EntryRevised", &["entry", "kind", "words", "state", "note"]);
 
-/// The eight kinds of the core, each with the fields that are its own.
+/// The nine kinds of the core, each with the fields that are its own.
 pub(crate) const KINDS: &[Constructor] = &[
     CREATED,
     COMPLETED,
@@ -109,7 +109,8 @@ pub(crate) const KINDS: &[Constructor] = &[
     REOPENED,
     TENDED,
     SPEC_REVISED,
-    EFFECTS_REVISED,
+    COST_REVISED,
+    GOAL_READ,
     ENTRY_REVISED,
 ];
 
@@ -123,7 +124,8 @@ impl<P: Payload> EventKind<P> {
             EventKind::Reopened { .. } => REOPENED,
             EventKind::Tended { .. } => TENDED,
             EventKind::SpecRevised { .. } => SPEC_REVISED,
-            EventKind::EffectsRevised { .. } => EFFECTS_REVISED,
+            EventKind::CostRevised(_) => COST_REVISED,
+            EventKind::GoalRead(_) => GOAL_READ,
             EventKind::EntryRevised(_) => ENTRY_REVISED,
             EventKind::Authored(_) => P::CONSTRUCTOR,
         }
@@ -142,9 +144,8 @@ impl<P: Payload> EventKind<P> {
             EventKind::SpecRevised { spec, note } => {
                 vec![spec.to_value(), Value::str(note.clone())]
             }
-            EventKind::EffectsRevised { effects, note } => {
-                vec![effects.to_value(), Value::str(note.clone())]
-            }
+            EventKind::CostRevised(revised) => revised.values(),
+            EventKind::GoalRead(read) => read.values(),
             EventKind::EntryRevised(revised) => revised.values(),
             EventKind::Authored(payload) => payload.values(),
         }
@@ -263,24 +264,6 @@ pub fn mk_spec_revised<P: Payload>(
     )
 }
 
-pub fn mk_effects_revised<P: Payload>(
-    todo: &str,
-    at: Datetime,
-    actor: &str,
-    effects: Effects,
-    note: &str,
-) -> Result<TodoEvent<P>, ProdromeError> {
-    mk(
-        todo,
-        at,
-        actor,
-        EventKind::EffectsRevised {
-            effects,
-            note: note.to_owned(),
-        },
-    )
-}
-
 /// A content record: the core's three fields and the host's payload.
 ///
 /// This function checks only the three fields; the caller must build
@@ -351,10 +334,15 @@ pub(crate) fn event_from_value<P: Payload>(value: Value) -> Result<TodoEvent<P>,
             let spec = Term::from_value(&required(call, "spec")?)?;
             mk_spec_revised(todo, at, actor, spec, &string_or_empty(call, "note")?)
         },
-        "EffectsRevised" => |todo, at, actor, call| {
-            let effects =
-                Effects::from_field(required(call, "effects")?, &"EffectsRevised.effects")?;
-            mk_effects_revised(todo, at, actor, effects, &string_or_empty(call, "note")?)
+        "CostRevised" => |todo, at, actor, call| {
+            let goal = TodoId::from_field(required(call, "goal")?, &"CostRevised.goal")?;
+            let left = Left::from_field(required(call, "left")?, &"CostRevised.left")?;
+            mk_cost_revised(todo, at, actor, goal, left, &string_or_empty(call, "note")?)
+        },
+        "GoalRead" => |todo, at, actor, call| {
+            let spec = Term::from_value(&required(call, "spec")?)?;
+            let over = Over::from_field(required(call, "over")?, &"GoalRead.over")?;
+            mk_goal_read(todo, at, actor, spec, over, &string_or_empty(call, "note")?)
         },
         "EntryRevised" => |todo, at, actor, call| {
             mk_entry_revised(

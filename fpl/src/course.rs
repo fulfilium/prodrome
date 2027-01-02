@@ -1,101 +1,94 @@
-//! A course: the function from an instant to a reading that a situation has
-//! (`docs/design-plan-value.md`, sections 2 and 12). A reading is marked
-//! ongoing or missed.
+//! How much of a todo is fulfilled at an instant (SPEC §7.6).
 
-use prodrome_term::term::{Closed, KernelF};
+use prodrome_term::term::Closed;
 
 use crate::breaks::{breakpoints, Breaks};
-use crate::fpl::{fulfillment, Delta, Env, FplError, Instant};
+use crate::fpl::{fulfillment, Env, Instant};
 
-/// What a course answers at an instant: the fulfillment of its term, `None`
-/// for `∅`, marked ongoing or missed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Answer {
-    Ongoing(Option<f64>),
-    Missed(Option<f64>),
-}
-
-impl Answer {
-    /// The fulfillment that the answer holds, ongoing or missed.
-    #[must_use]
-    pub fn reading(self) -> Option<f64> {
-        match self {
-            Answer::Ongoing(reading) | Answer::Missed(reading) => reading,
-        }
-    }
-}
-
-/// The course of a situation: a closed term, read at each
-/// instant, and the mark of each instant.
-///
-/// `Missable` is the only course that answers missed, and it takes the
-/// deadline after which it is missed. No course answers ongoing after it
-/// answered missed (law 146).
+/// A spec of a todo that says how the fulfillment of the todo moves with time
+/// while nobody does the todo.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Course {
-    /// The term, read at each instant, and ongoing at every instant.
-    Open(Closed),
-    /// The term, read at each instant up to and at `deadline`, and ongoing
-    /// there. After `deadline`, the course is missed, and it reads the
-    /// fulfillment of the term at `deadline`.
-    Missable { term: Closed, deadline: Instant },
+    /// A todo that is done once: it reads the term until it is done, and 1
+    /// from there.
+    Once(Closed),
+    /// A todo that recurs. The term is a `Recur` that reads the tendings of
+    /// `todo`. To do the todo adds one tending.
+    Recurs { todo: String, term: Closed },
 }
 
 impl Course {
-    /// The breakpoints of the answer: those of the term, and the deadline,
-    /// from which a missed course is constant.
-    pub(crate) fn breakpoints(&self) -> Breaks {
-        match self {
-            Course::Open(term) => breakpoints(&term.normalize()),
-            Course::Missable { term, deadline } => {
-                let mut breaks = breakpoints(&term.normalize());
-                breaks.slopes.push(*deadline);
-                breaks
+    /// The reading at `at`, where the todo is done at `done`. A reading `∅`
+    /// is 0.
+    fn at(&self, at: Instant, done: Option<Instant>, env: &Env) -> f64 {
+        match (self, done) {
+            (Course::Once(_), Some(done)) if done <= at => 1.0,
+            (Course::Once(term), _) | (Course::Recurs { term, .. }, None) => {
+                fulfillment(term, at, env).unwrap_or(0.0)
+            }
+            (Course::Recurs { todo, term }, Some(done)) => {
+                let mut passed = env.clone();
+                passed.tended.entry(todo.clone()).or_default().insert(done);
+                fulfillment(term, at, &passed).unwrap_or(0.0)
             }
         }
     }
 
-    /// The answer of the course at `at`, with its term read against `env`.
-    #[must_use]
-    pub fn answer(&self, at: Instant, env: &Env) -> Answer {
+    fn breakpoints(&self) -> Breaks {
         match self {
-            Course::Open(term) => Answer::Ongoing(fulfillment(term, at, env)),
-            Course::Missable { term, deadline } if at <= *deadline => {
-                Answer::Ongoing(fulfillment(term, at, env))
-            }
-            Course::Missable { term, deadline } => {
-                Answer::Missed(fulfillment(term, *deadline, env))
-            }
+            Course::Once(term) | Course::Recurs { term, .. } => breakpoints(&term.normalize()),
         }
     }
 }
 
-/// The course of an open todo whose own state is the progress `f`:
-/// `Open(Flat(f))`, which reads `f` at every instant and is never missed.
+/// The state of a todo that costs a goal, and the courses of its specs.
 ///
-/// # Errors
-///
-/// Refuses an `f` outside `[0, 1]`, as `mk_flat` does.
-pub fn progress(f: f64) -> Result<Course, FplError> {
-    Ok(Course::Open(Closed::checked(KernelF::Flat { value: f })?))
+/// The fulfillment of the todo is the least reading over its courses. A todo
+/// with no course has the fulfillment 0 until it is done.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Fulfillment {
+    /// A todo that is completed: its fulfillment is 1.
+    Done,
+    /// A todo that nobody will do. What it leaves of a goal is part of what no
+    /// todo explains.
+    Cancelled(Vec<Course>),
+    Open(Vec<Course>),
 }
 
-/// The course of a todo that is due at `deadline`, whose work takes the
-/// lead time `lead`: `Missable` over `Decay(0.98, 0, deadline, lead)`. It
-/// reads 0.98 until `lead` before the deadline, and then falls in a line to
-/// 0 at the deadline. After the deadline it is missed, and it reads 0.
-///
-/// # Errors
-///
-/// Refuses a `lead` that is not positive and an instant that the grammar
-/// cannot print, as `mk_decay` does.
-pub fn due(deadline: Instant, lead: Delta) -> Result<Course, FplError> {
-    let term = Closed::checked(KernelF::Decay {
-        start: 0.98,
-        end: 0.0,
-        end_date: deadline,
-        lead_up: lead,
-        start_date: None,
-    })?;
-    Ok(Course::Missable { term, deadline })
+impl Fulfillment {
+    /// The fulfillment at `at`, where a plan does the todo at `done`. A plan
+    /// does only an open todo.
+    pub(crate) fn at(&self, at: Instant, done: Option<Instant>, env: &Env) -> f64 {
+        let least = |courses: &[Course], done| {
+            courses
+                .iter()
+                .map(|course| course.at(at, done, env))
+                .reduce(f64::min)
+        };
+        match self {
+            Fulfillment::Done => 1.0,
+            Fulfillment::Cancelled(courses) => least(courses, None).unwrap_or(0.0),
+            Fulfillment::Open(courses) => least(courses, done)
+                .unwrap_or_else(|| f64::from(done.is_some_and(|done| done <= at))),
+        }
+    }
+
+    /// The courses that the fulfillment reads.
+    pub(crate) fn courses(&self) -> &[Course] {
+        match self {
+            Fulfillment::Done => &[],
+            Fulfillment::Cancelled(courses) | Fulfillment::Open(courses) => courses,
+        }
+    }
+
+    /// The breakpoints of the fulfillment, where a plan does the todo at
+    /// `done`. They are exact where no course recurs and at most one course is
+    /// read.
+    pub(crate) fn breakpoints(&self, done: Option<Instant>) -> Breaks {
+        let courses = self.courses();
+        let mut breaks: Breaks = courses.iter().map(Course::breakpoints).sum();
+        breaks.jumps.extend(done);
+        breaks.exact &= courses.len() < 2;
+        breaks
+    }
 }
