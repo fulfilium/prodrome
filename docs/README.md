@@ -78,6 +78,9 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
 - [`design-plan-value.md`](design-plan-value.md): a design for the value
   of a plan over a tree of todos at seven instants, the price of a todo by
   it, the laws of both, and a comparison of two forms of the value.
+- [`design-goal-cost.md`](design-goal-cost.md): a design in which each open todo
+  leaves a goal only a part of its level, and a reading of a goal holds what was
+  open when it was taken. It is not implemented.
 - [`design-goal-work.md`](design-goal-work.md): which register states a
   goal's own reading and which one states the work of a todo on the goal,
   and how the plan computes the level of the goal from both.
