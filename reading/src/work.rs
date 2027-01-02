@@ -112,19 +112,19 @@ pub enum Cancel {
 /// What a todo leaves of one goal: the number `left` while nothing of it is
 /// done, and more where `felt` of it is fulfilled.
 #[derive(Debug, Clone, Copy)]
-struct Cost {
-    left: f64,
-    felt: f64,
+pub(crate) struct Cost {
+    pub left: f64,
+    pub felt: f64,
 }
 
 impl Cost {
-    fn leaves(self) -> f64 {
+    pub fn leaves(self) -> f64 {
         self.left + (1.0 - self.left) * self.felt
     }
 
     /// The number with which a todo whose fulfillment is `felt` leaves
     /// `leaves`. It is above 0 only where `leaves` is above `felt`.
-    fn solved(leaves: f64, felt: f64) -> f64 {
+    pub fn solved(leaves: f64, felt: f64) -> f64 {
         if leaves < 1.0 {
             (leaves - felt) / (1.0 - felt)
         } else {
@@ -403,9 +403,17 @@ pub fn link<P: Payload>(
     }
     let (entry, aim) = (desk.part(todo)?, desk.part(goal)?);
     let felt = desk.felt(entry);
-    let level = |plan: kernel::Plan| desk.world.levels().level(&plan, &desk.key(aim), desk.now);
-    let present = level(kernel::Plan::new());
-    let free = level([(desk.key(entry), 0)].into());
+    let present = desk
+        .world
+        .levels()
+        .level(&kernel::Plan::new(), &desk.key(aim), desk.now);
+    // The level with the todo done is the level without what it leaves. A plan
+    // that does a todo that recurs gives the level after one pass instead.
+    let held = desk
+        .holds(entry)
+        .into_iter()
+        .find(|(held, _)| *held == goal);
+    let free = present.map(|level| level / held.map_or(1.0, |(_, cost)| cost.leaves()));
     let said = |said: Option<Level>, held: Option<f64>| {
         said.map(Level::get)
             .or(held)
@@ -537,7 +545,7 @@ fn close(a: f64, b: f64) -> bool {
 }
 
 /// Whether the term in force at `now` of `spec` is one level, or no term.
-fn flat(spec: &Term, now: Instant) -> bool {
+pub(crate) fn flat(spec: &Term, now: Instant) -> bool {
     matches!(
         in_force(spec, now).out(),
         TermF::Kernel(KernelF::Flat { .. } | KernelF::Absent)
