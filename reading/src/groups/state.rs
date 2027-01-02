@@ -106,7 +106,8 @@ pub(super) fn state<P: Payload>(
 
 /// The goal that the open todo of `entry` is, where the todos of `costs` cost
 /// it. Where one reading stands, its term is the link of the todo, which also
-/// holds the history of the todo. Where several stand, each one is linked
+/// holds the history of the todo. A goal that nobody gave a spec is the link of
+/// its checklist. Where several stand, each one is linked
 /// alone, because each has its own numbers.
 fn goal<P: Payload>(
     entry: &Entry<TodoEvent<P>>,
@@ -121,7 +122,7 @@ fn goal<P: Payload>(
             .collect::<BTreeMap<_, _>>()
     };
     let readings = match &entry.reading.seen[..] {
-        [] => Vec::new(),
+        [] => vec![(entry.linked().whole(), BTreeMap::new())],
         [seen] => vec![(entry.linked().whole(), over(seen))],
         several => {
             let mut readings = Vec::new();

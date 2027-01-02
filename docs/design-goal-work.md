@@ -1,7 +1,8 @@
 # A goal keeps its own reading, and a todo keeps the work it does
 
 This design note was written before its change was made. For what was
-implemented, see `SPEC.md` §7.6.
+implemented, see `SPEC.md` §7.6. The form that this note describes is not in
+the code any more: [`design-goal-cost.md`](design-goal-cost.md) replaces it.
 
 A *register* is one field of a todo that events write. A *judgment* is a
 write of a goal's spec register. A *link* is one entry of a todo's effects

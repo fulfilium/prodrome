@@ -544,35 +544,51 @@ fn a_todo_whose_spec_is_no_course_is_not_fulfilled() {
     }
 }
 
+/// The record of the todo `alpha` with a spec and the sub-todos `items`.
+fn authored(spec: Option<Term>, items: &[&str]) -> Event {
+    let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
+    let subtodos = items
+        .iter()
+        .map(|item| mk_subtodo(*item, false).expect("valid"));
+    mk_authored(
+        "alpha",
+        at,
+        "ada",
+        "todo",
+        at,
+        "Write the docs",
+        spec,
+        vec![],
+        "",
+        "",
+        "",
+        None,
+        subtodos.collect(),
+        vec![],
+        "",
+    )
+    .expect("valid")
+}
+
 /// Law 277: the sub-todos of a todo with a deadline change what the todo reads
 /// by itself, and they do not change how much of it is fulfilled.
 #[test]
 fn a_todo_with_sub_todos_keeps_its_deadline() {
-    let alpha = |items: &[&str]| {
-        let at = fpl::datetime_of(moment(-24)).expect("a printed instant");
-        let subtodos = items
-            .iter()
-            .map(|item| mk_subtodo(*item, false).expect("valid"));
-        let alpha = mk_authored(
-            "alpha",
-            at,
-            "ada",
-            "todo",
-            at,
-            "Write the docs",
-            Some(decay(2)),
-            vec![],
-            "",
-            "",
-            "",
-            None,
-            subtodos.collect(),
-            vec![],
-            "",
-        );
-        vec![alpha.expect("valid")]
-    };
+    let alpha = |items: &[&str]| vec![authored(Some(decay(2)), items)];
     let own = |items: &[&str]| plan_of(alpha(items), &["alpha"]).level(&located("alpha"));
     assert_ne!(own(&[]), own(&["Write the summary"]));
     assert_eq!(felt(alpha(&[])), felt(alpha(&["Write the summary"])));
+}
+
+/// A goal that has sub-todos and no spec reads its sub-todos, and a cost takes
+/// its part of that (SPEC §7.6).
+#[test]
+fn a_goal_with_sub_todos_alone_is_held_down() {
+    let goal = || authored(None, &["Write the summary"]);
+    let level = |log| plan_of(log, &["alpha"]).level(&located("alpha"));
+    let alone = level(vec![goal()]).expect("a level");
+    let [_, cost] = held_down("alpha", "beta", 0.5);
+    let held = vec![goal(), cost];
+    assert!((alone - 0.5).abs() < 1e-9);
+    assert!((level(held).expect("a level") - 0.25).abs() < 1e-9);
 }

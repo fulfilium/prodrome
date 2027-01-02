@@ -3305,7 +3305,9 @@ A READING of a goal is a term `r` with a map `over` from todos to numbers in
 the goal at that instant, for each todo whose cost of this goal somebody
 wrote. It holds 1 for a todo that was done, and for a cost that was taken
 away. A `SpecRevised`, and a `Created` that holds a spec, is a reading with an
-empty map. The level of the goal with every open todo done is
+empty map. Where nobody wrote a spec of the goal, `r` is the function of its
+checklist (§6), with an empty map. The level of the goal with every open todo
+done is
 
 ```
 R(t) = min(1, max(0.001, r(t)) · Π m(a, g, t) over the cancelled todos / Π over)

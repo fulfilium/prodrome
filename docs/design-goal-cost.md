@@ -1,7 +1,8 @@
 # A goal is its reading, and each open todo costs it something
 
-This design note is written before its change is made. `SPEC.md` §7.6 still
-describes the present form. The note proposes the text that replaces it.
+This design note was written before its change was made. For what was
+implemented, see `SPEC.md` §7.6. The section "The migration" describes the verb as
+it was built.
 
 The model in three sentences:
 
@@ -497,14 +498,20 @@ can call them, and the release after the next one deletes the module.
    is done in time.
 3. It writes the cost of a todo with no deadline as `L` divided by "done". For a
    deadline ahead, it writes `c` and the course as in "A deadline". So the goal
-   keeps now, done and missed.
+   keeps now, done and missed. For a deadline that has passed, the goal is at its
+   missed level and the fulfillment of the todo is 0. So the cost is again `L`
+   divided by "done", and the todo keeps its date. For a todo that recurs, the
+   cost is the level that the goal has at a fulfillment of 0 divided by the level
+   that it has at 1.
 4. Where the links of one dated todo do not agree on `f0`, the verb takes the
    least of them. Each goal then keeps now and done, and its missed level can
    rise. The verb lists these links only, with the missed level before and after.
 5. It writes a `GoalRead` at `L`, by rule 1. So the goal reads `L`. A reading that
    moves with the time keeps its term, and the numbers in `over` carry the work
    that was done since: each such todo has the ratio of the level before its step
-   and the level after it.
+   and the level after it. Where a step since the reading lowered the goal, its
+   ratio is above 1, and `over` holds no such number. The goal then gets the
+   constant function `L`, and the verb lists it.
 6. It checks each level against the old one, to 1e-12, and writes nothing where
    one differs. It compares a level below 0.001 as 0.001.
 7. It removes the `EffectsRevised` objects with `rewrite` (SPEC §3), which exists
@@ -523,8 +530,8 @@ made smaller  kitchen  0.400 now
 
 The verb also lists what it cannot carry, for the owner to decide: each `AtMost`,
 each gain or missed level that gives a `left` of 1 or more, each link to a goal
-with no reading, and each moving reading since which a step lowered the goal,
-because `over` holds no number above 1.
+with no reading, each moving reading that becomes a constant (step 5), and each
+deadline that no cost carries. It refuses a store that holds both forms.
 
 These things change for the owner of a store:
 

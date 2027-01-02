@@ -77,13 +77,15 @@ finally implemented, see `SPEC.md` and `CHANGELOG.md`.
   the page finds a store's objects, trust, and one list of several stores.
 - [`design-plan-value.md`](design-plan-value.md): a design for the value
   of a plan over a tree of todos at seven instants, the price of a todo by
-  it, the laws of both, and a comparison of two forms of the value.
+  it, the laws of both, and a comparison of two forms of the value. The form
+  of an action in it is an earlier one.
 - [`design-goal-cost.md`](design-goal-cost.md): a design in which each open todo
   leaves a goal only a part of its level, and a reading of a goal holds what was
-  open when it was taken. It is not implemented.
+  open when it was taken. `SPEC.md` §7.6 states this form.
 - [`design-goal-work.md`](design-goal-work.md): which register states a
   goal's own reading and which one states the work of a todo on the goal,
-  and how the plan computes the level of the goal from both.
+  and how the plan computes the level of the goal from both. It describes the
+  form before `design-goal-cost.md`.
 - [`design-cli-references.md`](design-cli-references.md): a design for
   the words with which the command line prices a todo by another todo, in
   its own store or in another store, and for how `list` and `show` read
