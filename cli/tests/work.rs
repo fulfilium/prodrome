@@ -55,11 +55,11 @@ fn a_link_that_no_number_of_the_plan_holds_is_refused() {
         ),
         (
             &["link", "t0", "g0", "--done", "0.9", "--missed", "0.6"],
-            "once the deadline has passed is above its level 0.5 now",
+            "once the deadline has passed is above its level 0.500 now",
         ),
         (
             &["link", "t1", "g0", "--done", "0.4"],
-            "is above its level 0.4 with the todo done",
+            "is above its level 0.400 with the todo done",
         ),
         (
             &["link", "t1", "g0", "--now", "0.0001"],

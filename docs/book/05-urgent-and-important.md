@@ -142,19 +142,19 @@ $ prodrome add shelf --body "Put up the shelf" --priority 70 --at 2026-02-02
 $ prodrome add home --body "My life goes well" --all-of bill,shelf --at 2026-02-02
 $ prodrome list --at 2026-03-10
 3 open at 2026-03-10T00:00:00 — standing behind every writer — priced against the root home
+0.075  bill   Pay the electricity bill
 1.000  shelf  Put up the shelf
-1.000  bill   Pay the electricity bill
 0.059  home   My life goes well
 ```
 
-The bill has the price 1.000. That looks wrong, and it is worth a minute. Ada
-said that the 3rd of March is the last day. The program believes her. After the
-last day, paying changes nothing, so it is not a reason to pay. The group stays
-at 0.059, because the damage is done.
+The bill is the very first thing. It is late, and it reads 0.05 on every later
+day, which pulls the group down to 0.059. The program does not know whether
+paying still helps. It knows only that the bill is not done. If the 3rd of March
+were really the end, and paying changed nothing, Ada would cancel the bill, and
+the list would be quiet.
 
-The price is right for what Ada wrote. But the world has moved on. There is a
-reminder in her letter box: pay by the 17th, with a small fee. So there is a
-new last day, and she has to say so:
+But the world has moved on. There is a reminder in her letter box: pay by the
+17th, with a small fee. So there is a new last day, and she has to say so:
 
 ```console
 $ prodrome revise bill \
@@ -167,9 +167,8 @@ $ prodrome list --at 2026-03-10
 $ cd ..
 ```
 
-Now the bill is first again. A group that is very low, over a list in which
-everything has the price 1.000, is a sign. Look for a last day that is over,
-and say how things are today.
+The bill is still first, but it does not shout any more. A price near 0 is a
+sign. Look for a last day that is over, and say how things are today.
 
 ## Goals in the list
 

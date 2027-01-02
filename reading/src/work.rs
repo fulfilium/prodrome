@@ -47,21 +47,21 @@ pub enum Refused {
     Rhythm(TodoId),
     #[error("{0} has no level yet; say both its level now and its level with the todo done")]
     NoLevel(TodoId),
-    #[error("the level {now} of {goal} now is above its level {done} with the todo done")]
+    #[error("the level {now:.3} of {goal} now is above its level {done:.3} with the todo done")]
     NowAbove { goal: TodoId, now: f64, done: f64 },
     #[error(
-        "the level {missed} of {goal} once the deadline has passed is above its level {now} now"
+        "the level {missed:.3} of {goal} once the deadline has passed is above its level {now:.3} now"
     )]
     MissedAbove { goal: TodoId, now: f64, missed: f64 },
     #[error("the level {level} is too low for {goal}: say at least {FLOOR}, because work raises a level by a factor")]
     Low { goal: TodoId, level: f64 },
-    #[error("{todo} is felt less than that today, so {goal} cannot be so low now; the lowest level now is {lowest}, or say also the level once the deadline has passed")]
+    #[error("{todo} is felt less than that today, so {goal} cannot be so low now; the lowest level now is {lowest:.3}, or say also the level once the deadline has passed")]
     LowestNow {
         todo: TodoId,
         goal: TodoId,
         lowest: f64,
     },
-    #[error("{todo} also holds down {other}, and one deadline serves both, so {goal} cannot be so low once it has passed; the lowest level is {lowest}")]
+    #[error("{todo} also holds down {other}, and one deadline serves both, so {goal} cannot be so low once it has passed; the lowest level is {lowest:.3}")]
     LowestMissed {
         todo: TodoId,
         goal: TodoId,
@@ -438,26 +438,17 @@ pub fn link<P: Payload>(
             if link.now.is_some() {
                 return Err(Refused::Rhythm(todo.clone()));
             }
-            if missed > done {
-                return Err(Refused::NowAbove {
-                    goal: goal.clone(),
-                    now: missed,
-                    done,
-                });
-            }
-            let left = missed / done;
+            let left = below(goal, missed, done)? / done;
             (done * Cost { left, felt }.leaves(), left, felt)
         }
         Some((missed, Some(Course::Due(due)))) => {
             let (missed, now) = (missed?, floor(said(link.now, present)?)?);
-            above(goal, now, done)?;
-            if missed > now {
-                return Err(Refused::MissedAbove {
-                    goal: goal.clone(),
-                    now,
-                    missed,
-                });
-            }
+            let now = below(goal, now, done)?;
+            let missed = at_most(missed, now).ok_or_else(|| Refused::MissedAbove {
+                goal: goal.clone(),
+                now,
+                missed,
+            })?;
             if due.end <= desk.now {
                 return Err(Refused::Passed(todo.clone()));
             }
@@ -489,8 +480,7 @@ pub fn link<P: Payload>(
             (now, left, felt)
         }
         None => {
-            let now = floor(said(link.now, present)?)?;
-            above(goal, now, done)?;
+            let now = below(goal, floor(said(link.now, present)?)?, done)?;
             let leaves = now / done;
             // The level of today is also the missed level where nobody said
             // one, so nothing is felt of the todo until it is done.
@@ -527,16 +517,19 @@ pub fn link<P: Payload>(
     Ok(desk.events)
 }
 
-/// Refuses a level `now` above the level `done`.
-fn above(goal: &TodoId, now: f64, done: f64) -> Result<(), Refused> {
-    if now > done {
-        return Err(Refused::NowAbove {
-            goal: goal.clone(),
-            now,
-            done,
-        });
-    }
-    Ok(())
+/// The level `now`, where it is not above the level `done`.
+fn below(goal: &TodoId, now: f64, done: f64) -> Result<f64, Refused> {
+    at_most(now, done).ok_or_else(|| Refused::NowAbove {
+        goal: goal.clone(),
+        now,
+        done,
+    })
+}
+
+/// The level `level`, where it is not above `most`. A level that is `most` but
+/// for the rounding of the kernel is `most`.
+fn at_most(level: f64, most: f64) -> Option<f64> {
+    (level <= most || close(level, most)).then(|| level.min(most))
 }
 
 /// Whether two levels are one level, but for the rounding of the kernel.

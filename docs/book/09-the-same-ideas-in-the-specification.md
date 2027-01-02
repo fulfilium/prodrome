@@ -33,18 +33,19 @@ $ prodrome list --at 2026-03-02
 
 Where does the number of the lamp come from? There are three steps.
 
-**The share.** Cooking is at 0.40, so 0.60 is missing. With a working lamp it
-would be at 0.70, which is 0.30 more. The lamp closes 0.30 of 0.60. That is one
-half. The program computed the same when Ada wrote the link, and it stored the
-share and not the 0.70:
+**What the lamp costs.** Cooking is at 0.40, and with a working lamp it would be
+at 0.70. So the broken lamp leaves 0.40 divided by 0.70 of it, which is about
+0.57, and it takes the rest away. The program computed the same when Ada wrote
+the link, and it stored this number:
 
 ```console
-$ grep -oh "Closes(share=[0-9.]*)" -r objects
-Closes(share=0.4999999999999999)
+$ grep -oh "goal='cooking', left=[0-9.]*" -r objects
+goal='cooking', left=0.5714285714285715
 ```
 
-This is one half too. A computer keeps numbers with a limited number of digits,
-and the last digit is sometimes off by a little.
+In the other direction, cooking without the cost of the lamp is 0.40 divided by
+0.57. That is 0.70 again. A computer keeps numbers with a limited number of
+digits, and the last digit is sometimes off by a little.
 
 **The goal at the top.** The flat needs both of its members, so the program
 takes a mean that listens mostly to the worst one. It raises each member to the
@@ -97,16 +98,17 @@ examples.
 | how well something is | its **fulfillment**. In a plan, the fulfillment of a goal is its **level** | §7, §7.6 |
 | a shape over time | a **term** of the language FPL. `Flat` stays, `Decay` falls to a deadline, `Curve` follows points | §7 |
 | a wait, a chore that repeats, a thing that is good for a while | the terms `After`, `Periodic`, and `Piecewise` with `Absent` | §7 |
-| a goal, and what you say about it | a **situation**, and your **judgment** of it | §7.6 |
-| a share of what is missing | the move `Closes(share)` of an **action** | §7.6, laws 211, 217, 218 |
+| a goal, and what you say about it | a **situation**, and your **reading** of it | §7.6, law 215 |
+| what a piece of work takes away while it is open | its **cost**, stored as the part that it leaves, `left` | §7.6, laws 287, 288 |
+| what is missing that no job explains | 1 minus `R`, the level with all its work done | §7.6 |
 | a group and its worst member | a `Mean` over references to other todos, with an exponent `p` | §7, law 204 |
 | the price in the list | the **value of the plan** now, divided by its value with the work done | §7.6, laws 165, 207 |
-| the last day of a piece of work | the course `Missable`, with a deadline and a missed level | §7.6, laws 148, 249 |
-| a correction that ends the work before it | a new judgment | §7.6, law 245 |
+| the last day of a piece of work | the **deadline** of its course. The work is partly fulfilled before it, and not at all after it | §7.6 |
+| a correction that counts the work before it | a new reading, which corrects `R` | §7.6, law 215 |
 | the old list that stays what it was | the **prefix** law | §9, law 2 |
 | one thing that you wrote | an **event**, stored in an **object** that never changes | §3, §4 |
 | two copies that meet | **replicas**. The meeting is the **join** of two sets of objects | §3, laws 33, 35 |
-| two numbers for one thing, both kept | a **conflict**. The lower one counts, through the term `Least` | §6.4, laws 34, 168 |
+| two numbers for one thing, both kept | a **conflict**. The lower one counts, through the term `Least` | §6.4, law 34 |
 | whom you believe | a **policy**. An event **binds**, or it only **claims** | §5, laws 11, 27 |
 
 You can see several of these words in the output of `prodrome show`. For the
@@ -163,8 +165,8 @@ $ prodrome show life --store mine
 $ prodrome list --store mine
 ```
 
-Take a sheet of paper. Compute the share from the two numbers in the line
-`works for`. Under `waits on`, the group has the levels of its members. Compute
+Take a sheet of paper. Take the two numbers in the line `holds down`, which are
+the level of the goal now and with the work done. Under `waits on`, the group has the levels of its members. Compute
 the group without the work, and with it. A member with an offset of 0.5 counts
 as 0.5 plus half of its level. Divide. If your result is near the one in the
 list, you know now how the program thinks. If it is not, look for a decay or a

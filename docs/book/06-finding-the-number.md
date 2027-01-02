@@ -104,8 +104,8 @@ $ prodrome link plants settled --done 0.45 --at 2026-09-07
 $ prodrome list --at 2026-09-07
 9 open at 2026-09-07T00:00:00 — standing behind every writer — priced against the root home
 0.500  oven     Clean the oven
-0.985  van      Book the van
 0.985  kitchen  Pack the kitchen
+0.991  van      Book the van
 0.999  power    Move the electricity contract
 1.000  plants   Find a home for the big plants
 0.100  deposit  The landlord returns the deposit
@@ -133,8 +133,8 @@ $ prodrome revise deposit --priority 55 --at 2026-09-07T10:00:00
 $ prodrome link oven deposit --done 0.9 --at 2026-09-07T10:00:00
 $ prodrome list --at 2026-09-07T10:00:00
 9 open at 2026-09-07T10:00:00 — standing behind every writer — priced against the root home
-0.526  van      Book the van
 0.528  kitchen  Pack the kitchen
+0.821  van      Book the van
 0.986  power    Move the electricity contract
 0.995  plants   Find a home for the big plants
 0.996  oven     Clean the oven
@@ -144,30 +144,24 @@ $ prodrome list --at 2026-09-07T10:00:00
 0.400  settled  The new flat is a home
 ```
 
-The van is first now, and the kitchen is close behind it. Ada nearly stops
-here. But the second half of the check is to ask what happens after the first
-thing. She copies the store, because a store is a directory of files, and
-marks the van as done in the copy only.
+The kitchen is first now, and the van is far behind it. That cannot be right:
+without a van, the boxes stay where they are. When Ada wrote the link of the
+kitchen, the program also printed a new number for the van. She looks at the
+two links again:
 
 ```console
-$ cp -r . ../flat-2-if
-$ prodrome done van --store ../flat-2-if --at 2026-09-08
-$ prodrome list --store ../flat-2-if --at 2026-09-08
-8 open at 2026-09-08T00:00:00 — standing behind every writer — priced against the root home
-0.733  power    Move the electricity contract
-0.920  plants   Find a home for the big plants
-0.951  oven     Clean the oven
-0.998  kitchen  Pack the kitchen
-0.550  deposit  The landlord returns the deposit
-0.491  home     The move goes well
-0.900  moved    Our things are in the new flat
-0.400  settled  The new flat is a home
+$ prodrome show van --at 2026-09-07T10:00:00 | grep "holds down"
+holds down moved: now 0.200, done 0.250
+$ prodrome show kitchen --at 2026-09-07T10:00:00 | grep "holds down"
+holds down moved: now 0.200, done 0.800
 $ cd ..
 ```
 
-With the van booked, the list shows that packing the kitchen changes almost
-nothing, and that `moved` is at 0.90. No box is packed. A van would come on
-the 26th and leave empty.
+She wrote 0.9 for the van, and the program says 0.250. Both numbers of hers
+cannot be true. If the van alone brings `moved` from 0.20 to 0.90, and the
+kitchen alone brings it from 0.20 to 0.80, then both together bring it far
+above 1. So the program kept what she said last, and made the other one
+smaller.
 
 **Question 3 was answered with too much in mind.** When Ada wrote `--done
 0.9` for the van, she saw the van drive off with everything in it. In that
@@ -232,9 +226,9 @@ neighbours, and agrees each time. Then she books the van, and looks again.
 $ prodrome done van --at 2026-09-08
 $ prodrome list --at 2026-09-08
 9 open at 2026-09-08T00:00:00 — standing behind every writer — priced against the root home
-0.775  kitchen  Pack the kitchen
-0.914  power    Move the electricity contract
-0.980  plants   Find a home for the big plants
+0.782  kitchen  Pack the kitchen
+0.909  power    Move the electricity contract
+0.971  plants   Find a home for the big plants
 0.987  oven     Clean the oven
 1.000  carried  Somebody carries our things on the 26th
 0.550  deposit  The landlord returns the deposit
@@ -282,8 +276,8 @@ $ prodrome list --at 2026-10-12
 9 open at 2026-10-12T00:00:00 — standing behind every writer — priced against the root play
 0.826  rehearse    Hold a full run-through
 0.912  backdrop    Paint the backdrop
-0.912  lamps       Borrow the lamps from the town hall
-0.969  posters     Hang the posters
+0.970  posters     Hang the posters
+0.971  lamps       Borrow the lamps from the town hall
 0.983  programmes  Print the programmes
 0.350  lines       The actors know the play
 0.396  play        The play goes well
@@ -300,10 +294,10 @@ that day?
 $ prodrome list --at 2026-11-07
 9 open at 2026-11-07T00:00:00 — standing behind every writer — priced against the root play
 0.829  rehearse    Hold a full run-through
-0.916  backdrop    Paint the backdrop
-0.916  lamps       Borrow the lamps from the town hall
+0.905  backdrop    Paint the backdrop
+0.962  lamps       Borrow the lamps from the town hall
 0.970  posters     Hang the posters
-0.983  programmes  Print the programmes
+0.982  programmes  Print the programmes
 0.350  lines       The actors know the play
 0.396  play        The play goes well
 0.500  seats       People come to see it
@@ -321,8 +315,9 @@ nobody anything, so the 18th, and the same for the backdrop, because paint
 must dry. The programmes can go to the printer until the 19th.
 
 **The levels were copied and not judged.** Four links say 0.9, and all five
-say 0.1. A row of equal numbers means that somebody stopped asking. With only the
-lamps, the stage is a well-lit empty floor: 0.60. With only the backdrop, 0.65.
+say 0.1. The program had to make two of them smaller when she wrote them. A row
+of equal numbers means that somebody stopped asking. With only the lamps, the
+stage is a well-lit empty floor: 0.60. With only the backdrop, 0.65.
 One run-through brings the actors to 0.70. A day that passes does not cost
 the same everywhere either. Without the lamps, nobody in the back rows sees
 the stage: 0.20. Without the backdrop, they see a bare wall, which is a little
@@ -353,8 +348,8 @@ $ prodrome list --at 2026-10-12T10:00:00
 0.751  posters     Hang the posters
 0.950  programmes  Print the programmes
 0.954  rehearse    Hold a full run-through
+0.972  backdrop    Paint the backdrop
 0.973  lamps       Borrow the lamps from the town hall
-0.976  backdrop    Paint the backdrop
 0.350  lines       The actors know the play
 0.302  play        The play goes well
 0.250  seats       People come to see it
@@ -391,8 +386,8 @@ $ prodrome link programmes seats --done 0.42 --missed 0.40 --at 2026-10-12T11:00
 $ prodrome list --at 2026-10-12T11:00:00
 9 open at 2026-10-12T11:00:00 — standing behind every writer — priced against the root play
 0.870  rehearse    Hold a full run-through
-0.933  lamps       Borrow the lamps from the town hall
-0.937  backdrop    Paint the backdrop
+0.932  backdrop    Paint the backdrop
+0.934  lamps       Borrow the lamps from the town hall
 0.942  posters     Hang the posters
 0.988  programmes  Print the programmes
 0.350  lines       The actors know the play
@@ -407,11 +402,11 @@ nothing is done until then:
 ```console
 $ prodrome list --at 2026-11-05
 9 open at 2026-11-05T00:00:00 — standing behind every writer — priced against the root play
-0.774  lamps       Borrow the lamps from the town hall
-0.913  rehearse    Hold a full run-through
-0.966  posters     Hang the posters
-0.969  backdrop    Paint the backdrop
-0.993  programmes  Print the programmes
+0.747  lamps       Borrow the lamps from the town hall
+0.803  backdrop    Paint the backdrop
+0.931  rehearse    Hold a full run-through
+0.972  posters     Hang the posters
+0.994  programmes  Print the programmes
 0.350  lines       The actors know the play
 0.379  play        The play goes well
 0.400  seats       People come to see it
@@ -420,12 +415,12 @@ $ prodrome list --at 2026-11-05
 
 The lamps are first on the day when that is true. Nobody had to remember it.
 The curve of `stage` shows why. It is the level of the goal on each day, if
-nobody does anything. The step down is the last day for the lamps. The last day
-for the backdrop makes no second step, because a dark stage at 0.20 is already
-worse than a bare wall at 0.35.
+nobody does anything. The large step down is the last day for the lamps. The last
+day for the backdrop makes a small second step, because a bare wall in the dark
+is a little worse than a painted one.
 
 <!-- curve: stage from 2026-10-12 to 2026-11-24 -->
-![The level of the stage is 0.40 until 6 November, falls to 0.20 when the last day for the lamps passes, and stays there.](curves/stage.svg)
+![The level of the stage is 0.40 until 6 November, falls to 0.20 when the last day for the lamps passes, and a little lower on 18 November when the last day for the backdrop passes.](curves/stage.svg)
 
 ```console
 $ cd ..
@@ -458,7 +453,7 @@ order rarely depends on less.
 |---|---|---|
 | The most hated chore is first. | 1 | She rated the work and not a goal. |
 | A small matter is before a large one. | 1 | Two goals had two different scales. |
-| After one thing is done, its partner no longer matters. | 3 | She pictured the end, with all the other work done too. |
+| The program makes the promise of a link smaller. | 3 | She pictured the end, with all the other work done too. |
 | The list on a later day says nothing about a day that passed. | 4 | She used the date of the event. |
 | Several numbers are the same. | 3 and 4 | She copied, and did not ask. |
 | A count and a comparison disagree. | 2 | She used a fact as a level. |
