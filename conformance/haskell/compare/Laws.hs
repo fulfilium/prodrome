@@ -17,7 +17,7 @@ import Definition (Defined (..))
 import Env
 import Event
 import Flow
-import Fold (Moment (..), sideOf)
+import Fold (Moment (..))
 import Form hiding (instant)
 import Generate
 import Goals
@@ -26,12 +26,11 @@ import Kept (Table, kept)
 import Literal
 import Meaning
 import Object (nameOf)
-import Plan hiding (share, value)
+import Plan hiding (Seen (..), value)
 import Script
 import Series
 import Standing (everything)
 import Term
-import Todo (effectsOf, todos)
 import Union (over)
 import View (Entry (..), Reading (..), entries, inListOrder)
 
@@ -46,8 +45,8 @@ laws seed = and <$> traverse holds
   , ("law 26: Least is a semilattice", semilattice)
   , ("the next change is the first one", firstChange)
   , ("law 136: the order of the addresses does not show", mapSize (min 20) unordered)
-  , ("a plan reads the deadline of the spec in force", mapSize (min 20) deadlineInForce)
-  , ("no miss raises the reading of a goal", mapSize (min 20) missesRaiseNothing)
+  , ("law 277: a plan reads the spec in force", mapSize (min 20) specInForce)
+  , ("no todo that is done further lowers a goal", mapSize (min 20) doneRaises)
   , ("a cata through a table is the cata", keptMeaning)
   , ("a list through its tables is the list", mapSize (min 20) keptList)
   ]
@@ -92,10 +91,11 @@ unordered = forAllBlind script \s -> forAllBlind script \s' ->
       rows addresses = joinedRows limitByDefault M.empty addresses (Moment s.asked everything)
   in forAllBlind (shuffle known) \other -> rows other == rows known
 
--- | A todo whose spec was revised has the course, the effects and the price of a
--- todo that had the last spec alone, in two stores in which the same todos link.
-deadlineInForce :: Property
-deadlineInForce =
+-- | A todo whose spec was revised has the levels, the fulfillment and the price
+-- of a todo that had the last spec alone, in two stores in which the same todos
+-- link.
+specInForce :: Property
+specInForce =
   forAllBlind script \s -> forAll (elements (universe 0)) \x ->
   aSpec \before -> aSpec \d ->
   forAll instantIn \early -> forAll (choose (0, 9 * day)) \later ->
@@ -109,52 +109,36 @@ deadlineInForce =
       linking dag =
         [node e | e@Entry { value = Reads _ _ } <- entries limitByDefault M.empty dag (Moment now everything)]
       once = holding [revised final d]
-      alone = planOf once
       both = holding [revised early before, revised final d]
-      twice = planOf both
-      answers plan = [answer f.course t | Just f <- [M.lookup n (facts plan)], t <- instants]
+      (alone, twice) = (planOf once, planOf both)
+      answers plan = [(level o now M.empty n t, done t) | t <- instants]
+        where o = objective plan n
+              done = fulfilled o now M.empty n
       instants = now : [i | b <- breaks d, i <- [instant b, instant b + 1], i >= now]
         ++ [now + k * day `div` 2 | k <- [1 .. 20]]
-      does plan = map effects <$> M.lookup n (works plan)
-      idle = all (null . targets) (effectsOf (sideOf todos once) (Moment now everything) (g, x))
-      worth = priceOf 0.5 twice now n n
-      missed = case (d, M.lookup n (facts twice)) of
-        (Term Decay { endDate = ends }, Just (Situation c (Just _)))
-          | ends < now, not (divided x s) ->
-              answer c now === Missed (meaning nothingBound d ends)
-                .&&. counterexample "the price is not 1" (not idle || all (== 1) worth)
+      -- An open todo is done as far as its decay reads, also after the deadline.
+      asItReads = case (d, M.lookup n (works twice)) of
+        (Term Decay {}, Just (Waiting _)) -> map (snd &. Just) (answers twice) === map (meaning nothingBound d) instants
         _ -> property True
   in linking both == linking once ==> answers twice === answers alone
-       .&&. counterexample "the effects differ" (does twice == does alone)
-       .&&. missed
+       .&&. priceOf 0.5 twice now n n === priceOf 0.5 alone now n n
+       .&&. asItReads
   where
     writtenAt = \case Writes _ e -> e.at; Defines _ word -> word.at
-    -- A todo with sub-todos has a function that is not its spec alone.
-    divided x s = or
-      [ not (null record.subtodos.given)
-      | Say _ (Writes _ About { todo = y, payload = Is record }) <- s.acts, y == x
-      , let _ = record :: Authored Term ]
 
--- | A goal reads no more where a deadline passed than where the same deadline is
--- still to come.
-missesRaiseNothing :: Property
-missesRaiseNothing = forAllBlind script \s -> forAll (elements days) \k ->
+-- | A goal reads no less where more of one of its todos is done.
+doneRaises :: Property
+doneRaises = forAllBlind script \s -> forAll (elements days) \k -> forAll (choose (0, 1)) \more ->
   let t = s.asked + k * day
       plan = goals limitByDefault M.empty (graph s) (Moment s.asked everything)
-      readBy o = tree o (level o s.asked M.empty (\_ _ -> 1)) t
-      -- The action with its deadline after the instant that is read.
-      spared act = case (doing act, effects act) of
-        (DoneAt _, _) -> Nothing
-        (_, Due ends moves) | ends < t -> Just (Action (Due (t + 1) moves) (doing act))
-        _ -> Nothing
+      further o a = o { progressing = M.insert a (Waiting [Falls t (Just . raised)]) o.progressing }
+        where raised i = let f = fulfilled o s.asked M.empty a i in f + (1 - f) * toRational (more :: Double)
   in conjoin
-       [ counterexample (show (top, a, missed, other)) (missed `atMostAs` other)
-       | top <- M.keys (facts plan) ++ M.keys (groups plan)
-       , let o = objective plan top
-       , (a, act) <- M.toList (actions o)
-       , Just act' <- [spared act]
-       , let missed = readBy o
-             other = readBy o { actions = M.insert a act' (actions o) } ]
+       [ counterexample (show (goal, a)) (readBy o `atMostAs` readBy (further o a))
+       | (goal, Goal _ costs) <- M.toList (facts plan)
+       , let o = objective plan goal
+             readBy o' = level o' s.asked M.empty goal t
+       , a <- M.keys costs, Just (Waiting _) <- [M.lookup a (works plan)] ]
   where
     atMostAs a b = isJust a == isJust b && and ((\x y -> x <= y + 1e-9) <$> a <*> b)
 

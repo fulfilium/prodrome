@@ -1,6 +1,6 @@
 {-# LANGUAGE NoFieldSelectors #-}
--- | @folds.py@ (SPEC §6.1 to §6.5), and the readings of the effects and of
--- the entries: @effects.py@ and @entries.py@.
+-- | @folds.py@ (SPEC §6.1 to §6.5), and the readings of the costs and of
+-- the entries: @costs.py@ and @entries.py@.
 module Folds (folds, answers, group, chain, sealed) where
 
 import Data.List (mapAccumL, sort)
@@ -68,29 +68,29 @@ foldCase c = check (printed form c.seed) (chain [e | Print e <- c.events]) \l ->
     , expect "history" (map stands c.historyAt) found
     ]
 
--- * The effects and the entries
+-- * The costs and the entries
 
 -- | A file of prints, and of folds over changes that name their deps by
 -- position. The two files have one shape, under two names.
 data Answers
-  = EffectsVectors { prints :: [Given], folds :: [Asked] }
+  = CostsVectors { prints :: [Given], folds :: [Asked] }
   | EntryVectors { prints :: [Given], folds :: [Asked] }
   deriving (Generic, Written)
 
 -- | A print, with its canonical print or a word of its refusal.
 data Given
-  = EffectPrint { why :: Text, text :: Text, canonical, says :: Maybe Text }
+  = CostPrint { why :: Text, text :: Text, canonical, says :: Maybe Text }
   | EntryPrint { why :: Text, text :: Text, canonical, says :: Maybe Text }
   deriving (Generic, Written)
 
 -- | A fold, with the sorted prints of its candidates.
 data Asked
-  = EffectFold { why :: Text, events :: [Placed], at :: Time, candidates :: [Text] }
+  = CostFold { why :: Text, events :: [Placed], at :: Time, candidates :: [Text] }
   | EntryFold { why :: Text, events :: [Placed], at :: Time, candidates :: [Text] }
   deriving (Generic, Written)
 
 data Placed
-  = EffectWrite { event :: Print Literal, deps :: [Count] }
+  = CostWrite { event :: Print Literal, deps :: [Count] }
   | EntryWrite { event :: Print Literal, deps :: [Count] }
   deriving (Generic, Written)
 
@@ -99,8 +99,10 @@ answers name = rows @Answers name \file ->
   concatMap oneGiven file.prints ++ concatMap (asked (answerOf file)) file.folds
   where
     answerOf = \case
-      EffectsVectors {} -> \l m x -> map (printed form) (effectsOf l m x)
+      CostsVectors {} -> \l m x -> map cost (M.toList (costsOf l m x)) ++ map seen (seenOf l m x)
       EntryVectors {} -> \l m x -> map entry (entriesOf l m x)
+    cost (goal, left) = T.concat ["Cost(goal=", printed form goal, ", left=", printed form left, ")"]
+    seen (spec, over) = T.concat ["Seen(spec=", printed form spec, ", over=", printed form over, ")"]
     entry e = T.concat
       ["Entry(id=", printed form e.entry, ", kind=", printed form e.kind, ", words=", printed form e.words, ")"]
 

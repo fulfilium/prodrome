@@ -26,10 +26,12 @@ import Json
 import Known (known)
 import Link (Home, Lack (..))
 import Literal
+import Goals (objective)
 import Meaning (Value)
 import Script
 import Store
-import Todo (effectsOf, todos)
+import Plan (Moved (..), moved)
+import Todo (costsOf, todos)
 import Vector
 import Verify (Finding (..))
 import View
@@ -148,8 +150,7 @@ theRow c e whole row = concat
         , expect "waits" (sort waits) (sort [store g x' | (g, x') <- reads']) ]
       Unlinked _ -> text "value" None ++ expect "links" (isNull "unlinked" row) False
   , expect "calls" [h | call <- partsOf "calls" row, Just (Str h) <- [at "definition" call]] (digits <$> callsOf (function e))
-  , expect "effects" (textsOf "effects" whole)
-      (Form.printed Form.form <$> foldMap (\g -> effectsOf c.writes c.moment (g, x)) home)
+  , holdsDown (fromMaybe None (at "holds_down" whole))
   , if exists now e then numbers c e row else []
   ]
   where
@@ -163,6 +164,16 @@ theRow c e whole row = concat
     lacking = \case
       LacksEntity g x' -> (label g, x')
       LacksStore g x' -> (g, x')
+    -- Each goal that the todo holds down, with the levels of the goal.
+    holdsDown told = expect "holds_down" (sort (keysOf told)) (M.keys moves) ++ concat
+      [ told' "now" m.now' ++ told' "done" m.done' ++ (if has then told' "missed" m.missed else near "missed" Nothing m.missed)
+      | (goal, m) <- M.toList moves, Just levels <- [at goal told]
+      , let has = isJust (at "missed" levels)
+            told' key = if isNull key levels then near key Nothing else number key levels ]
+    moves = M.fromList
+      [ (goal, m)
+      | Just g <- [home], goal <- M.keys (costsOf c.writes c.moment (g, x))
+      , Just m <- [moved (objective c.plan (node e)) now (node e) (home, goal)] ]
     store g x' = (if g == label home then None else Str g, Str x')
 
 label :: Home -> Text
@@ -219,6 +230,11 @@ at :: Text -> Literal -> Maybe Literal
 at key = \case
   Apply _ fields -> lookup (Just key) fields
   _ -> Nothing
+
+keysOf :: Literal -> [Text]
+keysOf = \case
+  Apply _ fields -> [key | (Just key, _) <- fields]
+  _ -> []
 
 partsOf :: Text -> Literal -> [Literal]
 partsOf key x = [part | Just (Tuple xs) <- [at key x], part <- xs]

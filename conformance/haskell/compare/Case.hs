@@ -68,7 +68,7 @@ rowsOf :: Case -> Text -> [View.Entry]
 rowsOf c x = [e | e <- c.rows, snd (node e) == x]
 
 levelOf :: Case -> View.Entry -> Value
-levelOf c e = tree o (level o now M.empty (\_ _ -> 1)) now
+levelOf c e = tree o (level o now M.empty) now
   where
     o = objective c.plan (node e)
     now = c.moment.time

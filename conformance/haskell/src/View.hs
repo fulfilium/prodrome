@@ -3,7 +3,7 @@
 -- A view composes the folds with the links. Each field of an entry is one of
 -- them at one entity.
 module View
-  ( Entry (..), Reading (..), Confidence (..), storesOf, entries, inListOrder, exists, valueAt, inForceOf
+  ( Entry (..), Reading (..), Confidence (..), nodeOf, storesOf, entries, inListOrder, exists, valueAt, inForceOf
   , kindOf, claimedAs
   ) where
 

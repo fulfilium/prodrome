@@ -12,7 +12,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Event
 import Flow
 import Fold
-import Goals (Goals (..), Group (..), targets)
+import Goals (Goals (..), Group (..))
 import Term (Term)
 import Todo
 
@@ -28,7 +28,7 @@ context l m gs (g, x) = generations S.empty [x] & zipWith level [0 ..] & concat
     generations seen xs = case filter (`S.notMember` seen) xs of
       [] -> []
       new -> new : generations (seen <> S.fromList new) (new & concatMap parents & distinct)
-    parents y = concatMap targets (effectsOf l m (g, y))
+    parents y = M.keys (M.filter (< 1) (costsOf l m (g, y)))
       ++ [z | ((home, z), Group ms _) <- M.toList (groups gs), home == Just g, (_, _, n) <- ms, n == (home, y)]
 
 -- | The longest prefix whose words hold at most some bytes.
