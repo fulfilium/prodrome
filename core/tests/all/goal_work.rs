@@ -9,7 +9,7 @@
 
 use crate::common::{self, cases::cases, chain_of};
 use common::terms::{moment, ok, TODOS};
-use prodrome::course::{courses, Course};
+use prodrome::course::{courses, Course, FRESH};
 use prodrome::dag::Dag;
 use prodrome::event::{
     mk_cancelled, mk_completed, mk_cost_revised, mk_goal_read, mk_reopened, mk_sealed,
@@ -503,7 +503,9 @@ proptest! {
     /// the first level now and the second level with the todo done. A level
     /// that the person leaves out is the one that the goal has. Once the
     /// deadline has passed, the goal reads the level that the person says for
-    /// it. The todo keeps its deadline. Where the course of another todo limits
+    /// it. The todo keeps its deadline. A todo with a deadline is never more than
+    /// `FRESH` fulfilled, so where nothing of it is felt now, the goal reads a
+    /// little more with the todo done than the person says. Where the course of another todo limits
     /// how little that todo costs, the three levels are less by one factor.
     #[test]
     fn law_244_a_goal_reads_what_its_link_says(
@@ -519,7 +521,19 @@ proptest! {
             return Ok(());
         };
         let done = said.done.unwrap_or(free);
-        let first = said.now.map(|share| share * done);
+        let first = said.now.map(|share| share * done).unwrap_or(present);
+        let missed = said.missed.map(|share| share * first);
+        let dated = !deadlines(&log, todo, now).is_empty();
+        let (first, done, missed) = match missed.filter(|_| dated) {
+            Some(missed) => {
+                let left = missed / done;
+                let fresh = left + (1.0 - left) * FRESH;
+                let leaves = (first / done).min(fresh);
+                let done = if leaves < fresh { done } else { (first / leaves).min(1.0) };
+                (done * leaves, done, Some(done * left))
+            }
+            None => (first, done, missed),
+        };
         let (read, with) = (level(&linked, goal, now), levels_with(&linked, &[todo], now)[goal]);
         let limited = (0..TODOS.len())
             .any(|other| other != todo && moves(&log, other, now) && holds(&log, other, goal, now));
@@ -529,12 +543,10 @@ proptest! {
         prop_assert_eq!(deadlines(&linked, todo, now), deadlines(&log, todo, now));
         prop_assert!(read <= done + 1e-9);
         // Where a todo recurs, its rhythm says what is felt of it now.
-        if said.missed.is_none() || first.is_some() {
-            let first = first.unwrap_or(present);
+        if missed.is_none() || dated {
             prop_assert!(close(read, first * limit), "now: {read} != {first} * {limit}");
         }
-        if let Some(share) = said.missed {
-            let missed = share * first.unwrap_or(present);
+        if let Some(missed) = missed {
             let moved = reading(&chain_of(&linked), now, |rows, stores| {
                 let entry = rows.iter().find(|row| row.key == id(TODOS[todo])).expect("a row");
                 Plan::moved_with(rows, [entry], now, stores).expect("reads")
@@ -749,8 +761,10 @@ proptest! {
     }
 
     /// Law 290: a cancel leaves each level as it is, because nobody will do the
-    /// todo, and a reopening restores the level. Where the cancel also takes
-    /// the costs away, each goal reads what it reads with the todo done.
+    /// todo. Where a goal reads 1 with every todo done, what is believed of it
+    /// can be cut at 1, and the cancel can then raise the goal and never lower
+    /// it. A reopening restores each level. Where the cancel also takes the
+    /// costs away, each goal reads what it reads with the todo done.
     #[test]
     fn law_290_a_cancel_leaves_the_level(story in acts(an_act()), todo in a_todo()) {
         let (log, now) = told_open(&story, todo);
@@ -758,11 +772,13 @@ proptest! {
         let before = levels(&chain_of(&log), now);
         let nobody = act(&log, Act::Cancel(todo, Cancel::Nobody));
         let reopened = act(&nobody, Act::Reopen(todo));
-        for log in [&nobody, &reopened] {
-            let levels = levels(&chain_of(log), now);
-            for (level, before) in levels.iter().zip(before) {
-                prop_assert!((level - before).abs() <= 1e-12, "{level} != {before}");
-            }
+        for (level, before) in levels(&chain_of(&reopened), now).iter().zip(before) {
+            prop_assert!((level - before).abs() <= 1e-12, "{level} != {before}");
+        }
+        let believed = levels_with(&log, &Vec::from_iter(0..TODOS.len()), now);
+        for ((level, before), believed) in levels(&chain_of(&nobody), now).iter().zip(before).zip(believed) {
+            prop_assert!(*level >= before - 1e-12, "{level} < {before}");
+            prop_assert!(believed >= 1.0 || (level - before).abs() <= 1e-12, "{level} != {before}");
         }
         let no_fault = levels(&chain_of(&act(&log, Act::Cancel(todo, Cancel::NoFault))), now);
         for (level, done) in no_fault.iter().zip(levels_with(&log, &[todo], now)) {
