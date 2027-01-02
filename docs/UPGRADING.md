@@ -14,7 +14,7 @@ A *store* is the directory of objects that Prodrome writes. A *reading* is
 what a program computes from a store at an instant, such as the price of a
 todo.
 
-## In five lines
+## In six lines
 
 1. Copy the store directory. A copy is a backup, because a store only grows.
 2. Run `prodrome verify` on the store with the new binary. If it reports an
@@ -25,15 +25,17 @@ todo.
 4. Run `prodrome list` and compare it with the list that you had. In a store
    of 0.13.0 with a group, a todo that printed 1.000 can print its own price,
    and a goal can count finished work (entry 11).
-5. After you write to the store with the new binary, do not read it with
-   v0.12.0 any more (entry 3). After the new binary writes a `Closes` move, as
-   `prodrome link` does, do not read it with v0.13.0 (entry 11).
+5. If `prodrome list` says that it left out an object with the constructor
+   `Closes`, `AtLeast` or `AtMost`, the store holds effects. Follow entry 31.
+6. After you write to the store with the new binary, do not read it with
+   v0.12.0 any more (entry 3). After the new binary links a todo to a goal, do
+   not read the store with a release up to 0.14.0 (entry 31).
 
 ## Which entries apply to you
 
 | Your store was written by | Entries that apply |
 |---|---|
-| v0.12.0 | 2, 3 and 4. Its `list` and `show` print the same text under 0.14.0, and `show --json` adds the key `effects`. |
+| v0.12.0 | 2, 3 and 4. Its `list` and `show` print the same text, and `show --json` adds keys. |
 | v0.13.0 | 11, and 31 if a todo has effects. |
 | A commit of `main` from #200 to #212, with a group | 1 to 4, and 11 |
 | A commit of `main` from #213 to 0.13.0 | 2, 3, 4 and 11 |
@@ -89,26 +91,25 @@ todo's place in the tree of groups said what it moves.
 
 #213 deletes this form. A plan now has two kinds of todo:
 
-- A *situation* is a todo that the effects of another open todo name. It has
-  a level, which its own price gives.
-- An *action* is a todo that has *effects*: the situations that doing it
-  raises or lowers, each with a bound and a likelihood. The new verb
-  `prodrome effects` writes them. An open todo that no effects name also
-  raises itself.
+- A *situation* is a todo that the work of another open todo raises. It has a
+  level, which its own price gives. This guide also calls it a goal.
+- An *action* is a todo that raises situations once it is done. The verb
+  `prodrome link` says so. An open todo that no other todo raises is an action
+  that raises itself.
 
-The tree form needed no effects, so a store in that form holds none.
+The tree form had no links, so a store in that form holds none.
 
 **What the store reads as under `main`.**
 
 - `prodrome verify` prints `ok`. No object is refused, and no message
   appears.
-- A todo that states no effects moves only itself, so its price comes from
+- A todo that no link names moves only itself, so its price comes from
   its own course (entry 11). The earlier `main` printed 1.000 for each todo
   that is not a group.
 - A group keeps its reading, and `list` prints it after the todos that are
   not groups. The `waits on` lines of `show` and `list --groups` do not
   change.
-- The old prices are not reproduced by any effects. The old price divided
+- The old prices are not reproduced by any links. The old price divided
   the value with every other todo done by the value with every todo done.
   The new price divides the value of the plan as it is by the expected value
   of the plan with the action done now (law 173).
@@ -122,7 +123,7 @@ decision of the owner of the store does not exist, for three reasons.
 - The move needs a choice for each todo: is it a situation (a goal such as
   "the tests pass"), or an action (a task such as "make the tests pass")? A
   store does not record this.
-- A rule that gives every todo a twin that moves it would write effects, and
+- A rule that gives every todo a twin that moves it would write links, and
   the prices would no longer be all 1, but they would not be the prices of
   the old form, and the twin would duplicate each todo.
 
@@ -130,12 +131,9 @@ decision of the owner of the store does not exist, for three reasons.
 
 1. A todo that states a goal stays as it is. It becomes a situation when an
    action names it. Its price, which the old store gave it, is its level.
-2. For a task, add an action with `prodrome add`, and write what it does
-   with `prodrome effects`. The literal of `effects` is `Open(moves=(…))`,
-   or `Due(deadline=…, moves=(…))` for an action with a deadline. A move is
-   `(situation, Move(bound=AtLeast(level=L), likelihood=P))` for a gain, and
-   `AtMost(level=L)` for a cost. The command `prodrome effects --help`
-   describes the literal.
+2. For a task, add an action with `prodrome add`, and say with `prodrome link
+   ACTION SITUATION --done LEVEL` which level the situation has once the action
+   is done. Give `--missed LEVEL` too for an action with a deadline.
 3. Close the action when you do the task. Close the situation when its goal
    holds.
 
@@ -158,15 +156,15 @@ $ prodrome list --at 2026-12-12T12:00:00
 ```
 
 Here the owner decides that `docs` and `tests` are goals, and adds one task
-for each. Each task raises its goal to 1 with likelihood 1:
+for each. Each task raises its goal to 1:
 
 ```console
 $ prodrome add write-docs --body "write the docs" --priority 50 --actor ada --at 2026-12-12T09:00:00
 $ prodrome add fix-tests --body "make the tests pass" --priority 50 --actor ada --at 2026-12-12T09:00:00
-$ prodrome effects write-docs "Open(moves=(('docs', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
-$ prodrome effects fix-tests "Open(moves=(('tests', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))" --actor ada --at 2026-12-12T09:00:00
+$ prodrome link write-docs docs --done 1 --actor ada --at 2026-12-12T09:00:00
+$ prodrome link fix-tests tests --done 1 --actor ada --at 2026-12-12T09:00:00
 $ prodrome verify
-ok: 13 objects, 5 heads
+ok: 15 objects, 5 heads
 $ prodrome list --at 2026-12-12T12:00:00
 5 open at 2026-12-12T12:00:00 — standing behind every writer — priced against the root release
 0.657  write-docs  write the docs
@@ -1526,8 +1524,8 @@ release after the next one.
 
 - Each verb of v0.12.0 and of v0.13.0 takes the same arguments. For a store
   that v0.12.0 wrote, `list` and `show` print the same text, except for a todo
-  of entry 24, and `show --json` adds the key `effects`. The new verbs (`restate`, `manifest`, `effects`,
-  `link`, `migrate-work`) and the new options (`--all-of`, `--weight`,
+  of entry 24, and the keys of `show --json` only grow. The new verbs (`restate`, `manifest`,
+  `link`, `migrate-costs`) and the new options (`--all-of`, `--weight`,
   `--offset`, `--exponent`, `--without`, `list --groups`) only add.
 - A declared schema that names an event `Mean` or `Member` is refused only
   where a field of the schema is a `Term()`. No schema of v0.12.0 has such a

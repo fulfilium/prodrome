@@ -235,6 +235,7 @@ fn an_unreadable_store_is_reported_before_no_such_todo() {
         &["done", "ship", "--actor", "ada"][..],
         &["done", "nope", "--actor", "ada"][..],
         &["cancel", "ship", "--actor", "ada"][..],
+        &["link", "ship", "nope", "--done", "1", "--actor", "ada"][..],
         &["reopen", "ship", "--actor", "ada"][..],
         &["revise", "ship", "--priority", "10", "--actor", "ada"][..],
         &["add", "ship", "--body", "again", "--actor", "ada"][..],

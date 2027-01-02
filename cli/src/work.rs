@@ -15,7 +15,7 @@ use prodrome::work::{self, Cancel, Hand, Link, Refused};
 use crate::command::Stamp;
 use crate::others::Others;
 use crate::render::works_for;
-use crate::{actor_of, of_todos, price, read, Error, Outcome, Reading, Store};
+use crate::{actor_of, of_todos, price, read, require_known, Error, Outcome, Reading, Store};
 
 /// A refusal of a writer, as a refusal of the verb.
 impl From<Refused> for Error {
@@ -86,6 +86,7 @@ pub fn link(
         missed: level(missed)?,
     };
     let at = price::instant(stamp.at.as_deref())?;
+    require_known(store, &todo, at)?;
     let reading = read(store, at, Others::none())?;
     let (rows, stores) = (reading.rows.entries(), reading.rows.stores());
     let actor = actor_of(stamp)?;
@@ -140,6 +141,7 @@ pub fn cancel(
 ) -> Result<Outcome, Error> {
     let todo = TodoId::new(id)?;
     let at = price::instant(stamp.at.as_deref())?;
+    require_known(store, &todo, at)?;
     let reading = read(store, at, Others::none())?;
     let rows = reading.rows.entries();
     let held: Vec<&str> = rows
@@ -180,26 +182,24 @@ fn append(
     at: Datetime,
     events: Vec<TodoEvent<Todo>>,
 ) -> Result<Outcome, Error> {
-    let mut said = String::new();
-    let mut costs = false;
-    for event in events {
-        costs |= match &event.kind {
-            EventKind::CostRevised(_) | EventKind::GoalRead(_) => true,
-            EventKind::SpecRevised { .. } | EventKind::Cancelled { .. } => before
-                .rows
-                .entries()
-                .iter()
-                .any(|entry| entry.key == event.header.todo && !entry.reading.costs.is_empty()),
-            EventKind::Created { .. }
-            | EventKind::Completed { .. }
-            | EventKind::Reopened { .. }
-            | EventKind::Tended { .. }
-            | EventKind::Authored(_)
-            | EventKind::EntryRevised(_) => false,
-        };
-        said = store.append(of_todos(event))?.to_hex();
-    }
-    let outcome = Outcome::said(said);
+    let costs = events.iter().any(|event| match &event.kind {
+        EventKind::CostRevised(_) | EventKind::GoalRead(_) => true,
+        EventKind::SpecRevised { .. } | EventKind::Cancelled { .. } => before
+            .rows
+            .entries()
+            .iter()
+            .any(|entry| entry.key == event.header.todo && !entry.reading.costs.is_empty()),
+        EventKind::Created { .. }
+        | EventKind::Completed { .. }
+        | EventKind::Reopened { .. }
+        | EventKind::Tended { .. }
+        | EventKind::Authored(_)
+        | EventKind::EntryRevised(_) => false,
+    });
+    let names = store
+        .append_all(events.into_iter().map(of_todos))
+        .map_err(|stopped| stopped.why)?;
+    let outcome = Outcome::said(names.last().map(|name| name.to_hex()).unwrap_or_default());
     if !costs {
         return Ok(outcome);
     }

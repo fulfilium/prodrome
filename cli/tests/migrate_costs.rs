@@ -208,7 +208,9 @@ fn append(root: &Path, events: &[String]) {
 /// The level that the plan of the moved store gives to each goal.
 fn levels(root: &Path, goals: &[&str], at: Datetime) -> Vec<f64> {
     let store = open(root, Untrusted::none()).expect("the store opens");
-    let rows = read(&store, at, Others::none()).expect("the store reads").rows;
+    let rows = read(&store, at, Others::none())
+        .expect("the store reads")
+        .rows;
     let plan = Plan::read_unpriced(rows.entries(), instant_of(at), rows.stores()).expect("a plan");
     goals
         .iter()

@@ -68,7 +68,15 @@ fn a_link_that_no_number_of_the_plan_holds_is_refused() {
         (&["link", "t2", "g0", "--done", "0.9"], "t2 is not open"),
         (
             &[
-                "link", "t0", "g0", "--done", "0.9", "--missed", "0.1", "--at", "2026-12-09",
+                "link",
+                "t0",
+                "g0",
+                "--done",
+                "0.9",
+                "--missed",
+                "0.1",
+                "--at",
+                "2026-12-09",
             ],
             "the deadline of t0 has passed",
         ),
