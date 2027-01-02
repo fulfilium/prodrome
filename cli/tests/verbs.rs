@@ -7,10 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use prodrome::event::TodoEvent;
 use prodrome::event::{canonical_envelope, mk_created, mk_sealed, mk_spec_revised, seal_hash};
-use prodrome::event::{
-    mk_effects_revised, Bound, Effects, Level, Likelihood, Move, TodoEvent, TodoId,
-};
 use prodrome::fpl::{mk_flat, mk_ref};
 use prodrome::literal::Datetime;
 use prodrome::policy::Untrusted;
@@ -3821,8 +3819,8 @@ fn groups_are_made_with_add_and_revise_and_the_list_is_priced_against_the_root()
         .skip(1)
         .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
-    // No todo states what it does, so each todo that is not a group moves
-    // only itself, and its own course gives its price: the report is due
+    // No todo holds another one down, so the price of each todo that is not a
+    // group comes from its own function: the report is due
     // soon, so it comes first. A group has no price, so the groups come
     // after the todos.
     assert_eq!(order[..3], ["report", "hotel", "plants"], "{list}");
@@ -3915,14 +3913,7 @@ fn json_rows_carry_the_price_that_the_list_prints() {
         &root,
         &with(&["add", "draft", "--body", "draft", "--priority", "50"]),
     );
-    said(
-        &root,
-        &with(&[
-            "effects",
-            "draft",
-            "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))",
-        ]),
-    );
+    said(&root, &with(&["link", "draft", "report", "--now", "0.3"]));
     let text = said(&root, &["list", "--at", at]);
     let answer = json(&root, &["list", "--at", at]);
     let rows = answer["entries"].as_array().expect("rows");
@@ -3956,23 +3947,33 @@ fn json_rows_carry_the_price_that_the_list_prints() {
     assert!(row["price"].is_number());
 }
 
-/// Law 207: in a store with no root, `list` prints the level of a goal whose
-/// todo was done after its judgment, `show` names the level, and the JSON row
-/// has it as `level`. The row's `value` stays the goal's own reading. A row
-/// that no work changes has no such key.
+/// A store with the goal `release`, which reads 0.4, and the todo `docs`,
+/// which takes it to 0.8 and once its deadline has passed to 0.1.
+fn held_down() -> PathBuf {
+    let root = store_of(&[]);
+    let at = ["--actor", "ada", "--at", "2026-12-01T10:00:00"];
+    for args in [
+        &["add", "release", "--body", "release", "--priority", "40"][..],
+        &["add", "docs", "--body", "docs", "--deadline", "2026-12-10"],
+        &[
+            "link", "docs", "release", "--done", "0.8", "--missed", "0.1",
+        ],
+    ] {
+        said(&root, &[args, &at[..]].concat());
+    }
+    root
+}
+
+/// Law 207: in a store with no root, `list` prints the level of a goal as the
+/// time passes and its todo is done, `show` names the level, and the JSON row
+/// has it as `level`. The row's `value` stays what somebody saw. A row whose
+/// level is what somebody saw has no such key.
 #[test]
-fn a_goal_shows_the_level_that_finished_work_gives() {
-    let root = a_store();
-    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/effects-form/.");
-    let copied = std::process::Command::new("cp")
-        .args(["-r", fixture])
-        .arg(&root)
-        .status()
-        .expect("cp starts");
-    assert!(copied.success(), "the fixture is copied");
-    let goal = |day| {
-        let text = said(&root, &["list", "--at", day]);
-        let answer = json(&root, &["list", "--at", day]);
+fn a_goal_shows_the_level_that_its_todos_leave() {
+    let root = held_down();
+    let goal = |at| {
+        let text = said(&root, &["list", "--at", at]);
+        let answer = json(&root, &["list", "--at", at]);
         let row = answer["entries"]
             .as_array()
             .expect("rows")
@@ -3983,90 +3984,54 @@ fn a_goal_shows_the_level_that_finished_work_gives() {
         let column = text_rows(&text).into_iter().find(|(_, id)| id == "release");
         assert_eq!(row["value"], 0.4);
         assert!(row.get("price").is_none());
-        (column.expect("a line").0, row.get("level").cloned())
+        let level = row.get("level").and_then(serde_json::Value::as_f64);
+        let level = level.map(|level| format!("{level:.3}"));
+        (column.expect("a line").0, level)
     };
-    assert_eq!(goal("2026-12-06"), ("0.400".to_owned(), None));
-    let level = |level: f64| Some(serde_json::json!(level));
-    assert_eq!(goal("2026-12-11"), ("0.300".to_owned(), level(0.3)));
-    for todo in ["docs", "tests"] {
-        let at = ["--actor", "ada", "--at", "2026-12-06T10:00:00"];
-        said(&root, &[&["done", todo][..], &at[..]].concat());
-    }
-    assert_eq!(goal("2026-12-11"), ("1.000".to_owned(), level(1.0)));
-    let shown = said(&root, &["show", "release", "--at", "2026-12-11"]);
-    assert!(shown.contains("\nlevel      1.000"), "{shown}");
+    assert_eq!(goal("2026-12-01T10:00:00"), ("0.400".to_owned(), None));
+    let level = |text: &str| (text.to_owned(), Some(text.to_owned()));
+    assert_eq!(goal("2026-12-11"), level("0.100"));
+    said(
+        &root,
+        &["done", "docs", "--actor", "ada", "--at", "2026-12-11"],
+    );
+    assert_eq!(goal("2026-12-11T01:00:00"), level("0.800"));
+    let shown = said(&root, &["show", "release", "--at", "2026-12-12"]);
+    assert!(shown.contains("\nlevel      0.800"), "{shown}");
 }
 
-/// Law 208: `show` names the effects in force of a todo as the literals that
-/// `prodrome effects` takes, in the line `effects` and in the key `effects`
-/// of `show --json`. A todo that no `EffectsRevised` wrote has no line, and
-/// the key holds the literal of effects that move nothing. A literal that
-/// `show` prints, given again to `effects`, writes the same effects.
+/// Law 208: `show` names each goal that a todo holds down, with its level now,
+/// with the todo done, and once the deadline has passed. `show --json` holds
+/// the same levels under `holds_down`. On the goal, `show` names each todo
+/// that holds it down.
 #[test]
-fn show_names_the_effects_in_force_as_the_literals_that_effects_takes() {
-    let root = planned();
-    let at = "2026-09-14";
-    let none = said(&root, &["show", "hotel", "--at", at]);
-    assert!(!none.contains("\neffects"), "{none}");
+fn show_names_what_a_todo_holds_down() {
+    let root = held_down();
+    let at = "2026-12-01T10:00:00";
+    let docs = said(&root, &["show", "docs", "--at", at]);
     assert_eq!(
-        json(&root, &["show", "hotel", "--at", at])["effects"],
-        serde_json::json!(["Open(moves=())"])
+        field(&docs, "holds down"),
+        "release: now 0.400, done 0.800, missed 0.100"
     );
-
-    const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
-    let with = |args: &[&'static str]| [args, &AT[..]].concat();
-    let open = "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))";
-    // A store with no effects in force takes a link from `effects`, so the
-    // first effects are written as the last release wrote them.
-    let store = Store::new(&root, Untrusted::none());
-    let moves = std::iter::once((
-        TodoId::new("report").expect("an id"),
-        Move {
-            bound: Bound::AtLeast {
-                level: Level::new(1.0).expect("a level"),
-            },
-            likelihood: Likelihood::new(1.0).expect("a likelihood"),
-        },
-    ))
-    .collect();
-    let seeded = mk_effects_revised(
-        "hotel",
-        Datetime::new(2026, 9, 8, 10, 0, 0, 0).expect("an instant"),
-        "ada",
-        Effects::Open { moves },
-        "",
-    )
-    .expect("an event");
-    store.append(seeded).expect("writes");
-    let due = "Due(deadline=datetime(2026, 9, 20, 0, 0, 0), moves=(('plants', Outcome(done=Move(bound=AtMost(level=0.25), likelihood=0.5), missed=0.75)),))";
-    for (todo, literal) in [("hotel", open), ("plants", due)] {
-        if todo != "hotel" {
-            said(&root, &with(&["effects", todo, literal]));
-        }
-        let text = said(&root, &["show", todo, "--at", at]);
-        assert_eq!(field(&text, "effects"), literal, "{text}");
-        assert_eq!(
-            json(&root, &["show", todo, "--at", at])["effects"],
-            serde_json::json!([literal])
-        );
+    assert_eq!(field(&docs, "deadline"), "2026-12-10T17:00:00");
+    let answer = json(&root, &["show", "docs", "--at", at]);
+    let levels = &answer["holds_down"]["release"];
+    for (name, level) in [("now", 0.4), ("done", 0.8), ("missed", 0.1)] {
+        let read = levels[name].as_f64().expect("a level");
+        assert!((read - level).abs() < 1e-9, "{name}: {read}");
     }
 
-    // The literal that `show` prints is one that `effects` takes.
-    let printed = field(&said(&root, &["show", "hotel", "--at", at]), "effects");
-    let mut argv = vec!["effects", "report", printed.as_str()];
-    argv.extend(AT);
-    said(&root, &argv);
-    assert_eq!(
-        field(&said(&root, &["show", "report", "--at", at]), "effects"),
-        open
-    );
+    let release = said(&root, &["show", "release", "--at", at]);
+    assert_eq!(field(&release, "held down"), "docs: by 50.0%");
+    assert!(release.contains("no todo explains: 0.200"), "{release}");
+    assert!(!release.contains("holds down"), "{release}");
 }
 
 /// `list` orders the todos of a store with a root by their prices, and a todo
-/// that another todo's effects move has no price and comes after the priced
+/// that another todo holds down has no price and comes after the priced
 /// todos.
 #[test]
-fn list_orders_by_the_price_that_the_effects_state() {
+fn list_orders_by_the_price_of_each_todo() {
     let root = planned();
     const AT: [&str; 4] = ["--actor", "ada", "--at", "2026-09-08T10:00:00"];
     let with = |args: &[&'static str]| [args, &AT[..]].concat();
@@ -4078,14 +4043,7 @@ fn list_orders_by_the_price_that_the_effects_state() {
         &root,
         &with(&["add", "draft", "--body", "draft", "--priority", "50"]),
     );
-    said(
-        &root,
-        &with(&[
-            "effects",
-            "draft",
-            "Open(moves=(('report', Move(bound=AtLeast(level=1.0), likelihood=1.0)),))",
-        ]),
-    );
+    said(&root, &with(&["link", "draft", "report", "--now", "0.3"]));
     let list = said(&root, &["list", "--at", "2026-09-14"]);
     let order: Vec<&str> = list
         .lines()
@@ -4102,9 +4060,9 @@ fn list_orders_by_the_price_that_the_effects_state() {
             .and_then(|number| number.parse().ok())
             .expect("a number")
     };
-    // `draft` moves `report`, so the report is a situation with no price. The
-    // prices that remain are in rising order, and the situation and the
-    // group come after them.
+    // `draft` holds down `report`, so the report has no price. The prices
+    // that remain are in rising order, and the report and the group come
+    // after them.
     let (priced, unpriced) = order.split_at(3);
     assert_eq!(unpriced, ["report", "week"], "{list}");
     assert_eq!(priced.first(), Some(&"draft"), "{list}");

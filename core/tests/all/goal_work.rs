@@ -539,8 +539,11 @@ proptest! {
                 let entry = rows.iter().find(|row| row.key == id(TODOS[todo])).expect("a row");
                 Plan::moved_with(rows, [entry], now, stores).expect("reads")
             });
-            let moved = moved[&located(TODOS[todo])][&id(GOALS[goal])];
-            let read = moved.missed.expect("a deadline or a rhythm");
+            // A todo that costs the goal nothing leaves it where it is.
+            let read = moved
+                .get(&located(TODOS[todo]))
+                .and_then(|goals| goals.get(&id(GOALS[goal])))
+                .map_or(with, |moved| moved.missed.expect("a deadline or a rhythm"));
             prop_assert!(close(read, missed * limit), "missed: {read} != {missed} * {limit}");
         }
     }
