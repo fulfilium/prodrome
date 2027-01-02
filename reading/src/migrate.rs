@@ -228,7 +228,7 @@ struct Old<'a, P: Payload> {
     home: &'a Prodrome,
 }
 
-/// The events that move the store `home`, whose rows without the old events
+/// The events that move the store of `hand`, whose rows without the old events
 /// are `rows`.
 ///
 /// # Errors
@@ -237,10 +237,10 @@ struct Old<'a, P: Payload> {
 pub fn migrate<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
     against: &Stores,
-    home: &Prodrome,
     before: BTreeMap<(Prodrome, TodoId), Before>,
     hand: Hand<'_>,
 ) -> Result<Migration<P>, Unmoved> {
+    let home = hand.store;
     let now = instant_of(hand.at);
     let mut local = BTreeMap::new();
     for ((store, todo), before) in before {
@@ -678,7 +678,9 @@ impl<P: Payload> Old<'_, P> {
         hand: Hand<'_>,
         out: &mut Migration<P>,
     ) -> Result<(), Refused> {
-        let Hand { at, actor, note } = hand;
+        let Hand {
+            at, actor, note, ..
+        } = hand;
         let mut dated = BTreeMap::new();
         let mut over: BTreeMap<&TodoId, BTreeMap<TodoId, f64>> = BTreeMap::new();
         let mut costs = Vec::new();

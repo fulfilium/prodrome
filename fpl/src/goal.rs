@@ -1,6 +1,6 @@
 //! A situation of a plan, and the product rule of a goal (SPEC §7.6): the
-//! level of a goal is what no todo explains, times what each open todo leaves
-//! of the goal.
+//! level of a goal is its level with its open work done, times what each open
+//! todo leaves of the goal.
 
 use std::collections::BTreeMap;
 

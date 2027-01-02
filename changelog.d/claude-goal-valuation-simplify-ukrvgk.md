@@ -1,6 +1,7 @@
 ### Changed: a todo says what it costs a goal while it is open
 
-- **A goal reads what no todo explains, times what each open todo leaves of it.**
+- **A goal reads its level with its open work done, times what each open todo
+  leaves of it.**
   A todo that is done costs nothing, so the goal rises. `SPEC.md` §7.6 gives the
   function, and laws 287 to 294 state it. The note
   `docs/design-goal-cost.md` gives the reasons.
@@ -8,17 +9,17 @@
   place of `EffectsRevised`. Two devices that write the costs of one todo to two
   goals do not conflict. Two concurrent costs of one todo to one goal are two
   candidates, and the reading takes the smaller cost.
-- **The event `GoalRead` states the level that somebody saw a goal at,** with the
-  costs in force then. A new level corrects what no todo explains, and leaves the
-  costs. Where the level does not fit the costs, `prodrome revise` makes the costs
+- **The event `GoalRead` states the level that somebody saw a goal at,** with
+  what each todo left of the goal then. A new level corrects the level with the
+  open work done, and leaves the costs. Where the level does not fit the costs, `prodrome revise` makes the costs
   smaller together and prints each change.
 - **`prodrome link TODO GOAL` takes `--now`, `--done` and `--missed`.** To raise
   `--done` states a known lack, and the goal stays where it is. To lower `--now`
   states a new problem, and the goal falls.
 - **`prodrome cancel TODO` asks for `--why` where the todo holds a goal down.**
   With `no-fault`, the goal rises. With `nobody`, the goal stays where it is.
-- **A goal that a todo costs reads 0.001 or more,** so that work on it always
-  counts.
+- **What somebody saw of a goal that a todo costs counts as 0.001 or more,** so
+  that work on the goal always raises it.
 - **A todo whose deadline has passed can still be done.** It holds its goal down,
   and its price shows what the goal gains. Its price was 1.
 

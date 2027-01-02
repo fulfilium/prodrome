@@ -2,8 +2,8 @@
 //! todo by it (SPEC §7.6).
 //!
 //! A tree is an [`Expanded`] term. Each reference of the tree names a
-//! [`Situation`]. The level of a goal is what no todo explains, times what each
-//! open todo leaves of the goal. A plan holds a day for each todo that is done
+//! [`Situation`]. The level of a goal is its level with its open work done, times
+//! what each open todo leaves of the goal. A plan holds a day for each todo that is done
 //! in the plan. The value of a plan is a weighted power mean of the readings of
 //! the tree at seven instants: now, and 1, 2, 4, 8, 16 and 32 days after now.
 //!

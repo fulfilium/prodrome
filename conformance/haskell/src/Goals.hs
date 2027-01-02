@@ -48,7 +48,7 @@ goals limit named dag m = Goals
   { groups = grouped
   , facts = M.mapWithKey situation (M.withoutKeys rows (M.keysSet grouped) & M.filterWithKey counted)
   , works = M.map (\(x, row) -> fulfillment x (settledAs row)) rows
-  , priced = M.keysSet (M.filter (any (< 1)) holding) <> (M.keysSet (M.filterWithKey counted waiting) `S.difference` held) }
+  , priced = M.keysSet (M.filter (not . S.null) holding) <> (M.keysSet (M.filterWithKey counted waiting) `S.difference` held) }
   where
     l = sideOf todos dag
     stores = storesOf limit named dag l m
@@ -61,8 +61,10 @@ goals limit named dag m = Goals
     counted n (_, row) = M.notMember n open || case V.value row of V.Reads _ _ -> True; V.Unlinked _ -> False
 
     costs = M.map (fst &. costsOf l m &. M.map toRational) rows
-    holding = M.intersection costs waiting
-    held = S.fromList [(g, s) | ((g, _), lefts) <- M.toList holding, (s, c) <- M.toList lefts, c < 1]
+    -- The open goals that each open todo costs something.
+    holding = M.mapWithKey (\(g, _) lefts ->
+      S.fromList [(g, s) | (s, c) <- M.toList lefts, c < 1, M.member (g, s) waiting]) (M.intersection costs waiting)
+    held = S.unions (M.elems holding)
     costing = M.fromListWith (<>)
       [((g, s), M.singleton (g, a) c) | ((g, a), lefts) <- M.toList costs, (s, c) <- M.toList lefts, c < 1]
 

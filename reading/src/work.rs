@@ -55,13 +55,19 @@ pub enum Refused {
     MissedAbove { goal: TodoId, now: f64, missed: f64 },
     #[error("the level {level} is too low for {goal}: say at least {FLOOR}, because work raises a level by a factor")]
     Low { goal: TodoId, level: f64 },
-    #[error("{todo} is felt less than that today, so {goal} cannot be so low now; the lowest level now is {lowest:.3}, or say also the level once the deadline has passed")]
+    #[error("{todo} is felt more than that today, so {goal} cannot be so low now; say a level now above {lowest:.3}, or say also the level once the deadline has passed")]
     LowestNow {
         todo: TodoId,
         goal: TodoId,
         lowest: f64,
     },
-    #[error("{todo} also holds down {other}, and one deadline serves both, so {goal} cannot be so low once it has passed; the lowest level is {lowest:.3}")]
+    #[error("{todo} recurs and is felt more than that today, so {goal} cannot be so low now; say a level now above {lowest:.3}, or say the level where nobody cares for {todo} in place of the level now")]
+    LowestRhythm {
+        todo: TodoId,
+        goal: TodoId,
+        lowest: f64,
+    },
+    #[error("{todo} also holds down {other}, and one deadline serves both, so {goal} cannot be so low once it has passed; say a level above {lowest:.3}")]
     LowestMissed {
         todo: TodoId,
         goal: TodoId,
@@ -72,15 +78,19 @@ pub enum Refused {
     Moves(TodoId),
     #[error("{0} is held down by other todos, so its function says its level; give the deadline to those todos")]
     Held(TodoId),
+    #[error("{0} holds goals down, and a call that recurs would change their level today; write the recurrence without the call")]
+    Called(TodoId),
     #[error("{0}")]
     Store(#[from] ProdromeError),
     #[error("{0}")]
     Fpl(#[from] FplError),
 }
 
-/// Who writes, when, and why.
+/// Who writes, to which store, when, and why.
 #[derive(Debug, Clone, Copy)]
 pub struct Hand<'a> {
+    /// The store of each todo that a writer names.
+    pub store: &'a Prodrome,
     pub at: Datetime,
     pub actor: &'a str,
     pub note: &'a str,
@@ -133,6 +143,18 @@ impl Cost {
     }
 }
 
+/// The row of `todo` in `store`.
+fn row<'a, P: Payload>(
+    rows: &'a [Entry<TodoEvent<P>>],
+    store: &Prodrome,
+    todo: &TodoId,
+) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
+    let at = (store.clone(), todo.clone());
+    rows.iter()
+        .find(|entry| located(entry) == at)
+        .ok_or_else(|| Refused::NoSuchTodo(todo.clone()))
+}
+
 /// The rows that a writer reads, the plan over them at the instant of the
 /// write, and the events so far.
 struct Desk<'a, P: Payload> {
@@ -161,16 +183,9 @@ impl<'a, P: Payload> Desk<'a, P> {
         })
     }
 
-    fn row(&self, todo: &TodoId) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
-        self.rows
-            .iter()
-            .find(|entry| entry.key == *todo)
-            .ok_or_else(|| Refused::NoSuchTodo(todo.clone()))
-    }
-
     /// The open todo `todo`, which is no group.
     fn part(&self, todo: &TodoId) -> Result<&'a Entry<TodoEvent<P>>, Refused> {
-        let entry = self.row(todo)?;
+        let entry = row(self.rows, self.hand.store, todo)?;
         if self.world.groups.group(&located(entry)).is_some() {
             return Err(Refused::Parts(todo.clone()));
         }
@@ -199,11 +214,10 @@ impl<'a, P: Payload> Desk<'a, P> {
         }
     }
 
-    fn course_of(&self, entry: &Entry<TodoEvent<P>>, spec: &Term) -> Option<Course> {
-        let store = located(entry).0;
+    fn course_of(&self, spec: &Term) -> Option<Course> {
         course(&expand(
             spec,
-            self.against.bodies(&store),
+            self.against.bodies(self.hand.store),
             self.against.limit(),
         ))
     }
@@ -214,17 +228,18 @@ impl<'a, P: Payload> Desk<'a, P> {
         goal: &TodoId,
     ) -> impl Iterator<Item = (&'a Entry<TodoEvent<P>>, Cost)> + use<'_, 'a, P> {
         let goal = goal.clone();
-        self.rows.iter().filter_map(move |entry| {
+        let own = |entry: &&Entry<TodoEvent<P>>| located(entry).0 == *self.hand.store;
+        self.rows.iter().filter(own).filter_map(move |entry| {
             let left = entry.reading.costs.get(&goal)?.get();
             let felt = self.felt(entry);
             Some((entry, Cost { left, felt }))
         })
     }
 
-    /// Whether the todo of `entry` is a goal: somebody wrote what a todo
-    /// costs it.
-    fn is_goal(&self, entry: &Entry<TodoEvent<P>>) -> bool {
-        self.costs(&entry.key).next().is_some()
+    /// Whether a todo costs the todo of `entry` something, so that its
+    /// function says its level.
+    fn is_held(&self, entry: &Entry<TodoEvent<P>>) -> bool {
+        self.costs(&entry.key).any(|(_, cost)| cost.left < 1.0)
     }
 
     /// What the todo of `entry` leaves of each goal that it holds down.
@@ -242,7 +257,9 @@ impl<'a, P: Payload> Desk<'a, P> {
     }
 
     fn write_cost(&mut self, todo: &TodoId, goal: &TodoId, left: f64) -> Result<(), Refused> {
-        let Hand { at, actor, note } = self.hand;
+        let Hand {
+            at, actor, note, ..
+        } = self.hand;
         let left = Left::new(left)?;
         self.events.push(mk_cost_revised(
             todo.as_str(),
@@ -256,7 +273,9 @@ impl<'a, P: Payload> Desk<'a, P> {
     }
 
     fn write_spec(&mut self, todo: &TodoId, spec: Term) -> Result<(), Refused> {
-        let Hand { at, actor, note } = self.hand;
+        let Hand {
+            at, actor, note, ..
+        } = self.hand;
         self.events
             .push(mk_spec_revised(todo.as_str(), at, actor, spec, note)?);
         Ok(())
@@ -313,7 +332,7 @@ impl<'a, P: Payload> Desk<'a, P> {
     ) -> Result<f64, Refused> {
         let Cost { left, felt } = cost;
         if let Some(Course::Due(due)) = self.course(entry) {
-            if due.end > self.now && self.holds(entry).len() == 1 && !self.is_goal(entry) {
+            if due.end > self.now && self.holds(entry).len() == 1 && !self.is_held(entry) {
                 let felt = ((leaves - left) / (1.0 - left)).min(FRESH);
                 self.write_spec(&entry.key, due.spec(felt, self.now)?)?;
                 return Ok(Cost { left, felt }.leaves());
@@ -335,7 +354,9 @@ impl<'a, P: Payload> Desk<'a, P> {
         if leaves.is_empty() {
             return self.write_spec(goal, spec);
         }
-        let Hand { at, actor, note } = self.hand;
+        let Hand {
+            at, actor, note, ..
+        } = self.hand;
         let over = leaves
             .into_iter()
             .map(|(todo, leaves)| Ok((todo, Left::new(leaves)?)))
@@ -351,8 +372,9 @@ impl<'a, P: Payload> Desk<'a, P> {
         Ok(())
     }
 
-    /// What `term` reads now as a function of a todo of `store`.
-    fn value(&self, term: &Term, store: &Prodrome) -> Option<f64> {
+    /// What `term` reads now as a function of a todo of the store.
+    fn value(&self, term: &Term) -> Option<f64> {
+        let store = self.hand.store;
         let linked = Links::new(self.against).link_term(term, store).whole();
         let env = self.against.members().find(|(name, _)| *name == store)?.1;
         fulfillment(&linked, self.now, &env.env)
@@ -452,7 +474,7 @@ pub fn link<P: Payload>(
             if due.end <= desk.now {
                 return Err(Refused::Passed(todo.clone()));
             }
-            if desk.is_goal(entry) {
+            if desk.is_held(entry) {
                 return Err(Refused::Held(todo.clone()));
             }
             let (leaves, left) = (now / done, missed / done);
@@ -484,7 +506,7 @@ pub fn link<P: Payload>(
             let leaves = now / done;
             // The level of today is also the missed level where nobody said
             // one, so nothing is felt of the todo until it is done.
-            let first = leaves < 1.0 && desk.holds(entry).is_empty() && !desk.is_goal(entry);
+            let first = leaves < 1.0 && desk.holds(entry).is_empty() && !desk.is_held(entry);
             let felt = match desk.course(entry).filter(|_| first) {
                 Some(Course::Due(due)) => {
                     desk.write_spec(todo, Due { last: 0.0, ..due }.spec(0.0, desk.now)?)?;
@@ -493,10 +515,10 @@ pub fn link<P: Payload>(
                 Some(Course::Recurs { .. }) | None => felt,
             };
             if leaves < 1.0 && leaves <= felt {
-                return Err(Refused::LowestNow {
-                    todo: todo.clone(),
-                    goal: goal.clone(),
-                    lowest: done * felt,
+                let (todo, goal, lowest) = (todo.clone(), goal.clone(), done * felt);
+                return Err(match desk.course(entry) {
+                    Some(Course::Recurs { .. }) => Refused::LowestRhythm { todo, goal, lowest },
+                    Some(Course::Due(_)) | None => Refused::LowestNow { todo, goal, lowest },
                 });
             }
             (now, Cost::solved(leaves, felt), felt)
@@ -560,8 +582,8 @@ pub(crate) fn flat(spec: &Term, now: Instant) -> bool {
 /// # Errors
 ///
 /// A todo that the store does not hold, a deadline that is not ahead on a todo
-/// that holds a goal down, and a course for a goal that holds another goal
-/// down.
+/// that holds a goal down, a course for a goal that holds another goal down,
+/// and a call that recurs for a todo that holds a goal down.
 pub fn revise<P: Payload>(
     rows: &[Entry<TodoEvent<P>>],
     against: &Stores,
@@ -570,14 +592,14 @@ pub fn revise<P: Payload>(
     spec: Term,
 ) -> Result<Vec<TodoEvent<P>>, Refused> {
     let mut desk = Desk::open(rows, against, hand)?;
-    let entry = desk.row(todo)?;
+    let entry = row(rows, hand.store, todo)?;
     let works = settlement(entry).is_none() && !desk.holds(entry).is_empty();
-    let goal = desk.is_goal(entry);
+    let goal = desk.is_held(entry);
     if Group::of_term(&spec).is_some() || !works && !goal {
         desk.write_spec(todo, spec)?;
         return Ok(desk.events);
     }
-    let course = desk.course_of(entry, &spec).filter(|_| works);
+    let course = desk.course_of(&spec).filter(|_| works);
     let (spec, felt) = match course {
         None => (spec, 0.0),
         Some(_) if goal => return Err(Refused::Held(todo.clone())),
@@ -594,7 +616,7 @@ pub fn revise<P: Payload>(
         desk.refelt(entry, felt, None)?;
     }
     if goal && spec != mk_absent() {
-        let level = desk.value(&spec, &located(entry).0).unwrap_or(0.0);
+        let level = desk.value(&spec).unwrap_or(0.0);
         let leaves = desk.rescale(todo, level.max(FLOOR), None)?;
         desk.write_reading(todo, spec, leaves)?;
     } else {
@@ -616,9 +638,9 @@ impl<P: Payload> Desk<'_, P> {
             pending,
         }) = spec.out()
         else {
-            return Ok((spec, felt));
+            return Err(Refused::Called(entry.key.clone()));
         };
-        let pending = match self.course_of(entry, pending) {
+        let pending = match self.course_of(pending) {
             Some(Course::Due(due)) if due.end > self.now => {
                 Due { last: 0.0, ..due }.spec(felt, self.now)?
             }
@@ -642,11 +664,13 @@ pub fn cancel<P: Payload>(
     todo: &TodoId,
     cancel: Cancel,
 ) -> Result<Vec<TodoEvent<P>>, Refused> {
-    let entry = rows
-        .iter()
-        .find(|entry| entry.key == *todo)
-        .ok_or_else(|| Refused::NoSuchTodo(todo.clone()))?;
-    let Hand { at, actor, note } = hand;
+    let Hand {
+        store,
+        at,
+        actor,
+        note,
+    } = hand;
+    let entry = row(rows, store, todo)?;
     let mut events = vec![mk_cancelled(todo.as_str(), at, actor, note)?];
     match cancel {
         Cancel::Nobody => {}

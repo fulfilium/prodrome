@@ -248,7 +248,9 @@ the finding of a call that stops the row from linking (or `null`), and
 `definitions` holds the words of each store that defines words, and
 `priced_by` (in `show --json`) holds the writes that name the price. The key
 `holds_down` (in `show --json`) holds each open goal that the todo holds down,
-with the level of the goal now and with the todo done. Where the store has one root, each row of `list --json` has the key
+with the level of the goal now (`now`) and with the todo done (`done`), and the
+level once the deadline has passed or where nobody cares for a todo that recurs
+(`missed`). Where the store has one root, each row of `list --json` has the key
 `price`: the number of the price column of the text, or `null`. `list --json`
 holds the open todos, and `show --json` holds the one todo. The flags `--at` and `--untrusted` give
 the same shape.

@@ -36,8 +36,8 @@ pub(crate) struct State {
 /// function. An open todo that does not link at `now` is no situation. A todo
 /// that is on a loop at `now` is one, and it reads `∅`.
 ///
-/// A todo has a price where it is open, is no group, and costs a goal. So does
-/// an open todo that no todo with a price holds down, because to do it is the
+/// A todo has a price where it is open, is no group, and costs something to an
+/// open goal that is no group. So does an open todo that no todo with a price holds down, because to do it is the
 /// one way to raise it.
 ///
 /// # Errors
@@ -58,13 +58,21 @@ pub(super) fn state<P: Payload>(
         todos: kernel::Todos::new(),
         priced: BTreeSet::new(),
     };
+    // The open todos that are no group.
+    let parts: BTreeSet<Located> = entries
+        .iter()
+        .filter(|entry| settlement(entry).is_none())
+        .map(located)
+        .filter(|at| groups.group(at).is_none())
+        .collect();
     for entry in entries {
         let at = located(entry);
         let key = key_of(&at);
-        let works = settlement(entry).is_none() && groups.group(&at).is_none();
         for (goal, left) in entry.reading.holds_down() {
-            let goal = key_of(&(at.0.clone(), goal.clone()));
-            if works {
+            let goal = (at.0.clone(), goal.clone());
+            let holds = parts.contains(&at) && parts.contains(&goal);
+            let goal = key_of(&goal);
+            if holds {
                 held.insert(goal.clone());
                 state.priced.insert(at.clone());
             }

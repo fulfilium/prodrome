@@ -250,6 +250,7 @@ fn deadlines(log: &[Event], todo: usize, now: Instant) -> Vec<Instant> {
 /// The events that the library writes for `act` at `now` in the store `log`.
 fn write(log: &[Event], now: Instant, act: Act) -> Result<Vec<Event>, Refused> {
     let hand = Hand {
+        store: &Prodrome::Legacy,
         at: stamp(now),
         actor: "ada",
         note: "",
@@ -932,4 +933,62 @@ fn a_goal_goes_through_a_known_lack_a_new_cost_and_a_cancel() {
         let read = level(&log, 0, day(step + 1));
         assert!(close(read, expected), "{act:?}: {read} != {expected}");
     }
+}
+
+/// A writer reads the rows of its own store alone. A todo of another prodrome
+/// of the directory with the same key changes nothing that it writes.
+#[test]
+fn a_writer_reads_its_own_store_alone() {
+    let now = day(3);
+    let known = Said {
+        done: Some(0.9),
+        now: Some(0.5),
+        missed: None,
+    };
+    let story = [Act::Link(0, 0, known), Act::Link(1, 0, known)];
+    let (log, _) = told(&story);
+    let events = |double: bool| {
+        reading(&chain_of(&log), now, |rows, stores| {
+            let mut copies = if double { rows.to_vec() } else { Vec::new() };
+            for copy in &mut copies {
+                copy.genesis = Some(Hash::of_bytes(b"another store"));
+            }
+            let rows = [&copies, rows].concat();
+            let hand = Hand {
+                store: &Prodrome::Legacy,
+                at: stamp(now),
+                actor: "ada",
+                note: "",
+            };
+            let goal = id(GOALS[0]);
+            [
+                work::revise(&rows, stores, hand, &goal, flat(0.8)).expect("no refusal"),
+                work::cancel(&rows, hand, &id(TODOS[0]), Cancel::NoFault).expect("no refusal"),
+            ]
+        })
+    };
+    assert_eq!(events(true), events(false));
+}
+
+/// A todo holds a goal down only where the goal is open. Where its one goal is
+/// done, a todo that another todo holds down is a goal alone, and the other
+/// todo has the price.
+#[test]
+fn a_todo_whose_goal_is_done_has_no_price() {
+    let now = day(3);
+    let cost = |todo: &str, goal: &str| {
+        let left = Left::new(0.5).expect("a number above 0");
+        mk_cost_revised(todo, stamp(day(1)), "ada", id(goal), left, "").expect("valid")
+    };
+    let mut log = opening();
+    log.extend([cost(TODOS[0], GOALS[0]), cost(TODOS[1], TODOS[0])]);
+    let priced = |log: &[Event]| {
+        reading(&chain_of(log), now, |rows, stores| {
+            let plan = Plan::read_with(rows, &located(ROOT), now, stores).expect("builds");
+            [TODOS[0], TODOS[1]].map(|todo| plan.price(&located(todo)).is_some())
+        })
+    };
+    assert_eq!(priced(&log), [true, true]);
+    log.push(mk_completed(GOALS[0], stamp(day(2)), "ada", "").expect("valid"));
+    assert_eq!(priced(&log), [false, true]);
 }

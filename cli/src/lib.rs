@@ -915,7 +915,7 @@ pub fn run(cli: &Cli) -> Result<Outcome, Error> {
             let mut warnings = stated.resolved();
             warnings.extend(unchecked(&stated, &others));
             let reading = read(&store, at, others)?;
-            let outcome = work::revise(&store, &reading, at, &todo, spec, (&actor, &note))?;
+            let outcome = work::revise(&store, reading, at, &todo, spec, (&actor, &note))?;
             warnings.extend(outcome.warnings);
             Ok(Outcome::said(outcome.text).warning(warnings))
         }

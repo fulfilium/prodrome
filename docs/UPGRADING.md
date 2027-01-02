@@ -1352,10 +1352,11 @@ with a new name.
 
 **What changed.** A store held what each todo *gains* a goal, in the event
 `EffectsRevised`. It now holds what each open todo *costs* a goal, in the event
-`CostRevised`. The *cost* is the part of the goal that the todo takes away until
-it is done. A goal reads what no todo explains, times what each open todo leaves
-of it (`SPEC.md` §7.6). The level of a goal that somebody writes is a `GoalRead`,
-which also holds the costs that were in force then.
+`CostRevised`. The *cost* is a number from 0 to 1: what the todo leaves of the
+level of the goal while nothing of the todo is done. A goal reads its level with
+its open work done, times what each open todo leaves of it (`SPEC.md` §7.6). The
+level of a goal that somebody writes is a `GoalRead`, which also holds what each
+todo left of the goal then.
 
 - The event `EffectsRevised`, its bounds `Closes`, `AtLeast` and `AtMost`, and
   its likelihood are deleted. So are the verbs `effects` and `migrate-work`.

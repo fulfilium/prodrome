@@ -36,6 +36,7 @@ use prodrome_todo::payload::Payload;
 
 use crate::fold;
 use crate::view::Entry;
+use crate::work::Cost;
 
 mod set;
 pub(crate) mod state;
@@ -389,8 +390,8 @@ impl Plan {
         self.prices.get(at).copied()
     }
 
-    /// The level of the todo `at` at the instant of the plan: for a goal, what
-    /// no todo explains times what each open todo leaves of it, for a group,
+    /// The level of the todo `at` at the instant of the plan: for a goal, its
+    /// level with its open work done times what each open todo leaves of it, for a group,
     /// the mean of the levels of its members, and for any other todo, its own
     /// reading. `None` where the todo does not count.
     #[must_use]
@@ -495,7 +496,7 @@ impl<'a> World<'a> {
                     Situation::Settled | Situation::Todo(_) => return None,
                 }
                 let (now, left) = (objective.level(&none, &key, self.now), left.get());
-                let leaves = |fulfilled: f64| left + (1.0 - left) * fulfilled;
+                let leaves = |felt: f64| Cost { left, felt }.leaves();
                 let missed = now
                     .filter(|_| moves)
                     .map(|now| now * leaves(neglected) / leaves(fulfilled));

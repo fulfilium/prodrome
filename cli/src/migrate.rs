@@ -88,12 +88,13 @@ pub fn migrate(store: &Store, dry_run: bool, stamp: &Stamp) -> Result<Outcome, E
     let home = others::home(&bare);
     let rows = Rows::of(&*bare, at, store.policy())?;
     let hand = Hand {
+        store: &home,
         at,
         actor: &actor,
         note: &stamp.note,
     };
     let before = migrate::before(nodes, rows.nodes(), now, store.policy());
-    let migration = migrate::migrate(rows.entries(), rows.stores(), &home, before, hand)?;
+    let migration = migrate::migrate(rows.entries(), rows.stores(), before, hand)?;
 
     for event in &migration.events {
         trial.append(of_todos(event.clone()))?;

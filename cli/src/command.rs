@@ -381,9 +381,8 @@ pub enum Command {
     /// todo that raises itself or another todo has a price against it, and the
     /// list is in the order of these prices. A todo that has no price, such as
     /// a goal or a group, comes after the todos that have one, and its number
-    /// is its level: what no todo explains, times what each open todo leaves
-    /// of it. The header names
-    /// the root. Where the store has no root, the number of each todo is its
+    /// is its level: the level with its open work done, times what each open
+    /// todo leaves of it. The header names the root. Where the store has no root, the number of each todo is its
     /// level.
     ///
     /// A todo whose references lead back to itself is on a loop: it reads `∅`,

@@ -3482,7 +3482,7 @@ a todo is revised, only the last spec counts (law 277):
 | a `Ref` to another todo, whatever that todo has | none |
 | two concurrent specs, each with a deadline | each has its own, and the fulfillment is the least of the two |
 
-An open todo that is no group and holds a goal down has a price. So does an
+An open todo that is no group and holds an open goal down has a price. So does an
 open todo that is no group and that no todo with a price holds down, because
 doing it is the one way to raise it. Any other open todo is a goal, and the
 todos that hold it down have the prices. A todo that the tree does not name,
@@ -3558,7 +3558,7 @@ or a todo that is not open, and a level for after a deadline that no todo has.
 The writer also refuses a link that would take the place of a goal's function
 that moves with time.
 
-Two cases give a level a little above what was said. The fulfillment of a todo
+One case gives a level a little above what was said. The fulfillment of a todo
 with a deadline is at most 0.98. So where a person says that nothing of the
 todo is felt now, the writer keeps the level now, and the goal with the todo
 done reads above `d` by less than one part in 49 (law 244).
@@ -3572,7 +3572,8 @@ instant, and no level with the todo done (law 294). Where the deadline is taken
 away, each cost becomes what the todo leaves today. A deadline that has passed
 is refused. A `Recur` keeps the fulfillment of today until the first tending of
 its todo. After one, the rhythm decides the fulfillment, and the level of a
-goal can change.
+goal can change. A call that expands to a `Recur` is refused on a todo that holds
+a goal down, because the call holds no fulfillment of today.
 
 *A cancel* (`work::cancel`). One question decides what a cancel means. Where
 nobody will do the todo, the writer writes the `Cancelled` alone. `R` then

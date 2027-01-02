@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 
 use prodrome::course::{course, courses, Course};
-use prodrome::event::{EventKind, Level, TodoEvent, TodoId};
-use prodrome::groups::{Located, Moved, Plan};
+use prodrome::event::{Level, TodoEvent, TodoId};
+use prodrome::fpl::Prodrome;
+use prodrome::groups::{located, Located, Moved, Plan};
 use prodrome::literal::Datetime;
 use prodrome::reference::Todo;
 use prodrome::term::{expand, Term};
@@ -27,6 +28,9 @@ impl From<Refused> for Error {
             }
             Refused::NoLevel(_) => Error::usage(format!("{refused}: give --now and --done")),
             Refused::LowestNow { .. } => Error::usage(format!("{refused} (--missed)")),
+            Refused::LowestRhythm { .. } => {
+                Error::usage(format!("{refused} (--missed without --now)"))
+            }
             Refused::Parts(_)
             | Refused::Itself(_)
             | Refused::NotOpen(_)
@@ -36,7 +40,8 @@ impl From<Refused> for Error {
             | Refused::Low { .. }
             | Refused::LowestMissed { .. }
             | Refused::Moves(_)
-            | Refused::Held(_) => Error::usage(refused.to_string()),
+            | Refused::Held(_)
+            | Refused::Called(_) => Error::usage(refused.to_string()),
             Refused::Store(error) => Error::Store(error),
             Refused::Fpl(error) => Error::Fpl(error),
         }
@@ -90,8 +95,9 @@ pub fn link(
     let reading = read(store, at, Others::none())?;
     let (rows, stores) = (reading.rows.entries(), reading.rows.stores());
     let actor = actor_of(stamp)?;
-    let events = work::link(rows, stores, hand(at, &actor, stamp), &todo, &link)?;
-    append(store, &reading, at, events)
+    let home = reading.home();
+    let events = work::link(rows, stores, hand(&home, at, &actor, stamp), &todo, &link)?;
+    append(store, reading, at, events)
 }
 
 /// `revise ID`, for the term `spec` of the words of the command.
@@ -101,7 +107,7 @@ pub fn link(
 /// Each refusal of [`work::revise`].
 pub fn revise(
     store: &Store,
-    reading: &Reading,
+    reading: Reading,
     at: Datetime,
     todo: &TodoId,
     spec: Term,
@@ -113,17 +119,24 @@ pub fn revise(
         Some(Course::Due(_)) => true,
         Some(Course::Recurs { .. }) | None => false,
     };
-    let hand = Hand { at, actor, note };
+    let hand = Hand {
+        store: &home,
+        at,
+        actor,
+        note,
+    };
     let events = work::revise(rows, stores, hand, todo, spec)?;
+    let first = rows.iter().find(|entry| {
+        due && located(entry) == (home.clone(), todo.clone()) && courses(entry, stores).is_empty()
+    });
+    let advice = match first {
+        Some(_) => held_down(&reading, todo)?,
+        None => Vec::new(),
+    };
     let mut outcome = append(store, reading, at, events)?;
-    let goals = rows
-        .iter()
-        .filter(|entry| due && entry.key == *todo && courses(entry, stores).is_empty());
-    for (goal, _) in goals.flat_map(|entry| entry.reading.holds_down()) {
-        outcome.warnings.push(format!(
-            "to say how low {goal} is once the deadline has passed: prodrome link {todo} {goal} --missed LEVEL"
-        ));
-    }
+    outcome.warnings.extend(advice.iter().map(|goal| {
+        format!("to say how low {goal} is once the deadline has passed: prodrome link {todo} {goal} --missed LEVEL")
+    }));
     Ok(outcome)
 }
 
@@ -131,7 +144,7 @@ pub fn revise(
 ///
 /// # Errors
 ///
-/// No answer where the todo holds a goal down, and each refusal of
+/// No answer where the todo holds an open goal down, and each refusal of
 /// [`work::cancel`].
 pub fn cancel(
     store: &Store,
@@ -143,30 +156,27 @@ pub fn cancel(
     let at = price::instant(stamp.at.as_deref())?;
     require_known(store, &todo, at)?;
     let reading = read(store, at, Others::none())?;
-    let rows = reading.rows.entries();
-    let held: Vec<&str> = rows
-        .iter()
-        .filter(|entry| entry.key == todo)
-        .flat_map(|entry| entry.reading.holds_down())
-        .map(|(goal, _)| goal.as_str())
-        .collect();
+    let held = held_down(&reading, &todo)?;
     let why = match why {
         Some(why) => why,
         None if held.is_empty() => Cancel::Nobody,
         None => {
             return Err(Error::usage(format!(
                 "{todo} holds down {}: was there no fault, or will nobody do it? With --why no-fault each goal rises, and with --why nobody each goal stays where it is",
-                held.join(", ")
+                held.iter().map(TodoId::as_str).collect::<Vec<_>>().join(", ")
             )))
         }
     };
     let actor = actor_of(stamp)?;
-    let events = work::cancel(rows, hand(at, &actor, stamp), &todo, why)?;
-    append(store, &reading, at, events)
+    let home = reading.home();
+    let hand = hand(&home, at, &actor, stamp);
+    let events = work::cancel(reading.rows.entries(), hand, &todo, why)?;
+    append(store, reading, at, events)
 }
 
-fn hand<'a>(at: Datetime, actor: &'a str, stamp: &'a Stamp) -> Hand<'a> {
+fn hand<'a>(store: &'a Prodrome, at: Datetime, actor: &'a str, stamp: &'a Stamp) -> Hand<'a> {
     Hand {
+        store,
         at,
         actor,
         note: &stamp.note,
@@ -175,52 +185,50 @@ fn hand<'a>(at: Datetime, actor: &'a str, stamp: &'a Stamp) -> Hand<'a> {
 
 /// Appends `events`, and gives the name of the last one. The warnings hold
 /// each pair of a todo and a goal whose levels the events changed, and each
-/// goal that reads another level than the one that somebody said.
+/// goal that a todo no longer holds down.
 fn append(
     store: &Store,
-    before: &Reading,
+    before: Reading,
     at: Datetime,
     events: Vec<TodoEvent<Todo>>,
 ) -> Result<Outcome, Error> {
-    let costs = events.iter().any(|event| match &event.kind {
-        EventKind::CostRevised(_) | EventKind::GoalRead(_) => true,
-        EventKind::SpecRevised { .. } | EventKind::Cancelled { .. } => before
-            .rows
-            .entries()
-            .iter()
-            .any(|entry| entry.key == event.header.todo && !entry.reading.costs.is_empty()),
-        EventKind::Created { .. }
-        | EventKind::Completed { .. }
-        | EventKind::Reopened { .. }
-        | EventKind::Tended { .. }
-        | EventKind::Authored(_)
-        | EventKind::EntryRevised(_) => false,
-    });
+    let old = pairs(&before)?;
     let names = store
         .append_all(events.into_iter().map(of_todos))
         .map_err(|stopped| stopped.why)?;
     let outcome = Outcome::said(names.last().map(|name| name.to_hex()).unwrap_or_default());
-    if !costs {
-        return Ok(outcome);
-    }
-    let after = read(store, at, Others::none())?;
-    let old = all_moved(before)?;
-    let changed = all_moved(&after)?
-        .into_iter()
-        .filter(|(at, goals)| old.get(at) != Some(goals))
-        .flat_map(|((_, todo), goals)| {
-            goals
-                .into_iter()
-                .map(move |(goal, moved)| format!("{todo} holds down {}", works_for(&goal, &moved)))
-        })
-        .collect();
-    Ok(outcome.warning(changed))
+    let new = pairs(&read(store, at, before.others)?)?;
+    let gone = old.keys().filter(|pair| !new.contains_key(pair));
+    let gone = gone.map(|((_, todo), goal)| format!("{todo} no longer holds down {goal}"));
+    let changed = new
+        .iter()
+        .filter(|(pair, moved)| old.get(pair) != Some(moved));
+    let changed = changed
+        .map(|(((_, todo), goal), moved)| format!("{todo} holds down {}", works_for(goal, moved)));
+    Ok(outcome.warning(gone.chain(changed).collect()))
 }
 
-/// What each open todo does for its goals.
-fn all_moved(reading: &Reading) -> Result<BTreeMap<Located, BTreeMap<TodoId, Moved>>, Error> {
+/// What each open todo does for each goal that it holds down.
+fn pairs(reading: &Reading) -> Result<BTreeMap<(Located, TodoId), Moved>, Error> {
     let entries = reading.rows.entries();
     let now = prodrome::fpl::instant_of(reading.rows.at());
     let open = entries.iter().filter(|entry| entry.is_open());
-    Ok(Plan::moved_with(entries, open, now, reading.rows.stores())?)
+    let moved = Plan::moved_with(entries, open, now, reading.rows.stores())?;
+    Ok(moved
+        .into_iter()
+        .flat_map(|(todo, goals)| {
+            let pair = move |(goal, moved)| ((todo.clone(), goal), moved);
+            goals.into_iter().map(pair)
+        })
+        .collect())
+}
+
+/// The open goals that `todo` of the store holds down.
+fn held_down(reading: &Reading, todo: &TodoId) -> Result<Vec<TodoId>, Error> {
+    let at = (reading.home(), todo.clone());
+    let pairs = pairs(reading)?.into_keys();
+    Ok(pairs
+        .filter(|(todo, _)| *todo == at)
+        .map(|(_, goal)| goal)
+        .collect())
 }

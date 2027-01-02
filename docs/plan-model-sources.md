@@ -9,7 +9,7 @@ of", and an exponent of 0 reads "most of". An open todo has a *cost* `c` for a
 goal: what it leaves of the goal while nobody did it, between 0 and 1. The
 *fulfillment* `f` of a todo is 0 while it is open and 1 once it is done, or it
 falls towards a deadline. The level of a goal is the product of `R`, which is
-what no todo explains, and of `c + (1 - c) f` for each of its todos. The
+its level with its open work done, and of `c + (1 - c) f` for each of its todos. The
 value of a plan is the weighted power mean, with exponent 0.5 by default, of
 seven readings of the root: now, and 1, 2, 4, 8, 16 and 32 days after now. The
 reading `d` days after now weighs `0.1^(d/32)`. The
@@ -79,7 +79,7 @@ todo `i`. A cost has a fixed weight, as a contribution link has.
 Different: (a) the model holds a deadline, a missed level and a horizon in
 days. KAOS goals have temporal formulas, but the quantitative propagation
 that I read (Giorgini et al., Letier and van Lamsweerde) is
-time-independent. (b) A goal has a part `R` that no todo explains, and a new
+time-independent. (b) A goal has a level `R` with its open work done, and a new
 reading of the goal corrects it. The propagation that I read gives a goal no
 such part. (c) The model ranks todos and reports gaps. I found no analysis
 question of the kind "which goal needs a todo that nobody wrote" in the survey.
