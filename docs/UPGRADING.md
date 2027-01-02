@@ -1417,6 +1417,15 @@ prints:
 A todo whose deadline has passed keeps its date. Nothing of it is fulfilled, so it
 leaves the goal the level now divided by the level with the todo done.
 
+In a store with no root group, `list` prints the own value of a todo that holds a
+goal down and that no todo holds down. The verb writes a new own value for such a
+todo where it has a deadline: how much of it is done, as its goals need it to keep
+their levels. The row of the todo can then print another number and change its
+place, and the verb prints no line about it. For example, a todo with a deadline
+in three weeks, no deadline in its effects, and a goal that it raises from 0.900
+to 0.948 printed 0.980, and now prints 0.000. In a store with a root group, `list`
+prints the price of a todo, which the own value does not give.
+
 The store of `cli/tests/fixtures/moves-form/` holds the plan of a move of house,
 which release 0.14.0 wrote. That release lists it so:
 

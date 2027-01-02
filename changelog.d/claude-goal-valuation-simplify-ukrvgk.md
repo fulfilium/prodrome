@@ -11,8 +11,8 @@
   candidates, and the reading takes the smaller cost.
 - **The event `GoalRead` states the level that somebody saw a goal at,** with
   what each todo left of the goal then. A new level corrects the level with the
-  open work done, and leaves the costs. Where the level does not fit the costs, `prodrome revise` makes the costs
-  smaller together and prints each change.
+  open work done, and leaves the costs. Where the level does not fit the costs,
+  `prodrome revise` makes the costs smaller together and prints each change.
 - **`prodrome link TODO GOAL` takes `--now`, `--done` and `--missed`.** To raise
   `--done` states a known lack, and the goal stays where it is. To lower `--now`
   states a new problem, and the goal falls.
